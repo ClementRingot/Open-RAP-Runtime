@@ -9,7 +9,7 @@ writes an `AGENTS.md` in the projects it creates.
 A TypeScript compiler (pnpm monorepo) that turns the sources of a RAP BO (abapGit format) into a
 Node.js application: OData V4, RAP managed runtime, ABAP transpiled by abaplint, PostgreSQL,
 OpenUI5 UI. Read [README.md](README.md), [docs/GUIDE.md](docs/GUIDE.md) and the list of decisions
-[docs/DECISIONS.md](docs/DECISIONS.md) (D1 to D111) first.
+[docs/DECISIONS.md](docs/DECISIONS.md) (D1 to D112) first.
 
 ```
 packages/model/      types of the IR (model.json) and shared derivations (OData, value helps, MCP)
@@ -19,7 +19,7 @@ packages/compiler/   rapt CLI (src/cli.ts), parsers (bdef/, cds/, srvd/, dcl/, d
 packages/runtime/    Fastify server (app.ts, server.ts), OData (odata/), RAP (rap/), ABAP (abap/),
                      auth (auth/), launchpad (launchpad/), MCP (mcp/), UI (ui/), platform.ts
 packages/vscode/     VS Code extension: calls the CLI with --json, compiles nothing
-packages/cli/        npm package open-rap-runtime: the rapt command with what rapt dev needs
+packages/cli/        npm package @open-rap/cli: the rapt command with what rapt dev needs
 fixtures/travel      reference BO (must stay importable and activatable on SAP)
 fixtures/custom-entity   custom entity, enhanced mode
 fixtures/table-entity    BO on a table entity, simple and enumerated types, enhanced mode

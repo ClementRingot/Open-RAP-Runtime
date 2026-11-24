@@ -12,6 +12,8 @@ Open RAP Runtime, which then follows SAP (AGENTS.md, rule 1).
 | Do the entity types of a service without draft have `SAP__Messages`? | yes, empty (D94) | `$metadata` of the service without draft |
 | Do `missing-handler`, `database-write-in-handler` and `commit-in-handler` activate? | refused, refused, accepted (D91) | `fixtures/negative` |
 | Does the BO of `rapt new` activate as is? | yes | case `control` of `fixtures/negative` |
+| Create, edit, actions (one and several instances, with a parameter, factory) and delete on a service without draft | as on the draft service, without the draft actions | scenarios `active-*` on the service without draft |
+| A factory action from the list and from a draft: the copy, and where Fiori elements goes | the copy is active (copyTravel sets no `%is_draft`, D110) | scenario `factory` |
 | The `$metadata` of a view with parameters (the parameters type, the navigation `Set`) | `<Set>Parameters`, `Set` contained (D107) | variant `cds`, `results/cds/metadata.xml` |
 | The `$metadata` and the values of the views with joins, paths, `$session`, WHERE with BETWEEN and IS INITIAL, aggregates, UNION ALL (D100 to D106) | as their decisions | variant `cds`, `results/cds/cds-booking*.json`, `cds-dates.json` |
 | The recursive hierarchy: its qualifier, the names of the four hierarchy properties, the answers of `TopLevels`, `descendants` (the distance of the children) and `ancestors` | the name of the CDS hierarchy, `LimitedDescendantCount`, `DistanceFromRoot`, `DrillState`, `LimitedRank`; distance from the sub-hierarchy (D108) | variant `cds`, class `ZRT_CL_CDS_FILL…`, `results/cds/cds-node-*.json` (compared by `cds-round2.test.ts`) |
@@ -29,7 +31,7 @@ characters), a different one for each repository below: they all live on the sam
    run the class `ZRT_CL_CDS_FILL<ABC>` in ADT (F9, *Run as ABAP Application (Console)*): it fills
    the nodes of the hierarchy (`6 nodes`).
 2. **Recordings with observed values**
-   `node scripts/fe-record-trial.mjs --url <preview URL> --release <release> --scenarios list-report,create,action,strict-handling --out ../trial-r2/results/cases`.
+   `node scripts/fe-record-trial.mjs --url <preview URL> --release <release> --scenarios list-report,create,action,strict-handling,factory --out ../trial-r2/results/cases`.
    In `strict-handling`, note the exact text of the confirmation dialog, if one appears.
    Review the `observed` members of the case files (no user name, key or host is kept, but read
    them).
@@ -41,8 +43,10 @@ characters), a different one for each repository below: they all live on the sam
    (no user name, key or namespace): read them before bringing them back.
 4. **Service without draft**:
    `node scripts/btp-roundtrip.mjs --suffix <ABD> --variants trial --out ../trial-r2-active`, pull,
-   activate, publish; save its `$metadata` as `../trial-r2-active/results/metadata.xml` (no
-   recording needed).
+   activate, publish; save its `$metadata` as `../trial-r2-active/results/metadata.xml`, then
+   record the scenarios on its active instances (D111):
+   `node scripts/fe-record-trial.mjs --url <preview URL of this service> --release <release> --scenarios active-create,active-edit,active-action,active-delete --out ../trial-r2-active/results/cases`
+   (their cases replay on the fixture without draft).
 5. **Sources SAP must refuse**:
    `node scripts/btp-roundtrip.mjs --negative --suffix <ABE> --out ../trial-negative`, pull,
    activate all, and write `results/negative.md` as its README says.

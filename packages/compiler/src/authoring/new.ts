@@ -357,7 +357,7 @@ rapt agent .            # MCP server (stdio) of rapt for coding agents: check, o
 \`\`\`
 
 \`rapt\` is on the PATH of the terminals of VS Code with the Open RAP Runtime extension; elsewhere,
-\`npm install -g open-rap-runtime\` (or \`npx open-rap-runtime …\`). In VS Code, the agent mode also
+\`npm install -g @open-rap/cli\` (or \`npx @open-rap/cli …\`). In VS Code, the agent mode also
 finds the MCP server of rapt (tools \`rapt_check\`, \`rapt_generate\`, \`rapt_docs_search\`…).
 
 ## Rules

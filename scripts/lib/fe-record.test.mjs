@@ -39,6 +39,8 @@ describe("the scenarios of the trial recording (D83)", () => {
     const variants = JSON.parse(readFileSync(new URL("../../fixtures/variants.json", import.meta.url), "utf8"));
     for (const s of SCENARIOS) for (const v of s.variants ?? []) expect(variants[v]).toBeDefined();
     expect(scenariosOf("strict-handling")[0]?.observe).toContain("error");
+    // the service without draft (D111): replayed on the fixture without draft
+    expect(SCENARIOS.filter((s) => s.id.startsWith("active-")).every((s) => s.fixture === "travel")).toBe(true);
   });
 });
 

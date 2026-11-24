@@ -74,10 +74,10 @@ rapt new my-project Travel --prefix ZRT    # a complete managed BO
 rapt dev my-project                         # http://localhost:8080/: development launchpad
 ```
 
-Install it with `npm install -g open-rap-runtime` (Node.js 22): the package installs the `rapt`
+Install it with `npm install -g @open-rap/cli` (Node.js 22): the package installs the `rapt`
 command with everything it needs (runtime, OpenUI5, PGlite) ([D65](DECISIONS.md)). Without a
-global installation: `npx open-rap-runtime <command>` (for example `npx open-rap-runtime check
-my-project` in a CI), or `open-rap-runtime` as a `devDependency` of the project and `npx rapt …`.
+global installation: `npx @open-rap/cli <command>` (for example `npx @open-rap/cli check
+my-project` in a CI), or `@open-rap/cli` as a `devDependency` of the project and `npx rapt …`.
 The libraries `@open-rap/compiler`, `@open-rap/runtime` and `@open-rap/model`
 are published separately too. From a clone of the repository: `pnpm install && pnpm build`,
 then `node packages/compiler/dist/cli.js` instead of `rapt`.
@@ -510,7 +510,7 @@ Dockerfile, docker-compose.yml, keycloak/, manifest.yml   container, PostgreSQL,
 ## 11. CLI reference
 
 `rapt` comes with the VS Code extension (on the PATH of its terminals) or from npm
-(`npm install -g open-rap-runtime`, [D65](DECISIONS.md)).
+(`npm install -g @open-rap/cli`, [D65](DECISIONS.md)).
 
 
 | Command | Purpose |
@@ -604,7 +604,7 @@ credentials* token acts on behalf of its client (technical user), with the roles
 An agent uses rapt in either of two ways ([D64](DECISIONS.md)):
 
 - **Commands**: `rapt check <src> --json` and the other commands of §11. In VS Code, `rapt` is on
-  the PATH of the integrated terminals; elsewhere, `npm install -g open-rap-runtime`.
+  the PATH of the integrated terminals; elsewhere, `npm install -g @open-rap/cli`.
 - **MCP server** `rapt agent`: in VS Code, the agent mode finds it by itself (*Open RAP Runtime*
   extension, setting `rapt.agent.enabled`). Other clients start it:
   `claude mcp add rapt -- rapt agent .` (Claude Code), or in a `.mcp.json` file

@@ -654,7 +654,7 @@ export function isEntryPoint(moduleUrl: string, script: string | undefined, real
   }
 }
 
-// not when imported (the rapt of the npm package open-rap-runtime imports main, D65)
+// not when imported (the rapt of the npm package @open-rap/cli imports main, D65)
 if (isEntryPoint(import.meta.url, process.argv[1])) {
   process.exitCode = await main(process.argv.slice(2));
 }

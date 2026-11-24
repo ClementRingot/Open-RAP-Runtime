@@ -2725,3 +2725,18 @@ _The issues moved to the repository itself once public: see D74._
 - **Tests**: `cds-round2.test.ts`, `roundtrip.test.mjs` (the variant `cds`), `cds-reads.test.mjs`
   (the URLs, the neutral answers), `negative.test.mjs` (the two cases).
 
+## D112 — The command line is `@open-rap/cli`, a package of the npm organization
+
+- **Context**: `open-rap-runtime` (D65) has no scope: an unscoped package belongs to user accounts,
+  so it appeared on the account of the maintainer, not in the organization `open-rap` that holds
+  `@open-rap/model`, `@open-rap/compiler` and `@open-rap/runtime`.
+- **Decision**: `packages/cli` is published as `@open-rap/cli` (`npm install -g @open-rap/cli`,
+  `npx @open-rap/cli check .`); the command stays `rapt` (D65). The four npm packages are packages
+  of the organization, with the same trusted publisher (D78). Once, by hand: publish
+  `@open-rap/cli` for the first time (the trusted publisher of a package is declared on its page,
+  so the package must exist), declare `release.yml` as its trusted publisher, then deprecate
+  `open-rap-runtime` (`npm deprecate open-rap-runtime "moved to @open-rap/cli"`) and unpublish it
+  if npm allows it.
+- **Tests**: `packages/cli/test` (the package and its command); the release workflow installs the
+  packed `@open-rap/cli` and runs `rapt`.
+

@@ -27,6 +27,7 @@ const USAGE = `Usage: node scripts/fe-record-trial.mjs --url <preview URL> --rel
   [--map <guid>=T1]... [--out <dir>] [--keep-har <dir>] [--state <file>] [--login]
 
   --url        the Fiori elements preview of the service binding of the draft fixture, on the trial
+               (for the scenarios active-*: the preview of the service without draft)
   --out        where the case files go (default: packages/runtime/test/fe-protocol/cases)
   --keep-har   keep the HAR files in this folder (default: deleted once turned into cases)
   --state      the signed-in session of the browser (default: ~/.rapt/btp-trial-state.json)
@@ -127,7 +128,7 @@ try {
     await pause("Press Enter when the scenario is done: ");
     await context.close(); // writes the HAR
     try {
-      const { file, warnings } = harToCases(JSON.parse(readFileSync(har, "utf8")), { scenario: `trial-${scenario.id}`, floorplan: scenario.floorplan, release: values.release, title: scenario.title, map, observe: scenario.observe ?? [] });
+      const { file, warnings } = harToCases(JSON.parse(readFileSync(har, "utf8")), { scenario: `trial-${scenario.id}`, floorplan: scenario.floorplan, release: values.release, title: scenario.title, map, observe: scenario.observe ?? [], ...(scenario.fixture === undefined ? {} : { fixture: scenario.fixture }) });
       const target = path.join(out, `trial-${scenario.id}-har.json`);
       writeFileSync(target, `${JSON.stringify(file, null, 2)}\n`);
       process.stdout.write(`${target}: ${file.cases[0].steps.length} steps\n`);

@@ -5,8 +5,10 @@
 /**
  * `observe`: the values a recording keeps (`observed` of the case files, read by people): what the
  * trial must settle (D99, round 2). `variants`: the variants of fixtures/variants.json the
- * scenario needs on the trial, beyond draft and trial.
- * @type {Array<{ id: string; floorplan: string; title: string; steps: string[]; observe?: string[]; variants?: string[] }>}
+ * scenario needs on the trial, beyond draft and trial. `fixture`: `travel` for a scenario played on
+ * the service without draft (variant trial only), replayed on the fixture without draft; the draft
+ * fixture otherwise.
+ * @type {Array<{ id: string; floorplan: string; title: string; steps: string[]; observe?: string[]; variants?: string[]; fixture?: "travel" | "travel-draft" }>}
  */
 export const SCENARIOS = [
   {
@@ -81,6 +83,49 @@ export const SCENARIOS = [
     floorplan: "objectPage",
     title: "A child in a draft: create a booking, open it",
     steps: ["Open a travel, press Edit.", "In Bookings, press Create, fill the booking, go back to the travel.", "Open the booking, go back, press Discard Draft and confirm."],
+  },
+  {
+    id: "factory",
+    floorplan: "listReport",
+    title: "A factory action: Copy Travel from the list and from a draft",
+    steps: ["In the list, select a travel, press Copy Travel, wait for the copy.", "Go back to the list, open a travel, press Edit, press Copy Travel, then Discard Draft on the travel you edited."],
+    // the copy is an active instance (copyTravel sets no %is_draft): where Fiori elements goes next
+    observe: ["IsActiveEntity", "HasActiveEntity"],
+  },
+  // the service without draft (D111): the same BO, every change saved at once
+  {
+    id: "active-create",
+    floorplan: "objectPage",
+    title: "Without draft: create a travel",
+    steps: ["Press Create.", "Fill Agency, Customer, Begin Date, End Date, Booking Fee and Currency.", "Press Create (save) and wait for the saved travel."],
+    observe: ["#*", "__OperationControl", "__EntityControl"],
+    fixture: "travel",
+  },
+  {
+    id: "active-edit",
+    floorplan: "objectPage",
+    title: "Without draft: edit a travel and save it",
+    steps: ["Open a travel of the list.", "Press Edit, change the Description, press Save.", "Press Edit again, change the Description, press Cancel and confirm."],
+    fixture: "travel",
+  },
+  {
+    id: "active-action",
+    floorplan: "listReport",
+    title: "Without draft: actions on active travels",
+    steps: [
+      "In the list, select two travels whose status is Open, press Accept Travel.",
+      "Open a travel, press Deduct Discount, enter 10, confirm.",
+      "Press Copy Travel, wait for the copy.",
+    ],
+    observe: ["#*", "__OperationControl", "OverallStatus"],
+    fixture: "travel",
+  },
+  {
+    id: "active-delete",
+    floorplan: "listReport",
+    title: "Without draft: delete a travel",
+    steps: ["In the list, select the copy made before, press Delete and confirm."],
+    fixture: "travel",
   },
 ];
 
