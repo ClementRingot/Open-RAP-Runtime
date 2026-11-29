@@ -1,7 +1,8 @@
 /**
- * The user menu of a standalone application with browser sessions (browser, D115): after the
- * login at the OIDC provider, the shell bar shows the avatar of the user; its menu gives the
- * name, the identifier, the ABAP name, the roles and Sign Out, which logs out at the provider.
+ * The user menu of a standalone application with browser sessions (browser, D115, D116): after
+ * the login at the OIDC provider, the title of the page shows the avatar of the user, with no
+ * shell bar above it; its menu gives the name, the identifier, the ABAP name, the roles and
+ * Sign Out, which logs out at the provider.
  */
 
 import { createHash, randomBytes } from "node:crypto";
@@ -92,22 +93,26 @@ afterAll(async () => {
   await provider?.close();
 });
 
-const SHELL = "#container-rapt---appView--";
+/** The popover of the user menu belongs to the component. */
+const MENU = "#container-rapt---";
+const AVATAR = "[id$='--userAvatar']";
 
-describe.skipIf(browserType === undefined)("the user menu of a standalone application (D115)", () => {
+describe.skipIf(browserType === undefined)("the user menu of a standalone application (D115, D116)", () => {
   it("shows the avatar of the signed-in user, their names and roles, and signs out", async () => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     await page.goto(`${base}/`);
     await page.locator(ROWS).first().waitFor({ timeout: 60_000 });
-    await page.locator(`${SHELL}avatar`).waitFor({ timeout: 30_000 });
-    expect((await page.locator(`${SHELL}avatar`).textContent())?.trim()).toBe("AE");
-    await page.locator(`${SHELL}avatar`).click();
-    await page.locator(`${SHELL}logout`).waitFor({ timeout: 30_000 });
-    expect(await page.locator(`${SHELL}userId`).textContent()).toBe("alice.example@corp.test");
+    await page.locator(AVATAR).first().waitFor({ timeout: 30_000 });
+    expect((await page.locator(AVATAR).first().textContent())?.trim()).toBe("AE");
+    // no shell bar above the pages: the avatar is in the title of the List Report
+    expect(await page.evaluate("document.querySelector('#container-rapt---appView--shellBar')?.offsetParent ?? null")).toBeNull();
+    await page.locator(AVATAR).first().click();
+    await page.locator(`${MENU}logout`).waitFor({ timeout: 30_000 });
+    expect(await page.locator(`${MENU}userId`).textContent()).toBe("alice.example@corp.test");
     // longer than 12 characters: a generated ABAP name (D114)
-    expect(await page.locator(`${SHELL}userAbapName`).textContent()).toMatch(/^User name: CB\d{10}$/);
-    expect(await page.locator(`${SHELL}userRoles`).textContent()).toBe("Roles: travel_viewer");
-    await page.locator(`${SHELL}logout`).click();
+    expect(await page.locator(`${MENU}userAbapName`).textContent()).toMatch(/^User name: CB\d{10}$/);
+    expect(await page.locator(`${MENU}userRoles`).textContent()).toBe("Roles: travel_viewer");
+    await page.locator(`${MENU}logout`).click();
     await page.locator("#loggedOut").waitFor({ timeout: 30_000 });
   }, 120_000);
 });
