@@ -116,8 +116,9 @@ export function manifest(layout: UiLayout): string {
 
 /**
  * The root view: the pages of the application in an App; above them the shell bar of the
- * launchpad (D37) when the application is served behind one (home, user, logout), or of the
- * application itself when it has browser sessions (D115: user menu and logout).
+ * launchpad (D37) when the application is served behind one (home, user, logout). Standalone
+ * with browser sessions, no shell bar: the avatar and its menu are in the title of the pages
+ * (D116).
  */
 export const APP_VIEW = `<mvc:View controllerName="rapt.app.controller.App" xmlns:mvc="sap.ui.core.mvc" xmlns="sap.m" xmlns:f="sap.f" displayBlock="true" height="100%">
   <Page id="shell" showHeader="{= !!\${ui>/shell} }" enableScrolling="false" class="raptShell">
@@ -136,12 +137,8 @@ export const APP_VIEW = `<mvc:View controllerName="rapt.app.controller.App" xmln
 `;
 
 export const APP_CONTROLLER = `sap.ui.define([
-  "sap/ui/core/mvc/Controller",
-  "sap/m/ResponsivePopover",
-  "sap/m/VBox",
-  "sap/m/Text",
-  "sap/m/Button"
-], function (Controller, ResponsivePopover, VBox, Text, Button) {
+  "sap/ui/core/mvc/Controller"
+], function (Controller) {
   "use strict";
 
   /** The shell bar of the launchpad the application is served behind (D37). */
@@ -151,39 +148,7 @@ export const APP_CONTROLLER = `sap.ui.define([
     },
 
     onAvatarPressed: function (oEvent) {
-      if (!this._oUserMenu) {
-        var oShell = this.getView().getModel("ui").getProperty("/shell");
-        // the ABAP name of the user (CreatedBy, Assigned To…), unique per user (D114)
-        var sAbapName = this.getView().getModel("ui").getProperty("/user") || "";
-        var aItems = [];
-        if (oShell.user.id !== oShell.user.name) {
-          aItems.push(new Text(this.createId("userId"), { text: oShell.user.id }));
-        }
-        if (sAbapName && sAbapName !== String(oShell.user.id).toUpperCase() && sAbapName !== String(oShell.user.name).toUpperCase()) {
-          aItems.push(new Text(this.createId("userAbapName"), { text: "User name: " + sAbapName }));
-        }
-        if (oShell.user.roles && oShell.user.roles.length > 0) {
-          aItems.push(new Text(this.createId("userRoles"), { text: "Roles: " + oShell.user.roles.join(", ") }).addStyleClass("sapUiTinyMarginTop"));
-        }
-        if (!oShell.logout) {
-          aItems.push(new Text({ text: "Development user (no login)" }));
-        }
-        this._oUserMenu = new ResponsivePopover(this.createId("userMenu"), { title: oShell.user.name, placement: "Bottom", contentMinWidth: "12rem" });
-        if (aItems.length > 0) {
-          this._oUserMenu.addContent(new VBox({ items: aItems }).addStyleClass("sapUiSmallMargin"));
-        }
-        if (oShell.logout) {
-          this._oUserMenu.setBeginButton(new Button(this.createId("logout"), {
-            text: "Sign Out",
-            icon: "sap-icon://log",
-            press: function () {
-              window.location.assign(oShell.logout);
-            }
-          }));
-        }
-        this.getView().addDependent(this._oUserMenu);
-      }
-      this._oUserMenu.openBy(oEvent.getParameter("avatar"));
+      this.getOwnerComponent().openUserMenu(oEvent.getParameter("avatar"));
     }
   });
 });
@@ -192,8 +157,12 @@ export const APP_CONTROLLER = `sap.ui.define([
 export const COMPONENT = `sap.ui.define([
   "sap/ui/core/UIComponent",
   "sap/ui/model/json/JSONModel",
-  "sap/ui/core/Messaging"
-], function (UIComponent, JSONModel, Messaging) {
+  "sap/ui/core/Messaging",
+  "sap/m/ResponsivePopover",
+  "sap/m/VBox",
+  "sap/m/Text",
+  "sap/m/Button"
+], function (UIComponent, JSONModel, Messaging, ResponsivePopover, VBox, Text, Button) {
   "use strict";
 
   return UIComponent.extend("rapt.app.Component", {
@@ -229,15 +198,57 @@ export const COMPONENT = `sap.ui.define([
           oUi.setProperty("/shell", { title: sTitle, launchpad: oLaunchpad.title, home: oLaunchpad.home || "/", logo: oLaunchpad.logo || "", user: oLaunchpad.user, logout: oLaunchpad.logout || "" });
           return;
         }
-        // standalone with browser sessions (D115): a shell bar with the user menu and the logout
+        // standalone with browser sessions (D115): no shell bar, the avatar and the user menu
+        // in the title of the pages (D116)
         return fnJson("/auth/me").then(function (oMe) {
           if (oMe && oMe.authenticated && oMe.id) {
             var oUser = { id: oMe.id, name: oMe.name || oMe.id, initials: oMe.initials || "", roles: oMe.roles || [] };
-            oUi.setProperty("/shell", { title: sTitle, launchpad: "", home: "", logo: "", user: oUser, logout: oMe.logout || "" });
+            oUi.setProperty("/me", { user: oUser, logout: oMe.logout || "" });
           }
         });
       });
       this.getRouter().initialize();
+    },
+
+    /**
+     * The menu of the signed-in user, opened by its avatar (the shell bar of the launchpad, D37,
+     * or the title of a page, D116): names, ABAP name (D114), roles and Sign Out.
+     */
+    openUserMenu: function (oOpener) {
+      if (!this._oUserMenu) {
+        var oUi = this.getModel("ui");
+        var oShell = oUi.getProperty("/shell") || oUi.getProperty("/me");
+        // the ABAP name of the user (CreatedBy, Assigned To…), unique per user (D114)
+        var sAbapName = oUi.getProperty("/user") || "";
+        var aItems = [];
+        if (oShell.user.id !== oShell.user.name) {
+          aItems.push(new Text(this.createId("userId"), { text: oShell.user.id }));
+        }
+        if (sAbapName && sAbapName !== String(oShell.user.id).toUpperCase() && sAbapName !== String(oShell.user.name).toUpperCase()) {
+          aItems.push(new Text(this.createId("userAbapName"), { text: "User name: " + sAbapName }));
+        }
+        if (oShell.user.roles && oShell.user.roles.length > 0) {
+          aItems.push(new Text(this.createId("userRoles"), { text: "Roles: " + oShell.user.roles.join(", ") }).addStyleClass("sapUiTinyMarginTop"));
+        }
+        if (!oShell.logout) {
+          aItems.push(new Text({ text: "Development user (no login)" }));
+        }
+        this._oUserMenu = new ResponsivePopover(this.createId("userMenu"), { title: oShell.user.name, placement: "Bottom", contentMinWidth: "12rem" });
+        if (aItems.length > 0) {
+          this._oUserMenu.addContent(new VBox({ items: aItems }).addStyleClass("sapUiSmallMargin"));
+        }
+        if (oShell.logout) {
+          this._oUserMenu.setBeginButton(new Button(this.createId("logout"), {
+            text: "Sign Out",
+            icon: "sap-icon://log",
+            press: function () {
+              window.location.assign(oShell.logout);
+            }
+          }));
+        }
+        this._oUserMenu.setModel(oUi, "ui");
+      }
+      this._oUserMenu.openBy(oOpener);
     },
 
     /** Calls back with the user once known (from $permissions). */
@@ -1506,6 +1517,11 @@ export const OVERVIEW_CONTROLLER = `sap.ui.define([
   var oNumber = NumberFormat.getFloatInstance({ style: "short", maxFractionDigits: 1 });
 
   return Controller.extend("rapt.app.controller.Overview", {
+    /** The avatar in the title of the page, standalone (D116): the menu of the user. */
+    onUserMenu: function (oEvent) {
+      this.getOwnerComponent().openUserMenu(oEvent.getSource());
+    },
+
     onInit: function () {
       this._oOvp = new JSONModel({ counts: {}, kpi: {} });
       this.getView().setModel(this._oOvp, "ovp");
@@ -1642,6 +1658,11 @@ export const LIST_CONTROLLER = `sap.ui.define([
   var STANDARD = "standard";
 
   return Controller.extend("rapt.app.controller.List", {
+    /** The avatar in the title of the page, standalone (D116): the menu of the user. */
+    onUserMenu: function (oEvent) {
+      this.getOwnerComponent().openUserMenu(oEvent.getSource());
+    },
+
     onInit: function () {
       this._sSet = this.byId("page").data("set");
       var oPage = this._page();
@@ -2415,6 +2436,11 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
   "use strict";
 
   return Controller.extend("rapt.app.controller.Object", {
+    /** The avatar in the title of the page, standalone (D116): the menu of the user. */
+    onUserMenu: function (oEvent) {
+      this.getOwnerComponent().openUserMenu(oEvent.getSource());
+    },
+
     onInit: function () {
       this._sSet = this.byId("page").data("set");
       var oRouter = this.getOwnerComponent().getRouter();

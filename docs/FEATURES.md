@@ -260,7 +260,7 @@ dependent ETag, remote APIs.
 | Tiles assigned to roles of the IdP (business catalog of a business role) | ✅ | Filtered by the server; without a role, visible to everyone. |
 | Dynamic tiles: `$count` of an entity set, `$filter` | ✅ | With the access controls of the user (DCL); read on load. |
 | Intent navigation (`/#Object-action`, `/go/Object-action?…`) | ✅ | Parameters passed to the application in the query string. |
-| Shell bar: home, tile search, user, sign-out | ✅ | `sap.f.ShellBar`, also above the applications opened from the launchpad; a standalone application with browser sessions has its own (user menu with the ABAP name and the roles, sign-out: D115). |
+| Shell bar: home, tile search, user, sign-out | ✅ | `sap.f.ShellBar`, also above the applications opened from the launchpad; a standalone application with browser sessions has none: the avatar sits in the title of its pages (user menu with the ABAP name and the roles, sign-out: D115, D116). |
 | A single origin: UI of the applications under `/apps/<id>/`, services at their paths | ✅ | Redirects rewritten; 502 when an application does not answer. |
 | Single sign-on: OIDC session of the launchpad read by the applications | ✅ | Authorizations, DCL, CSRF and required role of each application kept; tested (`launchpad.test.ts`). |
 | External tiles (URL) | ✅ | Opened in a new tab. |

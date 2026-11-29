@@ -2825,3 +2825,23 @@ _The issues moved to the repository itself once public: see D74._
 - **Tests**: `runtime/test/ui-user-menu.test.ts` (browser: login at a test OIDC provider, avatar,
   menu with the identifier, ABAP name and roles, sign-out at the provider),
   `runtime/test/auth-session.test.ts` (`/auth/me`), `compiler/test/ui.test.ts` (section titles).
+
+## D116 — The avatar of a standalone application in the title of the page
+
+- **Context**: D115 showed, above the pages of a standalone application with browser sessions, a
+  shell bar with the title of the application and the avatar. Under it, the title of the List
+  Report repeats the same name: on a phone the two bars take a fifth of the screen for one
+  title and one avatar.
+- **Decision**:
+  - standalone with browser sessions, no shell bar: `/auth/me` fills `ui>/me` (not `ui>/shell`),
+    and the avatar is in the `navigationActions` of the title of the List Report, of the Object
+    Page (`ObjectPageDynamicHeaderTitle`) and of the Overview Page, at the right of the title;
+  - the user menu (names, ABAP name, roles, *Sign Out*) belongs to the component
+    (`openUserMenu`): the avatar of a page and the one of the shell bar of a launchpad open the
+    same menu;
+  - behind a launchpad, its shell bar as before (D37); without browser sessions, no avatar.
+- **Why**: a SAP Fiori elements application without a launchpad has no shell bar of its own; the
+  title of the page is where its actions sit, and on a phone every line counts.
+- **Tests**: `runtime/test/ui-user-menu.test.ts` (browser: no shell bar, the avatar in the title,
+  its menu and the sign-out), `runtime/test/launchpad-ui.test.ts` (the shell bar behind a
+  launchpad).

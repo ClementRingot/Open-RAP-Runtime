@@ -206,6 +206,13 @@ function placeholderOf(f: UiField): string {
   return f.kind === "date" || f.kind === "datetime" ? "=, >, <, a...b, a - b" : "=, >, <, a...b";
 }
 
+/**
+ * The avatar of the signed-in user in the title of a page, when the application runs standalone
+ * with browser sessions (D116): no shell bar above the page, as SAP Fiori elements in a
+ * standalone app; behind a launchpad, its shell bar has the avatar (D37).
+ */
+const USER_AVATAR = `<Avatar id="userAvatar" initials="{ui>/me/user/initials}" tooltip="{ui>/me/user/name}" displaySize="XS" press=".onUserMenu" visible="{= !!\${ui>/me} }" class="sapUiTinyMarginBegin"/>`;
+
 function listReport(page: UiPage): string {
   const list = page.list as NonNullable<UiPage["list"]>;
   const table = list.table;
@@ -279,6 +286,7 @@ function listReport(page: UiPage): string {
           </VariantManagement>
         </f:heading>
         <f:snappedContent><Text id="filterSummary" text="{lr>/summary}"/></f:snappedContent>
+        <f:navigationActions>${USER_AVATAR}</f:navigationActions>
       </f:DynamicPageTitle>
     </f:title>
     ${header}
@@ -361,6 +369,7 @@ function overviewPage(layout: UiLayout): string {
     <f:title>
       <f:DynamicPageTitle>
         <f:heading><Title id="overviewTitle" text="${esc(overview.title)}" level="H2"/></f:heading>
+        <f:navigationActions>${USER_AVATAR}</f:navigationActions>
       </f:DynamicPageTitle>
     </f:title>
     <f:content>
@@ -522,6 +531,7 @@ function objectPage(page: UiPage, layout: UiLayout): string {
           ${remove}
           ${page.actions.map((a) => actionButton(a, "object", "object")).join("\n          ")}
         </uxap:actions>
+        <uxap:navigationActions>${USER_AVATAR}</uxap:navigationActions>
       </uxap:ObjectPageDynamicHeaderTitle>
     </uxap:headerTitle>
     ${headerContent(page)}
