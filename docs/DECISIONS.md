@@ -2740,3 +2740,31 @@ _The issues moved to the repository itself once public: see D74._
 - **Tests**: `packages/cli/test` (the package and its command); the release workflow installs the
   packed `@open-rap/cli` and runs `rapt`.
 
+
+## D113 — The MCP server as an OAuth 2.0 protected resource
+
+- **Context**: an MCP client that supports the authorization of the protocol (Claude, VS Code)
+  connects to a server it only knows by its URL: on a `401`, it looks for the metadata of the
+  protected resource (RFC 9728), which name the authorization server, then signs the user in
+  there (PKCE, dynamic client registration or a client given by hand). `/mcp` answered a bare
+  `Bearer realm="open-rap-runtime"`: the client did not know where to sign in, the server could
+  only be used with a token obtained by other means.
+- **Decision**: in OIDC mode, the application is the resource server and the identity provider
+  stays the only authorization server (the application never issues tokens):
+  - `GET /.well-known/oauth-protected-resource/mcp` (and `/.well-known/oauth-protected-resource`
+    for the clients that do not insert the path) returns, without authentication: `resource`
+    (`<PUBLIC_URL>mcp`), `authorization_servers` (`OIDC_ISSUER`), `bearer_methods_supported`,
+    `scopes_supported` (`OIDC_MCP_SCOPES`, when given) and `resource_name` (the name of the MCP
+    server);
+  - a refused request gets `WWW-Authenticate: Bearer realm="open-rap-runtime",
+    resource_metadata="…"`, with `error="invalid_token"` when a token was given and refused,
+    `error="insufficient_scope"` with a `403` (required role missing), and `scope="…"` when the
+    scopes are configured;
+  - the token is verified as before (issuer, signature, `OIDC_AUDIENCE`, `OIDC_REQUIRED_ROLE`):
+    the audience of the tokens of an MCP client is the resource, `OIDC_AUDIENCE=<PUBLIC_URL>mcp`;
+  - in development (`AUTH_MODE=none`), nothing changes: no metadata, the development user.
+- **Why**: an agent signed in as a user of the IdP acts with that user's authorizations, access
+  controls and messages, as in the UI; no secret to paste into the agent. The registration of the
+  clients and the consent stay with the IdP (Auth0, Keycloak, Entra ID…), which already does it.
+- **Tests**: `runtime/test/mcp-oauth.test.ts` (metadata, challenges, audience, required role,
+  environment).

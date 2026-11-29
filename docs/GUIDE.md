@@ -410,8 +410,10 @@ A HAR recorded by hand (DevTools → *Save all as HAR*) is turned into cases by
 ## 8. AI agents: MCP server
 
 `rapt mcp` writes `rapt/mcp.json`; the application then serves `/mcp`: one tool per operation of
-the service (list, read, create, update, delete, actions), run with the checks of the BO. Guide:
-[MCP.md](MCP.md).
+the service (list, read, create, update, delete, actions), run with the checks of the BO. In
+production (`AUTH_MODE=oidc`), `/mcp` is an OAuth 2.0 protected resource: Claude or another MCP
+client signs the user in at the identity provider and acts with their authorizations (D113).
+Guide: [MCP.md](MCP.md).
 
 ## 9. Launchpad
 
@@ -548,6 +550,7 @@ and `rapt floorplan`: `--launchpad <file>` (another launchpad) and `--no-launchp
 | `DEV_USER`, `DEV_ROLES`, `DEV_ATTRIBUTES` | — | development user |
 | `DEV_OAUTH`, `DEV_OAUTH_CLIENTS` | `on` in `rapt dev` | development OAuth 2.0 server under `/oauth` (D60) |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_AUDIENCE`, `OIDC_REQUIRED_ROLE` | — | identity provider |
+| `OIDC_MCP_SCOPES` | — | scopes the MCP clients ask for, in the metadata of `/mcp` (D113) |
 | `SESSION_SECRET` | — | signature of the sessions (shared with the launchpad) |
 | `AUTHORIZATIONS_FILE` | — | roles replacing `rapt/authorizations.json` |
 | `DESTINATION_<NAME>_URL`, `_USER`, `_PASSWORD`, `_TOKEN`, `_HEADERS` | — | remote APIs |

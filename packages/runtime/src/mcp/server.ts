@@ -6,11 +6,14 @@
  *
  * Authentication: a bearer token (OIDC), or the development user with AUTH_MODE=none. Browser
  * sessions (cookies) are not accepted: a web page could otherwise call the tools in the user's name.
+ * In OIDC mode the server is an OAuth 2.0 protected resource (D113): its metadata (RFC 9728) name
+ * the identity provider, and a 401 points to them, so that an MCP client (Claude, an IDE) finds
+ * where to sign the user in.
  */
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { McpToolModel, McpToolsModel } from "@open-rap/model";
-import { AuthenticationError, type Authenticator } from "../auth/auth.js";
+import { AuthenticationError, type Authenticator, type AuthOptions } from "../auth/auth.js";
 import type { User } from "../auth/user.js";
 import { withReader } from "../odata/access.js";
 import type { ODataHandler, ODataRequest } from "../odata/handler.js";
@@ -136,8 +139,55 @@ function resultText(status: number, text: string | undefined): { text: string; e
   }
 }
 
+/** The path of the protected resource metadata of the MCP server (RFC 9728, path inserted after the well-known prefix). */
+export const MCP_RESOURCE_METADATA_PATH = `/.well-known/oauth-protected-resource${MCP_PATH}`;
+
+/** The protected resource metadata of the MCP server (D113), in OIDC mode with a public URL. */
+export function mcpResourceMetadata(auth: AuthOptions, serverName: string): Record<string, unknown> | undefined {
+  if (auth.mode !== "oidc" || auth.publicUrl === undefined) {
+    return undefined;
+  }
+  const base = auth.publicUrl.replace(/\/+$/, "");
+  return {
+    resource: `${base}${MCP_PATH}`,
+    authorization_servers: [auth.issuer],
+    bearer_methods_supported: ["header"],
+    ...(auth.mcpScopes === undefined ? {} : { scopes_supported: auth.mcpScopes }),
+    resource_name: serverName,
+  };
+}
+
 export function registerMcp(app: FastifyInstance, options: McpOptions): void {
   const tools = new Map(options.tools.tools.map((t) => [t.name, t]));
+  const metadata = mcpResourceMetadata(options.authenticator.options, options.tools.server.name);
+  // RFC 9728: the well-known prefix goes between the host and the path of the resource
+  const resourceUrl = metadata === undefined ? undefined : new URL(String(metadata["resource"]));
+  const metadataUrl = resourceUrl === undefined ? undefined : `${resourceUrl.origin}/.well-known/oauth-protected-resource${resourceUrl.pathname}`;
+  /** The challenge of a refused request: the realm, and in OIDC mode where to find the authorization server. */
+  const challenge = (status: number, withToken: boolean): string => {
+    const parts = ['Bearer realm="open-rap-runtime"'];
+    if (metadataUrl !== undefined) {
+      parts.push(`resource_metadata="${metadataUrl}"`);
+      // a token was given but refused (RFC 6750): expired, another issuer or audience, or without the required role
+      if (status === 403) {
+        parts.push('error="insufficient_scope"');
+      } else if (withToken) {
+        parts.push('error="invalid_token"');
+      }
+      if (metadata?.["scopes_supported"] !== undefined) {
+        parts.push(`scope="${(metadata["scopes_supported"] as string[]).join(" ")}"`);
+      }
+    }
+    return parts.join(", ");
+  };
+  if (metadata !== undefined) {
+    // the metadata are public: an MCP client reads them before the user signs in
+    const serveMetadata = async (_request: FastifyRequest, reply: FastifyReply) =>
+      reply.header("Content-Type", "application/json").header("Cache-Control", "public, max-age=3600").header("Access-Control-Allow-Origin", "*").send(JSON.stringify(metadata));
+    app.get(MCP_RESOURCE_METADATA_PATH, serveMetadata);
+    // clients that do not insert the path of the resource look at the root
+    app.get("/.well-known/oauth-protected-resource", serveMetadata);
+  }
 
   const user = async (request: FastifyRequest): Promise<User> => {
     const found = await options.authenticator.fromAuthorization(request.headers.authorization);
@@ -217,7 +267,7 @@ export function registerMcp(app: FastifyInstance, options: McpOptions): void {
       who = await user(request);
     } catch (error) {
       const status = error instanceof AuthenticationError ? error.status : 401;
-      return reply.status(status).header("WWW-Authenticate", 'Bearer realm="open-rap-runtime"').send({ jsonrpc: "2.0", id: null, error: { code: -32001, message: (error as Error).message } });
+      return reply.status(status).header("WWW-Authenticate", challenge(status, request.headers.authorization !== undefined)).send({ jsonrpc: "2.0", id: null, error: { code: -32001, message: (error as Error).message } });
     }
     let payload: unknown;
     try {

@@ -224,7 +224,7 @@ What the project deliberately leaves out; the planned work is in
 | Gap | Status |
 |---|---|
 | Transport | HTTP, JSON responses; no SSE stream, nor MCP session, nor server notifications. No stdio transport (a client that only speaks stdio goes through an HTTP relay). |
-| Authentication | Bearer token or development user; no OAuth authorization built into the MCP protocol (OAuth metadata discovery). |
+| Authentication | Bearer token or development user; in OIDC mode the server publishes its protected resource metadata (D113) but is not an authorization server itself: the identity provider signs the users in and registers the clients. The audience of the tokens is the one of `OIDC_AUDIENCE`, shared with the OData service (no separate audience for `/mcp`). |
 | Tools | No MCP resources nor prompts; `$expand` not offered in `_list`. |
 
 ## UI variants (D51)

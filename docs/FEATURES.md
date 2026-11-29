@@ -288,6 +288,7 @@ dependent ETag, remote APIs.
 | Optimized UI5 bundle (`ui5 build`) | ❌ | Resources served from the npm sources (D27). |
 | Cloud Foundry (SAP BTP): `manifest.yml`, route and bound PostgreSQL read from `VCAP_*` | ✅ | D50, guide [DEPLOYMENT.md](DEPLOYMENT.md). |
 | MCP server of the service (`rapt mcp`, `/mcp`) | ✅ | One tool per operation, descriptions in `rapt/mcp.json` (D47, guide [MCP.md](MCP.md)). |
+| MCP server as an OAuth 2.0 protected resource (RFC 9728) | ✅ | In OIDC mode: metadata at `/.well-known/oauth-protected-resource/mcp`, `resource_metadata` in the `401`; the MCP clients sign the user in at the IdP (D113). |
 
 ## Tooling
 

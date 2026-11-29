@@ -26,7 +26,12 @@ export function authFromEnvironment(env: Record<string, string | undefined>, pub
   if (issuer === undefined) {
     throw new Error("AUTH_MODE=oidc needs OIDC_ISSUER");
   }
-  const auth: AuthOptions = { mode: "oidc", issuer };
+  const auth: AuthOptions = { mode: "oidc", issuer, publicUrl };
+  // the scopes the MCP clients ask for (D113), separated by spaces or commas
+  const mcpScopes = (env["OIDC_MCP_SCOPES"] ?? "").split(/[\s,]+/).filter((s) => s !== "");
+  if (mcpScopes.length > 0) {
+    auth.mcpScopes = mcpScopes;
+  }
   if (attributeClaims.length > 0) {
     auth.attributeClaims = attributeClaims;
   }

@@ -38,6 +38,13 @@ export interface OidcAuthOptions {
    * the provider, the tokens naming its public URL).
    */
   discoveryUrl?: string;
+  /**
+   * Public URL of the application (`PUBLIC_URL`): the MCP server announces itself as the OAuth 2.0
+   * protected resource `<publicUrl>mcp` (RFC 9728, D113).
+   */
+  publicUrl?: string;
+  /** Scopes the MCP clients ask the identity provider for (`OIDC_MCP_SCOPES`, D113). */
+  mcpScopes?: string[];
   /** Browser sessions: authorization code flow with PKCE (auth/session.ts). */
   session?: {
     clientId: string;
