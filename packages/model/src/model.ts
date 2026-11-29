@@ -237,6 +237,11 @@ export interface FieldModel {
   semantics?: AdminSemantics;
   /** Draft (D54): IsActiveEntity, HasActiveEntity, HasDraftEntity, DraftUUID — no column of the base. */
   draft?: true;
+  /**
+   * D87: a boolean computed for the user of the request: whether this column holds the user
+   * (`DraftIsCreatedByMe`: `CreatedByUser`).
+   */
+  currentUserIn?: string;
   /** Name of the currency code element (`@Semantics.amount.currencyCode`). */
   currencyCode?: string;
   /** Name of the unit element (`@Semantics.quantity.unitOfMeasure`). */
@@ -253,14 +258,60 @@ export interface FieldModel {
  */
 export type CdsExpression =
   | { kind: "literal"; value: string | number | null; type: AbapType }
-  | { kind: "column"; name: string; type: AbapType }
+  /** `source`: the alias of a joined data source (D104); none: the primary data source. */
+  | { kind: "column"; name: string; type: AbapType; source?: string }
   | { kind: "element"; name: string; type: AbapType }
-  | { kind: "session"; variable: "system_date"; type: AbapType }
+  /** `$session.…` (D103): the date, and the user, the language and the client of the request. */
+  | { kind: "session"; variable: "system_date" | "user" | "system_language" | "client" | "user_timezone" | "user_date"; type: AbapType }
   | { kind: "arithmetic"; operator: "+" | "-" | "*" | "/"; left: CdsExpression; right: CdsExpression; type: AbapType }
   | { kind: "negate"; operand: CdsExpression; type: AbapType }
   | { kind: "case"; operand?: CdsExpression; branches: Array<{ when: CdsExpression | CdsCondition; then: CdsExpression }>; else?: CdsExpression; type: AbapType }
   | { kind: "cast"; operand: CdsExpression; type: AbapType }
-  | { kind: "function"; name: CdsFunctionName; args: CdsExpression[]; type: AbapType };
+  | { kind: "function"; name: CdsFunctionName; args: CdsExpression[]; type: AbapType }
+  /**
+   * D100: an element reached through to-one associations (`_Agency.Name`): the associations of the
+   * entity itself (`self`, a view entity) or of its source (`source`, a projection), then the element.
+   */
+  | { kind: "path"; from: "self" | "source"; associations: string[]; element: string; type: AbapType }
+  /** D107: an input parameter of the entity, read from the setting of the transaction. */
+  | { kind: "parameter"; name: string; setting: string; type: AbapType }
+  /** D105: an aggregate expression; COUNT(*) has no operand. */
+  | { kind: "aggregate"; fn: "max" | "min" | "sum" | "avg" | "count"; distinct: boolean; operand?: CdsExpression; type: AbapType }
+  /** D108: `$node.…` of a CDS hierarchy: a hierarchy attribute of the node. */
+  | { kind: "node"; attribute: HierarchyAttribute; type: AbapType };
+
+/** D108: the hierarchy attributes of SAP (`$node.…` in the element list of a CDS hierarchy). */
+export type HierarchyAttribute =
+  | "hierarchy_rank"
+  | "hierarchy_tree_size"
+  | "hierarchy_parent_rank"
+  | "hierarchy_level"
+  | "hierarchy_is_cycle"
+  | "hierarchy_is_orphan"
+  | "node_id"
+  | "parent_id";
+
+/**
+ * D108: a CDS hierarchy (`define hierarchy … as parent child hierarchy( … )`), read by a recursive
+ * view on its source, a view entity. The elements of the conditions are those of the source.
+ */
+export interface HierarchyModel {
+  /** The child-to-parent association of the source: a self association. */
+  association: string;
+  /** Its ON condition: the element of a node holding the parent (`child`) equals the element of the parent (`node`). */
+  parent: Array<{ child: string; node: string }>;
+  /** START WHERE, explicit or implicit (the parent is initial when it is numeric). */
+  start: CdsCondition;
+  /** SIBLINGS ORDER BY. */
+  siblings: Array<{ element: string; descending: boolean }>;
+  /** DEPTH: a literal or a parameter. */
+  depth?: CdsExpression;
+  /** DIRECTORY … FILTER BY: the condition on the source. */
+  directory?: CdsCondition;
+  multipleParents: "notAllowed" | "leavesOnly" | "allowed";
+  orphans: "ignore" | "error" | "root";
+  cycles: "error" | "breakup";
+}
 
 export type CdsFunctionName =
   | "concat"
@@ -289,6 +340,8 @@ export type CdsFunctionName =
 export type CdsCondition =
   | { kind: "compare"; operator: "=" | "<>" | "<" | ">" | "<=" | ">=" | "like"; left: CdsExpression; right: CdsExpression }
   | { kind: "isNull"; operand: CdsExpression; negated: boolean }
+  /** D102: `IS [NOT] INITIAL`, the initial value of the type of the operand. */
+  | { kind: "isInitial"; operand: CdsExpression; negated: boolean }
   | { kind: "and" | "or"; left: CdsCondition; right: CdsCondition }
   | { kind: "not"; operand: CdsCondition };
 
@@ -305,6 +358,11 @@ export interface AssociationModel {
   on: Array<{ source: string; target: string }>;
   /** Projections: the association of the projected entity it redirects. */
   baseAssociation?: string;
+  /**
+   * SiblingEntity of a draft entity (D81): the instance of the same key (the ON pairs) with the
+   * opposite IsActiveEntity, the draft of the user only.
+   */
+  sibling?: true;
   src?: SourceRef;
 }
 
@@ -321,6 +379,27 @@ export interface EntityModel {
   providerContract?: string;
   /** Name of the generated SQL view (lower case); abstract and custom entities have none. */
   sqlView?: string;
+  /** D101: the WHERE condition of a view entity, on the columns of its source and its elements. */
+  where?: CdsCondition;
+  /**
+   * D107: the input parameters (`with parameters`), each read by the views from the setting of
+   * the transaction `rapt.p_<view>__<name>`; `systemField`: filled from the session when absent.
+   */
+  parameters?: Array<{ name: string; type: AbapType; systemField?: "system_date" | "system_language" | "user" | "client"; annotations: Annotations }>;
+  /** D107: the actual parameters the entity passes to its parameterized data source. */
+  sourceParameters?: Array<{ name: string; value: CdsExpression }>;
+  /** D106: the other SELECT branches of a UNION [ALL]; the entity itself is the first one. */
+  union?: Array<{ all: boolean; branch: EntityModel }>;
+  /** D108: a CDS hierarchy; `source` is its source view entity. */
+  hierarchy?: HierarchyModel;
+  /** D105: the GROUP BY of a view entity with aggregates, and its HAVING condition. */
+  groupBy?: CdsExpression[];
+  having?: CdsCondition;
+  /**
+   * D104: the joins of a view entity: the alias of the primary data source, and each joined
+   * source (a table, lower case, or an entity) with its alias and ON condition.
+   */
+  joins?: { alias: string; sources: Array<{ kind: "inner" | "left" | "right" | "cross"; alias: string; table?: string; entity?: string; on?: CdsCondition }> };
   /** Custom entities: the class of `@ObjectModel.query.implementedBy`, upper case. */
   queryClass?: string;
   /**
@@ -359,6 +438,8 @@ export interface BehaviorModel {
   draft?: boolean;
   /** `with collaborative draft` (D59): several users edit a draft, invited by the action Share. */
   collaborativeDraft?: true;
+  /** `use side effects;` of a projection BDEF: without it, SAP exposes no side effect of the base (D86). */
+  useSideEffects?: true;
   /** The saver class of the behavior pool (`lsc_…`), for additional and unmanaged save. */
   saver?: SaverModel;
   entities: EntityBehaviorModel[];
@@ -381,6 +462,8 @@ export interface SaverModel {
   className: string;
   saveModified?: HandlerRef;
   cleanup?: HandlerRef;
+  /** D109: adjust_numbers of late numbering. */
+  adjustNumbers?: HandlerRef;
   /** Inherits from cl_abap_behavior_saver_failed: save_modified has a failed parameter. */
   withFailed: boolean;
 }
@@ -512,6 +595,11 @@ export interface EntityBehaviorModel {
   /** `early numbering`: keys are drawn by a FOR NUMBERING handler. */
   earlyNumbering: boolean;
   earlyNumberingHandler?: HandlerRef;
+  /**
+   * D109: `late numbering [in place]`: the keys of the created instances are preliminary until the
+   * saver method adjust_numbers gives the final ones, in the late save phase.
+   */
+  lateNumbering?: { inPlace: boolean };
   operations: OperationModel[];
   associations: BehaviorAssociationModel[];
   fieldCharacteristics: Record<string, FieldCharacteristic[]>;
@@ -526,6 +614,11 @@ export interface EntityBehaviorModel {
   draftTable?: string;
   /** `draft action Share` (collaborative draft, D59). */
   draftShare?: true;
+  /**
+   * `draft determine action Prepare { validation …; determination …; }` (D81): what Prepare runs,
+   * names as written (`validateDates`, `Booking~validateFlight`).
+   */
+  draftPrepare?: { validations: string[]; determinations: string[] };
   /** Handlers of the authorization and feature control methods. */
   globalAuthorizationHandler?: HandlerRef;
   instanceAuthorizationHandler?: HandlerRef;

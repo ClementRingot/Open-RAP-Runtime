@@ -8,9 +8,9 @@
  */
 
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import { ABAP_SQL_SCHEMA, type Model } from "@open-rap/model";
-import { AbapBridge, loadAbap, setSystemFields } from "../abap/bridge.js";
+import { AbapBridge, abapLanguage, loadAbap, setSystemFields } from "../abap/bridge.js";
 import { abapGlobal } from "../abap/convert.js";
 import { AbapSqlClient } from "../abap/sql.js";
 import { Authorizations } from "../auth/authorizations.js";
@@ -66,6 +66,8 @@ export class RapRuntime {
   private constructor(public readonly model: Model) {
     this.bo = new BoModel(model);
     this.bridge = new AbapBridge(this.bo, model.messageClasses);
+    // D110: %is_draft of the rows given to the handlers, by the kind of the running transaction
+    this.bridge.draftMode = () => this.storage.getStore()?.tx.draft === true;
     this.authorizations = new Authorizations(model.authorizations);
   }
 
@@ -128,6 +130,8 @@ export class RapRuntime {
         if (this.customRead !== undefined) {
           services.customRead = this.customRead;
         }
+        // D103: the user and the language of the LUW for the views that read $session
+        await sql`SELECT set_config('rapt.user', ${user.abapName}, true), set_config('rapt.language', ${abapLanguage(language)}, true)`.execute(trx);
         const tx = new Transaction(services, trx as unknown as Kysely<unknown>, user);
         if (options.background !== undefined && !options.background.controlled) {
           // a transactionally uncontrolled operation may write the database at any time
@@ -146,6 +150,22 @@ export class RapRuntime {
       this.start(() => work({ db, user, language }));
     }
     return value;
+  }
+
+  /**
+   * A transaction of its own on the database connection of the running LUW, with an empty buffer
+   * (D81): the logic of the BO runs on a draft held in that buffer; it never saves. The handlers
+   * it calls see it through the context of the LUW.
+   */
+  public async shadow<T>(db: Kysely<unknown>, user: User, fn: (tx: Transaction) => Promise<T>): Promise<T> {
+    const current = this.context();
+    const services: TransactionServices = { bo: this.bo, bridge: this.bridge, now: () => this.now() };
+    if (this.customRead !== undefined) {
+      services.customRead = this.customRead;
+    }
+    const tx = new Transaction(services, db, user);
+    tx.draft = true;
+    return this.storage.run({ ...current, tx }, () => fn(tx));
   }
 
   /** Starts work after the current request (its failure is the work's own business). */

@@ -13,6 +13,8 @@ import {
   getArray,
   type FieldModel,
   type Model,
+  recursiveHierarchyName,
+  recursiveHierarchyOf,
   type ServiceModel,
   type UiConfigModel,
   type TableModel,
@@ -150,6 +152,14 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
     if (entity.kind === "projection" && entity.source !== undefined) {
       queue.push(entity.source);
     }
+    // D108: the CDS hierarchy of an OData recursive hierarchy, and the source of a hierarchy
+    const hierarchy = recursiveHierarchyName(entity);
+    if (hierarchy !== undefined) {
+      queue.push(hierarchy);
+    }
+    if (entity.hierarchy !== undefined && entity.source !== undefined) {
+      queue.push(entity.source);
+    }
     for (const association of entity.associations) {
       // compositions and parents belong to the BO; other associations only matter when exposed
       if (association.kind !== "association" || exposed.has(association.target.toUpperCase())) {
@@ -216,7 +226,32 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
     }
   }
 
+  // D108: the CDS hierarchies of the project, read by the ABAP SQL of the behavior pools too,
+  // with their sources
+  for (const name of entities.hierarchyNames()) {
+    if (required.has(name.toUpperCase())) {
+      continue;
+    }
+    const quiet = new Diagnostics();
+    const entity = entities.resolveInto(name, quiet);
+    diagnostics.addAll(quiet);
+    const source = entity?.source === undefined ? undefined : entities.resolve(entity.source);
+    if (entity !== undefined && source !== undefined && !quiet.hasErrors()) {
+      required.set(name.toUpperCase(), entity);
+      required.set(source.name.toUpperCase(), source);
+    }
+  }
+
   checkBusinessObjects([...required.values()], behaviors, diagnostics);
+  // D108: the recursive hierarchies of the exposed entities
+  for (const set of service.entitySets) {
+    const entity = required.get(set.entity.toUpperCase());
+    if (entity === undefined || service.webApi === true) continue;
+    const recursive = recursiveHierarchyOf({ entities: [...required.values()] } as unknown as Model, entity);
+    if (recursive !== undefined && "error" in recursive) {
+      diagnostics.error(recursive.code, `${entity.name}: ${recursive.error}`, entity.src);
+    }
+  }
 
   // ------------------------------------------------------- authorization objects and roles (D34)
   const authorizations = loadAuthorizations(project, diagnostics);
@@ -361,12 +396,20 @@ function checkExposedTypes(model: Model, diagnostics: Diagnostics): void {
   }
 }
 
-/** The entity of the administrative data of the drafts (D54), a table of the runtime. */
-export const DRAFT_ADMIN_ENTITY = "DraftAdministrativeData";
-export const DRAFT_ADMIN_TABLE = "rapt_draft_admin";
+/** The navigation of a draft entity to its administrative data (D54). */
+export const DRAFT_ADMIN_NAVIGATION = "DraftAdministrativeData";
+/** The entity of the administrative data, named as on SAP BTP (D87). */
+export const DRAFT_ADMIN_ENTITY = "I_DraftAdministrativeData";
+/** Its view: the table of the runtime in the shape of SAP (D87). */
+export const DRAFT_ADMIN_VIEW = "rapt_draft_admin_v";
+/** The navigation of a draft entity to its sibling (D81). */
+export const SIBLING_ENTITY = "SiblingEntity";
 /** The users of the collaborative drafts (D59). */
 export const DRAFT_USER_ENTITY = "DraftAdministrativeUser";
 export const DRAFT_USER_TABLE = "rapt_draft_user";
+/** The value help of the users of the drafts (D96), named as on SAP BTP. */
+export const DRAFT_USER_VH_ENTITY = "I_DraftAdministrativeUserVH";
+export const DRAFT_USER_VH_VIEW = "rapt_draft_user_vh";
 
 /**
  * Draft (D54): each exposed entity of a draft BO gets the key IsActiveEntity, HasActiveEntity,
@@ -403,11 +446,18 @@ function applyDraft(model: Model, diagnostics: Diagnostics): void {
     const base = baseEntityOf(model, entity);
     const info = drafted.get(base.name.toUpperCase()) as { table: string; root: boolean; collaborative: boolean };
     const hidden = { ui: { hidden: true } };
+    // D92: as on SAP BTP, the draft fields are not offered in the filter bar
+    const unfiltered = { ...hidden, consumption: { filter: { hidden: true } } };
+    // D94: the dates of a draft are filtered by a single interval (FilterExpressionRestrictions)
+    const dates = { ...hidden, consumption: { filter: { hidden: true, selectiontype: "#INTERVAL", multipleselections: false } } };
     entity.fields.push(
-      { name: "IsActiveEntity", type: bool, key: true, annotations: { endusertext: { label: "Is Active" }, ...hidden }, draft: true },
-      { name: "HasActiveEntity", type: bool, key: false, annotations: { endusertext: { label: "Has Active" }, ...hidden }, draft: true },
-      { name: "HasDraftEntity", type: bool, key: false, annotations: { endusertext: { label: "Has Draft" }, ...hidden }, draft: true },
+      { name: "IsActiveEntity", type: bool, key: true, annotations: { endusertext: { label: "Is active" }, ...unfiltered }, draft: true },
+      { name: "HasActiveEntity", type: bool, key: false, annotations: { endusertext: { label: "Has active" }, ...unfiltered }, draft: true },
+      { name: "HasDraftEntity", type: bool, key: false, annotations: { endusertext: { label: "Has Draft" }, ...unfiltered }, draft: true },
       { name: "DraftUUID", type: { kind: "raw", length: 16 }, key: false, annotations: { endusertext: { label: "Draft" }, ...hidden }, draft: true },
+      // D87: as on SAP, the creation and last change of the draft instance (none for an active one)
+      { name: "DraftEntityCreationDateTime", type: { kind: "timestampl" }, key: false, annotations: { endusertext: { label: "Draft Created On" }, ...dates }, draft: true },
+      { name: "DraftEntityLastChangeDateTime", type: { kind: "timestampl" }, key: false, annotations: { endusertext: { label: "Draft Last Changed On" }, ...dates }, draft: true },
     );
     for (const association of entity.associations) {
       const target = exposed.find((e) => same(e.name, association.target));
@@ -415,30 +465,65 @@ function applyDraft(model: Model, diagnostics: Diagnostics): void {
         association.on.push({ source: "IsActiveEntity", target: "IsActiveEntity" });
       }
     }
-    entity.associations.push({ name: DRAFT_ADMIN_ENTITY, target: DRAFT_ADMIN_ENTITY, kind: "association", cardinality: { min: 0, max: 1 }, on: [{ source: "DraftUUID", target: "DraftUUID" }] });
+    entity.associations.push({ name: DRAFT_ADMIN_NAVIGATION, target: DRAFT_ADMIN_ENTITY, kind: "association", cardinality: { min: 0, max: 1 }, on: [{ source: "DraftUUID", target: "DraftUUID" }] });
+    // SiblingEntity (D81): the draft of an active instance, or the active instance of a draft
+    const keys = entity.fields.filter((f) => f.key && f.draft !== true).map((f) => ({ source: f.name, target: f.name }));
+    entity.associations.push({ name: SIBLING_ENTITY, target: entity.name, kind: "association", cardinality: { min: 0, max: 1 }, on: keys, sibling: true });
     entity.draft = { view: `${entity.sqlView ?? sqlName(entity.name)}_all`.slice(0, 63), table: info.table, base: base.name, root: info.root, ...(info.collaborative ? { collaborative: true as const } : {}) };
   }
   const text = (length: number): FieldModel["type"] => ({ kind: "char", length });
   const stamp: FieldModel["type"] = { kind: "timestampl" };
   const label = (l: string): FieldModel["annotations"] => ({ endusertext: { label: l } });
+  const hiddenLabel = (l: string): FieldModel["annotations"] => ({ endusertext: { label: l }, ui: { hidden: true } });
+  const textOf = (annotations: FieldModel["annotations"], element: string): FieldModel["annotations"] => ({ ...annotations, objectmodel: { text: { element: [element] } } });
+  const userHelp = (annotations: FieldModel["annotations"]): FieldModel["annotations"] => ({ ...annotations, consumption: { valuehelpdefinition: [{ entity: { name: DRAFT_USER_VH_ENTITY, element: "UserID" } }] } });
   model.entities.push({
     name: DRAFT_ADMIN_ENTITY,
     kind: "view",
     root: false,
-    sqlView: DRAFT_ADMIN_TABLE,
+    sqlView: DRAFT_ADMIN_VIEW,
+    // D92: as on SAP BTP, only the users and the dates are shown, the users with their names
+    // D87: the elements of I_DraftAdministrativeData on SAP BTP
     fields: [
-      { name: "DraftUUID", type: { kind: "raw", length: 16 }, key: true, annotations: label("Draft") },
-      { name: "CreationDateTime", type: stamp, key: false, annotations: label("Draft Created On") },
-      { name: "CreatedByUser", type: text(12), key: false, annotations: label("Draft Created By") },
-      { name: "LastChangeDateTime", type: stamp, key: false, annotations: label("Draft Last Changed On") },
-      { name: "LastChangedByUser", type: text(12), key: false, annotations: label("Draft Last Changed By") },
-      { name: "InProcessByUser", type: text(12), key: false, annotations: label("Draft In Process By") },
+      { name: "DraftUUID", type: { kind: "raw", length: 16 }, key: true, annotations: hiddenLabel("Draft (Technical ID)") },
+      { name: "DraftEntityType", type: text(30), key: true, annotations: hiddenLabel("Draft Entity ID") },
+      { name: "CreationDateTime", type: stamp, key: false, annotations: { ...label("Draft Created On"), consumption: { filter: { selectiontype: "#INTERVAL", multipleselections: false } } } },
+      { name: "CreatedByUser", type: text(12), key: false, annotations: userHelp(textOf(label("Draft Created By"), "CreatedByUserDescription")) },
+      { name: "LastChangeDateTime", type: stamp, key: false, annotations: { ...label("Draft Last Changed On"), consumption: { filter: { selectiontype: "#INTERVAL", multipleselections: false } } } },
+      { name: "LastChangedByUser", type: text(12), key: false, annotations: userHelp(textOf(label("Draft Last Changed By"), "LastChangedByUserDescription")) },
+      { name: "DraftAccessType", type: text(1), key: false, annotations: hiddenLabel("Draft Access Type") },
+      { name: "ProcessingStartDateTime", type: stamp, key: false, annotations: hiddenLabel("Draft In Process Since") },
+      { name: "InProcessByUser", type: text(12), key: false, annotations: textOf(hiddenLabel("Draft In Process By"), "InProcessByUserDescription") },
+      { name: "DraftIsKeptByUser", type: { kind: "bool" }, key: false, annotations: hiddenLabel("Draft Is Kept By User") },
+      { name: "EnqueueStartDateTime", type: stamp, key: false, annotations: hiddenLabel("Draft Locked Since") },
+      { name: "DraftIsCreatedByMe", type: { kind: "bool" }, key: false, annotations: hiddenLabel("Draft Created By Me"), currentUserIn: "CreatedByUser" },
+      { name: "DraftIsLastChangedByMe", type: { kind: "bool" }, key: false, annotations: hiddenLabel("Draft Last Changed By Me"), currentUserIn: "LastChangedByUser" },
+      { name: "DraftIsProcessedByMe", type: { kind: "bool" }, key: false, annotations: hiddenLabel("Draft In Process By Me"), currentUserIn: "InProcessByUser" },
+      { name: "CreatedByUserDescription", type: text(80), key: false, annotations: hiddenLabel("Draft Created By (Description)") },
+      { name: "LastChangedByUserDescription", type: text(80), key: false, annotations: hiddenLabel("Draft Last Changed By (Description)") },
+      { name: "InProcessByUserDescription", type: text(80), key: false, annotations: hiddenLabel("Draft In Process By (Description)") },
     ],
     associations: [],
-    annotations: label("Draft Administrative Data"),
+    annotations: label("Draft Administration Data"),
     draft: { admin: true },
   });
   model.service.entitySets.push({ name: DRAFT_ADMIN_ENTITY, entity: DRAFT_ADMIN_ENTITY, draftAdministrativeData: true });
+  // D96: the users of the drafts as a value help of the creator and of the last changer
+  model.entities.push({
+    name: DRAFT_USER_VH_ENTITY,
+    kind: "view",
+    root: false,
+    sqlView: DRAFT_USER_VH_VIEW,
+    fields: [
+      { name: "UserID", type: text(12), key: true, annotations: { ...label("User"), objectmodel: { text: { element: ["UserDescription"] } } } },
+      { name: "UserDescription", type: text(80), key: false, annotations: label("User Name") },
+    ],
+    associations: [],
+    annotations: label("Draft User"),
+    // a view of the runtime, not of the sources
+    draft: { admin: true },
+  });
+  model.service.entitySets.push({ name: DRAFT_USER_VH_ENTITY, entity: DRAFT_USER_VH_ENTITY, valueHelp: true });
   if ([...drafted.values()].some((d) => d.collaborative)) {
     // collaborative draft (D59): the users of a draft, DraftAdministrativeData/DraftAdministrativeUser
     const admin = model.entities.find((e) => e.name === DRAFT_ADMIN_ENTITY) as EntityModel;
@@ -515,6 +600,21 @@ function checkBusinessObjects(entities: EntityModel[], behaviors: BehaviorModel[
       }
       if (!entity.root && !entity.associations.some((a) => a.kind === "toParent")) {
         diagnostics.error("BDEF025", `${entity.name}: a child entity needs an association to parent`, entityBehavior.src);
+      }
+      // D109: as on SAP, the direct children of an entity with late numbering have late numbering too
+      if (entityBehavior.lateNumbering !== undefined) {
+        for (const composition of entity.associations.filter((a) => a.kind === "composition")) {
+          const child = behavior.entities.find((e) => same(e.entity, composition.target));
+          if (child !== undefined && child.lateNumbering === undefined) {
+            diagnostics.error("BDEF032", `${child.entity}: the child of ${entity.name}, which has late numbering, needs late numbering too`, child.src);
+          }
+        }
+        if (behavior.draft === true) {
+          diagnostics.error("BDEF002", `${entity.name}: late numbering in a draft BO is not supported yet`, entityBehavior.src);
+        }
+        if (entityBehavior.earlyNumbering) {
+          diagnostics.error("BDEF032", `${entity.name}: early numbering and late numbering exclude each other`, entityBehavior.src);
+        }
       }
     }
   }

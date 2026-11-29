@@ -7,6 +7,8 @@ import {
   buildODataService,
   CONTAINER_NAME,
   ENTITY_CONTROL,
+  STATE_MESSAGE_TYPE,
+  STATE_MESSAGES,
   exposedBehavior,
   FIELD_CONTROL,
   fieldControlTypeName,
@@ -14,8 +16,11 @@ import {
   getAnnotation,
   valueHelpOf,
   getArray,
+  HIERARCHY_PROPERTIES,
   OPERATION_CONTROL,
   operationControlTypeName,
+  createByAssociationControlTypeName,
+  CREATE_BY_ASSOCIATION_CONTROL,
   projectedFieldName,
   same,
   SCHEMA_ALIAS,
@@ -27,6 +32,7 @@ import {
   type ODataEntityType,
   type ODataOperation,
   type ODataService,
+  type SideEffectModel,
 } from "@open-rap/model";
 import { el, renderXml, type XmlElement } from "./xml.js";
 
@@ -37,6 +43,12 @@ const VOCABULARIES = [
   { uri: "https://sap.github.io/odata-vocabularies/vocabularies/Common.xml", namespace: "com.sap.vocabularies.Common.v1", alias: "Common" },
   { uri: "https://sap.github.io/odata-vocabularies/vocabularies/UI.xml", namespace: "com.sap.vocabularies.UI.v1", alias: "UI" },
   { uri: "https://sap.github.io/odata-vocabularies/vocabularies/Communication.xml", namespace: "com.sap.vocabularies.Communication.v1", alias: "Communication" },
+];
+
+/** D108: the vocabularies of the recursive hierarchies, referenced by a service that has one. */
+const HIERARCHY_VOCABULARIES = [
+  { uri: "https://oasis-tcs.github.io/odata-vocabularies/vocabularies/Org.OData.Aggregation.V1.xml", namespace: "Org.OData.Aggregation.V1", alias: "Aggregation" },
+  { uri: "https://sap.github.io/odata-vocabularies/vocabularies/Hierarchy.xml", namespace: "com.sap.vocabularies.Hierarchy.v1", alias: "Hierarchy" },
 ];
 
 const isObject = (v: AnnotationValue | undefined): v is AnnotationObject => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -134,6 +146,19 @@ class CsdlBuilder {
     for (const type of this.service.entityTypes) {
       schemaChildren.push(this.entityType(type));
     }
+    // D107: the type of the parameters of a parameterized view, its results by the navigation Set
+    for (const set of this.service.entitySets) {
+      if (set.parameters === undefined) continue;
+      schemaChildren.push(
+        el(
+          "EntityType",
+          { Name: set.parameters.type },
+          el("Key", undefined, ...set.parameters.properties.map((p) => el("PropertyRef", { Name: p.name }))),
+          ...set.parameters.properties.map((p) => el("Property", { Name: p.name, ...edmAttributes(p.edm), Nullable: "false" })),
+          el("NavigationProperty", { Name: "Set", Type: `Collection(${this.qualified(set.entityType)})`, Partner: "Parameters", ContainsTarget: "true" }),
+        ),
+      );
+    }
     schemaChildren.push(...this.complexTypes());
     for (const operation of this.service.operations) {
       schemaChildren.push(this.operation(operation));
@@ -150,11 +175,18 @@ class CsdlBuilder {
     for (const operation of this.service.operations) {
       this.operationAnnotations(operation);
     }
+    // D95: the batch formats (multipart and JSON) and the functions of $filter, as on SAP BTP
+    this.annotations(`${SCHEMA_ALIAS}.${CONTAINER_NAME}`, [
+      annotation("Capabilities.BatchSupport", {}, record("Capabilities.BatchSupportType", pv("SupportedFormats", {}, collection(el("String", undefined, "application/json"), el("String", undefined, "multipart/mixed"))))),
+      annotation("Capabilities.FilterFunctions", {}, collection(...["eq", "ne", "gt", "ge", "lt", "le", "and", "or", "contains", "startswith", "endswith", "any", "all"].map((f) => el("String", undefined, f)))),
+    ]);
     schemaChildren.push(...this.annotationBlocks);
     const edmx = el(
       "edmx:Edmx",
       { Version: "4.0", "xmlns:edmx": "http://docs.oasis-open.org/odata/ns/edmx" },
-      ...VOCABULARIES.map((v) => el("edmx:Reference", { Uri: v.uri }, el("edmx:Include", { Namespace: v.namespace, Alias: v.alias }))),
+      ...[...VOCABULARIES, ...(this.service.entityTypes.some((t) => t.recursiveHierarchy !== undefined) ? HIERARCHY_VOCABULARIES : [])].map((v) =>
+        el("edmx:Reference", { Uri: v.uri }, el("edmx:Include", { Namespace: v.namespace, Alias: v.alias })),
+      ),
       el(
         "edmx:DataServices",
         undefined,
@@ -172,6 +204,9 @@ class CsdlBuilder {
     for (const property of type.properties) {
       children.push(el("Property", { Name: property.name, ...edmAttributes(property.edm), Nullable: property.nullable ? undefined : "false" }));
     }
+    if (type.createByAssociationControl.length > 0) {
+      children.push(el("Property", { Name: CREATE_BY_ASSOCIATION_CONTROL, Type: this.qualified(createByAssociationControlTypeName(type)) }));
+    }
     if (type.entityControl !== undefined) {
       children.push(el("Property", { Name: ENTITY_CONTROL, Type: this.qualified("EntityControl") }));
     }
@@ -180,6 +215,18 @@ class CsdlBuilder {
     }
     if (type.fieldControl.length > 0) {
       children.push(el("Property", { Name: FIELD_CONTROL, Type: this.qualified(fieldControlTypeName(type)) }));
+    }
+    if (type.stateMessages === true) {
+      children.push(el("Property", { Name: STATE_MESSAGES, Type: `Collection(${this.qualified(STATE_MESSAGE_TYPE)})`, Nullable: "false" }));
+    }
+    // D108: the properties of the recursive hierarchy, computed by each hierarchical request
+    if (type.recursiveHierarchy !== undefined) {
+      for (const property of HIERARCHY_PROPERTIES) children.push(el("Property", { Name: property.name, ...edmAttributes(property.edm) }));
+    }
+    // D107: the results of a parameterized view lead back to their parameters
+    const parameterized = this.service.entitySets.find((s) => s.entityType === type.name && s.parameters !== undefined);
+    if (parameterized?.parameters !== undefined) {
+      children.push(el("NavigationProperty", { Name: "Parameters", Type: this.qualified(parameterized.parameters.type), Nullable: "false", Partner: "Set" }));
     }
     for (const navigation of type.navigations) {
       const targetType = this.qualified(navigation.targetType);
@@ -193,6 +240,8 @@ class CsdlBuilder {
             Partner: navigation.partner,
           },
           ...navigation.constraints.map((c) => el("ReferentialConstraint", { Property: c.property, ReferencedProperty: c.referencedProperty })),
+          // D92: the children of a composition go with their parent, as on SAP BTP
+          navigation.kind === "composition" ? el("OnDelete", { Action: "Cascade" }) : undefined,
         ),
       );
     }
@@ -212,12 +261,31 @@ class CsdlBuilder {
       );
     }
     for (const type of this.service.entityTypes) {
+      if (type.createByAssociationControl.length > 0) {
+        result.push(el("ComplexType", { Name: createByAssociationControlTypeName(type) }, ...type.createByAssociationControl.map((n) => el("Property", { Name: n, Type: "Edm.Boolean", Nullable: "false" }))));
+      }
       if (type.operationControl.length > 0) {
         result.push(el("ComplexType", { Name: operationControlTypeName(type) }, ...type.operationControl.map((o) => el("Property", { Name: o, Type: "Edm.Boolean", Nullable: "false" }))));
       }
       if (type.fieldControl.length > 0) {
         result.push(el("ComplexType", { Name: fieldControlTypeName(type) }, ...type.fieldControl.map((f) => el("Property", { Name: f, Type: "Edm.Byte", Nullable: "false" }))));
       }
+    }
+    if (this.service.entityTypes.some((t) => t.stateMessages === true)) {
+      // the state messages of a draft (D81)
+      result.push(
+        el(
+          "ComplexType",
+          { Name: STATE_MESSAGE_TYPE },
+          el("Property", { Name: "code", Type: "Edm.String", Nullable: "false" }),
+          el("Property", { Name: "message", Type: "Edm.String", Nullable: "false" }),
+          el("Property", { Name: "target", Type: "Edm.String" }),
+          el("Property", { Name: "additionalTargets", Type: "Collection(Edm.String)", Nullable: "false" }),
+          el("Property", { Name: "transition", Type: "Edm.Boolean", Nullable: "false" }),
+          el("Property", { Name: "numericSeverity", Type: "Edm.Byte", Nullable: "false" }),
+          el("Property", { Name: "longtextUrl", Type: "Edm.String" }),
+        ),
+      );
     }
     for (const complex of this.service.complexTypes) {
       result.push(
@@ -269,8 +337,9 @@ class CsdlBuilder {
         const type = this.service.entityTypes.find((t) => t.name === set.entityType);
         return el(
           "EntitySet",
-          { Name: set.name, EntityType: this.qualified(set.entityType) },
-          ...(type?.navigations ?? []).map((n) => el("NavigationPropertyBinding", { Path: n.name, Target: n.targetSet })),
+          // D107: a parameterized view is an entity set of its parameters
+          { Name: set.name, EntityType: this.qualified(set.parameters?.type ?? set.entityType) },
+          ...(set.parameters !== undefined ? [] : (type?.navigations ?? [])).map((n) => el("NavigationPropertyBinding", { Path: n.name, Target: n.targetSet })),
         );
       }),
     );
@@ -317,6 +386,7 @@ class CsdlBuilder {
       if (field.currencyCode !== undefined) children.push(annotation("Measures.ISOCurrency", { Path: field.currencyCode }));
       if (field.unitOfMeasure !== undefined) children.push(annotation("Measures.Unit", { Path: field.unitOfMeasure }));
       if (getAnnotation(a, "UI.hidden") === true) children.push(annotation("UI.Hidden"));
+      if (getAnnotation(a, "Consumption.filter.hidden") === true) children.push(annotation("UI.HiddenFilter"));
       const help = valueHelpOf(this.model, field);
       if (help !== undefined) {
         children.push(
@@ -410,13 +480,15 @@ class CsdlBuilder {
         if (action === undefined) {
           continue;
         }
-        const grouping = str(entry["invocationgrouping"]);
+        // D92: as on SAP BTP, the action with its binding parameter, Isolated unless said otherwise
+        const grouping = str(entry["invocationgrouping"]) ?? "#ISOLATED";
+        const operation = this.service.operations.find((o) => o.name === action && this.service.entityTypes.find((t) => t.name === o.boundType)?.entity === entity.name);
         result.push(
           record(
             "UI.DataFieldForAction",
-            pv("Action", { String: `${this.service.namespace}.${action}` }),
+            pv("Action", { String: operation === undefined ? `${this.service.namespace}.${action}` : `${this.service.namespace}.${action}(${operation.collectionBound ? `Collection(${this.service.namespace}.${operation.boundType})` : `${this.service.namespace}.${operation.boundType}`})` }),
             label === undefined ? undefined : pv("Label", { String: label }),
-            grouping === undefined ? undefined : pv("InvocationGrouping", { EnumMember: `UI.OperationGroupingType/${enumName(grouping)}` }),
+            pv("InvocationGrouping", { EnumMember: `UI.OperationGroupingType/${enumName(grouping)}` }),
             entry["inline"] === true ? pv("Inline", { Bool: true }) : undefined,
             importanceAnnotation,
             hidden,
@@ -506,6 +578,9 @@ class CsdlBuilder {
           {},
           record(
             "UI.PresentationVariantType",
+            // D108: the tree of a recursive hierarchy, expanded to a level
+            str(variant["recursiveHierarchyQualifier"]) === undefined ? undefined : pv("RecursiveHierarchyQualifier", { String: (str(variant["recursiveHierarchyQualifier"]) ?? "").replace(/[^A-Za-z0-9_]/g, "_") }),
+            typeof variant["initialExpansionLevel"] === "number" ? pv("InitialExpansionLevel", { Int: variant["initialExpansionLevel"] }) : undefined,
             sortOrder.length === 0
               ? undefined
               : pv(
@@ -517,7 +592,6 @@ class CsdlBuilder {
                     ),
                   ),
                 ),
-            pv("Visualizations", {}, collection(el("AnnotationPath", undefined, "@UI.LineItem"))),
           ),
         ),
       );
@@ -527,9 +601,46 @@ class CsdlBuilder {
       children.push(annotation("Common.SemanticKey", {}, collection(...semanticKey.map(propertyPath))));
     }
     children.push(...this.sideEffects(type, entity));
+    // D92: the administrative fields of the entity, from @Semantics of the fields (of its base)
+    const base = exposedBehavior(this.model, entity).baseEntity;
+    const semantics: Array<[string, string]> = [
+      ["Semantics.user.createdBy", "Common.CreatedBy"],
+      ["Semantics.systemDateTime.createdAt", "Common.CreatedAt"],
+      ["Semantics.user.lastChangedBy", "Common.ChangedBy"],
+      ["Semantics.systemDateTime.lastChangedAt", "Common.ChangedAt"],
+    ];
+    for (const [key, term] of semantics) {
+      const own = entity.fields.find((f) => getAnnotation(f.annotations, key) === true)?.name;
+      const inherited = base.fields.find((f) => getAnnotation(f.annotations, key) === true)?.name;
+      const name = own ?? (inherited === undefined ? undefined : projectedFieldName(this.model, entity, inherited));
+      if (name !== undefined && type.properties.some((p) => p.name === name)) children.push(annotation(term, { Path: name }));
+    }
     const label = str(getAnnotation(a, "EndUserText.label"));
     if (label !== undefined) children.push(annotation("Common.Label", { String: label }));
+    if (type.stateMessages === true) children.push(annotation("Common.Messages", { Path: STATE_MESSAGES }));
+    // D108: the recursive hierarchy, both terms with the qualifier of the CDS hierarchy
+    const recursive = type.recursiveHierarchy;
+    if (recursive !== undefined) {
+      children.push(
+        annotation(
+          "Aggregation.RecursiveHierarchy",
+          { Qualifier: recursive.qualifier },
+          record(undefined, pv("NodeProperty", { PropertyPath: recursive.nodeProperty }), pv("ParentNavigationProperty", { NavigationPropertyPath: recursive.parentNavigation })),
+        ),
+        annotation("Hierarchy.RecursiveHierarchy", { Qualifier: recursive.qualifier }, record(undefined, ...HIERARCHY_PROPERTIES.map((p) => pv(p.name, { PropertyPath: p.name })))),
+      );
+    }
     this.annotations(this.qualified(type.name), children);
+    for (const property of recursive === undefined ? [] : HIERARCHY_PROPERTIES) {
+      this.annotations(`${this.qualified(type.name)}/${property.name}`, [annotation("Core.Computed"), annotation("UI.HiddenFilter"), annotation("UI.Hidden")]);
+    }
+    // D92: the controls of the instances are computed, hidden, not filterable (as on SAP BTP)
+    for (const control of this.controls(type)) {
+      this.annotations(`${this.qualified(type.name)}/${control}`, [annotation("Core.Computed"), annotation("UI.HiddenFilter"), annotation("UI.Hidden")]);
+    }
+    for (const navigation of type.navigations.filter((n) => n.kind === "composition")) {
+      this.annotations(`${this.qualified(type.name)}/${navigation.name}`, [annotation("Common.Composition")]);
+    }
   }
 
   private facets(entity: EntityModel): XmlElement[] {
@@ -595,12 +706,22 @@ class CsdlBuilder {
     return result;
   }
 
+  /** The side effects of the base BDEF the service exposes: a projection needs `use side effects;` (D86). */
+  private exposedSideEffects(entity: EntityModel): SideEffectModel[] {
+    const exposed = exposedBehavior(this.model, entity);
+    const projection = exposed.projection;
+    if (projection !== undefined && this.model.behaviors.find((b) => b.entities.includes(projection))?.useSideEffects !== true) {
+      return [];
+    }
+    return exposed.base?.sideEffects ?? [];
+  }
+
   /** BDEF side effects of the base entity, renamed through the projection. */
   private sideEffects(type: ODataEntityType, entity: EntityModel): XmlElement[] {
-    const behavior = exposedBehavior(this.model, entity).base;
     const result: XmlElement[] = [];
-    let index = 0;
-    for (const effect of behavior?.sideEffects ?? []) {
+    // D92: one side effect per source field, qualified SAP__Field_<field> as on SAP BTP
+    const bySource = new Map<string, { properties: string[]; entities: string[] }>();
+    for (const effect of this.exposedSideEffects(entity)) {
       if (effect.trigger.kind !== "field") {
         continue;
       }
@@ -608,15 +729,20 @@ class CsdlBuilder {
       if (source === undefined) {
         continue;
       }
-      const targets = this.sideEffectTargets(type, entity, effect.targets, "");
+      const found = this.sideEffectTargets(type, entity, effect.targets, "");
+      const merged = bySource.get(source) ?? { properties: [], entities: [] };
+      merged.properties.push(...found.properties.filter((p) => !merged.properties.includes(p)));
+      merged.entities.push(...found.entities.filter((p) => !merged.entities.includes(p)));
+      bySource.set(source, merged);
+    }
+    for (const [source, targets] of bySource) {
       if (targets.properties.length + targets.entities.length === 0) {
         continue;
       }
-      index++;
       result.push(
         annotation(
           "Common.SideEffects",
-          { Qualifier: `${source}${index > 1 ? index : ""}` },
+          { Qualifier: `SAP__Field_${source}` },
           record(
             "Common.SideEffectsType",
             pv("SourceProperties", {}, collection(propertyPath(source))),
@@ -666,12 +792,14 @@ class CsdlBuilder {
       const allowed = allowedFilterExpressions(f.annotations);
       return allowed === undefined ? [] : [{ property: f.name, allowed }];
     });
-    if (required.length === 0 && expressions.length === 0) return undefined;
+    const controls = this.controls(type);
+    if (required.length === 0 && expressions.length === 0 && controls.length === 0) return undefined;
     return annotation(
       "Capabilities.FilterRestrictions",
       {},
       record(
         "Capabilities.FilterRestrictionsType",
+        pv("Filterable", { Bool: true }),
         required.length === 0 ? undefined : pv("RequiredProperties", {}, collection(...required.map(propertyPath))),
         expressions.length === 0
           ? undefined
@@ -680,8 +808,31 @@ class CsdlBuilder {
               {},
               collection(...expressions.map((e) => record("Capabilities.FilterExpressionRestrictionType", pv("Property", { PropertyPath: e.property }), pv("AllowedExpressions", { String: e.allowed })))),
             ),
+        // D94: the controls of the instances cannot be filtered (as SAP says)
+        controls.length === 0 ? undefined : pv("NonFilterableProperties", {}, collection(...controls.map(propertyPath))),
       ),
     );
+  }
+
+  /** The control properties of the instances of a type (D89), in the order of SAP BTP. */
+  private controls(type: ODataEntityType): string[] {
+    return [
+      ...(type.createByAssociationControl.length > 0 ? [CREATE_BY_ASSOCIATION_CONTROL] : []),
+      ...(type.entityControl !== undefined ? [ENTITY_CONTROL] : []),
+      ...(type.operationControl.length > 0 ? [OPERATION_CONTROL] : []),
+    ];
+  }
+
+  /** The entity set of the draft root of a draft node, up its associations to the parent. */
+  private draftRootSet(type: ODataEntityType): string | undefined {
+    let current: ODataEntityType | undefined = type;
+    for (let depth = 0; current !== undefined && depth < 20; depth++) {
+      const set = this.service.entitySets.find((s) => s.entityType === current?.name);
+      if (set?.draft?.root === true) return set.name;
+      const parent: ODataEntityType["navigations"][number] | undefined = current.navigations.find((n) => n.kind === "toParent");
+      current = parent === undefined ? undefined : this.service.entityTypes.find((t) => t.name === parent.targetType);
+    }
+    return undefined;
   }
 
   private setAnnotations(type: ODataEntityType): void {
@@ -689,16 +840,25 @@ class CsdlBuilder {
     if (set === undefined) {
       return;
     }
+    // D94: as on SAP BTP: insertable by default; delta updates, deep updates with Content-ID, and the
+    // navigations not updatable through the instance on an updatable set; $select on the updates
+    // the navigations of the draft first, as SAP orders them
+    const draftFirst = (names: ODataEntityType["navigations"]): ODataEntityType["navigations"] => [...names.filter((n) => n.name === "DraftAdministrativeData" || n.sibling === true), ...names.filter((n) => !(n.name === "DraftAdministrativeData" || n.sibling === true))];
+    const updatableNavigations = set.updatable ? draftFirst(type.navigations).map((n) => n.name) : [];
     const children: Array<XmlElement | undefined> = [
-      annotation("Capabilities.InsertRestrictions", {}, record("Capabilities.InsertRestrictionsType", pv("Insertable", { Bool: set.insertable }))),
+      set.insertable ? undefined : annotation("Capabilities.InsertRestrictions", {}, record("Capabilities.InsertRestrictionsType", pv("Insertable", { Bool: false }))),
       annotation(
         "Capabilities.UpdateRestrictions",
         {},
         record(
           "Capabilities.UpdateRestrictionsType",
+          set.updatable ? pv("DeltaUpdateSupported", { Bool: true }) : undefined,
           pv("Updatable", type.entityControl?.updatable === true && set.updatable ? { Path: `${ENTITY_CONTROL}/Updatable` } : { Bool: set.updatable }),
+          updatableNavigations.length === 0 ? undefined : pv("NonUpdatableNavigationProperties", {}, collection(...updatableNavigations.map(propertyPath))),
+          pv("QueryOptions", {}, record("Capabilities.ModificationQueryOptionsType", pv("SelectSupported", { Bool: true }))),
         ),
       ),
+      set.updatable ? annotation("Capabilities.DeepUpdateSupport", {}, record("Capabilities.DeepUpdateSupportType", pv("ContentIDSupported", { Bool: true }))) : undefined,
       annotation(
         "Capabilities.DeleteRestrictions",
         {},
@@ -707,10 +867,25 @@ class CsdlBuilder {
           pv("Deletable", type.entityControl?.deletable === true && set.deletable ? { Path: `${ENTITY_CONTROL}/Deletable` } : { Bool: set.deletable }),
         ),
       ),
-      annotation("Capabilities.SearchRestrictions", {}, record("Capabilities.SearchRestrictionsType", pv("Searchable", { Bool: set.searchable }))),
+      annotation(
+        "Capabilities.SearchRestrictions",
+        {},
+        record(
+          "Capabilities.SearchRestrictionsType",
+          pv("Searchable", { Bool: set.searchable }),
+          // D94: the terms of $search are all required, without AND, NOT nor groups (as SAP says)
+          set.searchable ? pv("UnsupportedExpressions", { EnumMember: "Capabilities.SearchExpressions/AND Capabilities.SearchExpressions/NOT Capabilities.SearchExpressions/group" }) : undefined,
+          set.searchable ? pv("SearchSyntax", { String: "https://url.sap/odata-search" }) : undefined,
+        ),
+      ),
       this.filterRestrictions(type),
+      this.controls(type).length === 0 ? undefined : annotation("Capabilities.SortRestrictions", {}, record("Capabilities.SortRestrictionsType", pv("NonSortableProperties", {}, collection(...this.controls(type).map(propertyPath))))),
+      set.draftAdministrativeData === true ? annotation("Capabilities.ReadRestrictions", {}, record("Capabilities.ReadRestrictionsType", pv("Readable", { Bool: false }))) : undefined,
     ];
-    const navigations = type.navigations.filter((n) => n.collection);
+    // D94: as on SAP BTP, the compositions (insertable or not), the association to the parent and
+    // the sibling of a draft (neither insertable nor deeply updatable)
+    const restricted = type.navigations.filter((n) => n.collection || n.kind === "toParent" || n.sibling === true);
+    const navigations = draftFirst(restricted);
     if (navigations.length > 0) {
       children.push(
         annotation(
@@ -723,14 +898,18 @@ class CsdlBuilder {
               {},
               collection(
                 ...navigations.map((n) =>
+                  // the type of the items of the collection, which SAP leaves out
                   record(
-                    "Capabilities.NavigationPropertyRestriction",
+                    undefined,
                     pv("NavigationProperty", { NavigationPropertyPath: n.name }),
-                    pv(
-                      "InsertRestrictions",
-                      {},
-                      record("Capabilities.InsertRestrictionsType", pv("Insertable", n.insertableDynamic ? { Path: `${OPERATION_CONTROL}/${n.name}` } : { Bool: n.insertable })),
-                    ),
+                    n.collection || n.kind === "toParent" || set.draft?.root === true
+                      ? pv(
+                          "InsertRestrictions",
+                          {},
+                          record("Capabilities.InsertRestrictionsType", pv("Insertable", n.insertableDynamic ? { Path: `${CREATE_BY_ASSOCIATION_CONTROL}/${n.name}` } : { Bool: n.collection ? n.insertable : false })),
+                        )
+                      : undefined,
+                    n.collection ? undefined : pv("DeepUpdateSupport", {}, record("Capabilities.DeepUpdateSupportType", pv("Supported", { Bool: false }))),
                   ),
                 ),
               ),
@@ -756,7 +935,10 @@ class CsdlBuilder {
         ),
       );
     } else if (set.draft !== undefined) {
-      children.push(annotation("Common.DraftNode", {}, record("Common.DraftNodeType", pv("PreparationAction", { String: `${this.service.namespace}.Prepare` }))));
+      // D92: as on SAP BTP, the node names the entity set of its root
+      const root = this.draftRootSet(type);
+      children.push(annotation("Common.DraftNode"));
+      if (root !== undefined) children.push(annotation("Common.DraftActivationVia", {}, collection(el("String", undefined, `${SCHEMA_ALIAS}.${CONTAINER_NAME}/${root}`))));
     }
     this.annotations(`${SCHEMA_ALIAS}.${CONTAINER_NAME}/${set.name}`, children);
   }
@@ -770,7 +952,8 @@ class CsdlBuilder {
     const type = this.service.entityTypes.find((t) => t.name === operation.boundType);
     const entity = type === undefined ? undefined : findEntity(this.model, type.entity);
     const behavior = entity === undefined ? undefined : exposedBehavior(this.model, entity).base;
-    for (const effect of behavior?.sideEffects.filter((e) => e.trigger.kind === "action" && same(e.trigger.name, operation.action)) ?? []) {
+    const effects = entity === undefined ? [] : this.exposedSideEffects(entity);
+    for (const effect of effects.filter((e) => e.trigger.kind === "action" && same(e.trigger.name, operation.action))) {
       if (type === undefined || entity === undefined) {
         break;
       }

@@ -7,7 +7,7 @@ documentation copied into the compiler, the dependencies of a published package)
 pnpm changeset          # choose the bump (patch, minor, major) and write one line for the changelog
 ```
 
-The five packages (`open-rap-runtime`, `@open-rap/model`, `@open-rap/compiler`,
+The five packages (`@open-rap/cli`, `@open-rap/model`, `@open-rap/compiler`,
 `@open-rap/runtime` and the VS Code extension) share one version: choosing any of them bumps all
 of them. A change that should not be released records it with `pnpm changeset add --empty`.
 

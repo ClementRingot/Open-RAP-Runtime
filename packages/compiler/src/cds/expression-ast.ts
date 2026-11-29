@@ -17,16 +17,19 @@ export type CdsExprAst =
   | { kind: "case"; operand?: CdsExprAst; branches: Array<{ when: CdsExprAst | CdsCondAst; then: CdsExprAst }>; else?: CdsExprAst }
   /** `type`: the text of the target type, blanks removed (`abap.dec(10,2)`, a data element…). */
   | { kind: "cast"; operand: CdsExprAst; type: string }
-  | { kind: "function"; name: string; args: CdsExprAst[] };
+  | { kind: "function"; name: string; args: CdsExprAst[] }
+  /** D105: MAX, MIN, SUM, AVG( … AS type ), COUNT( DISTINCT … ), COUNT(*) (no operand). */
+  | { kind: "aggregate"; fn: "max" | "min" | "sum" | "avg" | "count"; distinct: boolean; operand?: CdsExprAst; type?: string };
 
 export type CdsCondAst =
   | { kind: "compare"; operator: "=" | "<>" | "<" | ">" | "<=" | ">=" | "like"; left: CdsExprAst; right: CdsExprAst }
   | { kind: "isNull"; operand: CdsExprAst; negated: boolean }
+  | { kind: "isInitial"; operand: CdsExprAst; negated: boolean }
   | { kind: "and" | "or"; left: CdsCondAst; right: CdsCondAst }
   | { kind: "not"; operand: CdsCondAst };
 
 export const isCondition = (x: CdsExprAst | CdsCondAst): x is CdsCondAst =>
-  x.kind === "compare" || x.kind === "isNull" || x.kind === "and" || x.kind === "or" || x.kind === "not";
+  x.kind === "compare" || x.kind === "isNull" || x.kind === "isInitial" || x.kind === "and" || x.kind === "or" || x.kind === "not";
 
 /** An unsupported construct: its message names it. */
 export class CdsExpressionError extends Error {}
@@ -44,6 +47,15 @@ const compact = (n: abaplint.Nodes.ExpressionNode): string =>
 type Item = { token: string } | { node: abaplint.Nodes.ExpressionNode };
 
 /** Parses the value of an element of the select list. Throws a CdsExpressionError. */
+/** D101: the condition of a WHERE clause (CDSWhere or CDSCondition). Throws a CdsExpressionError. */
+export function parseCdsCondition(node: abaplint.Nodes.ExpressionNode): CdsCondAst {
+  const condition = node.get() instanceof E.CDSCondition ? node : node.findDirectExpression(E.CDSCondition);
+  if (condition === undefined) {
+    throw new CdsExpressionError(`WHERE without condition (${compact(node)})`);
+  }
+  return new ItemParser(flatten(condition), compact(condition)).conditionOnly();
+}
+
 export function parseCdsExpression(node: abaplint.Nodes.ExpressionNode): CdsExprAst {
   return operand(node);
 }
@@ -88,7 +100,7 @@ function operand(node: abaplint.Nodes.ExpressionNode): CdsExprAst {
     return functionCall(node);
   }
   if (statement instanceof E.CDSAggregate) {
-    throw new CdsExpressionError(`aggregate functions (${compact(node)})`);
+    return aggregate(node);
   }
   throw new CdsExpressionError(`${statement.constructor.name.replace(/^CDS/, "")} (${compact(node)})`);
 }
@@ -156,6 +168,24 @@ function caseExpression(node: abaplint.Nodes.ExpressionNode): CdsExprAst {
   if (result.operand === undefined && result.branches.some((b) => !isCondition(b.when))) {
     throw new CdsExpressionError(`CASE WHEN without condition (${compact(node)})`);
   }
+  return result;
+}
+
+/** D105: an aggregate expression of a view entity. */
+function aggregate(node: abaplint.Nodes.ExpressionNode): CdsExprAst {
+  const words = node
+    .getChildren()
+    .filter(isToken)
+    .map((t) => text(t).toLowerCase());
+  const fn = words[0];
+  if (fn !== "max" && fn !== "min" && fn !== "sum" && fn !== "avg" && fn !== "count") {
+    throw new CdsExpressionError(`aggregate functions (${compact(node)})`);
+  }
+  const typeNode = node.findDirectExpression(E.CDSType);
+  const value = node.getChildren().find((c): c is abaplint.Nodes.ExpressionNode => isExpression(c) && !(c.get() instanceof E.CDSType));
+  const result: Extract<CdsExprAst, { kind: "aggregate" }> = { kind: "aggregate", fn, distinct: words.includes("distinct") };
+  if (value !== undefined) result.operand = operand(value);
+  if (typeNode !== undefined) result.type = typeNode.concatTokens().replace(/\s+/g, "");
   return result;
 }
 
@@ -327,6 +357,10 @@ class ItemParser {
     const left = this.arithmetic();
     if (this.accept("is")) {
       const negated = this.accept("not");
+      // D102: IS [NOT] INITIAL, the initial value of the type of the operand
+      if (this.accept("initial")) {
+        return { kind: "isInitial", operand: left, negated };
+      }
       this.expect("null");
       return { kind: "isNull", operand: left, negated };
     }
@@ -337,9 +371,17 @@ class ItemParser {
     if (this.accept("like")) {
       return { kind: "compare", operator: "like", left, right: this.arithmetic() };
     }
-    if (this.peek() === "between") {
-      throw new CdsExpressionError(`BETWEEN (${this.source})`);
+    // D102: [NOT] BETWEEN a AND b, as two comparisons (CDS view entities have no IN list)
+    const negated = this.peek() === "not" && this.peek(1) === "between";
+    if (negated) this.index++;
+    if (this.accept("between")) {
+      const low = this.arithmetic();
+      this.expect("and");
+      const high = this.arithmetic();
+      const between: CdsCondAst = { kind: "and", left: { kind: "compare", operator: ">=", left, right: low }, right: { kind: "compare", operator: "<=", left, right: high } };
+      return negated ? { kind: "not", operand: between } : between;
     }
+
     let operator: "=" | "<>" | "<" | ">" | "<=" | ">=";
     if (this.accept("=")) {
       operator = "=";

@@ -22,7 +22,7 @@ import { appUrlVariable, tileVisible, type LaunchpadApp, type LaunchpadModel, ty
 import { AuthenticationError, Authenticator, type AuthOptions } from "../auth/auth.js";
 import { authFromEnvironment } from "../auth/environment.js";
 import { OidcSessions } from "../auth/session.js";
-import type { User } from "../auth/user.js";
+import { initials, type User } from "../auth/user.js";
 import { registerUi, type UiOptions } from "../ui/plugin.js";
 import { forward, targetUrl } from "./proxy.js";
 
@@ -53,12 +53,6 @@ export interface LaunchpadView {
 }
 
 type ViewGroup = { title: string; tiles: Array<Omit<LaunchpadTile, "roles" | "app">> };
-
-function initials(name: string): string {
-  const words = name.split(/[\s._@-]+/).filter((w) => w !== "");
-  const letters = words.length >= 2 ? `${words[0]?.[0] ?? ""}${words[words.length - 1]?.[0] ?? ""}` : name.slice(0, 2);
-  return letters.toUpperCase();
-}
 
 /** The tiles a user sees; the groups without such a tile are left out. */
 export function launchpadView(config: LaunchpadModel, user: User, logout: string | undefined): LaunchpadView {

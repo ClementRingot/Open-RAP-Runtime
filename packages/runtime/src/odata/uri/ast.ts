@@ -8,7 +8,9 @@ export type Expr =
   | { kind: "binary"; op: "eq" | "ne" | "gt" | "ge" | "lt" | "le" | "and" | "or"; left: Expr; right: Expr }
   | { kind: "not"; operand: Expr }
   | { kind: "in"; operand: Expr; list: Expr[] }
-  | { kind: "call"; name: string; args: Expr[] };
+  | { kind: "call"; name: string; args: Expr[] }
+  /** `_Booking/any(b: b/FlightPrice gt 100)`, `_Booking/all(…)` (D82). */
+  | { kind: "lambda"; op: "any" | "all"; path: string[]; variable?: string; predicate?: Expr };
 
 export interface OrderItem {
   path: string[];
@@ -45,7 +47,19 @@ export interface AggregateItem {
 export type ApplyStep =
   | { kind: "filter"; filter: Expr }
   | { kind: "groupby"; properties: string[]; aggregate: AggregateItem[] }
-  | { kind: "aggregate"; aggregate: AggregateItem[] };
+  | { kind: "aggregate"; aggregate: AggregateItem[] }
+  /** D108: the transformations of a recursive hierarchy, as OpenUI5 sends them. */
+  | { kind: "search"; search: string }
+  | { kind: "orderby"; orderby: OrderItem[] }
+  | HierarchyStep;
+
+/**
+ * D108: `ancestors|descendants($root/Set, Qualifier, NodeProperty, <filter/search>, [distance,] [keep start])`
+ * and `com.sap.vocabularies.Hierarchy.v1.TopLevels(HierarchyNodes=…, HierarchyQualifier='…', NodeProperty='…', Levels=n, ExpandLevels=[…], Show=[…])`.
+ */
+export type HierarchyStep =
+  | { kind: "ancestors" | "descendants"; set: string; qualifier: string; property: string; input: ApplyStep[]; distance?: number; keepStart: boolean }
+  | { kind: "topLevels"; set: string; qualifier: string; property: string; levels?: number; expandLevels?: Array<{ nodeId: string; levels: number | null }>; show?: string[] };
 
 /** `(value)` or `(Name=value,…)`. */
 export type KeyPredicate = { kind: "single"; value: Expr } | { kind: "named"; values: Array<{ name: string; value: Expr }> };

@@ -8,7 +8,7 @@
  * - `AUTH_MODE` = `none` (development user `DEV_USER`, its roles `DEV_ROLES` — default: all —
  *   and claims `DEV_ATTRIBUTES`) or `oidc`: `OIDC_ISSUER`, `OIDC_DISCOVERY_URL`, `OIDC_AUDIENCE`,
  *   `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_REQUIRED_ROLE`, `OIDC_ROLES_CLAIM`,
- *   `OIDC_USER_CLAIM`, `SESSION_SECRET`;
+ *   `OIDC_USER_CLAIM`, `OIDC_MCP_SCOPES` (scopes in the OAuth metadata of /mcp, D113), `SESSION_SECRET`;
  * - `AUTHORIZATIONS_FILE`: roles replacing those of rapt/authorizations.json (D34);
  * - `DEV_OAUTH=on` (development mode only): the development OAuth 2.0 server under /oauth,
  *   clients `DEV_OAUTH_CLIENTS` (JSON, default rapt-client / rapt-secret and rapt-pkce) (D60).

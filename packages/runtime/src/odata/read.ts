@@ -4,13 +4,18 @@
  */
 
 import { sql, type RawBuilder } from "kysely";
-import type { AbapType, EdmType, FieldModel } from "@open-rap/model";
+import { HIERARCHY_PROPERTIES, STATE_MESSAGES, type AbapType, type EdmType, type FieldModel, type ODataNavigation } from "@open-rap/model";
 import type { Database } from "../db/database.js";
 import { fromSql, literalToCanonical, toSql, type CanonicalValue, type UrlLiteral } from "../values.js";
 import { badRequest, notImplemented, ODataError } from "./errors.js";
 import type { Cond, CustomQueries } from "./custom.js";
-import { currentReader, type AccessControls } from "./access.js";
+import { abapLanguage } from "../abap/bridge.js";
+import { currentLanguage, currentParameters, currentReader, type AccessControls } from "./access.js";
 import { DEPENDENT_ETAG } from "./json.js";
+import { allLevels, ancestors, buildForest, descendants, orderSiblings, topLevels, type Forest, type HierarchyNode, type Occurrence } from "./hierarchy.js";
+
+/** The deepest nesting of $expand (D82). */
+export const MAX_EXPAND_DEPTH = 5;
 import type { Key, ServiceRuntime, TypeInfo } from "./service.js";
 import type { AggregateItem, ApplyStep, ExpandItem, Expr, OrderItem, QueryOptions } from "./uri/ast.js";
 
@@ -36,12 +41,40 @@ export class ReadEngine {
   /** Scopes on custom entities: the SQL placeholder stands for a condition given to the query class. */
   private readonly customScopes = new WeakMap<RawBuilder<unknown>, Cond>();
 
+  /** D103: views use the user or the language of the request ($session.user, system_language). */
+  private readonly session: boolean;
+
   public constructor(
     private readonly service: ServiceRuntime,
     private readonly db: () => Database,
     /** The access controls (DCL) of the entities, for the user of the request (D35). */
     private readonly access?: AccessControls,
-  ) {}
+  ) {
+    this.session = /"kind":"session","variable":"(user|system_language)"/.test(JSON.stringify(service.model.entities));
+  }
+
+  /**
+   * Runs a query of a read: when views read $session.user or system_language (D103), in a
+   * transaction where rapt.user and rapt.language are those of the request.
+   */
+  private async run<R>(query: (db: Database) => Promise<R>): Promise<R> {
+    const db = this.db();
+    const parameters = currentParameters();
+    if (!this.session && parameters.length === 0) {
+      return query(db);
+    }
+    // D107: the parameters of a parameterized view, with the user and the language (D103)
+    const configs = [sql`set_config('rapt.user', ${currentReader()?.abapName ?? ""}, true)`, sql`set_config('rapt.language', ${abapLanguage(currentLanguage() ?? "en")}, true)`, ...parameters.map(([name, value]) => sql`set_config(${name}, ${value}, true)`)];
+    const settings = sql`SELECT ${sql.join(configs)}`;
+    if (db.isTransaction) {
+      await settings.execute(db);
+      return query(db);
+    }
+    return db.transaction().execute(async (trx) => {
+      await settings.execute(trx);
+      return query(trx);
+    });
+  }
 
   // -------------------------------------------------------------------------------------------
   // custom entities (D43)
@@ -135,10 +168,15 @@ export class ReadEngine {
   // expressions
 
   private column(info: TypeInfo, alias: string, path: string[]): Typed {
+    // a member of the variable of a lambda (D82): the instance of the collection
+    const scope = path.length > 1 ? this.lambdas.get(path[0] as string) : undefined;
+    if (scope !== undefined) {
+      return this.column(scope.info, scope.alias, path.slice(1));
+    }
     if (path.length === 1) {
       const name = path[0] as string;
       const { property, field } = this.service.property(info, name);
-      return { sql: sql.ref(`${alias}.${property.name}`), abap: field.type, edm: property.edm };
+      return { sql: this.propertySql(info, alias, property.name), abap: field.type, edm: property.edm };
     }
     if (path.length === 2) {
       // a to-one navigation: scalar sub-query on the target view
@@ -148,9 +186,18 @@ export class ReadEngine {
       }
       const { property, field } = this.service.property(target, path[1] as string);
       const inner = `${alias}_${navigation.name.replace(/\W/g, "")}`;
-      const conditions = navigation.on.map((p) => sql`${sql.ref(`${inner}.${p.target}`)} = ${sql.ref(`${alias}.${p.source}`)}`);
+      const conditions = this.joinConditions(navigation, inner, alias);
+      const visible = this.draftVisibility(target, inner);
+      if (visible !== undefined) {
+        conditions.push(visible);
+      }
+      // the access controls of the target (D82)
+      const access = this.accessCondition(target, inner);
+      if (access !== undefined) {
+        conditions.push(access);
+      }
       return {
-        sql: sql`(SELECT ${sql.ref(`${inner}.${property.name}`)} FROM ${sql.table(target.view)} AS ${sql.id(inner)} WHERE ${sql.join(conditions, sql` AND `)} LIMIT 1)`,
+        sql: sql`(SELECT ${this.propertySql(target, inner, property.name)} FROM ${sql.table(target.view)} AS ${sql.id(inner)} WHERE ${sql.join(conditions, sql` AND `)} LIMIT 1)`,
         abap: field.type,
         edm: property.edm,
       };
@@ -313,7 +360,60 @@ export class ReadEngine {
           return expr.literal.value === true ? sql`TRUE` : sql`FALSE`;
         }
         throw badRequest("A literal is not a condition");
+      case "lambda":
+        return this.lambda(info, alias, expr);
     }
+  }
+
+  /**
+   * `nav/any(v: …)`, `nav/all(v: …)` (D82): EXISTS on the view of the collection, with the join of
+   * the navigation, the drafts of the user and the access controls of the target; members of `v`
+   * are the instance of the collection, the others the instance of the query ($it).
+   */
+  private lambda(info: TypeInfo, alias: string, expr: Extract<Expr, { kind: "lambda" }>): RawBuilder<unknown> {
+    if (expr.path.length !== 1) {
+      throw notImplemented(`${expr.op} on the path ${expr.path.join("/")}`);
+    }
+    const { navigation, target } = this.service.navigationTarget(info, expr.path[0] as string);
+    if (!navigation.collection) {
+      throw badRequest(`${navigation.name} is not a collection: ${expr.op} applies to collections`);
+    }
+    if (target.entity.kind === "custom") {
+      throw notImplemented(`${expr.op} on a custom entity`);
+    }
+    const inner = `${alias}_l${++this.lambdaCount}`;
+    const conditions = this.joinConditions(navigation, inner, alias);
+    const visible = this.draftVisibility(target, inner);
+    if (visible !== undefined) {
+      conditions.push(visible);
+    }
+    const access = this.accessCondition(target, inner);
+    if (access !== undefined) {
+      conditions.push(access);
+    }
+    let predicate: RawBuilder<unknown> | undefined;
+    if (expr.predicate !== undefined && expr.variable !== undefined) {
+      if (this.lambdas.has(expr.variable)) {
+        throw badRequest(`The lambda variable ${expr.variable} is already used`);
+      }
+      this.lambdas.set(expr.variable, { info: target, alias: inner });
+      try {
+        predicate = this.condition(info, alias, expr.predicate);
+      } finally {
+        this.lambdas.delete(expr.variable);
+      }
+    }
+    const from = sql`FROM ${sql.table(target.view)} AS ${sql.id(inner)}`;
+    if (expr.op === "any") {
+      if (predicate !== undefined) conditions.push(predicate);
+      return sql`EXISTS (SELECT 1 ${from} WHERE ${sql.join(conditions, sql` AND `)})`;
+    }
+    if (predicate === undefined) {
+      throw badRequest("all needs a lambda expression: all(v: …)");
+    }
+    // all: no instance where the predicate is not true (an empty collection is true)
+    conditions.push(sql`NOT COALESCE(${predicate}, FALSE)`);
+    return sql`NOT EXISTS (SELECT 1 ${from} WHERE ${sql.join(conditions, sql` AND `)})`;
   }
 
   /** `$search`: every term must be found in one of the search fields (case-insensitive). */
@@ -366,12 +466,33 @@ export class ReadEngine {
     });
   }
 
+  /** The variables of the lambdas being translated (D82). */
+  private readonly lambdas = new Map<string, { info: TypeInfo; alias: string }>();
+  private lambdaCount = 0;
+
+  /** Drafts (D54): the active instances, and the drafts in process by the user (or shared with them, D59). */
+  private draftVisibility(info: TypeInfo, alias: string): RawBuilder<unknown> | undefined {
+    if (info.entity.draft === undefined || "admin" in info.entity.draft) {
+      return undefined;
+    }
+    const user = currentReader()?.abapName ?? "";
+    return sql`(${sql.ref(`${alias}.IsActiveEntity`)} OR EXISTS (SELECT 1 FROM "rapt_draft_admin" "dra" WHERE "dra"."DraftUUID" = ${sql.ref(`${alias}.DraftUUID`)} AND ("dra"."InProcessByUser" = ${user} OR EXISTS (SELECT 1 FROM "rapt_draft_user" "dru" WHERE "dru"."DraftUUID" = "dra"."DraftUUID" AND "dru"."UserID" = ${user}))))`;
+  }
+
+  /** The join of a navigation, target `inner` to source `outer`; SiblingEntity (D81): the opposite IsActiveEntity. */
+  private joinConditions(navigation: ODataNavigation, inner: string, outer: string): RawBuilder<unknown>[] {
+    const conditions = navigation.on.map((p) => sql`${sql.ref(`${inner}.${p.target}`)} = ${sql.ref(`${outer}.${p.source}`)}`);
+    if (navigation.sibling === true) {
+      conditions.push(sql`${sql.ref(`${inner}.IsActiveEntity`)} <> ${sql.ref(`${outer}.IsActiveEntity`)}`);
+    }
+    return conditions;
+  }
+
   private where(info: TypeInfo, alias: string, options: QueryOptions, extra: RawBuilder<unknown>[]): RawBuilder<unknown> {
     const conditions = [...extra];
-    // drafts (D54): the active instances, and the drafts in process by the user
-    if (info.entity.draft !== undefined && !("admin" in info.entity.draft)) {
-      const user = currentReader()?.abapName ?? "";
-      conditions.push(sql`(${sql.ref(`${alias}.IsActiveEntity`)} OR EXISTS (SELECT 1 FROM "rapt_draft_admin" "dra" WHERE "dra"."DraftUUID" = ${sql.ref(`${alias}.DraftUUID`)} AND ("dra"."InProcessByUser" = ${user} OR EXISTS (SELECT 1 FROM "rapt_draft_user" "dru" WHERE "dru"."DraftUUID" = "dra"."DraftUUID" AND "dru"."UserID" = ${user}))))`);
+    const visible = this.draftVisibility(info, alias);
+    if (visible !== undefined) {
+      conditions.push(visible);
     }
     const access = this.accessCondition(info, alias);
     if (access !== undefined) {
@@ -408,8 +529,8 @@ export class ReadEngine {
       selected = [];
       for (const path of options.select) {
         const name = path[0] as string;
-        if (name.startsWith("__")) {
-          continue; // instance feature control (also its members: __OperationControl/accept), computed by the RAP runtime
+        if (name.startsWith("__") || name === STATE_MESSAGES || (info.type.recursiveHierarchy !== undefined && HIERARCHY_PROPERTIES.some((p) => p.name === name))) {
+          continue; // instance feature control (also its members: __OperationControl/accept) and state messages (D81), computed by the RAP runtime
         }
         if (path.length > 1 || name.includes(".")) {
           if (name.includes(".")) {
@@ -475,8 +596,17 @@ export class ReadEngine {
   }
 
   /** The columns of a query: the properties, and the ETag of an `etag dependent` entity. */
+  /** A property of a row: its column, or (D87) a boolean computed for the user of the request. */
+  private propertySql(info: TypeInfo, alias: string, name: string): RawBuilder<unknown> {
+    const column = info.properties.get(name)?.field.currentUserIn;
+    if (column !== undefined) {
+      return sql`(${sql.ref(`${alias}.${column}`)} = ${currentReader()?.abapName ?? ""})`;
+    }
+    return sql.ref(`${alias}.${name}`) as RawBuilder<unknown>;
+  }
+
   private columns(info: TypeInfo, alias: string, properties: string[]): RawBuilder<unknown> {
-    const columns = properties.map((p) => sql.ref(`${alias}.${p}`) as RawBuilder<unknown>);
+    const columns = properties.map((p) => (info.properties.get(p)?.field.currentUserIn === undefined ? (sql.ref(`${alias}.${p}`) as RawBuilder<unknown>) : sql`${this.propertySql(info, alias, p)} AS ${sql.id(p)}`));
     const etag = this.dependentEtag(info, alias);
     if (etag !== undefined) {
       columns.push(sql`${etag.sql} AS ${sql.id(DEPENDENT_ETAG)}`);
@@ -511,7 +641,7 @@ export class ReadEngine {
     const where = this.where(info, alias, options, scope);
     const limit = Math.min(options.top ?? MAX_PAGE_SIZE, MAX_PAGE_SIZE);
     const query = sql<Record<string, unknown>>`SELECT ${columns} FROM ${sql.table(info.view)} AS ${sql.id(alias)} ${where} ${this.orderBy(info, alias, options.orderby)} LIMIT ${limit} OFFSET ${options.skip ?? 0}`;
-    const { rows } = await query.execute(this.db());
+    const { rows } = await this.run((db) => query.execute(db));
     const result: ReadResult = { rows: rows.map((r) => this.rowFrom(info, r, properties)) };
     if (withCount) {
       result.count = await this.count(info, options, scope);
@@ -532,7 +662,7 @@ export class ReadEngine {
     const steps = options.apply ?? [];
     const alias = "t0";
     const filters = steps.filter((s): s is Extract<ApplyStep, { kind: "filter" }> => s.kind === "filter").map((s) => this.condition(info, alias, s.filter));
-    const grouping = steps.find((s) => s.kind !== "filter") as Exclude<ApplyStep, { kind: "filter" }> | undefined;
+    const grouping = steps.find((s): s is Extract<ApplyStep, { kind: "groupby" | "aggregate" }> => s.kind === "groupby" || s.kind === "aggregate");
     const dimensions = grouping?.kind === "groupby" ? grouping.properties : [];
     const items = grouping === undefined ? [] : grouping.aggregate;
     for (const d of dimensions) {
@@ -583,7 +713,7 @@ export class ReadEngine {
     const orderBy = order.length === 0 ? sql`` : sql`ORDER BY ${sql.join(order)}`;
     const inner = sql`SELECT ${sql.join(columns)} FROM ${sql.table(info.view)} AS ${sql.id(alias)} ${where} ${groupBy}`;
     const limit = Math.min(options.top ?? MAX_PAGE_SIZE, MAX_PAGE_SIZE);
-    const { rows } = await sql<Record<string, unknown>>`SELECT * FROM (${inner}) AS "g" ${orderBy} LIMIT ${limit} OFFSET ${options.skip ?? 0}`.execute(this.db());
+    const { rows } = await this.run((db) => sql<Record<string, unknown>>`SELECT * FROM (${inner}) AS "g" ${orderBy} LIMIT ${limit} OFFSET ${options.skip ?? 0}`.execute(db));
     const result: { rows: Array<Record<string, CanonicalValue | number>>; count?: number; properties: string[]; aliases: string[] } = {
       rows: rows.map((raw) => {
         const row: Record<string, CanonicalValue | number> = {};
@@ -600,8 +730,120 @@ export class ReadEngine {
       aliases,
     };
     if (options.count === true) {
-      const counted = await sql<{ n: string | number }>`SELECT count(*) AS n FROM (${inner}) AS "g"`.execute(this.db());
+      const counted = await this.run((db) => sql<{ n: string | number }>`SELECT count(*) AS n FROM (${inner}) AS "g"`.execute(db));
       result.count = Number(counted.rows[0]?.n ?? 0);
+    }
+    return result;
+  }
+
+  /**
+   * D108: a request on the recursive hierarchy of the entity set: the transformations of `$apply`
+   * (ancestors, descendants, orderby, TopLevels, as OpenUI5 sends them) computed on the nodes of the
+   * CDS hierarchy that the user may read, then `$skip`, `$top`, `$count` on the result in preorder;
+   * each row with its hierarchy properties.
+   */
+  public async readHierarchy(info: TypeInfo, options: QueryOptions, scope: RawBuilder<unknown>[] = []): Promise<ReadResult> {
+    const recursive = info.type.recursiveHierarchy;
+    if (recursive === undefined) {
+      throw badRequest(`$apply: ${info.set.name} has no recursive hierarchy`);
+    }
+    const steps = options.apply ?? [];
+    for (const step of steps) {
+      if ((step.kind === "ancestors" || step.kind === "descendants" || step.kind === "topLevels") && (step.qualifier !== recursive.qualifier || step.property !== recursive.nodeProperty)) {
+        throw badRequest(`$apply: ${step.kind === "topLevels" ? "TopLevels" : step.kind}: the recursive hierarchy of ${info.set.name} is ${recursive.qualifier} on ${recursive.nodeProperty}`);
+      }
+    }
+    const alias = "t0";
+    const node = sql`(${sql.ref(`${alias}.${recursive.nodeProperty}`)})::text`;
+    // the properties of orderby, to sort the siblings
+    const ordering = steps.flatMap((s) => (s.kind === "orderby" ? s.orderby : []));
+    for (const o of ordering) {
+      if (o.path.length !== 1 || !info.properties.has(o.path[0] ?? "")) throw badRequest(`$apply: orderby: ${info.type.name} has no property ${o.path.join("/")}`);
+    }
+    const sortNames = [...new Set(ordering.map((o) => o.path[0] as string))];
+    const visibleRows = await this.run((db) =>
+      sql<Record<string, unknown>>`SELECT ${node} AS "$node"${sortNames.length === 0 ? sql`` : sql`, ${sql.join(sortNames.map((n) => sql`${sql.ref(`${alias}.${n}`)} AS ${sql.id(n)}`))}`} FROM ${sql.table(info.view)} AS ${sql.id(alias)} ${this.where(info, alias, options, scope)}`.execute(db),
+    );
+    const values = new Map<string, Record<string, unknown>>(visibleRows.rows.map((r) => [String(r["$node"]), r]));
+    const hierarchyRows = await this.run((db) => sql<{ node: string; path: Array<number | string> }>`SELECT "$node" AS node, "$path" AS path FROM ${sql.table(recursive.view)} ORDER BY "$path"`.execute(db));
+    let forest: Forest = buildForest(hierarchyRows.rows, (n) => values.has(n));
+    // the nodes matching the input of ancestors and descendants
+    const matching = async (input: ApplyStep[]): Promise<Set<string>> => {
+      const conditions = input.map((s) => {
+        if (s.kind === "filter") return this.condition(info, alias, s.filter);
+        if (s.kind === "search") return this.search(info, alias, s.search);
+        throw notImplemented(`$apply: ${s.kind} in the input of ancestors or descendants`);
+      });
+      const result = await this.run((db) => sql<{ node: string }>`SELECT ${node} AS node FROM ${sql.table(info.view)} AS ${sql.id(alias)} ${this.where(info, alias, {}, [...scope, ...conditions])}`.execute(db));
+      return new Set(result.rows.map((r) => String(r.node)));
+    };
+    let unlimited: Forest | undefined;
+    let nodes: HierarchyNode[] | undefined;
+    for (const step of steps) {
+      if (nodes !== undefined && step.kind !== "filter") {
+        throw notImplemented(`$apply: ${step.kind} after TopLevels`);
+      }
+      switch (step.kind) {
+        case "ancestors": {
+          const matched = await matching(step.input);
+          forest = ancestors(forest, (o) => matched.has(o.node), step.distance, step.keepStart);
+          unlimited = undefined;
+          break;
+        }
+        case "descendants": {
+          const matched = await matching(step.input);
+          unlimited = descendants(forest, (o) => matched.has(o.node), undefined, step.keepStart);
+          forest = descendants(forest, (o) => matched.has(o.node), step.distance, step.keepStart);
+          break;
+        }
+        case "orderby": {
+          const compare = (a: Occurrence, b: Occurrence): number => {
+            for (const o of step.orderby) {
+              const name = o.path[0] as string;
+              const x = values.get(a.node)?.[name];
+              const y = values.get(b.node)?.[name];
+              const order = x === y ? 0 : x === null || x === undefined ? -1 : y === null || y === undefined ? 1 : x < y ? -1 : 1;
+              if (order !== 0) return o.descending ? -order : order;
+            }
+            return 0;
+          };
+          forest = orderSiblings(forest, compare);
+          if (unlimited !== undefined) unlimited = orderSiblings(unlimited, compare);
+          break;
+        }
+        case "topLevels":
+          nodes = topLevels(forest, { ...(step.levels === undefined ? {} : { levels: step.levels }), ...(step.expandLevels === undefined ? {} : { expandLevels: step.expandLevels }), ...(step.show === undefined ? {} : { show: step.show }) });
+          break;
+        case "filter": {
+          // a filter after TopLevels keeps the matching nodes with the properties of the limited hierarchy
+          const matched = await matching([step]);
+          if (nodes !== undefined) nodes = nodes.filter((n) => matched.has(n.occurrence.node));
+          else throw notImplemented("$apply: filter before the transformations of a recursive hierarchy (use ancestors)");
+          break;
+        }
+        default:
+          throw notImplemented(`$apply: ${step.kind} with a recursive hierarchy`);
+      }
+    }
+    nodes ??= allLevels(forest, unlimited ?? forest);
+    const page = nodes.slice(options.skip ?? 0, (options.skip ?? 0) + Math.min(options.top ?? MAX_PAGE_SIZE, MAX_PAGE_SIZE));
+    const result: ReadResult = { rows: [] };
+    if (options.count === true) result.count = nodes.length;
+    if (page.length === 0) return result;
+    const keys = [...new Set(page.map((n) => n.occurrence.node))];
+    const { apply: _apply, skip: _skip, top: _top, count: _count, orderby: _orderby, filter: _filter, search: _search, ...rest } = options;
+    const read = await this.readCollection(info, { ...rest, top: keys.length, skip: 0 }, [...scope, sql`${node} IN (${sql.join(keys.map((k) => sql`${k}`))})`], false);
+    const byNode = new Map<string, Row>();
+    for (const row of read.rows) {
+      const value = row[recursive.nodeProperty];
+      byNode.set(String(value), row);
+    }
+    // the node read by its text in SQL and as a canonical value in the row: compare both forms
+    const rowOf = (key: string): Row | undefined => byNode.get(key) ?? [...byNode.entries()].find(([k]) => k.toLowerCase() === key.toLowerCase())?.[1];
+    for (const n of page) {
+      const row = rowOf(n.occurrence.node);
+      if (row === undefined) continue;
+      result.rows.push({ ...row, LimitedDescendantCount: n.LimitedDescendantCount, DistanceFromRoot: n.DistanceFromRoot, DrillState: n.DrillState, LimitedRank: n.LimitedRank });
     }
     return result;
   }
@@ -615,7 +857,7 @@ export class ReadEngine {
     }
     const alias = "t0";
     const where = this.where(info, alias, { ...(options.filter === undefined ? {} : { filter: options.filter }), ...(options.search === undefined ? {} : { search: options.search }) }, scope);
-    const { rows } = await sql<{ n: string | number }>`SELECT count(*) AS n FROM ${sql.table(info.view)} AS ${sql.id(alias)} ${where}`.execute(this.db());
+    const { rows } = await this.run((db) => sql<{ n: string | number }>`SELECT count(*) AS n FROM ${sql.table(info.view)} AS ${sql.id(alias)} ${where}`.execute(db));
     return Number(rows[0]?.n ?? 0);
   }
 
@@ -627,7 +869,7 @@ export class ReadEngine {
   /** Scope of a navigation from a source instance: conditions on the target alias t0. */
   public async navigationScope(source: TypeInfo, key: Key, navigation: string): Promise<{ target: TypeInfo; scope: RawBuilder<unknown>[]; collection: boolean } | undefined> {
     const { navigation: nav, target } = this.service.navigationTarget(source, navigation);
-    const parent = await this.readOne(source, key, { select: nav.on.map((p) => [p.source]) });
+    const parent = await this.readOne(source, key, { select: [...nav.on.map((p) => [p.source]), ...(nav.sibling === true ? [["IsActiveEntity"]] : [])] });
     if (parent === undefined) {
       return undefined;
     }
@@ -639,6 +881,9 @@ export class ReadEngine {
       const value = parent[p.source] as CanonicalValue;
       return value === null ? sql`${sql.ref(`t0.${p.target}`)} IS NULL` : sql`${sql.ref(`t0.${p.target}`)} = ${toSql(field.type, value)}`;
     });
+    if (nav.sibling === true) {
+      scope.push(sql`${sql.ref("t0.IsActiveEntity")} = ${parent["IsActiveEntity"] !== true}`);
+    }
     return { target, scope, collection: nav.collection };
   }
 
@@ -647,37 +892,46 @@ export class ReadEngine {
     for (const item of expand ?? []) {
       if (item.path[0] === "*") {
         for (const nav of info.navigations.values()) {
-          needed.push(...nav.on.map((p) => p.source));
+          needed.push(...nav.on.map((p) => p.source), ...(nav.sibling === true ? ["IsActiveEntity"] : []));
         }
         continue;
       }
       const nav = info.navigations.get(item.path[0] ?? "");
       if (nav !== undefined) {
-        needed.push(...nav.on.map((p) => p.source));
+        needed.push(...nav.on.map((p) => p.source), ...(nav.sibling === true ? ["IsActiveEntity"] : []));
       }
     }
     return needed;
   }
 
-  /** $expand, one level: one query per navigation for all the rows of the page. */
-  private async expand(info: TypeInfo, rows: Row[], expand: ExpandItem[] | undefined): Promise<void> {
+  /**
+   * $expand: one query per navigation and per level for all the rows of the page, nested to
+   * MAX_EXPAND_DEPTH levels (D82).
+   */
+  private async expand(info: TypeInfo, rows: Row[], expand: ExpandItem[] | undefined, depth = 1): Promise<void> {
     if (expand === undefined || rows.length === 0) {
       return;
+    }
+    if (depth > MAX_EXPAND_DEPTH) {
+      throw badRequest(`$expand is nested deeper than ${MAX_EXPAND_DEPTH} levels`);
     }
     const items: ExpandItem[] = expand.flatMap((item): ExpandItem[] => (item.path[0] === "*" ? [...info.navigations.keys()].map((n) => ({ path: [n], options: {} })) : [item]));
     for (const item of items) {
       if (item.path.length !== 1) {
         throw notImplemented(`$expand of the path ${item.path.join("/")}`);
       }
-      if (item.options.expand !== undefined) {
-        throw notImplemented("Nested $expand (one level is supported)");
-      }
       const { navigation, target } = this.service.navigationTarget(info, item.path[0] as string);
+      const nested = item.options.expand;
       const alias = "t0";
       const targetFields = navigation.on.map((p) => p.target);
-      const needed = [...targetFields];
+      const needed = [...targetFields, ...(navigation.sibling === true ? ["IsActiveEntity"] : []), ...this.neededForExpand(target, nested)];
       const properties = this.selectedProperties(target, item.options, needed);
+      // the navigations expanded on the target, kept when the rows are stripped
+      const kept = (nested ?? []).flatMap((n) => (n.path[0] === "*" ? [...target.navigations.keys()] : [n.path[0] as string])).flatMap((n) => [n, `${n}@odata.count`]);
       if (target.entity.kind === "custom") {
+        if (nested !== undefined) {
+          throw notImplemented("Nested $expand of a custom entity");
+        }
         await this.customExpand(rows, target, navigation, item, properties, needed);
         continue;
       }
@@ -685,8 +939,8 @@ export class ReadEngine {
       const distinct = [...new Map(tuples.map((t) => [JSON.stringify(t), t])).values()].filter((t) => t.every((v) => v !== null));
       const attach = (matches: Row[]): void => {
         for (const row of rows) {
-          const mine = matches.filter((m) => navigation.on.every((p) => m[p.target] === row[p.source]));
-          row[navigation.name] = navigation.collection ? mine.map((m) => strip(m, properties, needed)) : mine[0] === undefined ? null : strip(mine[0], properties, needed);
+          const mine = matches.filter((m) => navigation.on.every((p) => m[p.target] === row[p.source]) && (navigation.sibling !== true || m["IsActiveEntity"] !== row["IsActiveEntity"]));
+          row[navigation.name] = navigation.collection ? mine.map((m) => strip(m, properties, needed, kept)) : mine[0] === undefined ? null : strip(mine[0], properties, needed, kept);
         }
       };
       if (distinct.length === 0) {
@@ -707,12 +961,13 @@ export class ReadEngine {
       } else {
         query = sql`SELECT ${columns} FROM ${sql.table(target.view)} AS ${sql.id(alias)} ${where} ${this.orderBy(target, alias, item.options.orderby)}`;
       }
-      const { rows: raw } = await query.execute(this.db());
+      const { rows: raw } = await this.run((db) => query.execute(db));
       const matches = raw.map((r) => this.rowFrom(target, r, properties));
+      await this.expand(target, matches, nested, depth + 1);
       attach(matches);
       if (navigation.collection && item.options.count === true) {
         const countWhere = this.where(target, alias, { ...(item.options.filter === undefined ? {} : { filter: item.options.filter }) }, [inCondition]);
-        const grouped = await sql<Record<string, unknown>>`SELECT ${sql.join(targetFields.map((f) => sql.ref(`${alias}.${f}`)))}, count(*) AS "__n" FROM ${sql.table(target.view)} AS ${sql.id(alias)} ${countWhere} GROUP BY ${sql.join(targetFields.map((f) => sql.ref(`${alias}.${f}`)))}`.execute(this.db());
+        const grouped = await this.run((db) => sql<Record<string, unknown>>`SELECT ${sql.join(targetFields.map((f) => sql.ref(`${alias}.${f}`)))}, count(*) AS "__n" FROM ${sql.table(target.view)} AS ${sql.id(alias)} ${countWhere} GROUP BY ${sql.join(targetFields.map((f) => sql.ref(`${alias}.${f}`)))}`.execute(db));
         const counts = grouped.rows.map((g) => ({ key: targetFields.map((f) => fromSql(this.service.property(target, f).field.type, g[f])), n: Number(g["__n"]) }));
         for (const row of rows) {
           const found = counts.find((c) => navigation.on.every((p, i) => c.key[i] === row[p.source]));
@@ -723,12 +978,17 @@ export class ReadEngine {
   }
 }
 
-/** Removes the fields read only to join, unless selected. */
-function strip(row: Row, properties: string[], needed: string[]): Row {
+/** Removes the fields read only to join, unless selected; keeps the nested expansions. */
+function strip(row: Row, properties: string[], needed: string[], kept: string[] = []): Row {
   void needed;
   const copy: Row = {};
   for (const p of properties) {
     copy[p] = row[p];
+  }
+  for (const k of kept) {
+    if (row[k] !== undefined) {
+      copy[k] = row[k];
+    }
   }
   if (row[DEPENDENT_ETAG] !== undefined) {
     copy[DEPENDENT_ETAG] = row[DEPENDENT_ETAG];

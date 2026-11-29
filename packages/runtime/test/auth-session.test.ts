@@ -103,7 +103,9 @@ describe("OIDC browser sessions", () => {
   it("logs in with the authorization code flow and serves the service to the session", async () => {
     const session = await login();
     const me = await t.app.inject({ method: "GET", url: "/auth/me", headers: { cookie: session } });
-    expect(JSON.parse(me.body)).toEqual({ authenticated: true, id: "alice", name: "Alice Example", roles: ["travel_user"] });
+    // the user menu of the UI (D115): initials of the avatar and the logout
+    expect(JSON.parse(me.body)).toEqual({ authenticated: true, id: "alice", name: "Alice Example", initials: "AE", roles: ["travel_user"], logout: "/auth/logout" });
+    expect(me.headers["cache-control"]).toBe("no-store");
     const read = await t.app.inject({ method: "GET", url: `${SERVICE}Travel?$top=1`, headers: { cookie: session } });
     expect(read.statusCode).toBe(200);
     expect((await t.app.inject({ method: "GET", url: `${SERVICE}Travel` })).statusCode).toBe(401);

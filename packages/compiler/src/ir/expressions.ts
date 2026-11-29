@@ -3,7 +3,7 @@
  * resolved against the data source, and typed.
  */
 
-import { isCharacterLike, isNumeric, type AbapType, type CdsCondition, type CdsExpression, type CdsFunctionName } from "@open-rap/model";
+import { isCharacterLike, isNumeric, type AbapType, type HierarchyAttribute, type CdsCondition, type CdsExpression, type CdsFunctionName } from "@open-rap/model";
 import { isCondition, type CdsCondAst, type CdsExprAst } from "../cds/expression-ast.js";
 import { parseBuiltInType } from "../ddic/catalog.js";
 import type { Dictionary } from "./dictionary.js";
@@ -29,6 +29,17 @@ export interface ExpressionScope {
   sourceName: string;
   /** `$projection.X`: an element of the entity itself, typed; undefined when unknown. */
   element(name: string): { name: string; type: AbapType } | undefined;
+  /**
+   * D100: a path through to-one associations (`_Agency.Name`), typed by the element it reaches;
+   * throws an ExpressionIssue on an unknown name or a to-many association.
+   */
+  associationPath?(path: string[]): { from: "self" | "source"; element: string; type: AbapType };
+  /** D107: `$parameters.name`: an input parameter of the entity. */
+  parameter?(name: string): { name: string; setting: string; type: AbapType } | undefined;
+  /** D108: `$node.attribute` in the element list of a CDS hierarchy, typed. */
+  node?(attribute: string): { attribute: HierarchyAttribute; type: AbapType } | undefined;
+  /** D104: a column of a joined data source, by its alias; undefined when the alias is not one. */
+  joined?(alias: string, name: string): { name: string; type: AbapType } | undefined;
   dictionary: Dictionary;
 }
 
@@ -68,6 +79,11 @@ const plain = (t: AbapType): AbapType => {
   return rest;
 };
 
+/** D101: resolves the condition of a WHERE clause. Throws an ExpressionIssue. */
+export function resolveCondition(ast: CdsCondAst, scope: ExpressionScope): CdsCondition {
+  return new Resolver(scope).whereCondition(ast);
+}
+
 /** Resolves and types the expression of a calculated element. Throws an ExpressionIssue. */
 export function resolveExpression(ast: CdsExprAst, scope: ExpressionScope): CdsExpression {
   const expression = new Resolver(scope).expression(ast);
@@ -99,6 +115,49 @@ class Resolver {
         return { kind: "cast", operand: this.expression(ast.operand), type: this.castType(ast.type) };
       case "function":
         return this.function(ast.name, ast.args.map((a) => this.expression(a)));
+      case "aggregate":
+        return this.aggregate(ast);
+    }
+  }
+
+  /** D105: the aggregate expressions of a view entity and their result types, as SAP types them. */
+  private aggregate(ast: Extract<CdsExprAst, { kind: "aggregate" }>): CdsExpression {
+    const name = ast.fn.toUpperCase();
+    if (ast.operand === undefined) {
+      if (ast.fn !== "count") {
+        throw new ExpressionIssue("CDS022", `${name}(*): only COUNT(*) counts rows`);
+      }
+      return { kind: "aggregate", fn: "count", distinct: false, type: { kind: "int4" } };
+    }
+    const operand = this.expression(ast.operand);
+    if (operand.kind === "aggregate") {
+      throw new ExpressionIssue("CDS022", `${name}: an aggregate expression cannot contain another one`);
+    }
+    if (operand.type.kind === "string" || operand.type.kind === "rawstring") {
+      throw new ExpressionIssue("CDS022", `${name}: the operand cannot be a STRING or a RAWSTRING`);
+    }
+    switch (ast.fn) {
+      case "count":
+        if (!ast.distinct) {
+          throw new ExpressionIssue("CDS022", "COUNT counts COUNT(*) rows or COUNT( DISTINCT … ) values");
+        }
+        return { kind: "aggregate", fn: "count", distinct: true, operand, type: { kind: "int4" } };
+      case "avg": {
+        if (ast.type === undefined) {
+          throw new ExpressionIssue("CDS022", "AVG needs the type of its result: AVG( … AS abap.dec(…) )");
+        }
+        const type = this.castType(ast.type);
+        if (!["dec", "curr", "quan", "decfloat16", "decfloat34", "fltp"].includes(type.kind)) {
+          throw new ExpressionIssue("CDS022", `AVG ( … AS ${ast.type} ): the type of the result is DEC, CURR, QUAN, D16N, D34N or FLTP`);
+        }
+        this.numeric(operand, "AVG");
+        return { kind: "aggregate", fn: "avg", distinct: ast.distinct, operand, type };
+      }
+      case "sum":
+        this.numeric(operand, "SUM");
+        return { kind: "aggregate", fn: "sum", distinct: ast.distinct, operand, type: plain(operand.type) };
+      default:
+        return { kind: "aggregate", fn: ast.fn, distinct: ast.distinct, operand, type: plain(operand.type) };
     }
   }
 
@@ -142,18 +201,68 @@ class Resolver {
       }
       return { kind: "element", name: element.name, type: { ...element.type } };
     }
+    if (head === "$PARAMETERS" && rest.length === 2) {
+      const parameter = this.scope.parameter?.(rest[1] ?? "");
+      if (parameter === undefined) {
+        throw new ExpressionIssue("CDS004", `${text}: no parameter ${rest[1] ?? ""} in the entity`);
+      }
+      return { kind: "parameter", name: parameter.name, setting: parameter.setting, type: { ...parameter.type } };
+    }
+    // D108: `:name`, the old syntax of an input parameter (hierarchies, conditions)
+    if (head.startsWith(":") && rest.length === 1) {
+      const parameter = this.scope.parameter?.(head.slice(1));
+      if (parameter === undefined) {
+        throw new ExpressionIssue("CDS004", `${text}: no parameter ${head.slice(1)} in the entity`);
+      }
+      return { kind: "parameter", name: parameter.name, setting: parameter.setting, type: { ...parameter.type } };
+    }
+    if (head === "$NODE" && rest.length === 2 && this.scope.node !== undefined) {
+      const node = this.scope.node(rest[1] ?? "");
+      if (node === undefined) {
+        throw new ExpressionIssue("CDS004", `${text}: no hierarchy attribute ${rest[1] ?? ""} (hierarchy_rank, hierarchy_tree_size, hierarchy_parent_rank, hierarchy_level, hierarchy_is_cycle, hierarchy_is_orphan, node_id, parent_id)`);
+      }
+      return { kind: "node", attribute: node.attribute, type: { ...node.type } };
+    }
     if (head === "$SESSION") {
       const variable = (rest[1] ?? "").toLowerCase();
       if (variable === "system_date" && rest.length === 2) {
         return { kind: "session", variable: "system_date", type: { kind: "dats", length: 8 } };
       }
-      throw new ExpressionIssue("CDS002", `session variable ${text} is not supported (the SQL views have no session of the request; only $session.system_date)`);
+      // D103: the user, the language and the client of the request
+      if (variable === "user" && rest.length === 2) {
+        return { kind: "session", variable: "user", type: { kind: "char", length: 12 } };
+      }
+      if (variable === "system_language" && rest.length === 2) {
+        return { kind: "session", variable: "system_language", type: { kind: "lang", length: 1 } };
+      }
+      if (variable === "client" && rest.length === 2) {
+        return { kind: "session", variable: "client", type: { kind: "clnt", length: 3 } };
+      }
+      // the user time zone is UTC (D40): user_date is the system date
+      if (variable === "user_timezone" && rest.length === 2) {
+        return { kind: "session", variable: "user_timezone", type: { kind: "char", length: 6 } };
+      }
+      if (variable === "user_date" && rest.length === 2) {
+        return { kind: "session", variable: "user_date", type: { kind: "dats", length: 8 } };
+      }
+      throw new ExpressionIssue("CDS002", `session variable ${text} is not supported (the built-in ones of CDS view entities only: user, client, system_language, system_date, user_timezone, user_date)`);
     }
     if (head.startsWith("$")) {
       throw new ExpressionIssue("CDS002", `${text} is not supported in expressions`);
     }
+    // D104: alias.column of a joined data source
+    if (rest.length === 2 && this.scope.joined !== undefined) {
+      const joined = this.scope.joined(rest[0] ?? "", rest[1] ?? "");
+      if (joined !== undefined) {
+        return { kind: "column", name: joined.name, type: { ...joined.type }, source: (rest[0] ?? "").toLowerCase() };
+      }
+    }
+    if (this.scope.associations.has(head) && rest.length > 1 && this.scope.associationPath !== undefined) {
+      const reached = this.scope.associationPath(rest);
+      return { kind: "path", from: reached.from, associations: rest.slice(0, -1), element: reached.element, type: { ...reached.type } };
+    }
     if (this.scope.associations.has(head) || rest.length > 1) {
-      throw new ExpressionIssue("CDS002", `path expressions (${text}) are not supported yet`);
+      throw new ExpressionIssue("CDS002", `path expressions (${text}) are not supported here`);
     }
     const column = this.scope.column(rest[0] ?? "");
     if (column === undefined) {
@@ -206,12 +315,18 @@ class Resolver {
     return result;
   }
 
+  public whereCondition(ast: CdsCondAst): CdsCondition {
+    return this.condition(ast);
+  }
+
   private condition(ast: CdsCondAst): CdsCondition {
     switch (ast.kind) {
       case "compare":
         return { kind: "compare", operator: ast.operator, left: this.expression(ast.left), right: this.expression(ast.right) };
       case "isNull":
         return { kind: "isNull", operand: this.expression(ast.operand), negated: ast.negated };
+      case "isInitial":
+        return { kind: "isInitial", operand: this.expression(ast.operand), negated: ast.negated };
       case "and":
       case "or":
         return { kind: ast.kind, left: this.condition(ast.left), right: this.condition(ast.right) };

@@ -116,7 +116,8 @@ export function manifest(layout: UiLayout): string {
 
 /**
  * The root view: the pages of the application in an App; above them the shell bar of the
- * launchpad (D37) when the application is served behind one (home, user, logout).
+ * launchpad (D37) when the application is served behind one (home, user, logout), or of the
+ * application itself when it has browser sessions (D115: user menu and logout).
  */
 export const APP_VIEW = `<mvc:View controllerName="rapt.app.controller.App" xmlns:mvc="sap.ui.core.mvc" xmlns="sap.m" xmlns:f="sap.f" displayBlock="true" height="100%">
   <Page id="shell" showHeader="{= !!\${ui>/shell} }" enableScrolling="false" class="raptShell">
@@ -152,9 +153,17 @@ export const APP_CONTROLLER = `sap.ui.define([
     onAvatarPressed: function (oEvent) {
       if (!this._oUserMenu) {
         var oShell = this.getView().getModel("ui").getProperty("/shell");
+        // the ABAP name of the user (CreatedBy, Assigned To…), unique per user (D114)
+        var sAbapName = this.getView().getModel("ui").getProperty("/user") || "";
         var aItems = [];
         if (oShell.user.id !== oShell.user.name) {
-          aItems.push(new Text({ text: oShell.user.id }));
+          aItems.push(new Text(this.createId("userId"), { text: oShell.user.id }));
+        }
+        if (sAbapName && sAbapName !== String(oShell.user.id).toUpperCase() && sAbapName !== String(oShell.user.name).toUpperCase()) {
+          aItems.push(new Text(this.createId("userAbapName"), { text: "User name: " + sAbapName }));
+        }
+        if (oShell.user.roles && oShell.user.roles.length > 0) {
+          aItems.push(new Text(this.createId("userRoles"), { text: "Roles: " + oShell.user.roles.join(", ") }).addStyleClass("sapUiTinyMarginTop"));
         }
         if (!oShell.logout) {
           aItems.push(new Text({ text: "Development user (no login)" }));
@@ -210,14 +219,24 @@ export const COMPONENT = `sap.ui.define([
         .catch(function () { /* the permissions stay unknown: every button is shown */ oUi.setProperty("/user", ""); that._fireUser(); });
       // behind a launchpad (D37): its shell bar above the pages; standalone, the request fails
       var sTitle = this.getManifestEntry("/sap.app/title");
-      fetch("/launchpad/config", { credentials: "same-origin", headers: { accept: "application/json" } })
-        .then(function (oResponse) { return oResponse.ok ? oResponse.json() : undefined; })
-        .then(function (oLaunchpad) {
-          if (oLaunchpad && oLaunchpad.user) {
-            oUi.setProperty("/shell", { title: sTitle, launchpad: oLaunchpad.title, home: oLaunchpad.home || "/", logo: oLaunchpad.logo || "", user: oLaunchpad.user, logout: oLaunchpad.logout || "" });
+      var fnJson = function (sUrl) {
+        return fetch(sUrl, { credentials: "same-origin", headers: { accept: "application/json" } })
+          .then(function (oResponse) { return oResponse.ok ? oResponse.json() : undefined; })
+          .catch(function () { return undefined; });
+      };
+      fnJson("/launchpad/config").then(function (oLaunchpad) {
+        if (oLaunchpad && oLaunchpad.user) {
+          oUi.setProperty("/shell", { title: sTitle, launchpad: oLaunchpad.title, home: oLaunchpad.home || "/", logo: oLaunchpad.logo || "", user: oLaunchpad.user, logout: oLaunchpad.logout || "" });
+          return;
+        }
+        // standalone with browser sessions (D115): a shell bar with the user menu and the logout
+        return fnJson("/auth/me").then(function (oMe) {
+          if (oMe && oMe.authenticated && oMe.id) {
+            var oUser = { id: oMe.id, name: oMe.name || oMe.id, initials: oMe.initials || "", roles: oMe.roles || [] };
+            oUi.setProperty("/shell", { title: sTitle, launchpad: "", home: "", logo: "", user: oUser, logout: oMe.logout || "" });
           }
-        })
-        .catch(function () { /* not behind a launchpad */ });
+        });
+      });
       this.getRouter().initialize();
     },
 
@@ -1928,26 +1947,26 @@ export const LIST_CONTROLLER = `sap.ui.define([
     },
 
     /**
-     * The draft condition of the list (D58), as Fiori Elements: all (the own drafts, and the
-     * active instances without an own draft), own drafts, locked by another user, no changes.
+     * The draft condition of the list (D58, D81), as Fiori Elements, with SiblingEntity (the draft of
+     * the user): all (the own drafts, and the active instances without an own draft), own drafts,
+     * locked by another user (a draft the user does not see), no changes.
      */
     _draftClause: function () {
       if (!this._page().draft) {
         return "";
       }
-      var sMe = String(this.getOwnerComponent().getModel("ui").getProperty("/user") || "").replace(/'/g, "''");
       var oStatus = this.byId("filter_EditingStatus");
       var sStatus = oStatus ? oStatus.getSelectedKey() : "";
       if (sStatus === "own") {
         return "IsActiveEntity eq false";
       }
       if (sStatus === "locked") {
-        return "IsActiveEntity eq true and HasDraftEntity eq true" + (sMe ? " and DraftAdministrativeData/InProcessByUser ne '" + sMe + "'" : "");
+        return "IsActiveEntity eq true and HasDraftEntity eq true and SiblingEntity/IsActiveEntity eq null";
       }
       if (sStatus === "unchanged") {
         return "IsActiveEntity eq true and HasDraftEntity eq false";
       }
-      return sMe ? "IsActiveEntity eq false or HasDraftEntity eq false or DraftAdministrativeData/InProcessByUser ne '" + sMe + "'" : "IsActiveEntity eq true or HasActiveEntity eq false";
+      return "(IsActiveEntity eq false or SiblingEntity/IsActiveEntity eq null)";
     },
 
     _service: function () {
@@ -2423,6 +2442,35 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
       this._ui().setProperty("/editMode", bEdit);
       this._ui().setProperty("/createMode", bCreate);
       this._ui().setProperty("/childSelected", false);
+      if (bEdit) {
+        this._watchMandatory();
+      }
+    },
+
+    /** D98: a mandatory field left empty is marked at once, before the save. */
+    _watchMandatory: function () {
+      var that = this;
+      this.getView().findAggregatedObjects(true, function (o) {
+        return typeof o.getRequired === "function" && typeof o.attachChange === "function" && o.getRequired() && !o.data("raptMandatory");
+      }).forEach(function (oControl) {
+        oControl.data("raptMandatory", "watched");
+        oControl.attachChange(function () {
+          that._checkMandatory(oControl);
+        });
+      });
+    },
+
+    _checkMandatory: function (oControl) {
+      var sKey = typeof oControl.getSelectedKey === "function" ? oControl.getSelectedKey() : "";
+      var sValue = typeof oControl.getValue === "function" ? oControl.getValue() : "";
+      var bEmpty = String(sKey || "").trim() === "" && String(sValue || "").trim() === "";
+      if (bEmpty) {
+        oControl.setValueState("Error");
+        oControl.setValueStateText("Fill in this field");
+      } else if (oControl.getValueStateText() === "Fill in this field") {
+        oControl.setValueState("None");
+        oControl.setValueStateText("");
+      }
     },
 
     /** Collaborative draft (D59): the users of the draft, the changes of the others (polling). */

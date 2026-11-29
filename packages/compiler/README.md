@@ -5,11 +5,11 @@ SRVD and DCL parsers, intermediate representation, generators (SQL, OData V4 `$m
 transpiled ABAP, OpenUI5 UI) and the command line.
 
 For the complete `rapt` command (with the runtime, OpenUI5 and PGlite that `rapt dev` and
-`rapt build` use), install the [`open-rap-runtime`](https://www.npmjs.com/package/open-rap-runtime)
+`rapt build` use), install the [`@open-rap/cli`](https://www.npmjs.com/package/@open-rap/cli)
 package instead:
 
 ```sh
-npm install -g open-rap-runtime
+npm install -g @open-rap/cli
 ```
 
 As a library:

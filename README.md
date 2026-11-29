@@ -30,7 +30,7 @@ library ([LICENSES.md](LICENSES.md)).
 run *RAP: New complete business object…* and *RAP: Start rapt dev* (which asks for the floorplan).
 The browser opens on the development launchpad.
 
-**On the command line** (Node.js 22): `npm install -g open-rap-runtime` (or `npx open-rap-runtime`),
+**On the command line** (Node.js 22): `npm install -g @open-rap/cli` (or `npx @open-rap/cli`),
 or from a clone `pnpm install && pnpm build`, then `node packages/compiler/dist/cli.js` instead of
 `rapt`:
 
@@ -140,7 +140,7 @@ packages/model/      types of the IR (model.json), shared naming conventions
 packages/compiler/   rapt CLI, parsers (BDEF, CDS, SRVD, DCL), IR, generators
 packages/runtime/    runtime of the generated applications (OData V4, RAP managed, launchpad, MCP)
 packages/vscode/     VS Code extension (calls the rapt CLI)
-packages/cli/        npm package open-rap-runtime (the rapt command)
+packages/cli/        npm package @open-rap/cli (the rapt command)
 fixtures/            reference BOs: travel (Travel / Booking), custom-entity, table-entity
 site/                project website
 ```

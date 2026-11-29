@@ -4,15 +4,17 @@
  * (the managed RAP runtime).
  */
 
+import { abapLanguage } from "../abap/bridge.js";
 import type { User } from "../auth/user.js";
-import { parseBatch, serializeBatch, type BatchItem, type BatchRequestPart, type BatchResponseItem, type BatchResponsePart } from "./batch.js";
+import { withParameters } from "./access.js";
+import { isJsonBatch, parseBatch, parseJsonBatch, serializeBatch, serializeJsonBatch, type BatchItem, type BatchRequestPart, type BatchResponseItem, type BatchResponsePart } from "./batch.js";
 import { badRequest, methodNotAllowed, notFound, notImplemented, ODataError, type ODataMessage } from "./errors.js";
 import { etagOf, JsonWriter, stringify } from "./json.js";
 import type { ReadEngine } from "./read.js";
 import type { Key, ServiceRuntime, TypeInfo } from "./service.js";
 import type { QueryOptions, Segment } from "./uri/ast.js";
 import { toJson, type CanonicalValue } from "../values.js";
-import { parseQueryOptions, parseQueryString, parseResourcePath } from "./uri/parser.js";
+import { isHierarchical, parseQueryOptions, parseQueryString, parseResourcePath } from "./uri/parser.js";
 
 export interface ODataRequest {
   method: string;
@@ -122,8 +124,8 @@ export class ODataHandler {
 
   public parse(request: ODataRequest, ctx: HandlerContext): Target {
     let path = request.path;
-    // $<Content-ID> references of a change set
-    const reference = /^\$(\d+)(\/.*)?$/.exec(path);
+    // $<Content-ID> references of a change set, or of a JSON batch (an id of letters and digits, D95)
+    const reference = /^\$([A-Za-z0-9_.~-]+)(\/.*)?$/.exec(path);
     if (reference !== null) {
       const url = ctx.contentIds?.get(reference[1] as string);
       if (url === undefined) {
@@ -187,7 +189,7 @@ export class ODataHandler {
   }
 
   /** Resolves the segments of a read to an entity set, an optional key and a navigation scope. */
-  private async resolve(segments: Segment[]): Promise<{ info: TypeInfo; key?: Key; scope: import("kysely").RawBuilder<unknown>[]; single: boolean; count: boolean }> {
+  private async resolve(segments: Segment[]): Promise<{ info: TypeInfo; key?: Key; scope: import("kysely").RawBuilder<unknown>[]; single: boolean; count: boolean; toOne: boolean }> {
     const [first, ...rest] = segments;
     if (first === undefined || first.kind !== "entitySet") {
       throw badRequest("The resource path must start with an entity set");
@@ -197,6 +199,7 @@ export class ODataHandler {
     let scope: import("kysely").RawBuilder<unknown>[] = [];
     let single = key !== undefined;
     let count = false;
+    let toOne = false;
     for (const segment of rest) {
       if (segment.kind === "count") {
         if (single) {
@@ -219,20 +222,87 @@ export class ODataHandler {
       scope = navigation.scope;
       key = segment.key === undefined ? undefined : this.service.key(info, segment.key);
       single = !navigation.collection || key !== undefined;
+      toOne = !navigation.collection && key === undefined;
       if (key !== undefined) {
         // the instance must be reached through the navigation: keep its scope
         scope = [...scope, ...this.read.keyConditions(info, key)];
       }
     }
-    const result: { info: TypeInfo; key?: Key; scope: import("kysely").RawBuilder<unknown>[]; single: boolean; count: boolean } = { info, scope, single, count };
+    const result: { info: TypeInfo; key?: Key; scope: import("kysely").RawBuilder<unknown>[]; single: boolean; count: boolean; toOne: boolean } = { info, scope, single, count, toOne };
     if (key !== undefined) {
       result.key = key;
     }
     return result;
   }
 
+  /**
+   * A property of a single entity (`Travel(…)/Description`), or its raw value (`…/Description/$value`)
+   * (D95); undefined when the path is not one.
+   */
+  private async property(target: Target, ctx: HandlerContext): Promise<ODataResponse | undefined> {
+    let segments = target.segments;
+    const raw = segments[segments.length - 1]?.kind === "value";
+    if (raw) segments = segments.slice(0, -1);
+    const last = segments[segments.length - 1];
+    if (last?.kind !== "navigation" || last.key !== undefined || segments.length < 2) {
+      if (raw) throw badRequest("$value applies to a property of an entity (media entities are not supported)");
+      return undefined;
+    }
+    const owner = await this.resolve(segments.slice(0, -1));
+    if (!owner.single || owner.count || !owner.info.properties.has(last.name) || owner.info.navigations.has(last.name)) {
+      if (raw) throw badRequest(`$value: ${last.name} is not a property of a single entity`);
+      return undefined;
+    }
+    const options = { select: [[last.name]] };
+    const row =
+      owner.key !== undefined && owner.scope.length === 0
+        ? await this.read.readOne(owner.info, owner.key, options)
+        : (await this.read.readCollection(owner.info, { ...options, top: 1 }, owner.scope, false)).rows[0];
+    if (row === undefined) {
+      throw notFound(`${owner.info.set.name}${owner.key === undefined ? "" : this.service.keyPredicate(owner.info, owner.key)}`);
+    }
+    const edm = this.service.property(owner.info, last.name).property.edm;
+    const canonical = (row[last.name] ?? null) as CanonicalValue;
+    const value = toJson(edm, canonical, ctx.ieee754);
+    // a null value: 204 No Content, for the property and for its raw value
+    if (value === null) {
+      return { status: 204, headers: { "OData-Version": "4.0" }, body: "" };
+    }
+    if (raw) {
+      // the raw value: the text of a JSON string, the digits of a number (exact for a decimal)
+      const text = typeof value === "string" || typeof value === "number" || typeof value === "boolean" ? String(value) : String(toJson(edm, canonical, true));
+      return { status: 200, headers: { "Content-Type": "text/plain;charset=utf-8", "OData-Version": "4.0" }, body: text };
+    }
+    const context = `$metadata#${owner.info.set.name}${owner.key === undefined ? "" : this.service.keyPredicate(owner.info, owner.key)}/${last.name}`;
+    return jsonResponse(200, { "@odata.context": context, value }, ctx.ieee754);
+  }
+
   private async get(target: Target, ctx: HandlerContext): Promise<ODataResponse> {
-    const { info, key, scope, single, count } = await this.resolve(target.segments);
+    // D107: a parameterized view is read as View(p=…)/Set, its parameters set on the transaction
+    const first = target.segments[0];
+    if (first?.kind === "entitySet" && this.service.isEntitySet(first.name) && this.service.set(first.name).set.parameters !== undefined) {
+      const next = target.segments[1];
+      if (next?.kind !== "navigation" || next.name !== "Set") {
+        throw badRequest(`${first.name} has parameters: read ${first.name}(…)/Set`);
+      }
+      const settings = this.service.parameterSettings(this.service.set(first.name), first.key, { user: ctx.user.abapName, language: abapLanguage(ctx.language), date: new Date().toISOString().slice(0, 10) });
+      const segments: Segment[] = [next.key === undefined ? { kind: "entitySet", name: first.name } : { kind: "entitySet", name: first.name, key: next.key }, ...target.segments.slice(2)];
+      return withParameters(settings, () => this.getResults({ ...target, segments }, ctx));
+    }
+    // D107: a view reading a parameterized view with the values it gives
+    if (first?.kind === "entitySet" && this.service.isEntitySet(first.name) && this.service.needsParameters(this.service.set(first.name))) {
+      const settings = this.service.parameterSettings(this.service.set(first.name), undefined, { user: ctx.user.abapName, language: abapLanguage(ctx.language), date: new Date().toISOString().slice(0, 10) });
+      return withParameters(settings, () => this.getResults(target, ctx));
+    }
+    return this.getResults(target, ctx);
+  }
+
+  private async getResults(target: Target, ctx: HandlerContext): Promise<ODataResponse> {
+    const property = await this.property(target, ctx);
+    if (property !== undefined) {
+      return property;
+    }
+    const { info, key, scope, single, count, toOne } = await this.resolve(target.segments);
     if (count) {
       const n = await this.read.count(info, target.options, scope);
       return { status: 200, headers: { "Content-Type": "text/plain", "OData-Version": "4.0" }, body: String(n) };
@@ -242,6 +312,10 @@ export class ODataHandler {
         key !== undefined && scope.length === 0
           ? await this.read.readOne(info, key, target.options)
           : (await this.read.readCollection(info, { ...target.options, top: 1 }, scope, false)).rows[0];
+      if (row === undefined && toOne) {
+        // a single-valued navigation without target (OData V4: 204 No Content)
+        return { status: 204, headers: { "OData-Version": "4.0" }, body: "" };
+      }
       if (row === undefined) {
         throw notFound(`${info.set.name}${key === undefined ? "" : this.service.keyPredicate(info, key)}`);
       }
@@ -249,6 +323,17 @@ export class ODataHandler {
       const body = { "@odata.context": this.json.contextUrl(info, target.options, true), ...this.json.entity(info, row, target.options, ctx) };
       const etag = etagOf(info, row);
       return jsonResponse(200, body, ctx.ieee754, etag === undefined ? {} : { ETag: etag });
+    }
+    if (target.options.apply?.some((s) => isHierarchical(s)) === true) {
+      // D108: the recursive hierarchy, entities with their hierarchy properties
+      const result = await this.read.readHierarchy(info, target.options, scope);
+      await this.writes?.enrich?.(info, result.rows, target.options, ctx);
+      const body: Record<string, unknown> = { "@odata.context": this.json.contextUrl(info, target.options, false) };
+      if (result.count !== undefined) {
+        body["@odata.count"] = result.count;
+      }
+      body["value"] = result.rows.map((row) => this.json.entity(info, row, target.options, ctx));
+      return jsonResponse(200, body, ctx.ieee754);
     }
     if (target.options.apply !== undefined) {
       // data aggregation (D52): groups, not entities
@@ -321,11 +406,14 @@ export class ODataHandler {
 
   private async batch(request: ODataRequest, ctx: HandlerContext): Promise<ODataResponse> {
     let items: BatchItem[];
+    const json = isJsonBatch(request.headers["content-type"]);
     try {
-      items = parseBatch(request.body ?? "", request.headers["content-type"]);
+      items = json ? parseJsonBatch(request.body ?? "") : parseBatch(request.body ?? "", request.headers["content-type"]);
     } catch (error) {
       return errorResponse(error, ctx.ieee754);
     }
+    // D95: the ids of a JSON batch are Content-IDs for every later request, not only in a change set
+    if (json) ctx = { ...ctx, contentIds: ctx.contentIds ?? new Map() };
     const responses: BatchResponseItem[] = [];
     for (const item of items) {
       if (item.kind === "request") {
@@ -360,8 +448,8 @@ export class ODataHandler {
         responses.push({ kind: "response", response: toPart(result, undefined) });
       }
     }
-    const { contentType, body } = serializeBatch(responses);
-    return { status: 200, headers: { "Content-Type": contentType, "OData-Version": "4.0" }, body };
+    const { contentType, body } = json ? serializeJsonBatch(items.map((item, i) => ({ item, result: responses[i] as BatchResponseItem }))) : serializeBatch(responses);
+    return { status: 200, headers: { "Content-Type": contentType, "OData-Version": json ? "4.01" : "4.0" }, body };
   }
 }
 

@@ -14,6 +14,7 @@ import {
   isUuid,
   same,
   type AbapType,
+  type CdsExpression,
   type ColumnModel,
   type EntityModel,
   type FieldModel,
@@ -21,7 +22,7 @@ import {
   type TableModel,
 } from "@open-rap/model";
 import { standardRows, standardSql } from "../standard/index.js";
-import { calculatedColumn, type SqlRefs } from "./sql-expressions.js";
+import { calculatedColumn, renderCondition, renderExpression, type SqlRefs } from "./sql-expressions.js";
 
 export function quoteIdentifier(name: string): string {
   return `"${name.replace(/"/g, '""')}"`;
@@ -197,12 +198,55 @@ function orderedViews(model: Model): EntityModel[] {
     if (source !== undefined) {
       visit(source, stack);
     }
+    // D100: the views a path element reads come first
+    for (const target of pathTargets(model, entity, source)) {
+      visit(target, stack);
+    }
+    // D106: and the sources of the branches of a UNION
+    for (const { branch } of entity.union ?? []) {
+      const branchSource = sourceEntityOf(model, branch);
+      if (branchSource !== undefined) visit(branchSource, stack);
+      for (const target of pathTargets(model, branch, branchSource)) visit(target, stack);
+    }
     result.push(entity);
   };
   for (const entity of model.entities) {
     visit(entity, new Set());
   }
   return result;
+}
+
+/** The entities the path elements of an entity read (D100), through their associations. */
+function pathTargets(model: Model, entity: EntityModel, source: EntityModel | undefined): EntityModel[] {
+  const targets: EntityModel[] = [];
+  const walk = (e: CdsExpression | undefined): void => {
+    if (e === undefined) return;
+    if (e.kind === "path") {
+      let current = e.from === "self" ? entity : source;
+      for (const name of e.associations) {
+        const association = current?.associations.find((a) => same(a.name, name));
+        current = association === undefined ? undefined : model.entities.find((x) => same(x.name, association.target));
+        if (current !== undefined) targets.push(current);
+      }
+      return;
+    }
+    for (const value of Object.values(e)) {
+      if (Array.isArray(value)) value.forEach((v) => walkAny(v));
+      else walkAny(value);
+    }
+  };
+  const walkAny = (value: unknown): void => {
+    if (typeof value === "object" && value !== null && "kind" in value) walk(value as CdsExpression);
+    else if (typeof value === "object" && value !== null) for (const v of Object.values(value)) walkAny(v);
+  };
+  for (const field of entity.fields) walk(field.expression);
+  walkAny(entity.where);
+  // D104: the joined entities
+  for (const join of entity.joins?.sources ?? []) {
+    const joinedEntity = join.entity === undefined ? undefined : model.entities.find((x) => same(x.name, join.entity ?? ""));
+    if (joinedEntity !== undefined) targets.push(joinedEntity);
+  }
+  return targets;
 }
 
 /**
@@ -217,23 +261,145 @@ function sourceEntityOf(model: Model, entity: EntityModel): EntityModel | undefi
   return model.entities.find((e) => same(e.name, source));
 }
 
+/** D104: the SQL relation of a joined data source: its table, or the view of its entity. */
+function joinedRelation(model: Model, source: { table?: string; entity?: string }): string {
+  return source.table ?? model.entities.find((e) => same(e.name, source.entity ?? ""))?.sqlView ?? "";
+}
+
 function createView(model: Model, entity: EntityModel): string {
+  if (entity.hierarchy !== undefined) {
+    return `CREATE VIEW ${quoteIdentifier(entity.sqlView ?? "")} AS ${hierarchySql(model, entity)};\n`;
+  }
+  // D106: the other branches of a UNION, their columns cast to the types of the first SELECT
+  const first = entity.fields.filter((f) => f.draft !== true);
+  const branches = (entity.union ?? []).map((u) => `\nUNION${u.all ? " ALL" : ""}\n${selectSql(model, u.branch, first)}`).join("");
+  return `CREATE VIEW ${quoteIdentifier(entity.sqlView ?? "")} AS ${selectSql(model, entity)}${branches};\n`;
+}
+
+/** The SELECT of a view entity; `castTo`: the fields of the first branch of a UNION (D106). */
+function selectSql(model: Model, entity: EntityModel, castTo?: FieldModel[]): string {
   const source = entity.source ?? "";
   const sourceEntity = sourceEntityOf(model, entity);
   const from = sourceEntity?.sqlView ?? source.toLowerCase();
+  // D104: with joins, every column is qualified by the alias of its data source
+  const primary = entity.joins === undefined ? "" : `${quoteIdentifier(entity.joins.alias.toLowerCase())}.`;
+  const qualify = (alias: string | undefined, name: string): string => (alias === undefined ? `${primary}${quoteIdentifier(name)}` : `${quoteIdentifier(alias.toLowerCase())}.${quoteIdentifier(name)}`);
   const plainColumn = (field: FieldModel): string =>
-    quoteIdentifier(sourceEntity === undefined ? field.column ?? field.name.toLowerCase() : field.baseField ?? field.name);
+    qualify(undefined, sourceEntity === undefined ? field.column ?? field.name.toLowerCase() : field.baseField ?? field.name);
   const refs: SqlRefs = {
-    column: (name) => quoteIdentifier(name),
+    column: (name, _type, alias) => qualify(alias, name),
     element: (name) => {
       const target = findField(entity, name);
       return target === undefined ? "NULL" : fieldSql(target);
     },
+    path: (e) => pathSql(model, e.from === "self" ? entity : sourceEntity, e, (name) => (e.from === "self" ? refs.element(name, e.type) : quoteIdentifier(name))),
   };
   const fieldSql = (field: FieldModel): string =>
     field.expression === undefined ? plainColumn(field) : calculatedColumn(field.expression, field.type, sqlType, refs);
-  const columns = entity.fields.filter((field) => field.draft !== true).map((field) => `  ${fieldSql(field)} AS ${quoteIdentifier(field.name)}`);
-  return `CREATE VIEW ${quoteIdentifier(entity.sqlView ?? "")} AS SELECT\n${columns.join(",\n")}\nFROM ${quoteIdentifier(from)};\n`;
+  const columns = entity.fields
+    .filter((field) => field.draft !== true)
+    .map((field, i) => {
+      const target = castTo?.[i];
+      return target === undefined ? `  ${fieldSql(field)} AS ${quoteIdentifier(field.name)}` : `  CAST(${fieldSql(field)} AS ${sqlType(target.type)}) AS ${quoteIdentifier(target.name)}`;
+    });
+  // D101: the WHERE condition of the view entity, on the columns of its source
+  const where = entity.where === undefined ? "" : `\nWHERE ${renderCondition(entity.where, sqlType, refs)}`;
+  // D104: the joined data sources
+  const joins =
+    entity.joins === undefined
+      ? ""
+      : ` AS ${quoteIdentifier(entity.joins.alias.toLowerCase())}${entity.joins.sources
+          .map((j) => `\n${j.kind === "left" ? "LEFT OUTER JOIN" : "INNER JOIN"} ${quoteIdentifier(joinedRelation(model, j))} AS ${quoteIdentifier(j.alias.toLowerCase())} ON ${j.on === undefined ? "TRUE" : renderCondition(j.on, sqlType, refs)}`)
+          .join("")}`;
+  // D105: GROUP BY and HAVING of a view entity with aggregates
+  const groupBy = entity.groupBy === undefined ? "" : `\nGROUP BY ${entity.groupBy.map((g) => renderExpression(g, sqlType, refs)).join(", ")}`;
+  const having = entity.having === undefined ? "" : `\nHAVING ${renderCondition(entity.having, sqlType, refs)}`;
+  return `SELECT\n${columns.join(",\n")}\nFROM ${quoteIdentifier(from)}${joins}${where}${groupBy}${having}`;
+}
+
+/** D108: raises the exceptions of a CDS hierarchy (cycles, multiple parents, orphans) from its view. */
+const HIERARCHY_ERROR = `CREATE OR REPLACE FUNCTION "rapt_hierarchy_error"(message text) RETURNS boolean LANGUAGE plpgsql AS $f$
+BEGIN
+  RAISE EXCEPTION '%', message;
+END
+$f$;
+`;
+
+/**
+ * D108: the view of a CDS hierarchy, a recursive query on its source view. The root nodes match
+ * START WHERE (and, with ORPHANS ROOT, the nodes whose parent is missing); each node's children
+ * join it through the hierarchy association, ordered by SIBLINGS ORDER BY. "$path" holds the
+ * sibling ranks from the root: the preorder of the nodes, hence the hierarchy attributes. The
+ * runtime reads "$path" and "$node" (the node key as text) for the OData recursive hierarchy.
+ */
+function hierarchySql(model: Model, entity: EntityModel): string {
+  const h = entity.hierarchy as NonNullable<EntityModel["hierarchy"]>;
+  const source = sourceEntityOf(model, entity);
+  const q = quoteIdentifier;
+  const col = (alias: string, name: string): string => `${q(alias)}.${q(name)}`;
+  const refs = (alias: string): SqlRefs => ({ column: (name) => col(alias, name), element: () => "NULL" });
+  const cond = (c: NonNullable<EntityModel["where"]>, alias: string): string => `coalesce((${renderCondition(c, sqlType, refs(alias))}), false)`;
+  const order = (alias: string): string => [...h.siblings.map((x) => `${col(alias, x.element)} ${x.descending ? "DESC" : "ASC"} NULLS FIRST`), ...h.parent.map((p) => col(alias, p.node))].join(", ");
+  const key = (alias: string, side: "node" | "child"): string =>
+    h.parent.length === 1 ? `(${col(alias, (h.parent[0] as { node: string; child: string })[side])})::text` : `concat_ws(chr(1), ${h.parent.map((p) => `(${col(alias, p[side])})::text`).join(", ")})`;
+  const depth = h.depth === undefined ? undefined : renderExpression(h.depth, sqlType, refs("n"));
+  const start = cond(h.start, "r");
+  // a true orphan: its parent is given, but no node of the source is that parent
+  const orphan = (alias: string): string =>
+    `(NOT ${cond(h.start, alias)} AND ${h.parent.map((p) => `${col(alias, p.child)} IS NOT NULL`).join(" AND ")} AND NOT EXISTS (SELECT 1 FROM "src" AS "o" WHERE ${h.parent.map((p) => `${col("o", p.node)} = ${col(alias, p.child)}`).join(" AND ")}))`;
+  const roots = h.orphans === "root" ? `(${start} OR ${orphan("r")})` : start;
+  const lines = [
+    "WITH RECURSIVE",
+    `"src" AS (SELECT "s".*, row_number() OVER (PARTITION BY ${h.parent.map((p) => col("s", p.child)).join(", ")} ORDER BY ${order("s")}) AS "$sibling" FROM ${q(source?.sqlView ?? "")} AS "s"${h.directory === undefined ? "" : ` WHERE ${cond(h.directory, "s")}`}),`,
+    `"nodes" AS (`,
+    `  SELECT "r".*, 1 AS "$level", ARRAY[row_number() OVER (ORDER BY ${order("r")})]::bigint[] AS "$path", ARRAY[${key("r", "node")}] AS "$ids", 0 AS "$cycle", CASE WHEN ${start} THEN 0 ELSE 1 END AS "$orphan"`,
+    `  FROM "src" AS "r" WHERE ${roots}${depth === undefined ? "" : ` AND ${depth.replace(/"n"\./g, '"r".')} >= 0`}`,
+    "  UNION ALL",
+    `  SELECT "c".*, "n"."$level" + 1, "n"."$path" || "c"."$sibling", "n"."$ids" || ${key("c", "node")}, CASE WHEN ${key("c", "node")} = ANY("n"."$ids") THEN 1 ELSE 0 END, "n"."$orphan"`,
+    `  FROM "src" AS "c" JOIN "nodes" AS "n" ON ${h.parent.map((p) => `${col("c", p.child)} = ${col("n", p.node)}`).join(" AND ")}`,
+    `  WHERE "n"."$cycle" = 0${depth === undefined ? "" : ` AND "n"."$level" <= ${depth}`}`,
+    "),",
+    `"ranked" AS (SELECT "n".*, row_number() OVER (ORDER BY "n"."$path") AS "$rank", count(*) OVER (PARTITION BY ${key("n", "node")}) AS "$occurrences" FROM "nodes" AS "n")`,
+  ];
+  const treeSize = `(SELECT count(*) FROM "ranked" AS "d" WHERE "d"."$path"[1:array_length("h"."$path", 1)] = "h"."$path")`;
+  const nodeRefs: SqlRefs = {
+    column: (name) => col("h", name),
+    element: () => "NULL",
+    node: (e) => {
+      switch (e.attribute) {
+        case "hierarchy_rank":
+          return `"h"."$rank"`;
+        case "hierarchy_level":
+          return `"h"."$level"`;
+        case "hierarchy_tree_size":
+          return treeSize;
+        case "hierarchy_parent_rank":
+          return `coalesce((SELECT "p"."$rank" FROM "ranked" AS "p" WHERE "p"."$path" = "h"."$path"[1:array_length("h"."$path", 1) - 1]), 0)`;
+        case "hierarchy_is_cycle":
+          return `"h"."$cycle"`;
+        case "hierarchy_is_orphan":
+          return `"h"."$orphan"`;
+        case "node_id":
+          return h.parent.length === 1 ? col("h", (h.parent[0] as { node: string }).node) : key("h", "node");
+        case "parent_id":
+          return `CASE WHEN "h"."$level" = 1 AND "h"."$orphan" = 0 THEN NULL ELSE ${h.parent.length === 1 ? col("h", (h.parent[0] as { child: string }).child) : key("h", "child")} END`;
+      }
+    },
+  };
+  const columns = entity.fields
+    .filter((f) => f.draft !== true)
+    .map((f) => `  ${f.expression === undefined ? col("h", f.baseField ?? f.name) : calculatedColumn(f.expression, f.type, sqlType, nodeRefs)} AS ${q(f.name)}`);
+  columns.push(`  "h"."$path" AS "$path"`, `  ${key("h", "node")} AS "$node"`);
+  // the exceptions SAP raises: a cycle (CYCLES ERROR), several parents (MULTIPLE PARENTS), an orphan (ORPHANS ERROR)
+  const checks: string[] = [];
+  // checked on the whole hierarchy, in this order, whatever row the database reads first
+  const leaves = treeSize.replace(/"h"/g, '"e"').replace(/"d"/g, '"f"');
+  if (h.cycles === "error") checks.push(`WHEN EXISTS (SELECT 1 FROM "ranked" AS "e" WHERE "e"."$cycle" = 1) THEN "rapt_hierarchy_error"('${entity.name}: node cycle')`);
+  if (h.multipleParents === "notAllowed") checks.push(`WHEN EXISTS (SELECT 1 FROM "ranked" AS "e" WHERE "e"."$occurrences" > 1) THEN "rapt_hierarchy_error"('${entity.name}: node with multiple parents')`);
+  if (h.multipleParents === "leavesOnly") checks.push(`WHEN EXISTS (SELECT 1 FROM "ranked" AS "e" WHERE "e"."$occurrences" > 1 AND ${leaves} > 1) THEN "rapt_hierarchy_error"('${entity.name}: inner node with multiple parents')`);
+  if (h.orphans === "error") checks.push(`WHEN EXISTS (SELECT 1 FROM "src" AS "x" WHERE ${orphan("x")}) THEN "rapt_hierarchy_error"('${entity.name}: orphan node')`);
+  const where = checks.length === 0 ? "" : `\nWHERE CASE ${checks.join(" ")} ELSE true END`;
+  return `${lines.join("\n")}\nSELECT\n${columns.join(",\n")}\nFROM "ranked" AS "h"${where}`;
 }
 
 /**
@@ -433,7 +599,7 @@ export function generateSql(model: Model): SqlOutput {
   const tables = model.tables.map(createTable);
   const views = orderedViews(model);
   const drop = views.length === 0 ? "" : `DROP VIEW IF EXISTS ${[...views].reverse().map((v) => quoteIdentifier(v.sqlView ?? "")).join(", ")} CASCADE;\n`;
-  const viewStatements = views.map((v) => createView(model, v));
+  const viewStatements = [...(views.some((v) => v.hierarchy !== undefined) ? [HIERARCHY_ERROR] : []), ...views.map((v) => createView(model, v))];
   const abapSql = abapSqlSchema(model, views);
   const schema = [header, "-- tables", ...tables, ...standardData(model), "-- compositions", ...foreignKeys(model), ...[frameworkTables(model)].filter((t) => t !== ""), ...draftTables(model), "-- CDS views", drop, ...viewStatements, ...draftViews(model), "-- ABAP SQL of the behavior pools (values in ABAP form)", ...abapSql].join("\n");
   return { schema, tables: model.tables.map((t) => t.name), views: views.map((v) => v.sqlView ?? "") };
@@ -463,6 +629,17 @@ function draftTables(model: Model): string[] {
   }
   if (statements.length > 0) {
     statements.unshift("-- drafts (D54)");
+    statements.push(`CREATE TABLE IF NOT EXISTS "rapt_draft_message" (
+  "DraftUUID" uuid NOT NULL,
+  "Entity" varchar(40) NOT NULL,
+  "Instance" text NOT NULL,
+  "Validation" varchar(40) NOT NULL DEFAULT '',
+  "StateArea" varchar(40) NOT NULL DEFAULT '',
+  "Position" integer NOT NULL,
+  "Message" jsonb NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "rapt_draft_message_idx" ON "rapt_draft_message" ("DraftUUID", "Entity", "Instance");
+`);
     statements.push(`CREATE TABLE IF NOT EXISTS "rapt_draft_admin" (
   "DraftUUID" uuid PRIMARY KEY,
   "CreationDateTime" timestamptz(6) NOT NULL DEFAULT now(),
@@ -503,11 +680,35 @@ function draftViews(model: Model): string[] {
     statements.push(`CREATE VIEW ${quoteIdentifier(draft.view)} AS
 SELECT ${fields.map((f) => `a.${quoteIdentifier(f.name)}`).join(", ")}, TRUE AS "IsActiveEntity", FALSE AS "HasActiveEntity",
   EXISTS (SELECT 1 FROM ${quoteIdentifier(draft.table)} d WHERE ${exists}) AS "HasDraftEntity",
-  (SELECT d."DraftUUID" FROM ${quoteIdentifier(draft.table)} d WHERE ${exists} LIMIT 1) AS "DraftUUID"
+  (SELECT d."DraftUUID" FROM ${quoteIdentifier(draft.table)} d WHERE ${exists} LIMIT 1) AS "DraftUUID",
+  NULL::timestamptz(6) AS "DraftEntityCreationDateTime", NULL::timestamptz(6) AS "DraftEntityLastChangeDateTime"
 FROM ${quoteIdentifier(entity.sqlView ?? "")} a
 UNION ALL
-SELECT ${fields.map((f) => `${draftFieldSql(model, entity, f)} AS ${quoteIdentifier(f.name)}`).join(", ")}, FALSE, d."HasActiveEntity", FALSE, d."DraftUUID"
-FROM ${quoteIdentifier(draft.table)} d;
+SELECT ${fields.map((f) => `${draftFieldSql(model, entity, f)} AS ${quoteIdentifier(f.name)}`).join(", ")}, FALSE, d."HasActiveEntity", FALSE, d."DraftUUID",
+  d."DraftEntityCreationDateTime", d."DraftEntityLastChangeDateTime"
+FROM ${quoteIdentifier(draft.table)} d${draftWhere(model, entity).length === 0 ? "" : `\nWHERE ${draftWhere(model, entity).join(" AND ")}`};
+`);
+  }
+  if (statements.length > 0) {
+    // D87: the administrative data in the shape of I_DraftAdministrativeData of SAP BTP; the
+    // DraftIs…ByMe booleans are computed per request (they depend on the user)
+    const users = model.tables.some((t) => t.name === "rapt_bususer");
+    const description = (column: string): string =>
+      users ? `COALESCE((SELECT u.fullname FROM "rapt_bususer" u WHERE u.userid = a.${quoteIdentifier(column)}), '')::varchar(80)` : `''::varchar(80)`;
+    statements.push(`DROP VIEW IF EXISTS "rapt_draft_admin_v";
+CREATE VIEW "rapt_draft_admin_v" AS
+SELECT a."DraftUUID", upper(a."RootEntity")::varchar(30) AS "DraftEntityType", a."CreationDateTime", a."CreatedByUser",
+  a."LastChangeDateTime", a."LastChangedByUser", ''::varchar(1) AS "DraftAccessType", a."CreationDateTime" AS "ProcessingStartDateTime",
+  a."InProcessByUser", FALSE AS "DraftIsKeptByUser", a."LastChangeDateTime" AS "EnqueueStartDateTime",
+  ${description("CreatedByUser")} AS "CreatedByUserDescription", ${description("LastChangedByUser")} AS "LastChangedByUserDescription",
+  ${description("InProcessByUser")} AS "InProcessByUserDescription"
+FROM "rapt_draft_admin" a;
+-- D96: the users of the drafts, with their names (value help of the administrative data)
+DROP VIEW IF EXISTS "rapt_draft_user_vh";
+CREATE VIEW "rapt_draft_user_vh" AS
+SELECT d."UserID", ${description("UserID").replace('a."UserID"', 'd."UserID"')} AS "UserDescription"
+FROM (SELECT "CreatedByUser"::varchar(12) AS "UserID" FROM "rapt_draft_admin" UNION SELECT "LastChangedByUser" FROM "rapt_draft_admin" UNION SELECT "InProcessByUser" FROM "rapt_draft_admin") d
+WHERE d."UserID" <> '';
 `);
   }
   return statements.length === 0 ? [] : ["-- active instances and drafts of the exposed entities (D54)", ...statements];
@@ -518,24 +719,80 @@ FROM ${quoteIdentifier(draft.table)} d;
  * or its calculated element (D67) computed from the draft values (NULL for a column of the data
  * source the base entity does not expose).
  */
+/**
+ * D100: an element reached through to-one associations, as a correlated subquery on the active
+ * views of the targets (one row at most, NULL when the association has no target); `source` gives
+ * the SQL of an element of the entity the first association starts from.
+ */
+function pathSql(model: Model, start: EntityModel | undefined, e: Extract<CdsExpression, { kind: "path" }>, source: (element: string) => string, depth = 0): string {
+  let entity = start;
+  const hops: Array<{ view: string; on: Array<{ source: string; target: string }> }> = [];
+  for (const name of e.associations) {
+    const association = entity?.associations.find((a) => same(a.name, name));
+    const target = association === undefined ? undefined : model.entities.find((x) => same(x.name, association.target));
+    if (association === undefined || target === undefined || target.sqlView === undefined) {
+      return `NULL::${sqlType(e.type)}`;
+    }
+    // the pair of the draft (IsActiveEntity) is not a column of the active views
+    hops.push({ view: target.sqlView, on: association.on.filter((p) => p.source !== "IsActiveEntity") });
+    entity = target;
+  }
+  const alias = (i: number): string => `p${depth}_${i}`;
+  const build = (i: number, ref: (element: string) => string): string => {
+    const hop = hops[i] as (typeof hops)[number];
+    const condition = hop.on.map((p) => `${alias(i)}.${quoteIdentifier(p.target)} = ${ref(p.source)}`).join(" AND ") || "FALSE";
+    const value = i === hops.length - 1 ? `${alias(i)}.${quoteIdentifier(e.element)}` : build(i + 1, (element) => `${alias(i)}.${quoteIdentifier(element)}`);
+    return `(SELECT ${value} FROM ${quoteIdentifier(hop.view)} ${alias(i)} WHERE ${condition} LIMIT 1)`;
+  };
+  return build(0, source);
+}
+
+/**
+ * D101: the WHERE conditions of an entity and of the views below it, on the values of a draft row
+ * (`d`): a draft instance is read through the same views as an active one.
+ */
+function draftWhere(model: Model, entity: EntityModel): string[] {
+  const conditions: string[] = [];
+  let current: EntityModel | undefined = entity;
+  for (let depth = 0; current !== undefined && depth < 20; depth++) {
+    if (current.where !== undefined) conditions.push(renderCondition(current.where, sqlType, draftRefs(model, current, 0)));
+    current = current.kind === "projection" || current.kind === "view" ? sourceEntityOf(model, current) : undefined;
+  }
+  return conditions;
+}
+
+function draftRefs(model: Model, entity: EntityModel, depth: number): SqlRefs {
+  const source = entity.kind === "projection" ? sourceEntityOf(model, entity) : undefined;
+  const refs: SqlRefs = {
+    column: (name, type, alias) => {
+      if (alias !== undefined) {
+        // D104: a column of a joined source, read from the values of the draft (first match)
+        const join = entity.joins?.sources.find((j) => same(j.alias, alias));
+        if (join === undefined) return `NULL::${sqlType(type)}`;
+        const j = `j${depth}`;
+        const onRefs: SqlRefs = { ...refs, column: (n, t, a) => (a !== undefined && same(a, alias) ? `${j}.${quoteIdentifier(n)}` : refs.column(n, t, a)) };
+        return `(SELECT ${j}.${quoteIdentifier(name)} FROM ${quoteIdentifier(joinedRelation(model, join))} ${j} WHERE ${join.on === undefined ? "TRUE" : renderCondition(join.on, sqlType, onRefs)} LIMIT 1)`;
+      }
+      if (source !== undefined) {
+        const sourceField = findField(source, name);
+        return sourceField === undefined ? `NULL::${sqlType(type)}` : draftFieldSql(model, source, sourceField, depth + 1);
+      }
+      const exposed = entity.fields.find((f) => f.expression === undefined && f.draft !== true && same(f.column ?? f.baseField ?? "", name));
+      return exposed === undefined ? `NULL::${sqlType(type)}` : `d.${quoteIdentifier(exposed.name)}`;
+    },
+    element: (name, type) => {
+      const target = findField(entity, name);
+      return target === undefined ? `NULL::${sqlType(type)}` : draftFieldSql(model, entity, target, depth + 1);
+    },
+    path: (e) => pathSql(model, e.from === "self" ? entity : source, e, (name) => (e.from === "self" ? refs.element(name, e.type) : refs.column(name, e.type)), depth + 1),
+  };
+  return refs;
+}
+
 function draftFieldSql(model: Model, entity: EntityModel, field: FieldModel, depth = 0): string {
   const source = entity.kind === "projection" ? sourceEntityOf(model, entity) : undefined;
   if (field.expression !== undefined && depth < 20) {
-    const refs: SqlRefs = {
-      column: (name, type) => {
-        if (source !== undefined) {
-          const sourceField = findField(source, name);
-          return sourceField === undefined ? `NULL::${sqlType(type)}` : draftFieldSql(model, source, sourceField, depth + 1);
-        }
-        const exposed = entity.fields.find((f) => f.expression === undefined && f.draft !== true && same(f.column ?? f.baseField ?? "", name));
-        return exposed === undefined ? `NULL::${sqlType(type)}` : `d.${quoteIdentifier(exposed.name)}`;
-      },
-      element: (name, type) => {
-        const target = findField(entity, name);
-        return target === undefined ? `NULL::${sqlType(type)}` : draftFieldSql(model, entity, target, depth + 1);
-      },
-    };
-    return calculatedColumn(field.expression, field.type, sqlType, refs);
+    return calculatedColumn(field.expression, field.type, sqlType, draftRefs(model, entity, depth));
   }
   if (source !== undefined) {
     const sourceField = findField(source, field.baseField ?? field.name);

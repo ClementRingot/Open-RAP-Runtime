@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { generateCsdl } from "../src/gen/csdl.js";
 import { loadProject } from "../src/input/project.js";
 import { buildModel } from "../src/ir/builder.js";
-import { FIXTURE_DIR } from "./helpers.js";
+import { FIXTURE_DIR, fixtureVariant } from "./helpers.js";
 
 type Node = Record<string, unknown>;
 let model: Model;
@@ -49,8 +49,10 @@ describe("CSDL ($metadata)", () => {
     const travel = asArray(schema["EntityType"] as Node[]).find((t) => t["@Name"] === "TravelType") as Node;
     const properties = asArray(travel["Property"] as Node[]);
     const entity = model.entities.find((e) => e.name === "ZRT_C_Travel");
-    expect(properties.filter((p) => !String(p["@Name"]).startsWith("__")).map((p) => p["@Name"])).toEqual(entity?.fields.map((f) => f.name));
+    expect(properties.filter((p) => !String(p["@Name"]).startsWith("__") && p["@Name"] !== "SAP__Messages").map((p) => p["@Name"])).toEqual(entity?.fields.map((f) => f.name));
     const byName = (n: string) => properties.find((p) => p["@Name"] === n);
+    // D94: the state messages on every entity type of a business object, draft or not
+    expect(byName("SAP__Messages")).toMatchObject({ "@Type": "Collection(SAP__self.SAP__Message)", "@Nullable": "false" });
     expect(byName("TravelUUID")).toMatchObject({ "@Type": "Edm.Guid", "@Nullable": "false" });
     expect(byName("TravelID")).toMatchObject({ "@Type": "Edm.String", "@MaxLength": "8" });
     expect(byName("BookingFee")).toMatchObject({ "@Type": "Edm.Decimal", "@Precision": "16", "@Scale": "2" });
@@ -98,11 +100,20 @@ describe("CSDL ($metadata)", () => {
       "UI.FieldGroup#Prices",
       "UI.Facets",
       "UI.PresentationVariant",
+      // D92: the administrative fields, from @Semantics of the base view
+      "Common.CreatedBy",
+      "Common.CreatedAt",
+      "Common.ChangedBy",
+      "Common.ChangedAt",
       "Common.Label",
+      "Common.Messages",
     ]);
     const selection = annotationsOf("SAP__self.TravelType").find((a) => a["@Term"] === "UI.SelectionFields") as Node;
     expect((selection["Collection"] as Node)["PropertyPath"]).toEqual(["TravelID", "AgencyID", "CustomerID", "OverallStatus"]);
-    expect(xml).toContain('<PropertyValue Property="Action" String="com.sap.gateway.srvd.zrt_ui_travel.v0001.acceptTravel"/>');
+    // D92: as on SAP BTP, the action with its binding parameter, Isolated
+    expect(xml).toContain('<PropertyValue Property="Action" String="com.sap.gateway.srvd.zrt_ui_travel.v0001.acceptTravel(com.sap.gateway.srvd.zrt_ui_travel.v0001.TravelType)"/>');
+    expect(xml).toContain('<PropertyValue Property="InvocationGrouping" EnumMember="UI.OperationGroupingType/Isolated"/>');
+    expect(xml).not.toContain('Property="Visualizations"');
     expect(xml).toContain('<PropertyValue Property="Target" AnnotationPath="_Booking/@UI.LineItem"/>');
   });
 
@@ -115,5 +126,35 @@ describe("CSDL ($metadata)", () => {
     expect(service.entityTypes[0]?.navigations[0]).toMatchObject({ name: "_Booking", insertable: true, collection: true });
     expect(service.entityTypes.map((t) => t.etag)).toEqual(["LocalLastChangedAt", "LocalLastChangedAt"]);
     expect(annotationsOf("SAP__self.Container/Booking").map((a) => a["@Term"])).toContain("Core.OptimisticConcurrency");
+  });
+});
+
+describe("side effects of the base BDEF through the projection (D86)", () => {
+  const BASE = "zrt_r_travel.bdef.asbdef";
+  const PROJECTION = "zrt_c_travel.bdef.asbdef";
+  const withSideEffects = (c: string): string =>
+    c.replace(
+      "  validation validateDates on save { create; field BeginDate, EndDate; }",
+      "  validation validateDates on save { create; field BeginDate, EndDate; }\n\n  side effects\n  {\n    field BookingFee affects field TotalPrice;\n  }",
+    );
+  const build = (changes: Parameters<typeof fixtureVariant>[0]): { xml: string; warnings: string[] } => {
+    const variant = fixtureVariant(changes);
+    try {
+      const built = buildModel(loadProject(variant.dir));
+      if (built.model === undefined) {
+        throw new Error("no model");
+      }
+      return { xml: generateCsdl(built.model), warnings: built.diagnostics.items.filter((d) => d.severity !== "info").map((d) => `${d.code} ${d.message}`) };
+    } finally {
+      variant.cleanup();
+    }
+  };
+
+  it("exposes them only when the projection BDEF says use side effects", () => {
+    const without = build({ [BASE]: withSideEffects });
+    expect(without.xml).not.toContain("Common.SideEffects");
+    const used = build({ [BASE]: withSideEffects, [PROJECTION]: (c) => c.replace("strict ( 2 );", "strict ( 2 );\nuse side effects;") });
+    expect(used.warnings).toEqual([]);
+    expect(used.xml).toMatch(/<Annotation Term="Common\.SideEffects" Qualifier="SAP__Field_BookingFee">[\s\S]*?<String>TotalPrice<\/String>/);
   });
 });

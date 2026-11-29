@@ -7,9 +7,9 @@
 
 import { randomUUID } from "node:crypto";
 import { sql, type Kysely } from "kysely";
-import { abapName, derivedType, getAnnotation, same, type ActionModel, type DeterminationModel, type EntityModel, type FieldModel, type HandlerRef, type TriggerModel, type ValidationModel } from "@open-rap/model";
+import { abapName, derivedType, getAnnotation, same, type ActionModel, type DeterminationModel, type EntityModel, type FieldModel, type HandlerRef, type TableModel, type TriggerModel, type ValidationModel } from "@open-rap/model";
 import type { AbapBridge } from "../abap/bridge.js";
-import { appendRow, component, isFlagOn, rowsOf, setFlag, type AbapData } from "../abap/convert.js";
+import { appendRow, component, getAbapValue, isFlagOn, rowsOf, setAbapValue, setFlag, type AbapData } from "../abap/convert.js";
 import type { User } from "../auth/user.js";
 import { withSavepoint } from "../db/database.js";
 import { fromSql, initialValue, isInitial, toSql, type CanonicalValue } from "../values.js";
@@ -67,6 +67,8 @@ interface Instance {
   /** Fields changed in this LUW (all given fields for a creation). */
   changed: Set<string>;
   cid?: string;
+  /** D109: late numbering, the preliminary identifier of a created instance (%pid, 32 hexadecimal digits). */
+  pid?: string;
 }
 
 interface ChangeEvent {
@@ -108,6 +110,13 @@ export class Transaction {
   private saved = false;
   /** ETag masters whose ETag field changes with their `etag dependent` instances (D32). */
   private readonly etagTouched = new Set<Instance>();
+  /** D110: a transaction on the drafts (D81: its buffer holds a draft), whose instances have %is_draft on. */
+  public draft = false;
+  /** D110: the drafts created by EML (%is_draft on) in a transaction on the active instances, written by the save. */
+  private readonly newDrafts: Array<{ bo: BoEntity; row: Row; uuid: string }> = [];
+  /** D109: the final keys given by adjust_numbers, by the buffer id of the preliminary key. */
+  private readonly renumbered = new Map<string, Row>();
+  private pidCounter = 0;
   /** The saver runs (save_modified, cleanup): the only place where ABAP SQL may write. */
   public inSaver = false;
 
@@ -198,8 +207,16 @@ export class Transaction {
     return instance;
   }
 
-  /** Key of a request row: its key, or the instance created with its `%cid_ref`. */
+  /** Key of a request row: its key, the instance of its `%pid` (D109), or the instance created with its `%cid_ref`. */
   private resolveKey(bo: BoEntity, key: Row | undefined, cidRef: string | undefined): Row | undefined {
+    const pid = key?.["%pid"];
+    if (typeof pid === "string" && !/^0*$/.test(pid)) {
+      for (const instance of this.instances.values()) {
+        if (instance.bo === bo && instance.pid?.toUpperCase() === pid.toUpperCase()) {
+          return keyOf(bo, instance.row);
+        }
+      }
+    }
     if (cidRef !== undefined && cidRef !== "") {
       const created = this.cids.get(cidRef);
       if (created !== undefined && created.bo === bo) {
@@ -260,6 +277,70 @@ export class Transaction {
       }
     }
     return [...rows.values()];
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // drafts (D81): the logic of the BO runs on a draft in a transaction whose buffer holds it
+
+  /**
+   * Puts an instance of a draft in the buffer, without a change event: a change of its active
+   * instance (its image in the database), or a creation when it has none.
+   */
+  public async seedDraft(bo: BoEntity, row: Row, hasActive: boolean): Promise<void> {
+    const key = keyOf(bo, row);
+    const persisted = hasActive ? (await this.instance(bo, key))?.persisted : undefined;
+    const changed = new Set(persisted === undefined ? bo.fields.map((f) => f.name) : bo.fields.filter((f) => f.expression === undefined && JSON.stringify(row[f.name] ?? null) !== JSON.stringify(persisted[f.name] ?? null)).map((f) => f.name));
+    const instance: Instance = { bo, row: { ...(persisted ?? {}), ...row }, deleted: false, changed };
+    if (persisted !== undefined) {
+      instance.persisted = { ...persisted };
+    }
+    this.instances.set(this.id(bo, key), instance);
+  }
+
+  /** An active instance that the draft removed. */
+  public async seedDraftDeletion(bo: BoEntity, key: Row): Promise<void> {
+    const instance = await this.instance(bo, key);
+    if (instance !== undefined) {
+      instance.deleted = true;
+    }
+  }
+
+  /** A change made on the draft outside the buffer (the draft tables), as a change event: it triggers the determinations. */
+  public recordDraftChange(bo: BoEntity, key: Row, kind: "create" | "update", fields: Set<string>): void {
+    this.record(bo, keyOf(bo, key), kind, fields);
+  }
+
+  /** The instances of the buffer, for the draft tables. */
+  public draftInstances(): Array<{ bo: BoEntity; row: Row; deleted: boolean; created: boolean }> {
+    return [...this.instances.values()].map((i) => ({ bo: i.bo, row: { ...i.row }, deleted: i.deleted, created: i.persisted === undefined }));
+  }
+
+  /**
+   * `draft determine action Prepare` (D81): the determinations on save, then the validations it
+   * names, for the instances of the draft changed since its active image (or created).
+   */
+  public async prepare(items: Array<{ bo: BoEntity; kind: "validation" | "determination"; name: string }>, ran: Array<{ bo: BoEntity; validation: string; keys: Row[] }> = []): Promise<Responses> {
+    const responses = new Responses();
+    for (const kind of ["determination", "validation"] as const) {
+      for (const item of items.filter((i) => i.kind === kind)) {
+        const definition = (kind === "validation" ? item.bo.behavior.validations : item.bo.behavior.determinations.filter((d) => d.on === "save")).find((d) => same(d.name, item.name));
+        if (definition === undefined) {
+          continue;
+        }
+        const keys = this.triggeredInLuw(item.bo, definition.triggers);
+        if (keys.length > 0) {
+          const result = await this.runDetermination(item.bo, definition, keys, true);
+          if (kind === "validation") {
+            for (const entry of result.reported) {
+              entry.source = definition.name;
+            }
+            ran.push({ bo: item.bo, validation: definition.name, keys });
+          }
+          responses.add(result);
+        }
+      }
+    }
+    return responses;
   }
 
   // -------------------------------------------------------------------------------------------
@@ -336,7 +417,7 @@ export class Transaction {
     }
     const request = this.bridge.data(master, derivedType.globalAuthRequest(master.index));
     const result = this.bridge.data(master, derivedType.globalAuthResult(master.index));
-    const flags = master === bo ? requested : [{ kind: "update" as const }];
+    const flags = master === bo ? requested.map(authorizedAs) : [{ kind: "update" as const }];
     for (const op of flags) {
       setFlag(this.operationFlag(request, op), true);
     }
@@ -344,7 +425,7 @@ export class Transaction {
     const reported = this.bridge.response(master, "reported");
     await this.call(handler, { requested: request, result, failed, reported });
     for (const op of requested) {
-      const checked = master === bo ? op : { kind: "update" as const };
+      const checked = master === bo ? authorizedAs(op) : { kind: "update" as const };
       if (isFlagOn(this.operationFlag(result, checked))) {
         denied.add(operationId(op));
       }
@@ -363,7 +444,7 @@ export class Transaction {
     const masterKeys = await Promise.all(keys.map((k) => this.masterKey(bo, master, k)));
     const unique = [...new Map(masterKeys.filter((k): k is Row => k !== undefined).map((k) => [keyString(master, k), k])).values()];
     const request = this.bridge.data(master, derivedType.instanceAuthRequest(master.index));
-    const checked = master === bo ? op : { kind: "update" as const };
+    const checked = master === bo ? authorizedAs(op) : { kind: "update" as const };
     setFlag(this.operationFlag(request, checked), true);
     const result = this.bridge.data(master, derivedType.instanceAuthResult(master.index));
     const failed = this.bridge.response(master, "failed");
@@ -541,7 +622,7 @@ export class Transaction {
     return true;
   }
 
-  public async create(bo: BoEntity, requests: CreateRequest[], mode: AccessMode, parent?: { association: BoAssociation; key: Row; numbered?: Map<string, Row> }): Promise<Responses> {
+  public async create(bo: BoEntity, requests: CreateRequest[], mode: AccessMode, parent?: { association: BoAssociation; key: Row; numbered?: Map<string, Row>; draftUuid?: string }): Promise<Responses> {
     const responses = new Responses();
     const operation: FailedOperation = { kind: "create" };
     if (parent === undefined && !mode.local && mode.external && bo.behavior.operations.find((o) => o.kind === "create")?.internal === true) {
@@ -610,6 +691,8 @@ export class Transaction {
           changed.add(field.name);
         }
       }
+      // D109: late numbering, a preliminary key until adjust_numbers (the initial key fields)
+      const pid = bo.behavior.lateNumbering === undefined ? undefined : await this.preliminaryKey(bo, row, changed);
       if (!mode.local) {
         const missing = bo.fields.find((f) => this.bo.characteristics(bo, f.name).includes("mandatoryCreate") && isInitial(f.type, row[f.name]));
         if (missing !== undefined) {
@@ -625,6 +708,21 @@ export class Transaction {
         }
       }
       const key = keyOf(bo, row);
+      // D110: %is_draft on in a transaction on the active instances: a new draft
+      if (!this.draft && bo.bdef.draft === true && (request.values["%is_draft"] === true || parent?.draftUuid !== undefined)) {
+        if (parent === undefined && ((await this.instance(bo, key)) !== undefined || (await this.draftRow(bo, key)) !== undefined)) {
+          this.failure(responses, bo, { cause: "conflict", key, ...(request.cid === undefined ? {} : { cid: request.cid }) }, operation);
+          continue;
+        }
+        this.setAdminFields(bo, row, true, changed);
+        this.newDrafts.push({ bo, row, uuid: parent?.draftUuid ?? randomUUID() });
+        const draftKey = { ...key, "%is_draft": true };
+        if (request.cid !== undefined && request.cid !== "") {
+          this.cids.set(request.cid, { bo, key: draftKey });
+          responses.mapped.push({ entity: bo.entity.name, cid: request.cid, key: draftKey });
+        }
+        continue;
+      }
       if ((await this.instance(bo, key)) !== undefined) {
         this.failure(responses, bo, { cause: "conflict", key, ...(request.cid === undefined ? {} : { cid: request.cid }) }, operation);
         continue;
@@ -632,7 +730,7 @@ export class Transaction {
       this.setAdminFields(bo, row, true, changed);
       const id = this.id(bo, key);
       const previous = this.instances.get(id);
-      const instance: Instance = { bo, row, deleted: false, changed };
+      const instance: Instance = { bo, row, deleted: false, changed, ...(pid === undefined ? {} : { pid }) };
       if (previous?.persisted !== undefined) {
         // re-created after a deletion in the same LUW: an update of the stored row
         instance.persisted = previous.persisted;
@@ -640,12 +738,161 @@ export class Transaction {
       if (request.cid !== undefined && request.cid !== "") {
         instance.cid = request.cid;
         this.cids.set(request.cid, { bo, key });
-        responses.mapped.push({ entity: bo.entity.name, cid: request.cid, key });
+        responses.mapped.push({ entity: bo.entity.name, cid: request.cid, key: pid === undefined ? key : { ...key, "%pid": pid } });
       }
       this.instances.set(id, instance);
       this.record(bo, key, "create", new Set(changed));
     }
     return responses;
+  }
+
+  /** D110: an instance of the draft table of the entity, undefined when there is none. */
+  private async draftRow(bo: BoEntity, key: Row): Promise<Row | undefined> {
+    const table = bo.behavior.draftTable;
+    if (table === undefined) return undefined;
+    const where = sql.join(bo.keys.map((k) => sql`${sql.id(k.name)} = ${toSql(k.type, key[k.name] ?? null)}`), sql` AND `);
+    const { rows } = await sql<Record<string, unknown>>`SELECT * FROM ${sql.table(table)} WHERE ${where}`.execute(this.db);
+    const raw = rows[0];
+    if (raw === undefined) return undefined;
+    return Object.fromEntries(bo.fields.map((f) => [f.name, f.expression !== undefined ? initialValue(f.type) : fromSql(f.type, raw[f.name])])) as Row;
+  }
+
+  /** D110: the drafts created by EML in this transaction: their administrative data and their rows. */
+  private async writeNewDrafts(): Promise<void> {
+    const user = this.user.abapName;
+    for (const uuid of new Set(this.newDrafts.map((d) => d.uuid))) {
+      const root = this.newDrafts.find((d) => d.uuid === uuid && d.bo.parent === undefined) ?? this.newDrafts.find((d) => d.uuid === uuid);
+      await sql`INSERT INTO "rapt_draft_admin" ("DraftUUID", "CreatedByUser", "LastChangedByUser", "InProcessByUser", "RootEntity") VALUES (${uuid}, ${user}, ${user}, ${user}, ${root?.bo.entity.name ?? ""})`.execute(this.db);
+      if (root?.bo.bdef.collaborativeDraft === true) {
+        await sql`INSERT INTO "rapt_draft_user" ("DraftUUID", "UserID", "UserDescription", "UserAccessRole") VALUES (${uuid}, ${user}, ${user}, 'O') ON CONFLICT ("DraftUUID", "UserID") DO NOTHING`.execute(this.db);
+      }
+    }
+    for (const { bo, row, uuid } of this.newDrafts) {
+      const stored = bo.fields.filter((f) => f.expression === undefined);
+      const columns = [...stored.map((f) => sql.id(f.name)), sql.id("DraftUUID"), sql.id("HasActiveEntity")];
+      const values = [...stored.map((f) => sql`${toSql(f.type, row[f.name] ?? initialValue(f.type))}`), sql`${uuid}`, sql`${false}`];
+      await sql`INSERT INTO ${sql.table(bo.behavior.draftTable ?? "")} (${sql.join(columns)}) VALUES (${sql.join(values)})`.execute(this.db);
+    }
+  }
+
+  /**
+   * D109: the preliminary key of an instance created with late numbering: its initial key fields
+   * get values no instance has (negative numbers, the highest NUMC values, `#`-prefixed texts, new
+   * UUIDs), replaced by the final key of adjust_numbers in the late save phase. Returns its %pid.
+   */
+  private async preliminaryKey(bo: BoEntity, row: Row, changed: Set<string>): Promise<string> {
+    const pid = (++this.pidCounter).toString(16).toUpperCase().padStart(32, "0");
+    const initial = bo.keys.filter((k) => isInitial(k.type, row[k.name]));
+    if (initial.length === 0) {
+      return pid;
+    }
+    for (let attempt = 1; attempt < 100_000; attempt++) {
+      const n = this.pidCounter + attempt - 1;
+      for (const key of initial) {
+        row[key.name] = preliminaryValue(key, n);
+        changed.add(key.name);
+      }
+      if ((await this.instance(bo, keyOf(bo, row))) === undefined) {
+        return pid;
+      }
+    }
+    throw new RapRuntimeError(`late numbering of ${bo.behavior.alias}: no preliminary key is free`);
+  }
+
+  /**
+   * D109: the late save phase of late numbering: adjust_numbers of the saver class maps the
+   * preliminary identifiers (%pid, %tmp) of the created instances to their final keys; the buffer,
+   * the foreign keys of the children and the content IDs take the final keys. A created instance
+   * left without final key is a runtime error, as on SAP.
+   */
+  private async adjustNumbers(): Promise<Responses> {
+    const responses = new Responses();
+    for (const bdef of new Set(this.bo.entities.map((e) => e.bdef))) {
+      const saver = bdef.saver;
+      const entities = this.bo.entities.filter((e) => e.bdef === bdef && e.behavior.lateNumbering !== undefined);
+      const first = this.bo.entities.find((e) => e.bdef === bdef);
+      const created = [...this.instances.values()].filter((i) => i.pid !== undefined && !i.deleted && i.persisted === undefined && entities.includes(i.bo));
+      if (saver?.adjustNumbers === undefined || first === undefined || created.length === 0) {
+        continue;
+      }
+      const mapped = this.bridge.response(first, "mapped", true);
+      for (const instance of created) {
+        appendRow(component(mapped, abapName(instance.bo.behavior.alias)) as AbapData, (row) => {
+          component(row, "%pid")?.set(instance.pid ?? "");
+          for (const key of instance.bo.keys) {
+            const data = component(row, `${key.name}_tmp`);
+            if (data !== undefined) setAbapValue(data, key.type, instance.row[key.name] ?? null);
+          }
+        });
+      }
+      const reported = this.bridge.response(first, "reported", true);
+      const failed = saver.withFailed ? this.bridge.response(first, "failed", true) : undefined;
+      this.inSaver = true;
+      try {
+        await this.bridge.call(saver.adjustNumbers, { mapped, reported, ...(failed === undefined ? {} : { failed }) });
+      } finally {
+        this.inSaver = false;
+      }
+      responses.add(await this.bridge.readResponses(first, failed, reported));
+      // the final keys, by %pid (or by the preliminary key %tmp)
+      const finals = new Map<Instance, Row>();
+      for (const bo of entities) {
+        for (const row of rowsOf(component(mapped, abapName(bo.behavior.alias)) as AbapData)) {
+          const pid = String(component(row, "%pid")?.get() ?? "");
+          const tmp: Row = {};
+          for (const key of bo.keys) {
+            const data = component(row, `${key.name}_tmp`);
+            tmp[key.name] = data === undefined ? null : getAbapValue(data, key.type);
+          }
+          const instance = created.find((i) => i.bo === bo && ((pid !== "" && !/^0+$/.test(pid) && i.pid?.toUpperCase() === pid.toUpperCase()) || keyString(bo, i.row) === keyString(bo, tmp)));
+          if (instance !== undefined) {
+            finals.set(instance, this.bridge.readKey(row, bo));
+          }
+        }
+      }
+      for (const instance of created) {
+        const final = finals.get(instance);
+        if (final === undefined || instance.bo.keys.every((k) => isInitial(k.type, final[k.name]))) {
+          throw new RapRuntimeError(`adjust_numbers gave no final key to an instance of ${instance.bo.behavior.alias} created with late numbering`);
+        }
+      }
+      this.applyFinalKeys(finals);
+    }
+    return responses;
+  }
+
+  /** D109: the buffer under the final keys; the foreign keys of the children follow their parents. */
+  private applyFinalKeys(finals: Map<Instance, Row>): void {
+    const moves: Array<{ instance: Instance; before: Row; after: Row }> = [];
+    for (const [instance, final] of finals) {
+      moves.push({ instance, before: keyOf(instance.bo, instance.row), after: keyOf(instance.bo, final) });
+    }
+    // the foreign keys of the instances whose to-parent association points to a preliminary key;
+    // the final key of a child (given by adjust_numbers) is applied afterwards
+    for (const { instance, before, after } of moves) {
+      for (const other of this.instances.values()) {
+        const parent = other.bo.parent;
+        if (parent === undefined || parent.target !== instance.bo || other === instance) continue;
+        if (parent.on.every((p) => JSON.stringify(other.row[p.source] ?? null) === JSON.stringify(before[p.target] ?? null))) {
+          for (const p of parent.on) other.row[p.source] = after[p.target] ?? null;
+        }
+      }
+    }
+    for (const { instance, before, after } of moves) {
+      const oldId = this.id(instance.bo, before);
+      Object.assign(instance.row, after);
+      this.instances.delete(oldId);
+      this.instances.set(this.id(instance.bo, after), instance);
+      this.renumbered.set(oldId, after);
+      if (instance.cid !== undefined) {
+        this.cids.set(instance.cid, { bo: instance.bo, key: after });
+      }
+    }
+  }
+
+  /** D109: the final key of an instance created with late numbering, after the save (else the key itself). */
+  public finalKey(bo: BoEntity, key: Row): Row {
+    return this.renumbered.get(this.id(bo, key)) ?? key;
   }
 
   private createTable(bo: BoEntity, requests: CreateRequest[]): AbapData {
@@ -847,6 +1094,14 @@ export class Transaction {
     const targets: Array<{ request: CreateByAssociationRequest; key: Row; instance: Instance }> = [];
     for (const request of requests) {
       const key = this.resolveKey(bo, request.key, request.cidRef);
+      // D110: the children of a draft created by EML in this transaction are drafts too
+      const pending = key === undefined ? undefined : this.newDrafts.find((d) => d.bo === bo && keyString(bo, d.row) === keyString(bo, key));
+      if (pending !== undefined && !this.draft) {
+        const parentKey: Row = {};
+        for (const pair of association.on) parentKey[pair.source] = pending.row[pair.source] ?? null;
+        responses.add(await this.create(association.target, request.targets, mode, { association, key: parentKey, draftUuid: pending.uuid }));
+        continue;
+      }
       const instance = key === undefined ? undefined : await this.instance(bo, key);
       if (key === undefined || instance === undefined) {
         this.failure(responses, bo, { cause: "not_found", ...(key === undefined ? {} : { key }) }, operation);
@@ -922,6 +1177,17 @@ export class Transaction {
     const rows: Array<Row | undefined> = [];
     for (const { key: given, cidRef } of keys) {
       const key = this.resolveKey(bo, given, cidRef);
+      // D110: the other image (%is_draft): the draft of an active transaction, the active instance of a draft one
+      const wanted = given["%is_draft"] ?? key?.["%is_draft"];
+      if (typeof wanted === "boolean" && wanted !== this.draft && bo.bdef.draft === true && key !== undefined) {
+        const plain = keyOf(bo, key);
+        const other = wanted ? (this.newDrafts.find((d) => d.bo === bo && keyString(bo, d.row) === keyString(bo, plain))?.row ?? (await this.draftRow(bo, plain))) : await this.load(bo, plain);
+        if (other === undefined) {
+          this.failure(responses, bo, { cause: "not_found", key: plain });
+        }
+        rows.push(other === undefined ? undefined : { ...other, "%is_draft": wanted });
+        continue;
+      }
       const instance = key === undefined ? undefined : await this.instance(bo, key);
       if (instance === undefined) {
         this.failure(responses, bo, { cause: "not_found", ...(key === undefined ? {} : { key }) });
@@ -1186,11 +1452,21 @@ export class Transaction {
     if (responses.hasFailed) {
       return responses;
     }
+    // D109: the late save phase, the final keys of late numbering
+    responses.add(await this.adjustNumbers());
     await this.refreshEtagMasters();
     await this.write();
+    await this.writeNewDrafts();
     // additional and unmanaged save: save_modified, whose failed (cl_abap_behavior_saver_failed)
     // makes the caller roll the LUW back
     responses.add(await this.saveModified());
+    // D109: the cleanup of a saver class with late numbering only
+    for (const bdef of new Set(this.bo.entities.map((e) => e.bdef))) {
+      const saver = bdef.saver;
+      if (saver?.adjustNumbers !== undefined && saver.saveModified === undefined && saver.cleanup !== undefined) {
+        await this.bridge.call(saver.cleanup, {});
+      }
+    }
     this.saved = !responses.hasFailed;
     return responses;
   }
@@ -1265,17 +1541,44 @@ export class Transaction {
     if (mapped === undefined) {
       throw new RapRuntimeError(`${bo.entity.name} has no table mapping`);
     }
-    const table = sql.id(mapped.table.name);
-    const columns = [...mapped.columns.entries()];
-    const isKey = (field: string): boolean => bo.keys.some((k) => k.name === field);
-    const typeOf = (field: string): FieldModel["type"] => (this.bo.field(bo, field) as FieldModel).type;
+    const columns = [...mapped.columns.entries()].map(([field, column]) => ({ field, column, type: (this.bo.field(bo, field) as FieldModel).type, key: bo.keys.some((k) => k.name === field) }));
+    return this.writeRows(mapped.table.name, columns, operation, rows, single, indicators);
+  }
+
+  /**
+   * `INSERT|UPDATE|MODIFY|DELETE dbtab FROM [TABLE] @source` in save_modified, without MAPPING FROM
+   * ENTITY (D102): the rows are read from the ABAP structures by the columns of the table, with
+   * their exact values (the transpiler would pass packed numbers through JavaScript numbers, and
+   * drops the work area of DELETE dbtab FROM @wa).
+   */
+  public async writeTable(table: TableModel, operation: string, rows: Row[], single: boolean): Promise<{ subrc: number; dbcnt: number }> {
+    if (!this.inSaver) {
+      throw new RapRuntimeError(`${operation} on a database table is only possible in save_modified (with additional or unmanaged save)`);
+    }
+    const columns = table.columns.filter((c) => !c.client).map((c) => ({ field: c.name, column: c.name, type: c.type, key: c.key }));
+    return this.writeRows(table.name, columns, operation, rows.map((values) => ({ values, control: undefined })), single, false);
+  }
+
+  /**
+   * Writes rows to a table: sy-subrc 4 when a row is not found (UPDATE, DELETE) or already there
+   * (INSERT of a work area); an INSERT FROM TABLE with a duplicate key is a runtime error, as in ABAP.
+   */
+  private async writeRows(
+    tableName: string,
+    columns: Array<{ field: string; column: string; type: FieldModel["type"]; key: boolean }>,
+    operation: string,
+    rows: Array<{ values: Row; control: Set<string> | undefined }>,
+    single: boolean,
+    indicators: boolean,
+  ): Promise<{ subrc: number; dbcnt: number }> {
+    const table = sql.id(tableName);
     let dbcnt = 0;
     let missing = false;
     for (const { values, control } of rows) {
-      const value = (field: string) => toSql(typeOf(field), values[field] ?? null);
-      const where = sql.join(columns.filter(([f]) => isKey(f)).map(([f, c]) => sql`${sql.id(c)} = ${value(f)}`), sql` AND `);
-      const names = sql.join(columns.map(([, c]) => sql.id(c)));
-      const list = sql.join(columns.map(([f]) => value(f)));
+      const value = (c: (typeof columns)[number]) => toSql(c.type, values[c.field] ?? null);
+      const where = sql.join(columns.filter((c) => c.key).map((c) => sql`${sql.id(c.column)} = ${value(c)}`), sql` AND `);
+      const names = sql.join(columns.map((c) => sql.id(c.column)));
+      const list = sql.join(columns.map((c) => value(c)));
       if (operation === "INSERT") {
         try {
           await withSavepoint(this.db, () => sql`INSERT INTO ${table} (${names}) VALUES (${list})`.execute(this.db));
@@ -1285,12 +1588,12 @@ export class Transaction {
             throw error;
           }
           if (!single) {
-            throw new RapRuntimeError(`INSERT ${mapped.table.name} FROM TABLE: a row with the same key exists (CX_SY_OPEN_SQL_DB)`);
+            throw new RapRuntimeError(`INSERT ${tableName} FROM TABLE: a row with the same key exists (CX_SY_OPEN_SQL_DB)`);
           }
           missing = true;
         }
       } else if (operation === "UPDATE") {
-        const sets = columns.filter(([f]) => !isKey(f) && (!indicators || control?.has(f) === true)).map(([f, c]) => sql`${sql.id(c)} = ${value(f)}`);
+        const sets = columns.filter((c) => !c.key && (!indicators || control?.has(c.field) === true)).map((c) => sql`${sql.id(c.column)} = ${value(c)}`);
         if (sets.length === 0) {
           continue;
         }
@@ -1299,8 +1602,8 @@ export class Transaction {
         dbcnt += count;
         missing ||= count === 0;
       } else if (operation === "MODIFY") {
-        const keys = sql.join(columns.filter(([f]) => isKey(f)).map(([, c]) => sql.id(c)));
-        const sets = columns.filter(([f]) => !isKey(f)).map(([, c]) => sql`${sql.id(c)} = EXCLUDED.${sql.id(c)}`);
+        const keys = sql.join(columns.filter((c) => c.key).map((c) => sql.id(c.column)));
+        const sets = columns.filter((c) => !c.key).map((c) => sql`${sql.id(c.column)} = EXCLUDED.${sql.id(c.column)}`);
         await sql`INSERT INTO ${table} (${names}) VALUES (${list}) ON CONFLICT (${keys}) DO ${sets.length === 0 ? sql`NOTHING` : sql`UPDATE SET ${sql.join(sets)}`}`.execute(this.db);
         dbcnt++;
       } else if (operation === "DELETE") {
@@ -1521,6 +1824,46 @@ export class Transaction {
   }
 }
 
+/**
+ * The operation whose authorization decides: a creation by association is authorized as an update
+ * of its source, the authorization types of SAP have no %assoc (D85).
+ */
+function authorizedAs(op: FailedOperation): FailedOperation {
+  return op.kind === "association" ? { kind: "update" } : op;
+}
+
 export function operationId(op: FailedOperation): string {
   return op.kind === "action" || op.kind === "association" ? `${op.kind}:${op.name.toLowerCase()}` : op.kind;
 }
+
+/** D109: the n-th preliminary value of a key field of late numbering, unlike the final ones. */
+function preliminaryValue(field: FieldModel, n: number): CanonicalValue {
+  const t = field.type;
+  switch (t.kind) {
+    case "int1":
+      return 255 - (n % 255);
+    case "int2":
+    case "int4":
+    case "int8":
+      return -n;
+    case "numc": {
+      const length = t.length ?? 10;
+      const max = 10n ** BigInt(length) - 1n;
+      return (max - BigInt(n - 1)).toString().padStart(length, "0");
+    }
+    case "raw":
+      return randomUUID().replace(/-/g, "").toUpperCase().slice(0, (t.length ?? 16) * 2).padEnd((t.length ?? 16) * 2, "0");
+    case "char":
+    case "sstring":
+    case "string": {
+      if (isUuidLike(field)) return randomUUID();
+      const text = `#${n.toString(36).toUpperCase()}`;
+      return t.length === undefined ? text : text.slice(0, t.length);
+    }
+    default:
+      return randomUUID();
+  }
+}
+
+const isUuidLike = (field: FieldModel): boolean => field.type.kind === "char" && field.type.length === 36;
+

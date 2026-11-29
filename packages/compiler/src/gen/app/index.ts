@@ -206,6 +206,8 @@ OIDC_CLIENT_ID=rapt-app
 OIDC_CLIENT_SECRET=rapt-app-secret
 OIDC_REQUIRED_ROLE=
 SESSION_SECRET=change-me-change-me-change-me-change-me
+# scopes the MCP clients ask the identity provider for (metadata of /mcp, OAuth 2.0), e.g. openid profile email
+# OIDC_MCP_SCOPES=
 `;
 
 function authorizationsSection(model: Model): string {

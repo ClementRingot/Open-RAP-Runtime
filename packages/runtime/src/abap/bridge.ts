@@ -17,7 +17,12 @@ export async function loadAbap(abapDir: string, entry = "init.mjs"): Promise<voi
   abapGlobal();
 }
 
-const LANGUAGES: Record<string, string> = { en: "E", de: "D", fr: "F", es: "S", it: "I", pt: "P", nl: "N", ja: "J", zh: "1", ru: "R", pl: "L", cs: "C", da: "K", fi: "U", sv: "V", tr: "T", ko: "3" };
+export const LANGUAGES: Record<string, string> = { en: "E", de: "D", fr: "F", es: "S", it: "I", pt: "P", nl: "N", ja: "J", zh: "1", ru: "R", pl: "L", cs: "C", da: "K", fi: "U", sv: "V", tr: "T", ko: "3" };
+
+/** The one-character ABAP language of a language tag (`en` → `E`, D103). */
+export function abapLanguage(language: string): string {
+  return LANGUAGES[language.slice(0, 2).toLowerCase()] ?? "E";
+}
 
 /** Sets the system fields the ABAP code reads (sy-uname, sy-datum, sy-uzeit, sy-langu). */
 export function setSystemFields(user: User, language: string, now = new Date()): void {
@@ -27,7 +32,15 @@ export function setSystemFields(user: User, language: string, now = new Date()):
   sy.datum.set(iso.slice(0, 10).replace(/-/g, ""));
   sy.uzeit.set(iso.slice(11, 19).replace(/:/g, ""));
   sy.langu.set(LANGUAGES[language.slice(0, 2).toLowerCase()] ?? "E");
+  // D103: one client, the one of $session.client; the user time zone is UTC (D40)
+  sy.mandt.set(SESSION_CLIENT);
+  sy.zonlo.set("UTC");
+  sy.datlo.set(iso.slice(0, 10).replace(/-/g, ""));
+  sy.timlo.set(iso.slice(11, 19).replace(/:/g, ""));
 }
+
+/** The client of the application (D9, D103): sy-mandt and $session.client. */
+export const SESSION_CLIENT = "100";
 
 export function setSubrc(value: number): void {
   abapGlobal().builtin.sy.get().subrc.set(value);
@@ -53,6 +66,9 @@ export class AbapBridge {
     private readonly bo: BoModel,
     private readonly texts: MessageTexts,
   ) {}
+
+  /** D110: whether the running transaction is on the drafts (the default %is_draft of the rows). */
+  public draftMode: () => boolean = () => false;
 
   public iface(bo: BoEntity): AbapData {
     const iface = abapGlobal().Classes[bo.iface];
@@ -84,14 +100,30 @@ export class AbapBridge {
         setAbapValue(data, field.type, row[field.name]);
       }
     }
+    // D110: the draft indicator of a draft BO: the instance's own, else the kind of the transaction
+    const isDraft = component(target, "%is_draft");
+    if (isDraft !== undefined) {
+      const own = row["%is_draft"];
+      isDraft.set((typeof own === "boolean" ? own : this.draftMode()) ? "01" : "00");
+    }
   }
 
   public fillKey(target: AbapData, bo: BoEntity, key: Row): void {
     this.fillRow(target, bo, key, bo.keys.map((k) => k.name));
+    // D109: the preliminary identifier of an instance created with late numbering
+    const pid = key["%pid"];
+    if (typeof pid === "string") {
+      component(target, "%pid")?.set(pid);
+    }
   }
 
   public readRow(source: AbapData, bo: BoEntity, fields?: Iterable<string>): Row {
     const row: Row = {};
+    // D110: the draft indicator given by the handler (%is_draft, or in %tky)
+    const isDraft = component(source, "%is_draft");
+    if (isDraft !== undefined) {
+      row["%is_draft"] = isFlagOn(isDraft);
+    }
     const list: FieldModel[] = fields === undefined ? bo.fields : [...fields].map((n) => this.bo.field(bo, n)).filter((f): f is FieldModel => f !== undefined);
     for (const field of list) {
       const data = component(source, field.name);
@@ -103,7 +135,13 @@ export class AbapBridge {
   }
 
   public readKey(source: AbapData, bo: BoEntity): Row {
-    return this.readRow(source, bo, bo.keys.map((k) => k.name));
+    const key = this.readRow(source, bo, bo.keys.map((k) => k.name));
+    // D109: %pid, which identifies an instance created with late numbering before its final key
+    if (bo.behavior.lateNumbering !== undefined) {
+      const pid = String(component(source, "%pid")?.get() ?? "");
+      if (pid !== "" && !/^0+$/.test(pid)) key["%pid"] = pid;
+    }
+    return key;
   }
 
   /** Fields flagged in the `%control` component of a row; undefined when the row has none. */
@@ -207,6 +245,11 @@ export class AbapBridge {
       for (const row of rowsOf(reported === undefined ? undefined : component(reported, alias))) {
         const message = await this.message(component(row, "%msg"));
         if (message === undefined) {
+          // a state area without message invalidates the state messages of the area (D81)
+          const area = this.readText(row, "%state_area");
+          if (area !== "") {
+            responses.invalidated.push({ entity: entity.entity.name, key: this.readKey(row, entity), stateArea: area });
+          }
           continue;
         }
         const elements: string[] = [];

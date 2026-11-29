@@ -40,16 +40,20 @@
         <Property Name="LastChangedBy" Type="Edm.String" MaxLength="12" Nullable="false"/>
         <Property Name="LastChangedAt" Type="Edm.DateTimeOffset" Precision="7"/>
         <Property Name="LocalLastChangedAt" Type="Edm.DateTimeOffset" Precision="7"/>
+        <Property Name="__CreateByAssociationControl" Type="SAP__self.TravelCbAControl"/>
         <Property Name="__EntityControl" Type="SAP__self.EntityControl"/>
         <Property Name="__OperationControl" Type="SAP__self.TravelOperationControl"/>
-        <NavigationProperty Name="_Booking" Type="Collection(SAP__self.BookingType)" Partner="_Travel"/>
+        <Property Name="SAP__Messages" Type="Collection(SAP__self.SAP__Message)" Nullable="false"/>
+        <NavigationProperty Name="_Booking" Type="Collection(SAP__self.BookingType)" Partner="_Travel">
+          <OnDelete Action="Cascade"/>
+        </NavigationProperty>
       </EntityType>
       <EntityType Name="BookingType">
         <Key>
           <PropertyRef Name="BookingUUID"/>
         </Key>
         <Property Name="BookingUUID" Type="Edm.Guid" Nullable="false"/>
-        <Property Name="TravelUUID" Type="Edm.Guid"/>
+        <Property Name="TravelUUID" Type="Edm.Guid" Nullable="false"/>
         <Property Name="BookingID" Type="Edm.String" MaxLength="4" Nullable="false"/>
         <Property Name="BookingDate" Type="Edm.Date"/>
         <Property Name="CarrierID" Type="Edm.String" MaxLength="3" Nullable="false"/>
@@ -60,6 +64,7 @@
         <Property Name="BookingStatus" Type="Edm.String" MaxLength="1" Nullable="false"/>
         <Property Name="LocalLastChangedAt" Type="Edm.DateTimeOffset" Precision="7"/>
         <Property Name="__EntityControl" Type="SAP__self.EntityControl"/>
+        <Property Name="SAP__Messages" Type="Collection(SAP__self.SAP__Message)" Nullable="false"/>
         <NavigationProperty Name="_Travel" Type="SAP__self.TravelType" Nullable="false" Partner="_Booking">
           <ReferentialConstraint Property="TravelUUID" ReferencedProperty="TravelUUID"/>
         </NavigationProperty>
@@ -68,11 +73,22 @@
         <Property Name="Deletable" Type="Edm.Boolean" Nullable="false"/>
         <Property Name="Updatable" Type="Edm.Boolean" Nullable="false"/>
       </ComplexType>
-      <ComplexType Name="TravelOperationControl">
+      <ComplexType Name="TravelCbAControl">
         <Property Name="_Booking" Type="Edm.Boolean" Nullable="false"/>
+      </ComplexType>
+      <ComplexType Name="TravelOperationControl">
         <Property Name="acceptTravel" Type="Edm.Boolean" Nullable="false"/>
         <Property Name="deductDiscount" Type="Edm.Boolean" Nullable="false"/>
         <Property Name="copyTravel" Type="Edm.Boolean" Nullable="false"/>
+      </ComplexType>
+      <ComplexType Name="SAP__Message">
+        <Property Name="code" Type="Edm.String" Nullable="false"/>
+        <Property Name="message" Type="Edm.String" Nullable="false"/>
+        <Property Name="target" Type="Edm.String"/>
+        <Property Name="additionalTargets" Type="Collection(Edm.String)" Nullable="false"/>
+        <Property Name="transition" Type="Edm.Boolean" Nullable="false"/>
+        <Property Name="numericSeverity" Type="Edm.Byte" Nullable="false"/>
+        <Property Name="longtextUrl" Type="Edm.String"/>
       </ComplexType>
       <Action Name="acceptTravel" IsBound="true" EntitySetPath="_it">
         <Parameter Name="_it" Type="SAP__self.TravelType" Nullable="false"/>
@@ -212,12 +228,14 @@
               <Annotation Term="UI.Importance" EnumMember="UI.ImportanceType/High"/>
             </Record>
             <Record Type="UI.DataFieldForAction">
-              <PropertyValue Property="Action" String="com.sap.gateway.srvd.zrt_ui_travel.v0001.acceptTravel"/>
+              <PropertyValue Property="Action" String="com.sap.gateway.srvd.zrt_ui_travel.v0001.acceptTravel(com.sap.gateway.srvd.zrt_ui_travel.v0001.TravelType)"/>
               <PropertyValue Property="Label" String="Accept Travel"/>
+              <PropertyValue Property="InvocationGrouping" EnumMember="UI.OperationGroupingType/Isolated"/>
             </Record>
             <Record Type="UI.DataFieldForAction">
-              <PropertyValue Property="Action" String="com.sap.gateway.srvd.zrt_ui_travel.v0001.copyTravel"/>
+              <PropertyValue Property="Action" String="com.sap.gateway.srvd.zrt_ui_travel.v0001.copyTravel(com.sap.gateway.srvd.zrt_ui_travel.v0001.TravelType)"/>
               <PropertyValue Property="Label" String="Copy Travel"/>
+              <PropertyValue Property="InvocationGrouping" EnumMember="UI.OperationGroupingType/Isolated"/>
             </Record>
           </Collection>
         </Annotation>
@@ -239,16 +257,19 @@
               <PropertyValue Property="Value" Path="OverallStatus"/>
             </Record>
             <Record Type="UI.DataFieldForAction">
-              <PropertyValue Property="Action" String="com.sap.gateway.srvd.zrt_ui_travel.v0001.acceptTravel"/>
+              <PropertyValue Property="Action" String="com.sap.gateway.srvd.zrt_ui_travel.v0001.acceptTravel(com.sap.gateway.srvd.zrt_ui_travel.v0001.TravelType)"/>
               <PropertyValue Property="Label" String="Accept Travel"/>
+              <PropertyValue Property="InvocationGrouping" EnumMember="UI.OperationGroupingType/Isolated"/>
             </Record>
             <Record Type="UI.DataFieldForAction">
-              <PropertyValue Property="Action" String="com.sap.gateway.srvd.zrt_ui_travel.v0001.deductDiscount"/>
+              <PropertyValue Property="Action" String="com.sap.gateway.srvd.zrt_ui_travel.v0001.deductDiscount(com.sap.gateway.srvd.zrt_ui_travel.v0001.TravelType)"/>
               <PropertyValue Property="Label" String="Deduct Discount"/>
+              <PropertyValue Property="InvocationGrouping" EnumMember="UI.OperationGroupingType/Isolated"/>
             </Record>
             <Record Type="UI.DataFieldForAction">
-              <PropertyValue Property="Action" String="com.sap.gateway.srvd.zrt_ui_travel.v0001.copyTravel"/>
+              <PropertyValue Property="Action" String="com.sap.gateway.srvd.zrt_ui_travel.v0001.copyTravel(com.sap.gateway.srvd.zrt_ui_travel.v0001.TravelType)"/>
               <PropertyValue Property="Label" String="Copy Travel"/>
+              <PropertyValue Property="InvocationGrouping" EnumMember="UI.OperationGroupingType/Isolated"/>
             </Record>
           </Collection>
         </Annotation>
@@ -325,24 +346,53 @@
                 </Record>
               </Collection>
             </PropertyValue>
-            <PropertyValue Property="Visualizations">
+          </Record>
+        </Annotation>
+        <Annotation Term="Common.CreatedBy" Path="CreatedBy"/>
+        <Annotation Term="Common.CreatedAt" Path="CreatedAt"/>
+        <Annotation Term="Common.ChangedBy" Path="LastChangedBy"/>
+        <Annotation Term="Common.ChangedAt" Path="LastChangedAt"/>
+        <Annotation Term="Common.Label" String="Travel"/>
+        <Annotation Term="Common.Messages" Path="SAP__Messages"/>
+      </Annotations>
+      <Annotations Target="SAP__self.TravelType/__CreateByAssociationControl">
+        <Annotation Term="Core.Computed"/>
+        <Annotation Term="UI.HiddenFilter"/>
+        <Annotation Term="UI.Hidden"/>
+      </Annotations>
+      <Annotations Target="SAP__self.TravelType/__EntityControl">
+        <Annotation Term="Core.Computed"/>
+        <Annotation Term="UI.HiddenFilter"/>
+        <Annotation Term="UI.Hidden"/>
+      </Annotations>
+      <Annotations Target="SAP__self.TravelType/__OperationControl">
+        <Annotation Term="Core.Computed"/>
+        <Annotation Term="UI.HiddenFilter"/>
+        <Annotation Term="UI.Hidden"/>
+      </Annotations>
+      <Annotations Target="SAP__self.TravelType/_Booking">
+        <Annotation Term="Common.Composition"/>
+      </Annotations>
+      <Annotations Target="SAP__self.Container/Travel">
+        <Annotation Term="Capabilities.UpdateRestrictions">
+          <Record Type="Capabilities.UpdateRestrictionsType">
+            <PropertyValue Property="DeltaUpdateSupported" Bool="true"/>
+            <PropertyValue Property="Updatable" Path="__EntityControl/Updatable"/>
+            <PropertyValue Property="NonUpdatableNavigationProperties">
               <Collection>
-                <AnnotationPath>@UI.LineItem</AnnotationPath>
+                <PropertyPath>_Booking</PropertyPath>
               </Collection>
+            </PropertyValue>
+            <PropertyValue Property="QueryOptions">
+              <Record Type="Capabilities.ModificationQueryOptionsType">
+                <PropertyValue Property="SelectSupported" Bool="true"/>
+              </Record>
             </PropertyValue>
           </Record>
         </Annotation>
-        <Annotation Term="Common.Label" String="Travel"/>
-      </Annotations>
-      <Annotations Target="SAP__self.Container/Travel">
-        <Annotation Term="Capabilities.InsertRestrictions">
-          <Record Type="Capabilities.InsertRestrictionsType">
-            <PropertyValue Property="Insertable" Bool="true"/>
-          </Record>
-        </Annotation>
-        <Annotation Term="Capabilities.UpdateRestrictions">
-          <Record Type="Capabilities.UpdateRestrictionsType">
-            <PropertyValue Property="Updatable" Path="__EntityControl/Updatable"/>
+        <Annotation Term="Capabilities.DeepUpdateSupport">
+          <Record Type="Capabilities.DeepUpdateSupportType">
+            <PropertyValue Property="ContentIDSupported" Bool="true"/>
           </Record>
         </Annotation>
         <Annotation Term="Capabilities.DeleteRestrictions">
@@ -353,17 +403,42 @@
         <Annotation Term="Capabilities.SearchRestrictions">
           <Record Type="Capabilities.SearchRestrictionsType">
             <PropertyValue Property="Searchable" Bool="true"/>
+            <PropertyValue Property="UnsupportedExpressions" EnumMember="Capabilities.SearchExpressions/AND Capabilities.SearchExpressions/NOT Capabilities.SearchExpressions/group"/>
+            <PropertyValue Property="SearchSyntax" String="https://url.sap/odata-search"/>
+          </Record>
+        </Annotation>
+        <Annotation Term="Capabilities.FilterRestrictions">
+          <Record Type="Capabilities.FilterRestrictionsType">
+            <PropertyValue Property="Filterable" Bool="true"/>
+            <PropertyValue Property="NonFilterableProperties">
+              <Collection>
+                <PropertyPath>__CreateByAssociationControl</PropertyPath>
+                <PropertyPath>__EntityControl</PropertyPath>
+                <PropertyPath>__OperationControl</PropertyPath>
+              </Collection>
+            </PropertyValue>
+          </Record>
+        </Annotation>
+        <Annotation Term="Capabilities.SortRestrictions">
+          <Record Type="Capabilities.SortRestrictionsType">
+            <PropertyValue Property="NonSortableProperties">
+              <Collection>
+                <PropertyPath>__CreateByAssociationControl</PropertyPath>
+                <PropertyPath>__EntityControl</PropertyPath>
+                <PropertyPath>__OperationControl</PropertyPath>
+              </Collection>
+            </PropertyValue>
           </Record>
         </Annotation>
         <Annotation Term="Capabilities.NavigationRestrictions">
           <Record Type="Capabilities.NavigationRestrictionsType">
             <PropertyValue Property="RestrictedProperties">
               <Collection>
-                <Record Type="Capabilities.NavigationPropertyRestriction">
+                <Record>
                   <PropertyValue Property="NavigationProperty" NavigationPropertyPath="_Booking"/>
                   <PropertyValue Property="InsertRestrictions">
                     <Record Type="Capabilities.InsertRestrictionsType">
-                      <PropertyValue Property="Insertable" Path="__OperationControl/_Booking"/>
+                      <PropertyValue Property="Insertable" Path="__CreateByAssociationControl/_Booking"/>
                     </Record>
                   </PropertyValue>
                 </Record>
@@ -505,6 +580,12 @@
           </Collection>
         </Annotation>
         <Annotation Term="Common.Label" String="Booking"/>
+        <Annotation Term="Common.Messages" Path="SAP__Messages"/>
+      </Annotations>
+      <Annotations Target="SAP__self.BookingType/__EntityControl">
+        <Annotation Term="Core.Computed"/>
+        <Annotation Term="UI.HiddenFilter"/>
+        <Annotation Term="UI.Hidden"/>
       </Annotations>
       <Annotations Target="SAP__self.Container/Booking">
         <Annotation Term="Capabilities.InsertRestrictions">
@@ -514,7 +595,23 @@
         </Annotation>
         <Annotation Term="Capabilities.UpdateRestrictions">
           <Record Type="Capabilities.UpdateRestrictionsType">
+            <PropertyValue Property="DeltaUpdateSupported" Bool="true"/>
             <PropertyValue Property="Updatable" Path="__EntityControl/Updatable"/>
+            <PropertyValue Property="NonUpdatableNavigationProperties">
+              <Collection>
+                <PropertyPath>_Travel</PropertyPath>
+              </Collection>
+            </PropertyValue>
+            <PropertyValue Property="QueryOptions">
+              <Record Type="Capabilities.ModificationQueryOptionsType">
+                <PropertyValue Property="SelectSupported" Bool="true"/>
+              </Record>
+            </PropertyValue>
+          </Record>
+        </Annotation>
+        <Annotation Term="Capabilities.DeepUpdateSupport">
+          <Record Type="Capabilities.DeepUpdateSupportType">
+            <PropertyValue Property="ContentIDSupported" Bool="true"/>
           </Record>
         </Annotation>
         <Annotation Term="Capabilities.DeleteRestrictions">
@@ -525,6 +622,46 @@
         <Annotation Term="Capabilities.SearchRestrictions">
           <Record Type="Capabilities.SearchRestrictionsType">
             <PropertyValue Property="Searchable" Bool="false"/>
+          </Record>
+        </Annotation>
+        <Annotation Term="Capabilities.FilterRestrictions">
+          <Record Type="Capabilities.FilterRestrictionsType">
+            <PropertyValue Property="Filterable" Bool="true"/>
+            <PropertyValue Property="NonFilterableProperties">
+              <Collection>
+                <PropertyPath>__EntityControl</PropertyPath>
+              </Collection>
+            </PropertyValue>
+          </Record>
+        </Annotation>
+        <Annotation Term="Capabilities.SortRestrictions">
+          <Record Type="Capabilities.SortRestrictionsType">
+            <PropertyValue Property="NonSortableProperties">
+              <Collection>
+                <PropertyPath>__EntityControl</PropertyPath>
+              </Collection>
+            </PropertyValue>
+          </Record>
+        </Annotation>
+        <Annotation Term="Capabilities.NavigationRestrictions">
+          <Record Type="Capabilities.NavigationRestrictionsType">
+            <PropertyValue Property="RestrictedProperties">
+              <Collection>
+                <Record>
+                  <PropertyValue Property="NavigationProperty" NavigationPropertyPath="_Travel"/>
+                  <PropertyValue Property="InsertRestrictions">
+                    <Record Type="Capabilities.InsertRestrictionsType">
+                      <PropertyValue Property="Insertable" Bool="false"/>
+                    </Record>
+                  </PropertyValue>
+                  <PropertyValue Property="DeepUpdateSupport">
+                    <Record Type="Capabilities.DeepUpdateSupportType">
+                      <PropertyValue Property="Supported" Bool="false"/>
+                    </Record>
+                  </PropertyValue>
+                </Record>
+              </Collection>
+            </PropertyValue>
           </Record>
         </Annotation>
         <Annotation Term="Core.OptimisticConcurrency">
@@ -544,6 +681,35 @@
       </Annotations>
       <Annotations Target="SAP__self.copyTravel(SAP__self.TravelType)">
         <Annotation Term="Core.OperationAvailable" Path="_it/__OperationControl/copyTravel"/>
+      </Annotations>
+      <Annotations Target="SAP__self.Container">
+        <Annotation Term="Capabilities.BatchSupport">
+          <Record Type="Capabilities.BatchSupportType">
+            <PropertyValue Property="SupportedFormats">
+              <Collection>
+                <String>application/json</String>
+                <String>multipart/mixed</String>
+              </Collection>
+            </PropertyValue>
+          </Record>
+        </Annotation>
+        <Annotation Term="Capabilities.FilterFunctions">
+          <Collection>
+            <String>eq</String>
+            <String>ne</String>
+            <String>gt</String>
+            <String>ge</String>
+            <String>lt</String>
+            <String>le</String>
+            <String>and</String>
+            <String>or</String>
+            <String>contains</String>
+            <String>startswith</String>
+            <String>endswith</String>
+            <String>any</String>
+            <String>all</String>
+          </Collection>
+        </Annotation>
       </Annotations>
     </Schema>
   </edmx:DataServices>

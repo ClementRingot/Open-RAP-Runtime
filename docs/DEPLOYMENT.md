@@ -87,7 +87,7 @@ HTTPS address.
 ## Publishing a version of Open RAP Runtime (maintainers)
 
 The versions are managed by [Changesets](https://github.com/changesets/changesets)
-([D77](DECISIONS.md)). The five packages — `open-rap-runtime` (the `rapt` command),
+([D77](DECISIONS.md)). The five packages — `@open-rap/cli` (the `rapt` command),
 `@open-rap/model`, `@open-rap/compiler`, `@open-rap/runtime` and the VS Code extension — share
 one version.
 
@@ -115,14 +115,13 @@ token of the job (`id-token: write`); each registry exchanges it for a short-liv
 provided this repository and the workflow file `release.yml` are declared as its trusted
 publisher. To set up once:
 
-- **npm** — for each of the four packages (`open-rap-runtime`, `@open-rap/model`,
+- **npm** — for each of the four packages (`@open-rap/cli`, `@open-rap/model`,
   `@open-rap/compiler`, `@open-rap/runtime`): npmjs.com → the package → *Settings* →
   *Trusted Publisher* → *GitHub Actions*: owner `ClementRingot`, repository
   `Open-RAP-Runtime`, workflow `release.yml`, no environment, and under *Allowed actions*
   **`npm publish`** ticked: a trusted publisher created since September 2026 only allows
   `npm stage publish` by default, and npm then refuses the publication of the workflow with
-  `403 OIDC permission denied for this action`. `open-rap-runtime` has no scope: it is a package
-  of the account (*Profile → Packages*), not of the `open-rap` organization. npm then attests the
+  `403 OIDC permission denied for this action`. All four are packages of the `open-rap` organization (D112). npm then attests the
   provenance of each version. Then, in *Settings* → *Publishing access*, the packages can refuse tokens
   (*Require two-factor authentication and disallow tokens*), and the `NPM_TOKEN` secret is
   deleted.

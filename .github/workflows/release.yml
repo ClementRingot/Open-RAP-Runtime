@@ -4,7 +4,7 @@ run-name: Release ${{ inputs.version && format('v{0}', inputs.version) || github
 
 # Publishes a version: the VS Code extension (the .vsix attached to the GitHub release of the
 # tag, the Visual Studio Marketplace and Open VSX) and the rapt command line on npm
-# (open-rap-runtime and @open-rap/model, compiler, runtime, D65).
+# (@open-rap/cli, model, compiler, runtime, D65, D112).
 #
 # No token is stored (D78): every registry trusts this workflow by trusted publishing (OIDC). The
 # job asks GitHub for an identity token (id-token: write) that the registry exchanges for a
@@ -81,7 +81,7 @@ jobs:
         run: npx --yes ovsx@1.3.0 publish --packagePath open-rap-runtime-vscode.vsix --trusted-publishing --skip-duplicate
 
   npm:
-    # rapt on npm (D65): npm install -g open-rap-runtime. Trusted publishing (D78): no npm token;
+    # rapt on npm (D65, D112): npm install -g @open-rap/cli. Trusted publishing (D78): no npm token;
     # each of the four packages lists this repository and release.yml as its trusted publisher.
     runs-on: ubuntu-latest
     permissions:
@@ -101,7 +101,7 @@ jobs:
       - name: The tag is the committed version
         run: node scripts/check-version-sync.mjs --tag "$RELEASE_TAG"
       - run: pnpm build
-      # the packages as published, installed by npm: rapt of open-rap-runtime checks the fixture
+      # the packages as published, installed by npm: rapt of @open-rap/cli checks the fixture
       - name: Packed packages work
         run: |
           V="${RELEASE_TAG#v}"
@@ -116,7 +116,7 @@ jobs:
           cat > package.json <<JSON
           {
             "private": true,
-            "dependencies": { "open-rap-runtime": "file:$P/cli/open-rap-runtime-$V.tgz" },
+            "dependencies": { "@open-rap/cli": "file:$P/cli/open-rap-cli-$V.tgz" },
             "overrides": {
               "@open-rap/model": "file:$P/model/open-rap-model-$V.tgz",
               "@open-rap/compiler": "file:$P/compiler/open-rap-compiler-$V.tgz",

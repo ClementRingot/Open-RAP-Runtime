@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 /** rapt: command line of the RAP → Node.js compiler. */
 
-import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { generateAbapGitFiles, type AbapGitResult } from "./authoring/abapgit.js";
+import { renameProject } from "./authoring/rename.js";
+import { draftTableFiles } from "./authoring/draft-tables.js";
 import { generateObject, OBJECT_KINDS } from "./authoring/generate.js";
 import { FLOORPLAN_CATALOG, OBJECT_CATALOG } from "./authoring/catalog.js";
 import { floorplans } from "./authoring/floorplan.js";
@@ -21,6 +23,7 @@ import { buildModel, type BuildOptions } from "./ir/builder.js";
 import { LaunchpadDevSession, type LaunchpadDevOptions } from "./launchpad/dev.js";
 import { registerApp, type RegisterResult } from "./launchpad/workspace.js";
 import { COMPILER_VERSION } from "./version.js";
+import { compareMetadata, comparisonReport } from "./conformance/metadata.js";
 
 const USAGE = `rapt ${COMPILER_VERSION}: compiles RAP sources (abapGit format) into a Node.js OData V4 application
 
@@ -35,12 +38,16 @@ Usage:
   rapt launchpad dev <launchpad.json> [--port n] the launchpad of the workspace in development: each application
                                                  with sources as in rapt dev, on the port of its url, behind the
                                                  launchpad (default port 8090), all rebuilt on change
-  rapt dev   <src> [--port <n>] [--out <dir>]    build, run with an embedded database, rebuild on change
+  rapt dev   <src> [--port <n>] [--out <dir>]    build, run with an embedded database, rebuild on change;
+                                                 --fe-check: where to point an SAP Fiori elements application,
+                                                 run locally under your own SAP license (D79)
   rapt new   <src> <Entity> [--prefix Z…]        write the sources of a new business object (and their XML),
                                                  and add the application to the launchpad of the workspace;
                                                  --binding-type webapi: an API for other systems, without UI,
                                                  not in the launchpad
-  rapt abapgit <src> [--check]                   write the abapGit XML files the sources lack
+  rapt abapgit <src> [--check]                   write the abapGit XML files the sources lack;
+                                                 --suffix XYZ --out <dir>: a copy whose objects all end with
+                                                 XYZ, for a shared SAP system such as the SAP BTP trial (D83)
   rapt mcp   <src>                               write rapt/mcp.json: the MCP tools of the service, to describe;
                                                  the application then serves them at /mcp
   rapt generate <src> <kind> <name> [--from X]   write one new object (table, view, projection, behavior,
@@ -48,6 +55,9 @@ Usage:
   rapt floorplan <src> [<EntitySet> <fp>]       the floorplan of the UI of each root entity set: listReport,
                                                  worklist, analyticalListPage or formEntry (rapt/config.json);
                                                  choosing one adds the application to the launchpad
+  rapt conformance compare <src> --sap <file>    compare the $metadata of the service with the one SAP BTP generated
+                                                 for the same sources (D90); --suffix XYZ: the suffix of the objects
+                                                 on SAP (rapt abapgit --suffix), --out <file>: the report (Markdown)
   rapt agent [<workspace>]                       MCP server (stdio) of rapt for AI coding agents: check,
                                                  create objects, floorplans, abapGit, documentation
 
@@ -114,6 +124,7 @@ export async function main(argv: string[]): Promise<number> {
         port: { type: "string" },
         host: { type: "string" },
         json: { type: "boolean" },
+        "fe-check": { type: "boolean" },
         prefix: { type: "string" },
         description: { type: "string" },
         check: { type: "boolean" },
@@ -125,6 +136,8 @@ export async function main(argv: string[]): Promise<number> {
         launchpad: { type: "string" },
         "no-launchpad": { type: "boolean" },
         "warnings-as-errors": { type: "boolean" },
+        suffix: { type: "string" },
+        sap: { type: "string" },
         help: { type: "boolean", short: "h" },
       },
     });
@@ -171,7 +184,17 @@ export async function main(argv: string[]): Promise<number> {
     return generateCommand(source, parsed.positionals[2], parsed.positionals[3], parsed.values, parsed.values["json"] === true);
   }
   if (command === "abapgit") {
+    if (typeof parsed.values["suffix"] === "string") {
+      return renamedCopyCommand(source, parsed.values["suffix"], parsed.values["out"], parsed.values["json"] === true);
+    }
     return abapGitCommand(source, parsed.values["check"] === true, parsed.values["json"] === true);
+  }
+  if (command === "conformance") {
+    if (source !== "compare") {
+      process.stderr.write(`unknown command conformance ${source}\n\n${USAGE}`);
+      return 2;
+    }
+    return conformanceCompareCommand(parsed.positionals[2], parsed.values, parsed.values["json"] === true);
   }
   if (command === "launchpad") {
     if (source === "add") {
@@ -191,7 +214,7 @@ export async function main(argv: string[]): Promise<number> {
   if (typeof parsed.values["runtime"] === "string") options.runtimeDir = parsed.values["runtime"];
 
   if (command === "dev") {
-    return dev(source, options, parsed.values["out"], parsed.values["port"], parsed.values["json"] === true, parsed.values["host"]);
+    return dev(source, options, parsed.values["out"], parsed.values["port"], parsed.values["json"] === true, parsed.values["host"], parsed.values["fe-check"] === true);
   }
   const json = parsed.values["json"] === true;
   const project = loadProject(source);
@@ -253,6 +276,106 @@ export async function main(argv: string[]): Promise<number> {
       process.stderr.write(`unknown command ${command}\n\n${USAGE}`);
       return 2;
   }
+}
+
+/** `rapt conformance compare <src> --sap <file>` (D90): the $metadata of the service against the one of SAP BTP. */
+async function conformanceCompareCommand(source: string | undefined, values: Record<string, unknown>, json: boolean): Promise<number> {
+  const sap = values["sap"];
+  if (source === undefined || typeof sap !== "string") {
+    process.stderr.write(`rapt conformance compare needs <src> and --sap <metadata.xml>\n\n${USAGE}`);
+    return 2;
+  }
+  if (!existsSync(sap)) {
+    process.stderr.write(`${sap} does not exist\n`);
+    return 1;
+  }
+  const options: GenerateOptions = { scaffold: false };
+  if (typeof values["service"] === "string") options.service = values["service"];
+  if (typeof values["mode"] === "string") options.mode = values["mode"];
+  const project = loadProject(source);
+  const result = await generateApplication(project, options);
+  const metadata = result.files.find((f) => f.path === "odata/metadata.xml")?.content;
+  if (metadata === undefined) {
+    report(result.diagnostics);
+    return 1;
+  }
+  const comparison = compareMetadata(readFileSync(sap, "utf8"), metadata, typeof values["suffix"] === "string" ? { suffix: values["suffix"] } : {});
+  const out = values["out"];
+  const text = comparisonReport(comparison, `$metadata of ${path.basename(path.resolve(source))} and SAP BTP`);
+  if (typeof out === "string") {
+    mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
+    writeFileSync(out, text);
+  }
+  if (json) {
+    process.stdout.write(`${JSON.stringify({ command: "conformance compare", ok: true, root: project.root, same: comparison.same, differences: comparison.differences, ...(typeof out === "string" ? { out: path.resolve(out) } : {}) })}\n`);
+    return 0;
+  }
+  if (typeof out === "string") {
+    process.stdout.write(`${comparison.same} facts the same, ${comparison.differences.length} different: ${path.resolve(out)}\n`);
+  } else {
+    process.stdout.write(text);
+  }
+  return 0;
+}
+
+/** `rapt abapgit <src> --suffix XYZ --out <dir>` (D83): the abapGit copy of the project, every object renamed with the suffix. */
+function renamedCopyCommand(source: string, suffix: string, out: unknown, json: boolean): number {
+  if (typeof out !== "string") {
+    process.stderr.write("rapt abapgit --suffix needs --out <dir>: the renamed copy is written there, the project is not changed\n");
+    return 2;
+  }
+  let project: ReturnType<typeof loadProject>;
+  let missing: string[];
+  try {
+    project = loadProject(source);
+    missing = generateAbapGitFiles(source, { check: true }).written;
+  } catch (error) {
+    process.stderr.write(`${(error as Error).message}\n`);
+    return 2;
+  }
+  // the draft tables SAP needs and Open RAP Runtime creates itself (D99)
+  const built = buildModel(project);
+  const drafts = built.model === undefined ? [] : draftTableFiles(built.model, new Set(project.files.filter((f) => f.type === "TABL").map((f) => f.name)));
+  for (const table of drafts) {
+    project.files.push({ path: `src/${table.fileName}`, absolute: path.join(project.sourceRoot, table.fileName), name: table.name, type: "TABL", extension: "xml", fileName: table.fileName, content: table.content });
+  }
+  const result = renameProject(project, suffix);
+  result.errors.push(...drafts.flatMap((t) => t.errors));
+  if (built.model === undefined) {
+    result.errors.push(`the project does not build: run rapt check ${source}`);
+  }
+  if (missing.length > 0) {
+    result.errors.push(`the abapGit files are not complete (${missing.join(", ")}): run rapt abapgit ${source} first`);
+  }
+  if (result.errors.length === 0) {
+    const root = path.resolve(out);
+    for (const file of result.files) {
+      mkdirSync(path.dirname(path.join(root, file.path)), { recursive: true });
+      writeFileSync(path.join(root, file.path), file.content);
+    }
+    for (const extra of [".abapgit.xml", "src/package.devc.xml"]) {
+      const from = path.join(project.root, extra);
+      if (existsSync(from) && !result.files.some((f) => f.path === extra)) {
+        mkdirSync(path.dirname(path.join(root, extra)), { recursive: true });
+        copyFileSync(from, path.join(root, extra));
+      }
+    }
+  }
+  if (json) {
+    process.stdout.write(`${JSON.stringify({ command: "abapgit", ok: result.errors.length === 0, root: path.resolve(source), suffix, out: path.resolve(out), renamed: result.renamed, files: result.files.length, errors: result.errors })}\n`);
+    return result.errors.length === 0 ? 0 : 1;
+  }
+  for (const error of result.errors) {
+    process.stderr.write(`error: ${error}\n`);
+  }
+  if (result.errors.length > 0) {
+    return 1;
+  }
+  for (const r of result.renamed) {
+    process.stdout.write(`${r.from} → ${r.to}\n`);
+  }
+  process.stdout.write(`${result.files.length} files written to ${path.resolve(out)}\n`);
+  return 0;
 }
 
 function abapGitCommand(source: string, check: boolean, json: boolean): number {
@@ -455,8 +578,9 @@ function writeJson(command: string, root: string, diagnostics: Diagnostics, ok: 
 }
 
 /** rapt dev: runs until SIGINT or SIGTERM. */
-async function dev(source: string, generate: GenerateOptions, out: unknown, port: unknown, json: boolean, host: unknown): Promise<number> {
+async function dev(source: string, generate: GenerateOptions, out: unknown, port: unknown, json: boolean, host: unknown, feCheck: boolean): Promise<number> {
   const options: DevOptions = { ...generate };
+  if (feCheck) options.feCheck = true;
   if (typeof host === "string") options.host = host;
   if (json) options.events = (event) => process.stdout.write(`${JSON.stringify(event)}\n`);
   if (typeof out === "string") options.outDir = out;
@@ -530,7 +654,7 @@ export function isEntryPoint(moduleUrl: string, script: string | undefined, real
   }
 }
 
-// not when imported (the rapt of the npm package open-rap-runtime imports main, D65)
+// not when imported (the rapt of the npm package @open-rap/cli imports main, D65)
 if (isEntryPoint(import.meta.url, process.argv[1])) {
   process.exitCode = await main(process.argv.slice(2));
 }

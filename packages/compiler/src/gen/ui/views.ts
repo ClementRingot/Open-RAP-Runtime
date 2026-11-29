@@ -411,7 +411,9 @@ function section(s: UiSection): string {
   const subSections =
     s.kind === "collection"
       ? s.sections.map((inner) => `<uxap:ObjectPageSubSection id="sub_${idOf(inner.id)}" title="${esc(inner.label)}"><uxap:blocks>${inner.kind === "table" ? childTable(inner) : inner.kind === "form" ? form(inner) : ""}</uxap:blocks></uxap:ObjectPageSubSection>`).join("\n        ")
-      : `<uxap:ObjectPageSubSection id="sub_${idOf(s.id)}" title="${esc(s.label)}" showTitle="false">
+      : // one sub-section: OpenUI5 shows its title in place of the title of the section; a table
+        // carries the title in its toolbar, a form shows it there
+        `<uxap:ObjectPageSubSection id="sub_${idOf(s.id)}" title="${esc(s.label)}"${s.kind === "table" ? ' showTitle="false"' : ""}>
           <uxap:blocks>
             ${s.kind === "table" ? childTable(s) : form(s)}
           </uxap:blocks>

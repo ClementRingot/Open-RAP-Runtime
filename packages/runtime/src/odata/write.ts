@@ -17,13 +17,16 @@ import {
   FIELD_CONTROL,
   findEntity,
   OPERATION_CONTROL,
+  CREATE_BY_ASSOCIATION_CONTROL,
   same,
+  STATE_MESSAGES,
+  type ActionModel,
   type EdmType,
   type FieldModel,
   type ODataOperation,
 } from "@open-rap/model";
 import type { Kysely } from "kysely";
-import type { BoEntity } from "../rap/bo.js";
+import { keyOf, keyString, type BoEntity } from "../rap/bo.js";
 import type { RapRuntime } from "../rap/runtime.js";
 import { operationId, type ActionResult, type CreateRequest, type Transaction } from "../rap/transaction.js";
 import { ODATA_MODE, RapRuntimeError, Responses, type FailCause, type FailedEntry, type ReportedEntry, type Row } from "../rap/types.js";
@@ -101,6 +104,8 @@ export interface Outcome {
   messages: ODataMessage[];
   options: QueryOptions;
   minimal: boolean;
+  /** `Prefer: handling=strict` (D88): echoed in Preference-Applied, as SAP does. */
+  strict?: boolean;
 }
 
 export class RapWriteHandler implements WriteHandler {
@@ -150,7 +155,7 @@ export class RapWriteHandler implements WriteHandler {
   }
 
   /** The entity set exposing a base entity. */
-  private setOfBase(entity: string): SetInfo | undefined {
+  public setOfBase(entity: string): SetInfo | undefined {
     return [...this.sets.values()].find((s) => same(s.bo.entity.name, entity));
   }
 
@@ -174,6 +179,17 @@ export class RapWriteHandler implements WriteHandler {
     return result;
   }
 
+  /** D109: the outcome with the final key of an instance created with late numbering. */
+  private finalOutcome(tx: Transaction, outcome: Outcome): Outcome {
+    if (outcome.entity === undefined) return outcome;
+    const { set } = outcome.entity;
+    const base = this.baseKey(set, outcome.entity.key);
+    const final = tx.finalKey(set.bo, base);
+    if (final === base) return outcome;
+    const key = this.projectedKey(set, final);
+    return { ...outcome, entity: { set, key }, ...(outcome.location === undefined ? {} : { location: this.path(set, key) }) };
+  }
+
   public path(set: SetInfo, key: Key): string {
     return `${set.info.set.name}${this.service.keyPredicate(set.info, key)}`;
   }
@@ -185,7 +201,8 @@ export class RapWriteHandler implements WriteHandler {
     const changeset = ctx.changeset as ChangesetState | undefined;
     if (changeset !== undefined) {
       const outcome = await this.execute(changeset.tx, request, target, ctx);
-      return { status: outcome.status, headers: {}, deferred: () => this.render(outcome, ctx) };
+      // D109: rendered after the save of the changeset, with the final keys of late numbering
+      return { status: outcome.status, headers: {}, deferred: () => this.render(this.finalOutcome(changeset.tx, outcome), ctx) };
     }
     const outcome = await this.luw(ctx, async (tx) => {
       const result = await this.execute(tx, request, target, ctx);
@@ -193,7 +210,7 @@ export class RapWriteHandler implements WriteHandler {
         const resource = result.entity === undefined ? undefined : { set: result.entity.set, key: this.baseKey(result.entity.set, result.entity.key) };
         result.messages.push(...(await this.save(tx, resource)));
       }
-      return result;
+      return this.finalOutcome(tx, result);
     });
     return this.render(outcome, ctx);
   }
@@ -268,6 +285,11 @@ export class RapWriteHandler implements WriteHandler {
   // requests
 
   private async execute(tx: Transaction, request: ODataRequest, target: Target, ctx: HandlerContext): Promise<Outcome> {
+    const result = await this.executeRequest(tx, request, target, ctx);
+    return /handling=strict/i.test(request.headers["prefer"] ?? "") ? { ...result, strict: true } : result;
+  }
+
+  private async executeRequest(tx: Transaction, request: ODataRequest, target: Target, ctx: HandlerContext): Promise<Outcome> {
     const { segments, options } = target;
     const last = segments[segments.length - 1];
     const minimal = /return=minimal/i.test(request.headers["prefer"] ?? "");
@@ -608,12 +630,19 @@ export class RapWriteHandler implements WriteHandler {
       if (created === undefined || targetSet === undefined) {
         throw new ODataError(500, "INTERNAL_ERROR", `the factory action ${name} did not map its %cid`);
       }
-      return { ...base, entity: { set: targetSet, key: this.projectedKey(targetSet, created.key) } };
+      // D110: the instance created by the factory action is a draft when its handler set %is_draft
+      return { ...base, entity: { set: targetSet, key: this.projectedKey(targetSet, { ...created.key, ...(created.key["%is_draft"] === true ? { IsActiveEntity: false } : {}) }) } };
     }
     return this.actionResult(base, set, action.result?.entity ?? "$self", operation, results);
   }
 
-  private actionResult(base: Outcome, set: SetInfo, resultEntity: string, operation: ODataOperation, results: ActionResult[]): Outcome {
+  /** The parameters of an action, from the body of the request (D81: also for an action on a draft). */
+  public actionParameters(operation: ODataOperation, action: ActionModel, request: ODataRequest): Row {
+    const parameterEntity = action.parameter === undefined || action.parameter === "$self" ? undefined : findEntity(this.service.model, action.parameter);
+    return this.parameters(operation, parameterEntity?.fields ?? [], request, []);
+  }
+
+  public actionResult(base: Outcome, set: SetInfo, resultEntity: string, operation: ODataOperation, results: ActionResult[]): Outcome {
     const returnType = operation.returnType as NonNullable<ODataOperation["returnType"]>;
     if (returnType.entityType) {
       const targetSet = resultEntity === "$self" ? set : this.setOf(resultEntity);
@@ -763,6 +792,12 @@ export class RapWriteHandler implements WriteHandler {
 
   private async render(outcome: Outcome, ctx: HandlerContext): Promise<ODataResponse> {
     const headers: Record<string, string> = { ...sapMessagesHeader(outcome.messages) };
+    // D88: the preferences applied, as SAP answers them (return=minimal for a 204 instead of the
+    // entity, handling=strict echoed)
+    const applied = [...(outcome.minimal && outcome.status === 204 && outcome.entity !== undefined ? ["return=minimal"] : []), ...(outcome.strict === true ? ["handling=strict"] : [])];
+    if (applied.length > 0) {
+      headers["Preference-Applied"] = applied.join(",");
+    }
     if (outcome.location !== undefined) {
       headers["Location"] = `${this.servicePath}${outcome.location}`;
       headers["OData-EntityId"] = headers["Location"];
@@ -783,8 +818,14 @@ export class RapWriteHandler implements WriteHandler {
       const set = outcome.entities[0]?.set;
       return jsonResponse(200, { "@odata.context": set === undefined ? "$metadata" : this.json.contextUrl(set.info, outcome.options, false), value: rows }, ctx.ieee754, headers);
     }
-    if (outcome.entity === undefined || outcome.status === 204) {
+    if (outcome.entity === undefined) {
       return { status: 204, headers: { "OData-Version": "4.0", ...headers } };
+    }
+    if (outcome.status === 204) {
+      // return=minimal: no entity, its ETag still (D88)
+      const row = await this.read.readOne(outcome.entity.set.info, outcome.entity.key, {});
+      const etag = row === undefined ? undefined : etagOf(outcome.entity.set.info, row);
+      return { status: 204, headers: { "OData-Version": "4.0", ...headers, ...(etag === undefined ? {} : { ETag: etag }) } };
     }
     const { set, key } = outcome.entity;
     const row = await this.read.readOne(set.info, key, outcome.options);
@@ -827,17 +868,29 @@ export class RapWriteHandler implements WriteHandler {
       return;
     }
     const selected = (name: string): boolean => options.select === undefined || options.select.some((p) => p[0] === "*" || p[0] === name);
+    // the state messages of the drafts (D81); none for an active instance
+    if (type.stateMessages === true && selected(STATE_MESSAGES)) {
+      const instance = (row: Record<string, unknown>): Row => this.baseKey(set, Object.fromEntries(type.keys.map((k) => [k, (row[k] ?? null) as CanonicalValue])));
+      const drafts = rows.filter((row) => row["IsActiveEntity"] === false).map(instance);
+      // D94: an entity without draft has the property, empty (no state message is stored)
+      const messages = this.drafts === undefined || drafts.length === 0 ? new Map<string, unknown[]>() : await this.drafts.stateMessages(this.db, set.bo, drafts);
+      for (const row of rows) {
+        row[STATE_MESSAGES] = row["IsActiveEntity"] === false ? (messages.get(keyString(set.bo, keyOf(set.bo, instance(row)))) ?? []) : [];
+      }
+    }
     const wantEntity = type.entityControl !== undefined && selected(ENTITY_CONTROL);
     const wantOperations = type.operationControl.length > 0 && selected(OPERATION_CONTROL);
+    const wantCreates = type.createByAssociationControl.length > 0 && selected(CREATE_BY_ASSOCIATION_CONTROL);
     const wantFields = type.fieldControl.length > 0 && selected(FIELD_CONTROL);
-    if (!wantEntity && !wantOperations && !wantFields) {
+    if (!wantEntity && !wantOperations && !wantCreates && !wantFields) {
       return;
     }
     // drafts (D54): edited by their user, actions after the activation
     const drafts = rows.filter((row) => row["IsActiveEntity"] === false);
     for (const row of drafts) {
       if (wantEntity) row[ENTITY_CONTROL] = { Updatable: true, Deletable: true };
-      if (wantOperations) row[OPERATION_CONTROL] = Object.fromEntries(type.operationControl.map((name) => [name, info.navigations.has(name)]));
+      if (wantOperations) row[OPERATION_CONTROL] = Object.fromEntries(type.operationControl.map((name) => [name, false]));
+      if (wantCreates) row[CREATE_BY_ASSOCIATION_CONTROL] = Object.fromEntries(type.createByAssociationControl.map((name) => [name, true]));
       if (wantFields) row[FIELD_CONTROL] = Object.fromEntries(type.fieldControl.map((p) => [p, type.properties.find((x) => x.name === p)?.mandatory === true ? 7 : 3]));
     }
     rows = rows.filter((row) => row["IsActiveEntity"] !== false);
@@ -850,9 +903,10 @@ export class RapWriteHandler implements WriteHandler {
       ...(type.entityControl?.deletable === true ? [{ kind: "delete" as const }] : []),
       ...type.operationControl.map((name) => {
         const operation = this.service.odata.operations.find((o) => o.boundType === type.name && o.name === name);
-        if (operation !== undefined) {
-          return { kind: "action" as const, name: operation.action };
-        }
+        // Edit of a draft root (D89): the update of the instance
+        return operation?.draft === true ? { kind: "update" as const } : { kind: "action" as const, name: operation?.action ?? name };
+      }),
+      ...type.createByAssociationControl.map((name) => {
         const projected = info.entity.associations.find((a) => a.name === name);
         return { kind: "association" as const, name: projected?.baseAssociation ?? name };
       }),
@@ -868,12 +922,20 @@ export class RapWriteHandler implements WriteHandler {
           Deletable: type.entityControl?.deletable === true ? enabled({ kind: "delete" }) : true,
         };
       }
+      const first = (type.entityControl?.updatable === true ? 1 : 0) + (type.entityControl?.deletable === true ? 1 : 0);
       if (wantOperations) {
         const control: Record<string, boolean> = {};
         type.operationControl.forEach((name, j) => {
-          control[name] = enabled(operations[(type.entityControl?.updatable === true ? 1 : 0) + (type.entityControl?.deletable === true ? 1 : 0) + j] as (typeof operations)[number]);
+          control[name] = enabled(operations[first + j] as (typeof operations)[number]);
         });
         row[OPERATION_CONTROL] = control;
+      }
+      if (wantCreates) {
+        const control: Record<string, boolean> = {};
+        type.createByAssociationControl.forEach((name, j) => {
+          control[name] = enabled(operations[first + type.operationControl.length + j] as (typeof operations)[number]);
+        });
+        row[CREATE_BY_ASSOCIATION_CONTROL] = control;
       }
       if (wantFields) {
         const readonly = features.readonly.get(k);

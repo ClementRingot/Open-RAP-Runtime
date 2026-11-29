@@ -9,7 +9,7 @@ ABAP code, PostgreSQL and an OpenUI5 (Fiori-like) UI. The same sources are impor
 abapGit.
 
 ```sh
-npm install -g open-rap-runtime        # or: npx open-rap-runtime <command>
+npm install -g @open-rap/cli        # or: npx @open-rap/cli <command>
 rapt new my-project Travel --prefix ZRT
 rapt dev my-project                  # http://localhost:8080/, rebuilt on every save
 rapt launchpad dev launchpad.json    # every application of the workspace, behind http://localhost:8090/
@@ -20,7 +20,7 @@ rapt agent .                         # MCP server (stdio) of rapt for AI coding 
 
 Node.js 22 or later. The package contains everything `rapt dev` needs (OpenUI5, an embedded
 PostgreSQL); no SAP library, only permissive open source licenses. In a CI, without a global
-installation: `npx open-rap-runtime check my-project`, or `open-rap-runtime` as a `devDependency` of
+installation: `npx @open-rap/cli check my-project`, or `@open-rap/cli` as a `devDependency` of
 the project and `npx rapt …`.
 
 For AI agents (Claude Code, Cursor…): `claude mcp add rapt -- rapt agent .` gives the agent the

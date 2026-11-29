@@ -92,6 +92,9 @@ export function buildBehavior(name: string, ast: BdefAst, file: SourceFile, ctx:
       case "use":
         if (header.what.includes("draft")) {
           behavior.draft = true;
+        } else if (header.what === "side effects" && behavior.implementationType === "projection") {
+          // the side effects of the base BDEF, exposed by the projection as on SAP (D86)
+          behavior.useSideEffects = true;
         } else {
           diagnostics.warning("BDEF003", `use ${header.what} is ignored`, at(header.loc));
         }
@@ -224,9 +227,15 @@ function buildEntityBehavior(
         }
         break;
       }
-      case "totalEtag":
-        // the ETag of the draft: the change time of the draft, kept by the runtime (D54)
+      case "totalEtag": {
+        // the ETag of the draft: the change time of the draft, kept by the runtime (D54); in BDL an
+        // addition of lock master (lock master [unmanaged] total etag Field), refused by SAP elsewhere (D85)
+        const index = ast.options.indexOf(option);
+        if (ast.options[index - 1]?.kind !== "lockMaster") {
+          diagnostics.error("BDEF031", `${entity.name}: total etag is an addition of lock master: write lock master total etag ${option.field.text}`, at(option.loc));
+        }
         break;
+      }
       case "draftTable":
         model.draftTable = option.table.text.toLowerCase();
         break;
@@ -234,7 +243,12 @@ function buildEntityBehavior(
         model.earlyNumbering = true;
         break;
       case "lateNumbering":
-        diagnostics.error("BDEF002", "late numbering is not supported", at(option.loc));
+        // D109: the final keys come from adjust_numbers of the saver class
+        if (isProjection) {
+          diagnostics.error("BDEF012", "late numbering is reused from the base BDEF: it cannot be specified in a projection BDEF", at(option.loc));
+        } else {
+          model.lateNumbering = { inPlace: option.inPlace };
+        }
         break;
       case "implementationInClass":
         model.implementationClass = option.className.text.toUpperCase();
@@ -260,6 +274,17 @@ function buildEntityBehavior(
 
   for (const item of ast.items) {
     buildItem(model, item, entity, behavior, at, ctx, checkField, checkAssociation);
+  }
+  // draft determine action Prepare (D81): the validations and determinations of the entity it names
+  if (model.draftPrepare !== undefined) {
+    for (const [kind, names, known] of [
+      ["validation", model.draftPrepare.validations, model.validations.map((v) => v.name)],
+      ["determination", model.draftPrepare.determinations, model.determinations.map((d) => d.name)],
+    ] as const) {
+      for (const name of names.filter((n) => !n.includes("~") && !known.some((k) => k.toUpperCase() === n.toUpperCase()))) {
+        diagnostics.error("BDEF030", `${entity.name}: draft determine action Prepare names the ${kind} ${name}, which the entity does not define`, prepareLocs.get(model) ?? at(ast.loc));
+      }
+    }
   }
 
   if (!isProjection) {
@@ -335,6 +360,9 @@ function features(options: OperationOptionAst[], at: (loc: Loc) => object, ctx: 
   }
   return result;
 }
+
+/** Where `draft determine action Prepare` is written, for its diagnostics. */
+const prepareLocs = new WeakMap<EntityBehaviorModel, object>();
 
 function buildItem(
   model: EntityBehaviorModel,
@@ -553,6 +581,13 @@ function buildItem(
           diagnostics.warning("BDEF003", `draft statement ignored: ${item.text}`, at(item.loc));
         } else if (/\bShare\b/i.test(item.text)) {
           model.draftShare = true;
+        } else if (/^draft\s+determine\s+action\s+Prepare\b/i.test(item.text)) {
+          const prepare = { validations: [] as string[], determinations: [] as string[] };
+          for (const m of (/\{([^}]*)\}/.exec(item.text)?.[1] ?? "").matchAll(/\b(validation|determination)\s+([\w~/]+)\s*;/gi)) {
+            (/^validation$/i.test(m[1] ?? "") ? prepare.validations : prepare.determinations).push(m[2] ?? "");
+          }
+          model.draftPrepare = prepare;
+          prepareLocs.set(model, at(item.loc));
         }
       } else {
         diagnostics.warning("BDEF003", `${item.what} is not supported yet and is ignored: ${item.text}`, at(item.loc));

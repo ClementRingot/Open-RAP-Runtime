@@ -189,7 +189,9 @@ export function generateDerivedTypes(model: Model, behavior: BehaviorModel): Der
     w.line(`" ---- ${entity.alias} (${entity.entity}): entity ${e}`);
     w.structure(derivedType.key(e), keys.map((f) => component(f.name, abapTypeText(f.type))));
     w.structure(derivedType.pky(e), [{ component: "%pid", type: "pid" }, { include: derivedType.key(e), as: "%key" }]);
-    w.structure(derivedType.tky(e), [{ include: derivedType.pky(e), as: "%pky" }]);
+    // D110: the draft indicator of a draft BO (ABP_BEHV_FLAG), in %tky and in the creations
+    const isDraft = behavior.draft === true ? [{ component: "%is_draft", type: "flag" }] : [];
+    w.structure(derivedType.tky(e), [{ include: derivedType.pky(e), as: "%pky" }, ...isDraft]);
     if (hasData) {
       w.structure(derivedType.data(e), data.map((f) => component(f.name, abapTypeText(f.type))));
     }
@@ -223,7 +225,7 @@ export function generateDerivedTypes(model: Model, behavior: BehaviorModel): Der
     // operations
     w.structure(
       derivedType.createRow(e),
-      [{ component: "%cid", type: "cid" }, { include: `ts_e${e}_full`, as: "%data" }, { component: "%control", type: derivedType.control(e) }],
+      [{ component: "%cid", type: "cid" }, ...isDraft, { include: `ts_e${e}_full`, as: "%data" }, { component: "%control", type: derivedType.control(e) }],
       derivedType.create(e),
     );
     w.structure(
@@ -291,10 +293,11 @@ export function generateDerivedTypes(model: Model, behavior: BehaviorModel): Der
         ...(controlled.associations.length > 0 ? [{ component: "%assoc", type: `ts_e${e}_${suffix}_asc` }] : []),
       ];
     };
-    w.structure(derivedType.globalAuthRequest(e), [...flags(["%create", "%update", "%delete"]), ...actionPart, ...assocPart]);
+    // no %assoc: the creation by association is authorized as an update of its source (D85)
+    w.structure(derivedType.globalAuthRequest(e), [...flags(["%create", "%update", "%delete"]), ...actionPart]);
     w.alias(derivedType.globalAuthResult(e), derivedType.globalAuthRequest(e));
-    w.structure(derivedType.instanceAuthRequest(e), [...flags(["%update", "%delete"]), ...actionPart, ...assocPart]);
-    w.structure(`ts_e${e}_iauth_r`, [{ include: derivedType.tky(e), as: "%tky" }, ...flags(["%update", "%delete"]), ...actionPart, ...assocPart], derivedType.instanceAuthResult(e));
+    w.structure(derivedType.instanceAuthRequest(e), [...flags(["%update", "%delete"]), ...actionPart]);
+    w.structure(`ts_e${e}_iauth_r`, [{ include: derivedType.tky(e), as: "%tky" }, ...flags(["%update", "%delete"]), ...actionPart], derivedType.instanceAuthResult(e));
     w.structure(`ts_e${e}_feat`, [...featureParts("ifc", "instance", ["update", "delete"]), { component: "%field", type: derivedType.fieldControl(e) }]);
     w.alias(derivedType.instanceFeaturesRequest(e), `ts_e${e}_feat`);
     w.structure(`ts_e${e}_ifeat_r`, [{ include: derivedType.tky(e), as: "%tky" }, { include: `ts_e${e}_feat`, as: "%features" }], derivedType.instanceFeaturesResult(e));
@@ -343,7 +346,18 @@ export function generateDerivedTypes(model: Model, behavior: BehaviorModel): Der
   w.structure(derivedType.reportedEarly, [...perEntity(derivedType.reportedRows), { component: "%other", type: "tt_other" }]);
   w.alias(derivedType.reportedLate, derivedType.reportedEarly);
   w.structure(derivedType.mappedEarly, perEntity(derivedType.mappedRows));
-  w.alias(derivedType.mappedLate, derivedType.mappedEarly);
+  // D109: MAPPED LATE of an entity with late numbering maps the preliminary identifiers (%pre:
+  // %pid and the preliminary key %tmp) to the final key (%key)
+  if (entities.some(({ entity }) => entity.lateNumbering !== undefined)) {
+    for (const { entity, index: e } of entities) {
+      if (entity.lateNumbering === undefined) continue;
+      w.structure(`ts_e${e}_pre`, [{ component: "%pid", type: "pid" }, { include: `${derivedType.key(e)} AS %tmp RENAMING WITH SUFFIX _tmp` }]);
+      w.structure(`ts_e${e}_mapl`, [{ include: `ts_e${e}_pre`, as: "%pre" }, { include: derivedType.key(e), as: "%key" }], `tt_e${e}_mapl`);
+    }
+    w.structure(derivedType.mappedLate, entities.map(({ entity, index }) => ({ component: abapName(entity.alias), type: entity.lateNumbering === undefined ? derivedType.mappedRows(index) : `tt_e${index}_mapl` })));
+  } else {
+    w.alias(derivedType.mappedLate, derivedType.mappedEarly);
+  }
   // the parameters of save_modified: TYPE REQUEST FOR CHANGE / FOR DELETE
   w.structure(derivedType.requestChange, perEntity(derivedType.change));
   w.structure(derivedType.requestDelete, perEntity(derivedType.delete));

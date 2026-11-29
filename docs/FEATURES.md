@@ -30,10 +30,10 @@ dependent ETag, remote APIs.
 | Managed `early numbering` (UUID) | ✅ | |
 | External numbering (key given, `mandatory : create`, `readonly : update`) | ✅ | |
 | Unmanaged `early numbering` (`FOR NUMBERING` handler) | ✅ | Direct creation (`rap-variant-features.test.ts`) and creation by association, deep create included (`FOR CREATE Travel\_Booking`, one call for all the parents, `failed`/`reported`; `rap-variant-numbering.test.ts`). |
-| `late numbering` | ❌ | Needs the `adjust_numbers` phase of a saver. |
+| `late numbering` | 🟡 | Managed BO without draft: `%pid` and preliminary keys, `adjust_numbers` in the late save phase, final keys in OData (D109). Not yet: draft, `CONVERT KEY`. |
 | `with additional save`, `with unmanaged save` (header or entity, `with full data`) | ✅ | Saver class `lsc_…`: `save_modified` and `cleanup`; unmanaged: reads and locks through the CDS view (D30). Tests `rap-variant-additional-save`, `rap-variant-unmanaged-save`. |
 | Saver inheriting from `cl_abap_behavior_saver_failed` (`failed` in `save_modified`) | ✅ | Rolls back the LUW, managed write included; message returned to the client. |
-| `with draft`, `draft table`, `total etag`, `draft action Edit / Activate optimized / Discard / Resume`, `draft determine action Prepare` | ✅ | Draft tables, `IsActiveEntity`, exclusive lock, activation by the managed runtime (D54). See the gaps in [KNOWN_GAPS.md](../KNOWN_GAPS.md). |
+| `with draft`, `draft table`, `total etag`, `draft action Edit / Activate optimized / Discard / Resume`, `draft determine action Prepare` | ✅ | Draft tables, `IsActiveEntity`, exclusive lock, activation by the managed runtime (D54); `SiblingEntity` in paths, `$filter` and `$expand`, the draft of the user only; the determinations on modify run on each change of the draft, `Prepare` runs what it names and returns the messages (`204`, the messages in `sap-messages`; `Edit` and `Activate` answer `201` and the `Location` of the result, D88), instance actions run on a draft (D81); the administrative data as on SAP BTP, entity set `I_DraftAdministrativeData` with `DraftEntityType` and the `…ByMe` booleans for the user of the request, `DraftEntityCreationDateTime` and `DraftEntityLastChangeDateTime` on the draft entities (D87). See the gaps in [KNOWN_GAPS.md](../KNOWN_GAPS.md). |
 | `unmanaged` implementation | ❌ | Out of the target (managed BO). |
 | `with privileged mode` | ✅ | `PRIVILEGED` skips the authorization checks. |
 | `changedocuments`, `event`, `extensible` | ❌ | No equivalent infrastructure. |
@@ -97,7 +97,7 @@ dependent ETag, remote APIs.
 | Exception classes implementing `if_abap_behv_message` | ✅ | Clean-room `cx_root` base (D24); attributes of the message resolved by name. |
 | `%element` → OData `target` | ✅ | Relative to the resource of the request, otherwise absolute `/Set(key)/Property`. |
 | Severities → OData error or `sap-messages` header | ✅ | |
-| `%state_area`, state messages | 🟡 | Without draft, the messages are returned as transition messages. |
+| `%state_area`, state messages | ✅ | Draft: the messages of the validations run by `Prepare` are stored per instance, read in `SAP__Messages` (`Common.Messages`); a `%state_area` without message removes the messages of its area (D81). Without draft, transition messages. |
 
 ## EML in the ABP
 
@@ -110,6 +110,7 @@ dependent ETag, remote APIs.
 | `MODIFY … CREATE BY \_assoc` | ✅ | |
 | `IN LOCAL MODE`, `PRIVILEGED` | ✅ | Local mode: neither authorization nor feature control, read-only fields changeable. |
 | `COMMIT ENTITIES`, `ROLLBACK ENTITIES` in a handler | ✅ | Forbidden, as in RAP (runtime error). |
+| `%is_draft` in `%tky` and in the creations of a draft BO | 🟡 | The indicator of the instance (D110): a creation with it on makes a new draft, a read of the other image works. Not yet: changing the other image. |
 | `GET PERMISSIONS`, `SET LOCKS`, `MODIFY … OPERATIONS`, `RELATING TO`, `AUGMENTING`, `RAISE ENTITY EVENT` | ❌ | Diagnostic ABP005/ABP007. |
 
 ## ABAP SQL in the ABP
@@ -117,13 +118,13 @@ dependent ETag, remote APIs.
 | Feature | Status | Note |
 |---|---|---|
 | `SELECT` on the tables and CDS entities of the project: `SINGLE`, `INTO TABLE`, `APPENDING`, `CORRESPONDING`, `WHERE` (including `IN` on a range, `LIKE`, `BETWEEN`, `EXISTS`), `ORDER BY` (including `PRIMARY KEY`), `UP TO n ROWS`, `GROUP BY`/`HAVING`, aggregates, joins, `FOR ALL ENTRIES` | ✅ | Views in ABAP format of the `rapt_abap` schema, in the transaction of the LUW (D26). Test `rap-variant-sql.test.ts`. |
-| Existence check `SELECT SINGLE @abap_true … INTO @DATA(x)`, `MAX`/`MIN` in an inline declaration | ✅ | Declared by the rewriting pass (abaplint does not type them). |
+| Existence check `SELECT SINGLE @abap_true … INTO @DATA(x)`, `MAX`/`MIN`/`SUM`/`AVG`/`COUNT` in an inline declaration | ✅ | Declared by the rewriting pass (abaplint does not type them, D80). |
 | Other literals, aggregates or expressions in an inline declaration | ❌ | Diagnostic ABP009: declare the target. |
-| `SELECT … ENDSELECT` | 🟡 | With `SELECT *` only (ABP007 otherwise). |
+| `SELECT … ENDSELECT` | ✅ | With a field list: read into a table, then `LOOP AT` (D80); ABP007 for an inline target, a list of targets, `PACKAGE SIZE`. |
 | `OPEN CURSOR`, `FETCH NEXT CURSOR` | 🟡 | Not ABAP Cloud (refused by the check, as on SAP); supported by the runtime. |
 | Types of the CDS entities in the ABP (`DATA ls TYPE zr_travel`) | ✅ | "Shadow" tables (D19, D26). |
 | `MESSAGE … INTO` | ✅ | Texts of the message classes of the project. |
-| `INSERT`, `UPDATE`, `MODIFY`, `DELETE` in the saver (`save_modified`) | ✅ | Exact `MAPPING FROM ENTITY` and `INDICATORS SET STRUCTURE %control` (kernel); classic writes through the `rapt_abap` views and their triggers (D30). |
+| `INSERT`, `UPDATE`, `MODIFY`, `DELETE` in the saver (`save_modified`) | ✅ | Exact `MAPPING FROM ENTITY` and `INDICATORS SET STRUCTURE %control` (kernel); `dbtab FROM @wa`, `FROM TABLE @itab`, `INSERT INTO dbtab VALUES` exact by the kernel too, `DELETE dbtab FROM @wa` included (D80); `UPDATE … SET`, `DELETE FROM … WHERE` through the `rapt_abap` views and their triggers (D30). Test `rap-variant-sql-writes.test.ts`. |
 | `INSERT`, `UPDATE`, `MODIFY`, `DELETE` in a handler; `WITH` | ❌ | Diagnostic ABP007: the RAP runtime writes the BO, change it with EML. |
 
 ## Remote APIs in the ABP (D31)
@@ -181,9 +182,16 @@ dependent ETag, remote APIs.
 | CDS simple types (`define type x : abap.char(40);`) | ✅ | DRTY objects (`.drty.acds`): type and label of the elements (D55). |
 | CDS enumerated types (`define type x : abap.char(1) enum { … }`) | ✅ | Base values in the database; constants usable in the behavior pool. OData exposure: refused in `standard` mode as on SAP (CDS021), `EnumType` in `enhanced` mode (D55). |
 | Standard views `I_Region`, `I_CalendarDate`, `I_TimeZone`, `I_BusinessUserBasic`, `I_ExchangeRate` | ✅ | Generated calendar, users of the IdP recorded on sign-in, exchange rates to maintain (D44). |
-| CDS expressions in the select list (CASE, CAST, calculations, SQL functions, literals, `$projection`) | ✅ | Computed by the PostgreSQL view, type inferred or given by `CAST` (CDS022 otherwise), read-only (`Core.Computed`), projections, drafts (D67). Still CDS002: `$session.user`/`client`/`system_language`, association paths, `BETWEEN`, aggregates, other functions. |
+| CDS expressions in the select list (CASE, CAST, calculations, SQL functions, literals, `$projection`) | ✅ | Computed by the PostgreSQL view, type inferred or given by `CAST` (CDS022 otherwise), read-only (`Core.Computed`), projections, drafts (D67). `$session.user`, `system_language` (of the request), `client` (`100`), `system_date`, `user_date` and `user_timezone` (`UTC`) (D103). Still CDS002: other functions. |
+| Parameters of view entities (`with parameters`, `$parameters`, `@Environment.systemField`, `select from View( p: … )`) | 🟡 | In the select list, WHERE and actual parameters; OData `View(p=…)/Set` with a `…Parameters` entity type (D107). Not yet: projections, joins and associations of parameterized views, ABAP SQL with parameters. |
+| CDS hierarchies (`define hierarchy`) and the OData recursive hierarchy (`@OData.hierarchy.recursiveHierarchy`) | 🟡 | Recursive view with the `$node` attributes, DEPTH, DIRECTORY, ORPHANS, CYCLES, MULTIPLE PARENTS; `$apply` with `ancestors`, `descendants`, `orderby`, `Hierarchy.TopLevels` (D108). Not yet: PERIOD, GENERATE SPANTREE, editable treeviews, the tree table of the generated UI. |
+| `UNION` and `UNION ALL` of view entities | ✅ | Same element names and keys in each branch, annotations in the first one only, compatible types, `@Metadata.ignorePropagatedAnnotations: true` (CDS022 otherwise, as on SAP); typed by the first SELECT (D106). |
+| Aggregate expressions, `GROUP BY`, `HAVING` in a view entity | ✅ | `MAX`, `MIN`, `SUM` (type of the operand), `AVG( … AS dtype )`, `COUNT( DISTINCT … )`, `COUNT(*)` (INT4); the GROUP BY must list every non-aggregated element (CDS022), as on SAP (D105). |
+| Joins in a view entity (`inner join`, `left outer join`, tables and CDS entities, aliases, ON conditions) | ✅ | PostgreSQL joins; the columns of a joined source by alias (or alone when unique), read-only; also a key (D104). Right outer and cross joins: CDS002. |
+| `WHERE` of a view entity or a projection | ✅ | Comparisons, `BETWEEN`, `LIKE`, `IS NULL`, `IS INITIAL`, `AND`/`OR`/`NOT` on columns, elements and to-one association paths, in the PostgreSQL view, also for the drafts (D101, D102); the same operators in `CASE WHEN`. |
+| Association paths in the select list (`_Travel.TravelID as TravelNumber`, `_Agency._Country.Name`) | ✅ | To-one associations, in a view entity or a projection, alone or in an expression: correlated subqueries on the views of the targets, read-only (`Core.Computed`), the label of the element reached; drafts read the active targets (D100). |
 | DCL access control (`define role … grant select on … where …`) | ✅ | OData reads filtered for the user: `aspect pfcg_auth` (filters `ACTVT = '03'`, tuples), `aspect user`, `?=`, comparisons, `like`, `is [not] null`, `and`/`or`/`not`, paths `_Assoc.Element` (to-one), `inheriting conditions from entity` (D35). Tests `rap-authorizations.test.ts`, `dcl.test.ts`. |
-| Side effects (`side effects { … }`) | ✅ | `Common.SideEffects` in the `$metadata`; the generated UI does not use them yet (the object is reloaded after a save). |
+| Side effects (`side effects { … }`, `use side effects;` of the projection) | ✅ | `Common.SideEffects` in the `$metadata` when the projection BDEF says `use side effects;`, as on SAP (D86); the generated UI does not use them yet (the object is reloaded after a save). |
 
 ## OData V4 service
 
@@ -191,21 +199,21 @@ dependent ETag, remote APIs.
 |---|---|---|
 | Service document, `$metadata` (CSDL with annotations) | ✅ | |
 | GET collection, GET entity (short and named key) | ✅ | |
-| Navigation `Entity(…)/_Assoc`, key on the navigation, `/$count` | ✅ | |
+| Navigation `Entity(…)/_Assoc`, key on the navigation, `/$count` | ✅ | A single-valued navigation without target: 204 (D81). |
 | `$filter`: eq, ne, gt, ge, lt, le, and, or, not, in, parentheses, `null` | ✅ | Parameterized SQL queries. |
 | `$filter`: contains, startswith, endswith, tolower, toupper, trim, length, indexof, substring, concat, year…second, now | ✅ | `%` and `_` are literal characters. |
 | `$filter` on a to-one navigation (`_Travel/Status`) | ✅ | Scalar subquery. |
-| `$filter` with `any`/`all` on a collection | ❌ | 501 response. |
+| `$filter` with `any`/`all` on a collection | ✅ | `EXISTS` on the target view, with its access controls and the drafts of the user; members without the lambda variable are the instance of the query (D82). |
 | `$orderby`, `$top`, `$skip`, `$count` | ✅ | The keys complete the sorting: stable paging. |
 | `$select` | ✅ | Keys and ETag always read. |
-| One-level `$expand`, with nested `$select`, `$orderby`, `$filter`, `$top`, `$skip`, `$count` | ✅ | `$top`/`$skip` per parent (`row_number()`). Nested `$expand`: 501. |
+| `$expand`, nested to 5 levels, with nested `$select`, `$orderby`, `$filter`, `$top`, `$skip`, `$count` | ✅ | One query per navigation and per level for the whole page; `$top`/`$skip` per parent (`row_number()`) (D82). |
 | Simple `$search` | ✅ | ILIKE on the `@Search.defaultSearchElement` fields, each term required. |
 | `IEEE754Compatible=true` (Decimal and Int64 as strings) | ✅ | Exact JSON numbers otherwise, on read and on write. |
-| ETag (`@odata.etag`, `ETag` header), `If-Match` | ✅ | |
-| POST, PATCH, PUT, DELETE, deep insert, creation through a navigation | ✅ | `Location`, `Prefer: return=minimal`. |
+| ETag (`@odata.etag`, `ETag` header), `If-Match` | ✅ | The `ETag` header also on a `204` of `return=minimal` (D88). |
+| POST, PATCH, PUT, DELETE, deep insert, creation through a navigation | ✅ | `Location`, `Prefer: return=minimal` and `handling=strict` answered in `Preference-Applied`, as SAP does (D88). |
 | Bound and static actions (POST), functions (GET) | ✅ | |
 | Multipart `$batch`: reads and change sets | ✅ | One change set = one LUW, `$<Content-ID>` references, deferred responses (D23). |
-| Instance feature control in the reads | ✅ | `__EntityControl`, `__OperationControl`, `__FieldControl` (D25). |
+| Instance feature control in the reads | ✅ | `__EntityControl`, `__OperationControl`, `__FieldControl` (D25); the creation by association in `__CreateByAssociationControl`, `Edit` of a draft root in `__OperationControl`, the actions under operation control advertised (`#<namespace>.<action>`) in a full representation, as on SAP BTP (D89). |
 | CSRF token (`X-CSRF-Token: Fetch`) | ✅ | Required for cookie sessions (M6). |
 | Errors in OData V4 format (`@Common.numericSeverity`, `details`, `target`) | ✅ | Status according to the cause of the failure (D22). |
 | `sap-*` parameters | ✅ | Ignored. |
@@ -214,7 +222,10 @@ dependent ETag, remote APIs.
 | A Web API created as such (`rapt new --binding-type webapi`, *New complete business object…*), kept out of the launchpad; the UI binding preferred when a service has both | ✅ | D76; LPD011, SRVD002. |
 | `$apply`: `filter`, `groupby`, `aggregate` (`sum`, `min`, `max`, `average`, `countdistinct`, `$count`) | ✅ | With the DCL of the user; other transformations: 501 (D52). |
 | Enumeration types (`EnumType`): JSON by member name, literals `Ns.Type'M'` | ✅ | `enhanced` mode, CDS enumerated types (D55). |
-| JSON batch, `$value`, single properties | ❌ | Not in the MVP. |
+| JSON batch, `$value`, single properties | ✅ | JSON batch of OData 4.01: an atomicity group is one LUW, the ids are `$<id>` references for the later requests; a property (`Travel(…)/Description`) and its raw value (`…/$value`, `text/plain`); `204` for a null value (D95). |
+| Sources SAP BTP must refuse (`fixtures/negative/cases.json`, `scripts/btp-roundtrip.mjs --negative`) | 🟡 | Each case refused by `rapt check` in standard mode with its diagnostic; the outcome of SAP BTP recorded per case, one known so far (D91). |
+| `$metadata` compared with SAP BTP (`rapt conformance compare <src> --sap <metadata.xml> [--suffix XYZ] [--out report.md]`) | ✅ | Both documents as facts on normalized names (aliases of the vocabularies, namespace of the service, suffix of a renamed copy); the report of the trial 2611 is kept up to date by `conformance.test.ts` (D90). |
+| SAP Fiori elements protocol cases (draft List Report and Object Page) | 🟡 | Requests of Fiori elements replayed without SAPUI5 (`fe-protocol.test.ts`): the 13 cases pass (D81); the 9 scenarios recorded on the SAP BTP trial 2611 pass (D87 to D89); cases recorded on an SAP BTP trial by `scripts/fe-record-trial.mjs`, on a copy renamed by `rapt abapgit --suffix` (D83), or from a HAR with `scripts/fe-har-to-cases.mjs`; `rapt dev --fe-check` (D79). |
 
 ## Generated UI (OpenUI5)
 
@@ -228,7 +239,7 @@ dependent ETag, remote APIs.
 | Refresh of the list after a change on the Object Page, breadcrumbs | ✅ | D51. |
 | Non-draft creation from the List Report | ✅ | Object Page in create mode, `POST` on save. |
 | Delete, table actions (`#FOR_ACTION` in `UI.lineItem`) | ✅ | On the selected row. |
-| Object Page: header (`UI.headerInfo`), sections (`UI.facet`: identification, field groups, tables) | ✅ | `sap.uxap.ObjectPageLayout`. |
+| Object Page: header (`UI.headerInfo`), sections (`UI.facet`: identification, field groups, tables) | ✅ | `sap.uxap.ObjectPageLayout`; the title of a form section shown, the one of a table in its toolbar (D115). |
 | Edit and save (PATCH in a change set, `If-Match`) | ✅ | Cancel with `resetChanges`. |
 | Tables of the compositions, creation and deletion of children in edit mode | ✅ | New row at the top of the table, creation and deletion sent in the same change set on save. |
 | Header actions (`UI.identification`), parameters (dialog), factory actions | ✅ | Parameter dialog, error message of the action, opening of the instance created by a factory action. |
@@ -237,7 +248,7 @@ dependent ETag, remote APIs.
 | Messages (errors, success) | ✅ | `MessageBox`, `MessageToast`, `MessagePopover`. |
 | Buttons according to the authorizations of the user | ✅ | Create hidden without the global create authorization (`$permissions`); Edit, Delete, actions and creation of children disabled per instance (`__EntityControl`, `__OperationControl`, D36). Test `ui-authorizations.test.ts`. |
 | Worklist, Analytical List Page, Overview Page, Form entry floorplans | ✅ | `ui` of `rapt/config.json`, written by `rapt floorplan` or the VS Code command (D61), which asks for it before generating the application (D66); `@UI.chart` charts in SVG, `@UI.selectionVariant` tabs (D53). |
-| Draft in the UI: creation and editing in a draft, fields saved, Save / Discard, editing status in the list | ✅ | D54; as in Fiori Elements: *Editing Status* filter, draft of the user instead of the active instance, *Locked by X*, `DraftIndicator`, *Keep Draft* / *Discard Draft* (D58). |
+| Draft in the UI: creation and editing in a draft, fields saved, Save / Discard, editing status in the list | ✅ | D54; as in Fiori Elements: *Editing Status* filter (with `SiblingEntity`, D81), draft of the user instead of the active instance, *Locked by X*, `DraftIndicator`, *Keep Draft* / *Discard Draft* (D58). |
 | Collaborative draft (`with collaborative draft`, `draft action Share`) | ✅ | Users of the draft, invitation, joining with Edit, refresh every 5 s (D59). |
 | Values of an enumerated type: labels, choice list in edit mode and in the filter | ✅ | `enhanced` mode (D55). |
 
@@ -249,7 +260,7 @@ dependent ETag, remote APIs.
 | Tiles assigned to roles of the IdP (business catalog of a business role) | ✅ | Filtered by the server; without a role, visible to everyone. |
 | Dynamic tiles: `$count` of an entity set, `$filter` | ✅ | With the access controls of the user (DCL); read on load. |
 | Intent navigation (`/#Object-action`, `/go/Object-action?…`) | ✅ | Parameters passed to the application in the query string. |
-| Shell bar: home, tile search, user, sign-out | ✅ | `sap.f.ShellBar`, also above the applications opened from the launchpad. |
+| Shell bar: home, tile search, user, sign-out | ✅ | `sap.f.ShellBar`, also above the applications opened from the launchpad; a standalone application with browser sessions has its own (user menu with the ABAP name and the roles, sign-out: D115). |
 | A single origin: UI of the applications under `/apps/<id>/`, services at their paths | ✅ | Redirects rewritten; 502 when an application does not answer. |
 | Single sign-on: OIDC session of the launchpad read by the applications | ✅ | Authorizations, DCL, CSRF and required role of each application kept; tested (`launchpad.test.ts`). |
 | External tiles (URL) | ✅ | Opened in a new tab. |
@@ -274,9 +285,11 @@ dependent ETag, remote APIs.
 | Keycloak profile (imported realm: client `rapt-app`, user `alice`) | ✅ | `keycloak.test.ts` against a real Keycloak: sign-in form, PKCE, session, CSRF, sign-out, bearer tokens (JWKS); in CI with the `oidc` profile of the generated docker-compose (D33). |
 | OIDC: bearer tokens (JWKS), browser sessions (code + PKCE), CSRF, sign-out | ✅ | Sign-out with `id_token_hint`: no confirmation page at the provider (D37). |
 | Required role (`OIDC_REQUIRED_ROLE`) | ✅ | Keycloak roles (`realm_access.roles`) or configurable claim. |
+| Unique ABAP user names (`sy-uname`, `CreatedBy`, `aspect user`) | ✅ | The identifier of the IdP in upper case when it fits in 12 characters and is free, otherwise a generated name `CB…` as on SAP BTP, kept in `rapt_abap_user`: never cut (D114). |
 | Optimized UI5 bundle (`ui5 build`) | ❌ | Resources served from the npm sources (D27). |
 | Cloud Foundry (SAP BTP): `manifest.yml`, route and bound PostgreSQL read from `VCAP_*` | ✅ | D50, guide [DEPLOYMENT.md](DEPLOYMENT.md). |
 | MCP server of the service (`rapt mcp`, `/mcp`) | ✅ | One tool per operation, descriptions in `rapt/mcp.json` (D47, guide [MCP.md](MCP.md)). |
+| MCP server as an OAuth 2.0 protected resource (RFC 9728) | ✅ | In OIDC mode: metadata at `/.well-known/oauth-protected-resource/mcp`, `resource_metadata` in the `401`; the MCP clients sign the user in at the IdP (D113). |
 
 ## Tooling
 
@@ -285,7 +298,7 @@ dependent ETag, remote APIs.
 | VS Code extension: commands of the CLI, Problems, wizard, *RAP Objects* view, floorplans | ✅ | D39, D61. |
 | `rapt` on the PATH of the terminals of VS Code | ✅ | Shims of the extension (D64). |
 | MCP server of rapt for AI coding agents (`rapt agent`), registered in the agent mode of VS Code | ✅ | Check, objects, floorplans, abapGit, documentation (D64). |
-| npm package `open-rap-runtime` (`rapt`, `npx open-rap-runtime`) | ✅ | D65; archives of `pnpm pack` checked on each release before publication. |
+| npm package `@open-rap/cli` (`rapt`, `npx @open-rap/cli`) | ✅ | D65, D112; archives of `pnpm pack` checked on each release before publication. |
 | Releases by Changesets (*Version packages* pull request, changelogs) and trusted publishing to npm, the Marketplace and Open VSX, without stored tokens | ✅ | D77, D78. |
 | Website with the documentation | ✅ | D62, D63. |
 | Feedback form (website, *RAP: Report a bug or request a feature…*) to the issues of the repository | ✅ | D71, D74. |

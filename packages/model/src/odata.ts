@@ -48,8 +48,10 @@ export interface ODataNavigation {
   on: Array<{ source: string; target: string }>;
   /** Compositions: the parent may create children through this navigation. */
   insertable: boolean;
-  /** Create by association under instance feature control (__OperationControl/<nav>). */
+  /** Create by association under instance feature control (__CreateByAssociationControl/<nav>, D89). */
   insertableDynamic: boolean;
+  /** SiblingEntity (D81): the ON pairs are the keys, and IsActiveEntity is the opposite one. */
+  sibling?: true;
 }
 
 export interface ODataEntityType {
@@ -70,10 +72,75 @@ export interface ODataEntityType {
   etagPath?: { navigations: string[]; property: string };
   /** Feature control of update/delete (instance or global): __EntityControl. */
   entityControl?: { updatable: boolean; deletable: boolean };
-  /** Actions and create-by-association navigations under instance feature control. */
+  /** Actions under instance feature control (`__OperationControl`), `Edit` of a draft root (D89). */
   operationControl: string[];
+  /** Compositions whose creation is under instance feature control (`__CreateByAssociationControl`, D89). */
+  createByAssociationControl: string[];
   /** Fields under instance feature control. */
   fieldControl: string[];
+  /** The state messages (D81): the property SAP__Messages, annotated Common.Messages; every entity type of a BO since D94. */
+  stateMessages?: true;
+  /** D108: the recursive hierarchy of `@OData.hierarchy.recursiveHierarchy`. */
+  recursiveHierarchy?: ODataRecursiveHierarchy;
+}
+
+/**
+ * D108: an OData recursive hierarchy (Aggregation.RecursiveHierarchy and Hierarchy.RecursiveHierarchy
+ * of the same qualifier, the CDS hierarchy): the node property, the navigation to the parent, and
+ * the SQL view of the CDS hierarchy, whose rows give the preorder ("$path") of the nodes ("$node").
+ */
+export interface ODataRecursiveHierarchy {
+  qualifier: string;
+  hierarchy: string;
+  view: string;
+  nodeProperty: string;
+  parentNavigation: string;
+}
+
+/** D108: the properties of Hierarchy.RecursiveHierarchy that OpenUI5 needs, computed per request. */
+export const HIERARCHY_PROPERTIES = [
+  { name: "LimitedDescendantCount", edm: { type: "Edm.Int64" } as EdmType },
+  { name: "DistanceFromRoot", edm: { type: "Edm.Int64" } as EdmType },
+  { name: "DrillState", edm: { type: "Edm.String" } as EdmType },
+  { name: "LimitedRank", edm: { type: "Edm.Int64" } as EdmType },
+] as const;
+
+/** D108: the CDS hierarchy named by `@OData.hierarchy.recursiveHierarchy: [{ entity.name: … }]`. */
+export function recursiveHierarchyName(entity: EntityModel): string | undefined {
+  const value = getAnnotation(entity.annotations, "OData.hierarchy.recursiveHierarchy");
+  const first = Array.isArray(value) ? value[0] : undefined;
+  const target = typeof first === "object" && first !== null && !Array.isArray(first) ? (first as Record<string, unknown>)["entity"] : undefined;
+  const name = typeof target === "object" && target !== null && !Array.isArray(target) ? (target as Record<string, unknown>)["name"] : undefined;
+  return typeof name === "string" ? name : undefined;
+}
+
+/**
+ * D108: the recursive hierarchy of an exposed entity, or why it cannot be one: the CDS hierarchy
+ * (without parameters, one pair in its ON condition), the element of the entity holding the node
+ * (the node element of the hierarchy association) and its to-one self association to the parent.
+ */
+export function recursiveHierarchyOf(model: Model, entity: EntityModel): { hierarchy: Omit<ODataRecursiveHierarchy, "parentNavigation"> & { parentAssociation: string } } | { error: string; code: "CDS002" | "CDS004" | "CDS022" } | undefined {
+  const name = recursiveHierarchyName(entity);
+  if (name === undefined) return undefined;
+  const target = findEntity(model, name);
+  if (target === undefined) return { code: "CDS004", error: `@OData.hierarchy.recursiveHierarchy: unknown CDS hierarchy ${name}` };
+  if (target.hierarchy === undefined) return { code: "CDS022", error: `@OData.hierarchy.recursiveHierarchy: ${target.name} is not a CDS hierarchy` };
+  if ((target.parameters?.length ?? 0) > 0) return { code: "CDS002", error: `@OData.hierarchy.recursiveHierarchy: a hierarchy with parameters (${target.name}) is not supported yet` };
+  const pair = target.hierarchy.parent.length === 1 ? target.hierarchy.parent[0] : undefined;
+  if (pair === undefined) return { code: "CDS002", error: `@OData.hierarchy.recursiveHierarchy: a hierarchy association comparing several elements (${target.hierarchy.association}) is not supported yet` };
+  const fieldOf = (element: string): FieldModel | undefined => entity.fields.find((f) => same(f.name, element)) ?? entity.fields.find((f) => same(f.baseField ?? "", element));
+  const node = fieldOf(pair.node);
+  const child = fieldOf(pair.child);
+  if (node === undefined || child === undefined) {
+    return { code: "CDS022", error: `@OData.hierarchy.recursiveHierarchy: ${entity.name} needs the elements ${pair.node} and ${pair.child} of the hierarchy ${target.name}` };
+  }
+  const parent =
+    entity.associations.find((a) => same(a.target, entity.name) && a.cardinality.max === 1 && a.on.length === 1 && same(a.on[0]?.source ?? "", child.name) && same(a.on[0]?.target ?? "", node.name)) ??
+    entity.associations.find((a) => same(a.name, target.hierarchy?.association ?? "") && same(a.target, entity.name));
+  if (parent === undefined) {
+    return { code: "CDS022", error: `@OData.hierarchy.recursiveHierarchy: ${entity.name} needs a to-one association to itself on ${child.name} = ${node.name} (the parent of a node)` };
+  }
+  return { hierarchy: { qualifier: target.name.replace(/[^A-Za-z0-9_]/g, "_"), hierarchy: target.name, view: target.sqlView ?? "", nodeProperty: node.name, parentAssociation: parent.name } };
 }
 
 export interface ODataEntitySet {
@@ -92,6 +159,11 @@ export interface ODataEntitySet {
   draft?: { root: boolean; collaborative?: true };
   /** DraftAdministrativeData (D54). */
   draftAdministrativeData?: true;
+  /**
+   * D107: a parameterized view: the entity set is of the type of its parameters (`type`, keys:
+   * the parameters), the results are reached by `Set(p=…)/Set`.
+   */
+  parameters?: { type: string; properties: ODataProperty[] };
 }
 
 export interface ODataParameter {
@@ -329,7 +401,8 @@ export function buildODataService(model: Model): ODataService {
         name: field.name,
         field: field.name,
         edm,
-        nullable: field.key ? false : isNullableType(edm),
+        // D92: a UUID is not nullable on SAP BTP (its initial value), the draft UUID of an active instance is
+        nullable: field.key ? false : edm.type === "Edm.Guid" ? field.draft === true : isNullableType(edm),
         key: field.key,
         computed: field.draft === true || characteristics.includes("readonly") || characteristics.includes("numberingManaged"),
         immutable: characteristics.includes("readonlyUpdate"),
@@ -346,8 +419,12 @@ export function buildODataService(model: Model): ODataService {
       properties,
       navigations: [],
       operationControl: [],
+      createByAssociationControl: [],
       // a Web API (D60) does not expose the feature control
       fieldControl: model.service.webApi === true ? [] : properties.filter((p) => p.dynamic).map((p) => p.name),
+      // the state messages of a draft (D81), in a service with a UI
+      // D94: every entity type of a business object, draft or not, in a service with a UI (as on SAP BTP)
+      ...((behavior.base !== undefined || (entity.draft !== undefined && !("admin" in entity.draft))) && !(entity.draft !== undefined && "admin" in entity.draft) && model.service.webApi !== true ? { stateMessages: true as const } : {}),
     };
     const etag = behavior.base?.etag;
     const etagAllowed = behavior.projection === undefined || behavior.projection.useEtag;
@@ -406,10 +483,19 @@ export function buildODataService(model: Model): ODataService {
       if (partner !== undefined) {
         navigation.partner = partner.name;
       }
+      if (association.sibling === true) {
+        navigation.sibling = true;
+      }
       entityType.navigations.push(navigation);
       if (navigation.insertableDynamic && model.service.webApi !== true) {
-        entityType.operationControl.push(navigation.name);
+        entityType.createByAssociationControl.push(navigation.name);
       }
+    }
+    // D108: the recursive hierarchy, through the navigation to the parent
+    const recursive = model.service.webApi === true ? undefined : recursiveHierarchyOf(model, entity);
+    if (recursive !== undefined && "hierarchy" in recursive && entityType.navigations.some((n) => n.name === recursive.hierarchy.parentAssociation)) {
+      const { parentAssociation, ...rest } = recursive.hierarchy;
+      entityType.recursiveHierarchy = { ...rest, parentNavigation: parentAssociation };
     }
     for (const action of exposedActions(behavior)) {
       const operation: ODataOperation = {
@@ -469,11 +555,18 @@ export function buildODataService(model: Model): ODataService {
         draft: true,
         ...(returnType === undefined ? {} : { returnType }),
       });
+      // D89: Edit follows the update of the instance (feature control, authorization), as on SAP
+      const edit = draftOperation("Edit", self, [{ name: "PreserveChanges", edm: { type: "Edm.Boolean" }, nullable: false }]);
+      if (entityType.entityControl?.updatable === true) {
+        edit.dynamic = true;
+        entityType.operationControl.push("Edit");
+      }
       service.operations.push(
-        draftOperation("Edit", self, [{ name: "PreserveChanges", edm: { type: "Edm.Boolean" }, nullable: true }]),
+        edit,
         draftOperation("Activate", self),
-        draftOperation("Prepare", self),
-        draftOperation("Resume", self),
+        // D92: as on SAP BTP, Prepare and Resume return nothing (204)
+        draftOperation("Prepare", undefined),
+        draftOperation("Resume", undefined),
         draftOperation("Discard", undefined),
       );
       if (draft.collaborative === true) {
@@ -508,6 +601,14 @@ export function buildODataService(model: Model): ODataService {
       ...(draft === undefined ? {} : { draft: { root: draft.root, ...(draft.collaborative === true ? { collaborative: true as const } : {}) } }),
       ...(set.draftAdministrativeData === true ? { draftAdministrativeData: true as const } : {}),
       ...(set.valueHelp === true ? { valueHelp: true as const } : {}),
+      ...(entity.parameters === undefined || entity.parameters.length === 0
+        ? {}
+        : {
+            parameters: {
+              type: `${typeName.replace(/Type$/, "")}Parameters`,
+              properties: entity.parameters.map((p): ODataProperty => ({ name: p.name, field: p.name, edm: edmTypeOfField(model, p.type), nullable: false, key: true, computed: false, immutable: false, mandatory: p.systemField === undefined, dynamic: false })),
+            },
+          }),
     });
   }
   for (const entity of complexTypes.values()) {
@@ -539,11 +640,20 @@ export function operationControlTypeName(entityType: ODataEntityType): string {
   return `${entityType.name.replace(/Type$/, "")}OperationControl`;
 }
 
+export function createByAssociationControlTypeName(entityType: ODataEntityType): string {
+  return `${entityType.name.replace(/Type$/, "")}CbAControl`;
+}
+
 export function fieldControlTypeName(entityType: ODataEntityType): string {
   return `${entityType.name.replace(/Type$/, "")}FieldControl`;
 }
 
 /** Virtual properties of instance feature control. */
 export const ENTITY_CONTROL = "__EntityControl";
+/** The state messages of an instance (D81), a collection of the complex type SAP__Message. */
+export const STATE_MESSAGES = "SAP__Messages";
+export const STATE_MESSAGE_TYPE = "SAP__Message";
 export const OPERATION_CONTROL = "__OperationControl";
+/** The creation by association under instance feature control (D89), as on SAP BTP. */
+export const CREATE_BY_ASSOCIATION_CONTROL = "__CreateByAssociationControl";
 export const FIELD_CONTROL = "__FieldControl";

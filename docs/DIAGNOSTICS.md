@@ -16,7 +16,7 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | SRVD007 | info | Several service definitions: the one with a binding is built (the others, of a service consumption model for example, are not) |
 | SRVD008 | error | `--binding-type` other than `ui` or `webapi` (D60) |
 | CDS001 | error | Unreadable CDS source |
-| CDS002 | error or warning | Unsupported CDS construct; in a calculated element, the message names the construct (association path, session variable other than `$session.system_date`, `BETWEEN`, aggregate, unsupported SQL function) (D67) |
+| CDS002 | error or warning | Unsupported CDS construct; in a calculated element or a WHERE condition (D101), the message names the construct (to-many association path, session variable other than `$session.system_date`, `BETWEEN`, aggregate, unsupported SQL function) (D67, D100); in a CDS hierarchy, PERIOD and GENERATE SPANTREE, and an OData recursive hierarchy with parameters or several node elements (D108) |
 | CDS003 | error | Unknown data source or projected entity |
 | CDS004 | error | Unknown element in the source |
 | CDS005 | error | Unknown association or redirection target |
@@ -36,7 +36,7 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | CDS019 | error | Table entity name longer than 25 characters (D55) |
 | CDS020 | error | Table entity element: `null` key, key after a non-key element, `abap.string` or `abap.rawstring` without `null` (D55) |
 | CDS021 | error | Element of a CDS enumerated type in an exposed entity: SAP does not expose enumerated types in RAP OData services. In `enhanced` mode, OData enumeration type (D55) |
-| CDS022 | error | Invalid calculated element: type that cannot be derived (`NULL` alone, calculation on a string: add a `CAST`), unknown type in a `CAST`, number of arguments of a function, circular or unknown `$projection` reference, calculated element that is a key or has no alias (D67) |
+| CDS022 | error | Invalid calculated element: type that cannot be derived (`NULL` alone, calculation on a string: add a `CAST`), unknown type in a `CAST`, number of arguments of a function, circular or unknown `$projection` reference, calculated element that is a key or has no alias (D67); a CDS hierarchy that SAP refuses: source not a view entity, hierarchy association not a self association, START WHERE missing for a non-numeric parent, SIBLINGS ORDER BY missing, DEPTH without ORPHANS IGNORE, CYCLES BREAKUP without MULTIPLE PARENTS ALLOWED; an OData recursive hierarchy without node element or parent association (D108) |
 | TYPE001 | error | Unreadable CDS type source (`.drty.acds`), or name different from the one of the file (D55) |
 | TYPE002 | error | CDS type based on an unknown type (D55) |
 | TYPE003 | error | Wrong CDS enumerated type: base type (`abap.int1`, `int2`, `int4`, `char(1..8)`, `numc(1..8)`), not exactly one `initial` constant, value outside the base type, duplicate constants or values (D55) |
@@ -49,7 +49,7 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | TABL001 | error | Error in the source of a table (`.tabl.astabl`): syntax, unknown type, name different from the one of the file, table without a key |
 | TABL002 | warning | Construct of the source of a table not carried over to the abapGit XML (foreign key) |
 | BDEF001 | error | BDEF syntax error |
-| BDEF002 | error | Out-of-scope feature (unmanaged, late numbering…) |
+| BDEF002 | error | Out-of-scope feature (unmanaged, late numbering in a draft BO…) |
 | BDEF003 | warning | Construct ignored |
 | BDEF004 | error | Unknown CDS entity |
 | BDEF005 | error | Unknown element |
@@ -77,17 +77,21 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | BDEF027 | error or info | Managed BO with unmanaged save on a custom entity: an extension of Open RAP Runtime, not activatable on SAP (D43). Error in `standard` mode, info in `enhanced` mode (D45) |
 | BDEF028 | error | Draft BO (`with draft`) with an entity without a `draft table` (D54) |
 | BDEF029 | error | `with collaborative draft` without `draft action Share` (D59) |
+| BDEF030 | error | `draft determine action Prepare` names a validation or a determination the entity does not define (D81) |
+| BDEF031 | error | `total etag` anywhere but right after `lock master` (`lock master total etag Field`), refused by SAP (D85) |
+| BDEF032 | error | Late numbering refused by SAP: on a child of an entity with late numbering but not on the child, or with early numbering (D109) |
 | ABP001 | error | Behavior pool not found |
-| ABP002 | error | Missing handler method, or missing saver class (with `save_modified`) for additional or unmanaged save |
+| ABP002 | error | Missing handler method, or missing saver class (with `save_modified`) for additional or unmanaged save, or without `adjust_numbers` for late numbering (D109) |
 | ABP003 | warning | Handler or saver method without a matching BDEF element (including an undeclared precheck, a saver without additional or unmanaged save): it is not called |
 | ABP004 | error | ABAP error (abaplint): syntax of the original sources, complete check of the rewritten sources, at the original line |
 | ABP005 | error | Malformed EML statement or unsupported form (`OPERATIONS`, `RELATING TO`…) |
 | ABP006 | error | Unknown name in the EML or a derived type: BDEF, entity, field, association, action |
-| ABP007 | error | Unsupported construct: ABAP SQL write outside the saver class, `DELETE dbtab FROM @wa`, `WITH`, `SELECT … ENDSELECT` with a field list, `adjust_numbers`, EML on a projection, `GET PERMISSIONS`, out-of-scope derived type or handler |
+| ABP007 | error | Unsupported construct: ABAP SQL write outside the saver class, `WITH`, `SELECT … ENDSELECT` with a field list into an inline target, a list of targets or by `PACKAGE SIZE`, EML on a projection, `GET PERMISSIONS`, out-of-scope derived type or handler |
 | ABP008 | error | Internal error (generated ABAP) or error of the transpiler |
 | ABP009 | error | Result of a `SELECT` abaplint does not type (literal, aggregate other than `COUNT(*)`, `MAX` and `MIN`, expression) in an inline declaration: declare the target |
 | ABP010 | error | `AUTHORITY-CHECK` on a field the authorization object does not have |
 | ABP011 | warning | `AUTHORITY-CHECK` on an authorization object neither in the sources (SUSO) nor in `rapt/authorizations.json`: no role grants it |
+| ABP012 | error | Forbidden by ABAP for Cloud Development: a system field written (`sy-subrc = 0.`, `CLEAR sy-subrc`; the message of SAP BTP), `CALL FUNCTION` (no function module is released) (D91) |
 | DCL001 | error | Unreadable access control (DCL), or circular inheritance |
 | DCL002 | warning | Condition of an access control the application does not evaluate: it grants no row |
 | DCL003 | warning | Unknown element, association or entity in an access control, or not exposed by the projection: the condition grants no row |

@@ -4,23 +4,29 @@ import {
   getAnnotation,
   getString,
   mergeAnnotations,
+  same,
   setAnnotation,
   sqlName,
   type AbapType,
   type AdminSemantics,
   type Annotations,
   type AssociationModel,
+  type CdsCondition,
+  type CdsExpression,
   type ColumnModel,
   type EntityModel,
   type FieldModel,
+  type HierarchyAttribute,
+  type HierarchyModel,
   type TableModel,
+  isNumeric,
 } from "@open-rap/model";
 import { parseCds, type CdsElementAst, type CdsEntityAst, type CdsMetadataExtensionAst } from "../cds/adapter.js";
 import { parseBuiltInType } from "../ddic/catalog.js";
 import type { Diagnostics } from "../diagnostics.js";
 import { filesOfType, type Project, type SourceFile } from "../input/project.js";
 import type { Dictionary } from "./dictionary.js";
-import { ExpressionIssue, resolveExpression, type ExpressionScope } from "./expressions.js";
+import { ExpressionIssue, resolveCondition, resolveExpression, type ExpressionScope } from "./expressions.js";
 
 const LAYERS = ["#CORE", "#LOCALIZATION", "#INDUSTRY", "#PARTNER", "#CUSTOMER"];
 
@@ -85,6 +91,11 @@ export class EntityResolver {
     return [...this.parsed.values()].filter((p) => p.ast.kind === "abstract").map((p) => p.ast.name);
   }
 
+  /** Names of the CDS hierarchies of the project (D108). */
+  public hierarchyNames(): string[] {
+    return [...this.parsed.values()].filter((p) => p.ast.kind === "hierarchy").map((p) => p.ast.name);
+  }
+
   /** Names of the table entities of the project (D55). */
   public tableEntityNames(): string[] {
     return [...this.parsed.values()].filter((p) => p.ast.kind === "table").map((p) => p.ast.name);
@@ -124,6 +135,9 @@ export class EntityResolver {
     switch (parsed.ast.kind) {
       case "view":
         entity = this.view(parsed);
+        if (entity !== undefined && parsed.ast.unions !== undefined) {
+          this.union(parsed, entity);
+        }
         break;
       case "projection":
         entity = this.projection(parsed);
@@ -136,6 +150,9 @@ export class EntityResolver {
         break;
       case "table":
         entity = this.tableEntity(parsed);
+        break;
+      case "hierarchy":
+        entity = this.hierarchy(parsed);
         break;
       default:
         this.diagnostics.error("CDS002", `${parsed.ast.name}: ${parsed.ast.statement} is not supported`, { file: parsed.file.path, ...parsed.ast.loc });
@@ -287,12 +304,18 @@ export class EntityResolver {
       if (element.name === "") {
         throw new ExpressionIssue("CDS022", "a calculated element needs a name (AS alias)");
       }
-      if (element.key) {
+      const expression = resolveExpression(element.expr, scope);
+      // D104: a column of a joined data source may be a key element
+      if (element.key && !(expression.kind === "column" && expression.source !== undefined)) {
         throw new ExpressionIssue("CDS022", "a calculated element cannot be a key element");
       }
-      const expression = resolveExpression(element.expr, scope);
       const field = this.fieldFromElement(parsed, element, expression.type, undefined);
       field.expression = expression;
+      // D100: an element of an association keeps the label of the element it reaches
+      if (expression.kind === "path" && getAnnotation(field.annotations, "EndUserText.label") === undefined) {
+        const label = this.pathLabels.get(expression.associations.concat(expression.element).join(".").toUpperCase());
+        if (label !== undefined) setAnnotation(field.annotations, "EndUserText.label", label);
+      }
       return field;
     } catch (error) {
       if (!(error instanceof ExpressionIssue)) {
@@ -312,11 +335,46 @@ export class EntityResolver {
       this.diagnostics.error("CDS003", `${ast.name}: no data source`, this.loc(file, ast.loc));
       return undefined;
     }
-    if (ast.hasJoin) {
-      this.diagnostics.error("CDS002", `${ast.name}: joins are not supported yet`, this.loc(file, ast.loc));
+    // D107: the input parameters of the entity
+    const parameters = this.parameters(parsed);
+    // D104: the joined data sources, by alias
+    const joined = new Map<string, { kind: "inner" | "left" | "right" | "cross"; alias: string; table?: TableModel; entity?: EntityModel; ast: NonNullable<CdsEntityAst["joins"]>[number] }>();
+    for (const join of ast.joins ?? []) {
+      if (join.kind === "right" || join.kind === "cross") {
+        this.diagnostics.error("CDS002", `${ast.name}: ${join.kind === "right" ? "right outer" : "cross"} joins are not supported yet (inner and left outer joins are)`, this.loc(file, join.loc));
+        continue;
+      }
+      if (join.error !== undefined) {
+        this.diagnostics.error("CDS002", `${ast.name}: ON condition of the join of ${join.source}: ${join.error} is not supported yet`, this.loc(file, join.loc));
+        continue;
+      }
+      if (this.parsed.get(join.source.toUpperCase())?.ast.kind === "table") {
+        this.resolve(join.source);
+      }
+      const joinTable = this.dictionary.table(join.source);
+      const joinEntity = joinTable === undefined ? this.resolve(join.source) : undefined;
+      if (joinTable === undefined && joinEntity === undefined) {
+        this.diagnostics.error("CDS003", `${ast.name}: unknown joined data source ${join.source} (no TABL or DDLS in the sources)`, this.loc(file, join.loc));
+        continue;
+      }
+      if ((joinEntity?.parameters?.length ?? 0) > 0) {
+        this.diagnostics.error("CDS002", `${ast.name}: a join with a view with parameters (${join.source}) is not supported yet`, this.loc(file, join.loc));
+        continue;
+      }
+      const alias = join.alias ?? join.source;
+      joined.set(alias.toUpperCase(), { kind: join.kind, alias, ...(joinTable === undefined ? {} : { table: joinTable }), ...(joinEntity === undefined ? {} : { entity: joinEntity }), ast: join });
     }
-    if (ast.hasWhere) {
-      this.diagnostics.warning("CDS002", `${ast.name}: the WHERE condition is not supported yet and is ignored`, this.loc(file, ast.loc));
+    const joinedColumn = (alias: string, name: string): { name: string; type: AbapType } | undefined => {
+      const source = joined.get(alias.toUpperCase());
+      if (source?.table !== undefined) {
+        const column = source.table.columns.find((c) => c.name === name.toLowerCase() && !c.client);
+        return column === undefined ? undefined : { name: column.name, type: column.type };
+      }
+      const field = source?.entity?.fields.find((f) => same(f.name, name) && f.draft !== true);
+      return field === undefined ? undefined : { name: field.name, type: field.type };
+    };
+    if (ast.hasWhere && ast.where === undefined) {
+      this.diagnostics.error("CDS002", `${ast.name}: ${ast.whereError ?? "this WHERE condition"} is not supported yet`, this.loc(file, ast.whereLoc ?? ast.loc));
     }
     if (this.parsed.get(ast.source.toUpperCase())?.ast.kind === "table") {
       this.resolve(ast.source); // a table entity is read as its table (D55)
@@ -342,6 +400,28 @@ export class EntityResolver {
       }
       if (path.length === 1 && associationNames.has((path[0] ?? "").toUpperCase())) {
         continue; // association exposure
+      }
+      // D107: $parameters.x, $session.x: an expression of the select list
+      if (path.length > 1 && (path[0] ?? "").startsWith("$")) {
+        slots.push(asPathElement(element, path));
+        continue;
+      }
+      if (path.length > 1 && associationNames.has((path[0] ?? "").toUpperCase())) {
+        // D100: an element reached through to-one associations, read-only like a calculated element
+        slots.push(asPathElement(element, path));
+        continue;
+      }
+      // D104: a column of a joined data source, read-only like a calculated element
+      if (path.length === 2 && joined.has((path[0] ?? "").toUpperCase())) {
+        slots.push(asPathElement(element, path));
+        continue;
+      }
+      if (path.length === 1 && joined.size > 0 && (table !== undefined ? !table.columns.some((c) => c.name === (path[0] ?? "").toLowerCase()) : !sourceEntity?.fields.some((f) => same(f.name, path[0] ?? "")))) {
+        const owners = [...joined.values()].filter((j) => joinedColumn(j.alias, path[0] ?? "") !== undefined);
+        if (owners.length === 1) {
+          slots.push(asPathElement(element, [(owners[0] as { alias: string }).alias, path[0] ?? ""]));
+          continue;
+        }
       }
       if (path.length > 1) {
         this.diagnostics.error("CDS002", `${ast.name}.${element.name}: path expressions (${path.join(".")}) are not supported yet`, this.loc(file, element.loc));
@@ -372,10 +452,16 @@ export class EntityResolver {
         slots.push(field);
       }
     }
-    const fields = this.withCalculatedFields(parsed, slots, {
+    const scope: Omit<ExpressionScope, "element" | "dictionary"> = {
       sourceName: table?.name ?? sourceEntity?.name ?? ast.source,
       sourcePrefixes: [ast.source, ...(ast.sourceAlias === undefined ? [] : [ast.sourceAlias])],
       associations: associationNames,
+      associationPath: (path) => this.associationPath(ast.associations.map((a) => ({ name: a.alias, target: a.target, cardinality: a.cardinality })), "self", path),
+      joined: joinedColumn,
+      parameter: (name) => {
+        const p = parameters.find((x) => same(x.name, name));
+        return p === undefined ? undefined : { name: p.name, setting: parameterSetting(ast.name, p.name), type: p.type };
+      },
       column: (name) => {
         if (table !== undefined) {
           const column = table.columns.find((c) => c.name === name.toLowerCase() && !c.client);
@@ -384,9 +470,47 @@ export class EntityResolver {
         const base = sourceEntity?.fields.find((f) => f.name.toUpperCase() === name.toUpperCase() && f.draft !== true);
         return base === undefined ? undefined : { name: base.name, type: base.type };
       },
-    });
+    };
+    const fields = this.withCalculatedFields(parsed, slots, scope);
     if (table !== undefined) {
       this.addDataElementLabels(fields, table.name);
+    }
+    // D104: the ON conditions of the joins, on the columns of the joined sources
+    let joins: EntityModel["joins"];
+    if (joined.size > 0) {
+      joins = { alias: ast.sourceAlias ?? ast.source, sources: [] };
+      for (const source of joined.values()) {
+        try {
+          const on = source.ast.on === undefined ? undefined : resolveCondition(source.ast.on, { ...scope, dictionary: this.dictionary, element: () => undefined });
+          joins.sources.push({
+            kind: source.kind as "inner" | "left",
+            alias: source.alias,
+            ...(source.table === undefined ? {} : { table: source.table.name }),
+            ...(source.entity === undefined ? {} : { entity: source.entity.name }),
+            ...(on === undefined ? {} : { on }),
+          });
+        } catch (error) {
+          if (!(error instanceof ExpressionIssue)) throw error;
+          this.diagnostics.error(error.code, `${ast.name}: ON condition of the join of ${source.ast.source}: ${error.message}`, this.loc(file, source.ast.loc));
+        }
+      }
+    }
+    // D101: the WHERE condition, on the columns of the source, its associations and $projection
+    let where: CdsCondition | undefined;
+    if (ast.where !== undefined) {
+      try {
+        where = resolveCondition(ast.where, {
+          ...scope,
+          dictionary: this.dictionary,
+          element: (name) => {
+            const field = fields.find((f) => same(f.name, name));
+            return field === undefined ? undefined : { name: field.name, type: field.type };
+          },
+        });
+      } catch (error) {
+        if (!(error instanceof ExpressionIssue)) throw error;
+        this.diagnostics.error(error.code, `${ast.name}: WHERE: ${error.message}`, this.loc(file, ast.whereLoc ?? ast.loc));
+      }
     }
     const entity: EntityModel = {
       name: ast.name,
@@ -398,6 +522,11 @@ export class EntityResolver {
       associations: [],
       annotations: this.entityAnnotations(parsed),
       src: this.loc(file, ast.loc),
+      ...(where === undefined ? {} : { where }),
+      ...(joins === undefined ? {} : { joins }),
+      ...this.grouping(parsed, fields, scope),
+      ...(parameters.length === 0 ? {} : { parameters }),
+      ...this.sourceParameters(parsed, sourceEntity, scope),
     };
     entity.associations = this.associationsOf(parsed, entity);
     if (fields.filter((f) => f.key).length === 0) {
@@ -405,6 +534,406 @@ export class EntityResolver {
     }
     this.checkExtensionElements(parsed, entity);
     return entity;
+  }
+
+  /**
+   * D105: the GROUP BY and HAVING of a view entity with aggregate expressions, checked as SAP does:
+   * the aggregates need a GROUP BY, which lists every field the select list does not aggregate.
+   */
+  private grouping(parsed: ParsedEntity, fields: FieldModel[], scope: Omit<ExpressionScope, "element" | "dictionary">): Pick<EntityModel, "groupBy" | "having"> {
+    const { ast, file } = parsed;
+    const where = this.loc(file, ast.loc);
+    const full: ExpressionScope = {
+      ...scope,
+      dictionary: this.dictionary,
+      element: (name) => {
+        const field = fields.find((f) => same(f.name, name));
+        return field === undefined ? undefined : { name: field.name, type: field.type };
+      },
+    };
+    const aggregated = fields.some((f) => f.expression !== undefined && containsAggregate(f.expression));
+    if (ast.havingError !== undefined) {
+      this.diagnostics.error("CDS002", `${ast.name}: HAVING: ${ast.havingError} is not supported yet`, where);
+    }
+    if (ast.groupBy === undefined) {
+      if (aggregated) this.diagnostics.error("CDS022", `${ast.name}: aggregate expressions need a GROUP BY clause listing the other elements`, where);
+      if (ast.having !== undefined) this.diagnostics.error("CDS022", `${ast.name}: HAVING needs a GROUP BY clause`, where);
+      return {};
+    }
+    const groupBy: CdsExpression[] = [];
+    for (const path of ast.groupBy) {
+      try {
+        groupBy.push(resolveExpression({ kind: "path", path }, full));
+      } catch (error) {
+        if (!(error instanceof ExpressionIssue)) throw error;
+        this.diagnostics.error(error.code, `${ast.name}: GROUP BY: ${error.message}`, where);
+      }
+    }
+    // every column outside the aggregates is grouped
+    const grouped = new Set(groupBy.flatMap((g) => columnsOf(g, false)));
+    for (const field of fields.filter((f) => f.draft !== true)) {
+      const columns = field.expression === undefined ? [`.${(field.column ?? field.baseField ?? field.name).toLowerCase()}`] : columnsOf(field.expression, true);
+      const missing = columns.filter((c) => !grouped.has(c));
+      if (missing.length > 0) {
+        this.diagnostics.error("CDS022", `${ast.name}.${field.name}: not aggregated, so listed in GROUP BY (${missing.map((c) => c.replace(/^\./, "")).join(", ")})`, where);
+      }
+    }
+    let having: CdsCondition | undefined;
+    if (ast.having !== undefined) {
+      try {
+        having = resolveCondition(ast.having, full);
+      } catch (error) {
+        if (!(error instanceof ExpressionIssue)) throw error;
+        this.diagnostics.error(error.code, `${ast.name}: HAVING: ${error.message}`, where);
+      }
+    }
+    return { groupBy, ...(having === undefined ? {} : { having }) };
+  }
+
+  /**
+   * D106: the branches of a UNION [ALL] (the entity is the first one), checked as SAP does: the
+   * annotation Metadata.ignorePropagatedAnnotations, the same element names and keys in each
+   * branch, element annotations in the first branch only, compatible types, no string without ALL.
+   */
+  private union(parsed: ParsedEntity, entity: EntityModel): void {
+    const { ast, file } = parsed;
+    const where = this.loc(file, ast.loc);
+    const error = (message: string): void => this.diagnostics.error("CDS022", `${ast.name}: UNION: ${message}`, where);
+    if (getAnnotation(ast.annotations, "Metadata.ignorePropagatedAnnotations") !== true) {
+      error("a union view needs the annotation @Metadata.ignorePropagatedAnnotations: true");
+    }
+    if (entity.associations.length > 0 || (ast.unions ?? []).some((u) => u.branch.associations.length > 0)) {
+      this.diagnostics.error("CDS002", `${ast.name}: associations in a union view are not supported yet`, where);
+    }
+    const first = entity.fields.filter((f) => f.draft !== true);
+    const union: NonNullable<EntityModel["union"]> = [];
+    for (const [index, { all, branch }] of (ast.unions ?? []).entries()) {
+      const label = `branch ${index + 2}`;
+      for (const element of branch.elements) {
+        if (Object.keys(element.annotations).length > 0) error(`${label}: element annotations are allowed in the first SELECT only (${element.name})`);
+      }
+      const model = this.view({ ...parsed, ast: { ...branch, name: ast.name, root: false } });
+      if (model === undefined) continue;
+      const fields = model.fields.filter((f) => f.draft !== true);
+      if (fields.length !== first.length) {
+        error(`${label} has ${fields.length} elements, the first SELECT ${first.length}`);
+        continue;
+      }
+      fields.forEach((field, i) => {
+        const head = first[i] as FieldModel;
+        if (!same(field.name, head.name)) error(`${label}: element ${i + 1} is ${field.name}, ${head.name} in the first SELECT`);
+        if (field.key !== head.key) error(`${label}: the key elements differ from the first SELECT (${field.name})`);
+        if (!unionCompatible(head.type, field.type)) error(`${label}: ${field.name} (${field.type.kind}) cannot be merged with ${head.type.kind}`);
+        if (!all && (head.type.kind === "string" || head.type.kind === "rawstring")) error(`${head.name}: STRING and RAWSTRING need UNION ALL`);
+      });
+      union.push({ all, branch: model });
+    }
+    entity.union = union;
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // CDS hierarchies (D108)
+
+  /**
+   * A CDS hierarchy, checked as SAP does: its source is a view entity exposing the hierarchy
+   * association, a self association; START WHERE is implicit only for a numeric parent; SIBLINGS
+   * ORDER BY is mandatory. Its elements are elements of the source, `$node.…` hierarchy attributes
+   * and associations of the source.
+   */
+  private hierarchy(parsed: ParsedEntity): EntityModel | undefined {
+    const { ast, file } = parsed;
+    const h = ast.hierarchy;
+    if (h === undefined) return undefined;
+    const at = this.loc(file, h.loc);
+    const error = (code: "CDS002" | "CDS003" | "CDS004" | "CDS022", message: string): undefined => {
+      this.diagnostics.error(code, `${ast.name}: ${message}`, at);
+      return undefined;
+    };
+    for (const addition of h.unsupported) error("CDS002", `${addition} is not supported yet`);
+    const sourceAst = this.parsed.get(h.source.toUpperCase())?.ast;
+    if (sourceAst === undefined && this.dictionary.table(h.source) === undefined) {
+      return error("CDS003", `unknown hierarchy source ${h.source} (no DDLS in the sources)`);
+    }
+    if (sourceAst?.kind !== "view") {
+      return error("CDS022", `the source of a hierarchy must be a CDS view entity, not ${h.source}`);
+    }
+    const source = this.resolve(h.source);
+    if (source === undefined) return undefined;
+    if ((source.parameters?.length ?? 0) > 0) {
+      return error("CDS002", `a hierarchy source with parameters (${source.name}) is not supported yet`);
+    }
+    const association = source.associations.find((a) => same(a.name, h.association));
+    if (association === undefined) {
+      return error("CDS004", `${source.name} exposes no association ${h.association || "?"}: the hierarchy association must be in its select list`);
+    }
+    if (!same(association.target, source.name)) {
+      return error("CDS022", `the hierarchy association ${association.name} must be a self association of ${source.name}, not to ${association.target}`);
+    }
+    if (association.on.length === 0) {
+      return error("CDS022", `the ON condition of ${association.name} must compare elements with = only`);
+    }
+    const sourceField = (name: string): FieldModel | undefined => source.fields.find((f) => same(f.name, name) && f.draft !== true);
+    const parent = association.on.map((p) => ({ child: sourceField(p.source)?.name ?? p.source, node: sourceField(p.target)?.name ?? p.target }));
+    const parameters = this.parameters(parsed);
+    const single = parent.length === 1 ? parent[0] : undefined;
+    const attributeType = (name: string): { attribute: HierarchyAttribute; type: AbapType } | undefined => {
+      const attribute = name.toLowerCase() as HierarchyAttribute;
+      switch (attribute) {
+        case "hierarchy_rank":
+        case "hierarchy_tree_size":
+        case "hierarchy_parent_rank":
+          return { attribute, type: { kind: "int8" } };
+        case "hierarchy_level":
+          return { attribute, type: { kind: "int4" } };
+        case "hierarchy_is_cycle":
+        case "hierarchy_is_orphan":
+          return { attribute, type: { kind: "int1" } };
+        case "node_id":
+        case "parent_id": {
+          const field = single === undefined ? undefined : sourceField(attribute === "node_id" ? single.node : single.child);
+          return { attribute, type: field === undefined ? { kind: "sstring", length: 1333 } : { ...field.type } };
+        }
+        default:
+          return undefined;
+      }
+    };
+    const scope: ExpressionScope = {
+      sourceName: source.name,
+      sourcePrefixes: [source.name],
+      associations: new Set(),
+      column: (name) => {
+        const field = sourceField(name);
+        return field === undefined ? undefined : { name: field.name, type: field.type };
+      },
+      element: () => undefined,
+      parameter: (name) => {
+        const p = parameters.find((x) => same(x.name, name));
+        return p === undefined ? undefined : { name: p.name, setting: parameterSetting(ast.name, p.name), type: p.type };
+      },
+      node: attributeType,
+      dictionary: this.dictionary,
+    };
+    const condition = (what: string, cond: Parameters<typeof resolveCondition>[0]): CdsCondition | undefined => {
+      try {
+        return resolveCondition(cond, scope);
+      } catch (issue) {
+        if (!(issue instanceof ExpressionIssue)) throw issue;
+        error(issue.code, `${what}: ${issue.message}`);
+        return undefined;
+      }
+    };
+    // START WHERE: implicit only in a semantic key scenario (a numeric parent), as on SAP
+    let start: CdsCondition | undefined;
+    if (h.start !== undefined) {
+      start = condition("START WHERE", h.start);
+    } else if (h.startError !== undefined) {
+      error("CDS002", `START WHERE: ${h.startError} is not supported yet`);
+    } else if (parent.every((p) => { const t = sourceField(p.child)?.type; return t !== undefined && isNumeric(t); })) {
+      start = parent
+        .map((p): CdsCondition => ({ kind: "isInitial", operand: { kind: "column", name: p.child, type: { ...(sourceField(p.child) as FieldModel).type } }, negated: false }))
+        .reduce((a, b) => ({ kind: "and", left: a, right: b }));
+    } else {
+      error("CDS022", "START WHERE is needed: it is implicit only when the parent node is numeric");
+    }
+    // SIBLINGS ORDER BY: mandatory, on elements of the source that are not strings
+    const siblings: HierarchyModel["siblings"] = [];
+    if (h.siblings.length === 0) error("CDS022", "SIBLINGS ORDER BY is mandatory in a CDS hierarchy");
+    for (const item of h.siblings) {
+      const name = item.path[item.path.length - 1] ?? "";
+      const field = item.path.length === 1 || same(item.path[0] ?? "", source.name) ? sourceField(name) : undefined;
+      if (field === undefined) {
+        error("CDS004", `SIBLINGS ORDER BY: ${source.name} has no element ${item.path.join(".")}`);
+      } else if (field.type.kind === "string" || field.type.kind === "rawstring") {
+        error("CDS022", `SIBLINGS ORDER BY: ${field.name} is a ${field.type.kind.toUpperCase()}, which cannot order siblings`);
+      } else {
+        siblings.push({ element: field.name, descending: item.descending });
+      }
+    }
+    let depth: CdsExpression | undefined;
+    if (h.depth?.value !== undefined) {
+      depth = { kind: "literal", value: h.depth.value, type: { kind: "int4" } };
+    } else if (h.depth?.parameter !== undefined) {
+      const p = scope.parameter?.(h.depth.parameter);
+      if (p === undefined) error("CDS004", `DEPTH: no parameter ${h.depth.parameter} in the hierarchy`);
+      else if (!["int1", "int2", "int4", "int8"].includes(p.type.kind)) error("CDS022", `DEPTH: the parameter ${p.name} must have an integer type`);
+      else depth = { kind: "parameter", name: p.name, setting: p.setting, type: { ...p.type } };
+    }
+    const orphans = h.orphans ?? "ignore";
+    const multipleParents = h.multipleParents ?? "notAllowed";
+    const cycles = h.cycles ?? "error";
+    if (depth !== undefined && orphans !== "ignore") error("CDS022", "DEPTH can be used only with ORPHANS IGNORE");
+    if (cycles === "breakup" && multipleParents !== "allowed") error("CDS022", "CYCLES BREAKUP needs MULTIPLE PARENTS ALLOWED");
+    let directory: CdsCondition | undefined;
+    if (h.directory !== undefined) {
+      if (!source.associations.some((a) => same(a.name, h.directory?.association ?? ""))) {
+        error("CDS004", `DIRECTORY: ${source.name} exposes no association ${h.directory.association}`);
+      } else if (h.directory.filter === undefined) {
+        error("CDS002", `DIRECTORY … FILTER BY: ${h.directory.error ?? "this condition"} is not supported yet`);
+      } else {
+        directory = condition("DIRECTORY … FILTER BY", h.directory.filter);
+      }
+    }
+    // the elements: elements of the source, hierarchy attributes, associations of the source
+    const fields: FieldModel[] = [];
+    const exposed: string[] = [];
+    for (const element of ast.elements) {
+      const path = element.path ?? [];
+      const head = (path[0] ?? "").toUpperCase();
+      if (head === "$NODE") {
+        const field = this.calculatedField(parsed, { ...element, expr: { kind: "path", path } }, scope);
+        if (field !== undefined) fields.push(field);
+        continue;
+      }
+      if (path.length === 1 && source.associations.some((a) => same(a.name, head))) {
+        exposed.push(path[0] ?? "");
+        continue;
+      }
+      const base = path.length === 1 ? sourceField(path[0] ?? "") : undefined;
+      if (base === undefined) {
+        this.diagnostics.error("CDS004", `${ast.name}.${element.name}: ${source.name} has no element ${path.join(".")}`, this.loc(file, element.loc));
+        continue;
+      }
+      const field = this.fieldFromElement(parsed, element, base.type, propagated(ast, base.annotations));
+      field.baseField = base.name;
+      fields.push(field);
+    }
+    if (start === undefined) return undefined;
+    // an exposed association of the source keeps its target; its ON elements must be elements of the hierarchy
+    const associations: AssociationModel[] = [];
+    for (const name of exposed) {
+      const a = source.associations.find((x) => same(x.name, name)) as AssociationModel;
+      const on = a.on.map((p) => ({ source: fields.find((f) => same(f.baseField ?? "", p.source))?.name, target: p.target }));
+      if (on.some((p) => p.source === undefined)) {
+        error("CDS022", `the association ${a.name} needs the elements of its ON condition in the element list`);
+        continue;
+      }
+      associations.push({ name: a.name, target: a.target, kind: "association", cardinality: { ...a.cardinality }, on: on as AssociationModel["on"] });
+    }
+    const entity: EntityModel = {
+      name: ast.name,
+      kind: "view",
+      root: false,
+      source: source.name,
+      sqlView: sqlName(ast.name),
+      fields,
+      associations,
+      annotations: this.entityAnnotations(parsed),
+      src: this.loc(file, ast.loc),
+      hierarchy: {
+        association: association.name,
+        parent,
+        start,
+        siblings,
+        ...(depth === undefined ? {} : { depth }),
+        ...(directory === undefined ? {} : { directory }),
+        multipleParents,
+        orphans,
+        cycles,
+      },
+      ...(parameters.length === 0 ? {} : { parameters }),
+    };
+    this.checkExtensionElements(parsed, entity);
+    return entity;
+  }
+
+  /** D107: the input parameters of an entity, typed. */
+  private parameters(parsed: ParsedEntity): NonNullable<EntityModel["parameters"]> {
+    const { ast, file } = parsed;
+    const result: NonNullable<EntityModel["parameters"]> = [];
+    for (const p of ast.parameters ?? []) {
+      const type = /^abap\./i.test(p.type) ? parseBuiltInType(p.type) : this.dictionary.dataElement(p.type)?.type;
+      if (type === undefined) {
+        this.diagnostics.error("CDS014", `${ast.name}: parameter ${p.name}: unknown type ${p.type}`, this.loc(file, p.loc));
+        continue;
+      }
+      const systemField = p.systemField === undefined ? undefined : ({ system_date: "system_date", system_language: "system_language", user: "user", client: "client" } as const)[p.systemField as "user"];
+      if (p.systemField !== undefined && systemField === undefined) {
+        this.diagnostics.error("CDS002", `${ast.name}: parameter ${p.name}: @Environment.systemField #${p.systemField.toUpperCase()} is not supported (SYSTEM_DATE, SYSTEM_LANGUAGE, USER, CLIENT are)`, this.loc(file, p.loc));
+      }
+      result.push({ name: p.name, type, annotations: p.annotations, ...(systemField === undefined ? {} : { systemField }) });
+    }
+    return result;
+  }
+
+  /**
+   * D107: the actual parameters a view passes to its parameterized data source: literals, its own
+   * parameters, session variables; every parameter without a system field is given.
+   */
+  private sourceParameters(parsed: ParsedEntity, source: EntityModel | undefined, scope: Omit<ExpressionScope, "element" | "dictionary">): Pick<EntityModel, "sourceParameters"> {
+    const { ast, file } = parsed;
+    const where = this.loc(file, ast.loc);
+    const given = ast.sourceParameters ?? [];
+    const expected = source?.parameters ?? [];
+    if (given.length === 0 && expected.length === 0) return {};
+    const result: NonNullable<EntityModel["sourceParameters"]> = [];
+    for (const p of given) {
+      const target = expected.find((e) => same(e.name, p.name));
+      if (target === undefined) {
+        this.diagnostics.error("CDS004", `${ast.name}: ${ast.source ?? ""} has no parameter ${p.name}`, where);
+        continue;
+      }
+      if (p.value === undefined) {
+        this.diagnostics.error("CDS002", `${ast.name}: parameter ${p.name}: ${p.error ?? "this value"} is not supported yet`, where);
+        continue;
+      }
+      try {
+        const value = resolveExpression(p.value, { ...scope, dictionary: this.dictionary, element: () => undefined });
+        if (value.kind !== "literal" && value.kind !== "parameter" && value.kind !== "session") {
+          throw new ExpressionIssue("CDS022", `parameter ${p.name}: a literal, a parameter or a session variable`);
+        }
+        result.push({ name: target.name, value });
+      } catch (error) {
+        if (!(error instanceof ExpressionIssue)) throw error;
+        this.diagnostics.error(error.code, `${ast.name}: ${error.message}`, where);
+      }
+    }
+    for (const e of expected) {
+      if (e.systemField === undefined && !given.some((g) => same(g.name, e.name))) {
+        this.diagnostics.error("CDS022", `${ast.name}: the parameter ${e.name} of ${ast.source ?? ""} is not given`, where);
+      }
+    }
+    return result.length === 0 ? {} : { sourceParameters: result };
+  }
+
+  /** The labels of the elements reached by the paths (D100), by path in upper case. */
+  private readonly pathLabels = new Map<string, string>();
+
+  /**
+   * D100: the element a path reaches through to-one associations, from the associations of the
+   * entity (a view) or of its source (a projection).
+   */
+  private associationPath(
+    start: Array<{ name: string; target: string; cardinality: { min: number; max: number | "*" } }>,
+    from: "self" | "source",
+    path: string[],
+  ): { from: "self" | "source"; element: string; type: AbapType } {
+    let associations = start;
+    let target: EntityModel | undefined;
+    for (const name of path.slice(0, -1)) {
+      const association = associations.find((a) => same(a.name, name));
+      if (association === undefined) {
+        throw new ExpressionIssue("CDS004", `${path.join(".")}: no association ${name}`);
+      }
+      if (association.cardinality.max === "*" || association.cardinality.max > 1) {
+        throw new ExpressionIssue("CDS002", `${path.join(".")}: ${name} is a to-many association: a path in the select list needs one value per instance`);
+      }
+      target = this.resolve(association.target);
+      if ((target?.parameters?.length ?? 0) > 0) {
+        throw new ExpressionIssue("CDS002", `${path.join(".")}: an association to a view with parameters is not supported yet`);
+      }
+      if (target === undefined) {
+        throw new ExpressionIssue("CDS004", `${path.join(".")}: unknown target entity ${association.target}`);
+      }
+      associations = target.associations;
+    }
+    const last = path[path.length - 1] ?? "";
+    const field = target?.fields.find((f) => same(f.name, last) && f.draft !== true);
+    if (target === undefined || field === undefined) {
+      throw new ExpressionIssue("CDS004", `${path.join(".")}: ${target?.name ?? "the target"} has no element ${last}`);
+    }
+    const label = getAnnotation(field.annotations, "EndUserText.label");
+    if (typeof label === "string") this.pathLabels.set(path.join(".").toUpperCase(), label);
+    return { from, element: field.name, type: field.type };
   }
 
   /** The associations of a view or custom entity, ON conditions resolved. */
@@ -486,7 +1015,13 @@ export class EntityResolver {
 
   private projection(parsed: ParsedEntity): EntityModel | undefined {
     const { ast, file } = parsed;
+    if (ast.hasWhere && ast.where === undefined) {
+      this.diagnostics.error("CDS002", `${ast.name}: ${ast.whereError ?? "this WHERE condition"} is not supported yet`, this.loc(file, ast.whereLoc ?? ast.loc));
+    }
     const base = ast.source === undefined ? undefined : this.resolve(ast.source);
+    if (base !== undefined && (base.parameters?.length ?? 0) > 0) {
+      this.diagnostics.error("CDS002", `${ast.name}: a projection of a view with parameters (${base.name}) is not supported yet`, this.loc(file, ast.loc));
+    }
     if (base === undefined) {
       this.diagnostics.error("CDS003", `${ast.name}: unknown projected entity ${ast.source ?? ""}`, this.loc(file, ast.loc));
       return undefined;
@@ -500,10 +1035,15 @@ export class EntityResolver {
         slots.push(element); // a calculated element (D67)
         continue;
       }
+      if (element.path.length > 1 && base.associations.some((a) => same(a.name, element.path?.[0] ?? ""))) {
+        // D100: an element reached through to-one associations of the projected entity
+        slots.push(asPathElement(element, element.path));
+        continue;
+      }
       if (element.path.length !== 1) {
         this.diagnostics.error(
           "CDS002",
-          `${ast.name}.${element.name || "?"}: path expressions (${source}) are not supported yet: only elements of the projected entity can be projected`,
+          `${ast.name}.${element.name || "?"}: path expressions (${source}) are not supported here: only elements of the projected entity and paths through its associations can be projected`,
           this.loc(file, element.loc),
         );
         continue;
@@ -551,17 +1091,34 @@ export class EntityResolver {
       }
       slots.push(field);
     }
-    fields.push(
-      ...this.withCalculatedFields(parsed, slots, {
+    const scope: Omit<ExpressionScope, "element" | "dictionary"> = {
         sourceName: base.name,
         sourcePrefixes: [base.name, ...(ast.sourceAlias === undefined ? [] : [ast.sourceAlias])],
         associations: new Set(base.associations.map((a) => a.name.toUpperCase())),
+        associationPath: (path) => this.associationPath(base.associations, "source", path),
         column: (name) => {
           const baseField = base.fields.find((f) => f.name.toUpperCase() === name.toUpperCase() && f.draft !== true);
           return baseField === undefined ? undefined : { name: baseField.name, type: baseField.type };
         },
-      }),
-    );
+      };
+    fields.push(...this.withCalculatedFields(parsed, slots, scope));
+    // D102: the WHERE condition of a projection, on the elements of the projected entity
+    let where: CdsCondition | undefined;
+    if (ast.where !== undefined) {
+      try {
+        where = resolveCondition(ast.where, {
+          ...scope,
+          dictionary: this.dictionary,
+          element: (name) => {
+            const field = fields.find((f) => same(f.name, name));
+            return field === undefined ? undefined : { name: field.name, type: field.type };
+          },
+        });
+      } catch (error) {
+        if (!(error instanceof ExpressionIssue)) throw error;
+        this.diagnostics.error(error.code, `${ast.name}: WHERE: ${error.message}`, this.loc(file, ast.whereLoc ?? ast.loc));
+      }
+    }
     // ON conditions: the pairs of the base association, renamed through both projections
     const entity: EntityModel = {
       name: ast.name,
@@ -573,6 +1130,7 @@ export class EntityResolver {
       associations,
       annotations: this.entityAnnotations(parsed),
       src: this.loc(file, ast.loc),
+      ...(where === undefined ? {} : { where }),
     };
     if (ast.providerContract !== undefined) {
       entity.providerContract = ast.providerContract;
@@ -762,3 +1320,41 @@ function projectedName(ast: CdsEntityAst, baseName: string): string {
   const element = ast.elements.find((e) => e.path?.length === 1 && (e.path[0] ?? "").toUpperCase() === baseName.toUpperCase());
   return element?.name ?? baseName;
 }
+
+/** D100: a path element (`_Agency.Name`) as a calculated element, resolved by the expressions. */
+function asPathElement(element: CdsElementAst, path: string[]): CdsElementAst {
+  const { path: _path, ...rest } = element;
+  return { ...rest, expr: { kind: "path", path } };
+}
+
+/** D105: whether an expression contains an aggregate. */
+function containsAggregate(e: unknown): boolean {
+  if (typeof e !== "object" || e === null) return false;
+  if ((e as { kind?: string }).kind === "aggregate") return true;
+  return Object.values(e).some((v) => (Array.isArray(v) ? v.some(containsAggregate) : containsAggregate(v)));
+}
+
+/** D105: the columns an expression reads (`source.name`), outside its aggregates when `outside`. */
+function columnsOf(e: unknown, outside: boolean): string[] {
+  if (typeof e !== "object" || e === null) return [];
+  const node = e as { kind?: string; name?: string; source?: string };
+  if (node.kind === "aggregate" && outside) return [];
+  if (node.kind === "column") return [`${node.source ?? ""}.${(node.name ?? "").toLowerCase()}`];
+  return Object.values(e).flatMap((v) => (Array.isArray(v) ? v.flatMap((x) => columnsOf(x, outside)) : columnsOf(v, outside)));
+}
+
+/** D106: the types a UNION can merge (the matrix of SAP, its warnings accepted). */
+function unionCompatible(first: AbapType, other: AbapType): boolean {
+  const numeric = ["int1", "int2", "int4", "int8", "dec", "decfloat16", "decfloat34", "quan", "fltp"];
+  const characters = ["char", "sstring", "numc", "dats", "tims", "lang", "accp"];
+  if (first.kind === "curr" || other.kind === "curr") return first.kind === other.kind && (first.decimals ?? 0) === (other.decimals ?? 0);
+  if (numeric.includes(first.kind)) return numeric.includes(other.kind);
+  if (characters.includes(first.kind)) return characters.includes(other.kind);
+  return first.kind === other.kind;
+}
+
+/** D107: the setting of the transaction a parameter of an entity is read from. */
+export function parameterSetting(entity: string, parameter: string): string {
+  return `rapt.p_${entity.toLowerCase().replace(/[^a-z0-9_]/g, "_")}__${parameter.toLowerCase()}`;
+}
+

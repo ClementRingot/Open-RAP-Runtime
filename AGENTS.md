@@ -9,7 +9,7 @@ writes an `AGENTS.md` in the projects it creates.
 A TypeScript compiler (pnpm monorepo) that turns the sources of a RAP BO (abapGit format) into a
 Node.js application: OData V4, RAP managed runtime, ABAP transpiled by abaplint, PostgreSQL,
 OpenUI5 UI. Read [README.md](README.md), [docs/GUIDE.md](docs/GUIDE.md) and the list of decisions
-[docs/DECISIONS.md](docs/DECISIONS.md) (D1 to D78) first.
+[docs/DECISIONS.md](docs/DECISIONS.md) (D1 to D115) first.
 
 ```
 packages/model/      types of the IR (model.json) and shared derivations (OData, value helps, MCP)
@@ -19,7 +19,7 @@ packages/compiler/   rapt CLI (src/cli.ts), parsers (bdef/, cds/, srvd/, dcl/, d
 packages/runtime/    Fastify server (app.ts, server.ts), OData (odata/), RAP (rap/), ABAP (abap/),
                      auth (auth/), launchpad (launchpad/), MCP (mcp/), UI (ui/), platform.ts
 packages/vscode/     VS Code extension: calls the CLI with --json, compiles nothing
-packages/cli/        npm package open-rap-runtime: the rapt command with what rapt dev needs
+packages/cli/        npm package @open-rap/cli: the rapt command with what rapt dev needs
 fixtures/travel      reference BO (must stay importable and activatable on SAP)
 fixtures/custom-entity   custom entity, enhanced mode
 fixtures/table-entity    BO on a table entity, simple and enumerated types, enhanced mode
@@ -50,15 +50,18 @@ after a change to the compiler.
    difference goes to the `enhanced` mode (D45) or into [KNOWN_GAPS.md](KNOWN_GAPS.md).
 2. **No proprietary SAP library** (no SAPUI5, no `sap.fe`, no `sap.ushell`, no CAP);
    dependencies under permissive licenses, listed in [LICENSES.md](LICENSES.md), pinned versions.
-3. **Do not work around abaplint**: an ABAP feature the transpiler does not handle is documented
-   in KNOWN_GAPS.md (with the workaround) rather than patched.
+3. **Do not patch abaplint**: the `@abaplint/*` packages are used as published, never patched.
+   An ABAP feature the transpiler or its runtime mishandles is fixed in our own layers (the
+   rewriting pass, the kernel, the database adapter: D2, D26, D80), with tests, or documented in
+   KNOWN_GAPS.md with the workaround; no upstream issue is required.
 4. **One decision per feature**: add a `Dnn` entry to docs/DECISIONS.md (context, decision, why,
    tests), update docs/FEATURES.md, docs/DIAGNOSTICS.md (new codes), KNOWN_GAPS.md and the guide.
 5. **Positioned diagnostics**: `file:line:column`, one code per problem (`CDS0xx`, `BDEF0xx`,
    `ABP0xx`…), the right severity; never an uncaught exception on a wrong source.
 6. **Tests**: each feature has its tests (compiler and runtime; browser for the UI). Variants of
    the fixture go through `generatedVariant` / `fixtureVariant` rather than changing
-   `fixtures/travel` (whose snapshots are the reference).
+   `fixtures/travel` (whose snapshots are the reference); a variant also needed on SAP (draft,
+   SAP BTP trial) is written in `fixtures/variants.json` (D84).
 7. **Generated UI**: ES5 JavaScript in TypeScript strings (`gen/ui/static.ts`); mind the escaping
    (`\\d` in the TS gives `\d` in the JS). The ids of the controls are used by the browser tests.
 8. **Everything in English**: documentation, website, code, comments, messages, the README of

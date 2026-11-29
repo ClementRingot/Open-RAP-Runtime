@@ -576,7 +576,9 @@ correspond to points 1 to 13 of §11 of PLAN.md. The milestones M1 to M6 are tho
   hides Create when it is refused.
 - **Create by association**: for the master entity, it has its own indicator
   (`%assoc-_Booking`), as on SAP; for a dependent entity, the update authorization of the master
-  applies. The fixture grants the creation of bookings with the update of the travel.
+  applies. The fixture grants the creation of bookings with the update of the travel. Corrected
+  by D85: SAP has no `%assoc` in the authorization types, the creation by association is
+  authorized as an update of its source.
 - **Tests**: `rap-authorizations.test.ts` (checks per profile, `$permissions`, creation of
   bookings), `ui-authorizations.test.ts` (browser: a viewer does not see Create, Edit, Delete and
   the action are disabled).
@@ -1728,3 +1730,1098 @@ _The issues moved to the repository itself once public: see D74._
   of the pinned versions; the workflow runs on the next release (npm needs its trusted publisher
   declared first, [DEPLOYMENT.md](DEPLOYMENT.md)).
 
+
+## D79 — SAP Fiori elements protocol conformance, without SAPUI5
+
+- **Context**: Open RAP Runtime aims at the experience of RAP with SAP Fiori elements, but
+  nothing showed which requests of Fiori elements the service answers. `sap.fe`, `sap.ovp` and
+  the flexible programming model are part of SAPUI5, under the SAP Developer License: it does not
+  clearly allow running them in the public CI of the project (the software is used on devices
+  the licensee owns or controls; no publication of information on SAP software without written
+  consent; no reverse engineering). The OData V4 protocol (OASIS) and the vocabularies of SAP
+  (`Common`, `UI`…, Apache-2.0) are public.
+- **Decision**: test the protocol, that is our server, not SAPUI5.
+  - **Protocol cases**: `packages/runtime/test/fe-protocol/cases/*.json`, replayed by
+    `fe-protocol.test.ts` against the fixtures (`travel`, `travel-draft`) on PGlite, without
+    network: requests (single or in a multipart `$batch`), `{{name}}` placeholders (seeded keys
+    `T1`…, the namespace `NS`, values captured from a response), and the **structure** of the
+    responses: status, properties present, control annotations, headers, severity and target of
+    `sap-messages`. Values (`match`) are only checked by the cases written by hand, on the data of
+    the fixtures. A case that cannot pass yet names the decision that will fix it (`"fails":
+    "D81"`): it runs with `it.fails`, so a case that starts passing fails the test until its marker
+    is removed.
+  - **First cases**, written from the specification and the public vocabularies (`source:
+    "specification"`): the draft List Report (Editing Status filters, `SiblingEntity`) and the
+    draft Object Page (CSRF, Edit/Prepare/Activate, `SiblingEntity`, `Prepare` running the
+    validations, `SAP__Messages`, determinations and actions on a draft). 4 of the 13 cases passed, 9 waited for D81 (8 pass after D81 a);
+    the filters of the Editing Status are marked `confirm`, to check with a HAR.
+  - **Cases from the SAP BTP trial**: the user records a HAR of the Fiori elements preview of a
+    fixture on their own SAP BTP trial (SAP backend, SAPUI5 under the license of SAP). The HAR stays
+    with them: `scripts/fe-har-to-cases.mjs`, run locally, writes the shape of its requests (method,
+    path, system query options, OData headers, batch structure, request bodies; keys as
+    placeholders) and the structure of its responses; never cookies, tokens, host names, message
+    texts nor response values. `source: "har"` with the SAP BTP release.
+  - **The real `sap.fe`**: only run by the user, locally, under their own license.
+    `rapt dev --fe-check` prints the URLs to point a Fiori elements application to (the service
+    path is the one of SAP BTP, `/sap/opu/odata4/…`); `rapt dev` serves no SAPUI5 and the project
+    publishes no result obtained with it.
+  - With a written agreement of SAP, a CI job running `sap.fe` (pinned version, test applications
+    written by the project) could be added; the agreement would go to LICENSES.md.
+- **Why**: the protocol is what an application of Fiori elements needs from the service; testing
+  it measures Open RAP Runtime without loading, distributing or publishing anything of SAPUI5.
+  The failing cases turn the gaps of the draft into tests, and order the work (phase 0 of
+  [ROADMAP.md](ROADMAP.md)); their rate feeds the conformance metrics (D100).
+- **Tests**: `fe-protocol.test.ts` (the case files are checked: fixtures, unique ids, `fails`
+  naming a decision, one request or batch per step); `scripts/lib/fe-har.test.mjs` (a synthetic
+  HAR: service root, multipart, placeholders, captures, nothing secret kept, the command line);
+  `dev.test.ts` (`--fe-check`: one event per session, URLs that answer).
+
+## D80 — The gaps of abaplint fixed in our layers, without patch nor upstream issue
+
+- **Context**: KNOWN_GAPS.md listed gaps of `@abaplint/transpiler` and `@abaplint/runtime`. Each
+  one was reproduced again on the latest versions (2.14.33, core 2.120.107, to which the project
+  moved first) with a minimal program run on the database client of abaplint: the packed
+  arithmetic through JavaScript numbers; the classic SQL writes passing packed values as
+  JavaScript numbers (`12345678901234567000` for `12345678901234567890.12`); `DELETE dbtab FROM
+  @wa` sent without condition (every row deleted); the inline declaration of `SUM`, `AVG`,
+  `COUNT( DISTINCT … )` typed void; `SELECT … ENDSELECT` with a field list filling the target with
+  the whole row; an `int8` bound of `LOOP AT … FROM/TO` ("Cannot mix BigInt"); an enumerated
+  object converted to text giving its base value (`1` instead of `M`). The maintainer chose not to
+  report them upstream, and to fix what can be fixed in the project, without patching abaplint.
+- **Decision**: the fixes go in our own layers; rule 3 of AGENTS.md says it.
+  - **Classic SQL writes** (`INSERT|UPDATE|MODIFY|DELETE dbtab FROM @wa`, `FROM TABLE @itab`,
+    `INSERT INTO dbtab VALUES @wa`, in the saver): the rewriting pass calls the kernel
+    (`sql_write_table`), which reads the rows by the columns of the table with their exact value
+    and writes them like `MAPPING FROM ENTITY` (same code: sy-subrc 4 for a missing or duplicate
+    row, a duplicate in `FROM TABLE` is a runtime error, sy-dbcnt). `DELETE dbtab FROM @wa` deletes
+    the row of its key. `UPDATE … SET`, `DELETE FROM … WHERE`, a subquery or a dynamic table stay
+    with the transpiler.
+  - **Aggregates in an inline declaration**: `SUM` gets the type of the column, `AVG` `f`, `COUNT`
+    `int8`, like `MAX`/`MIN` already (D26); the other untyped results keep ABP009.
+  - **`SELECT … ENDSELECT` with a field list**: `INTO TABLE` of a table declared `LIKE STANDARD
+    TABLE OF target`, then `LOOP AT … INTO target`, its `ENDSELECT` written `ENDLOOP`; an inline
+    target, a list of targets, `PACKAGE SIZE` and `APPENDING` are refused (ABP007).
+  - **`LOOP AT … FROM/TO`**: the bounds become `CONV i( … )`.
+  - **Enumerated objects as text**: after the rewrite, the syntax of the transpiler's registry (the
+    clean-room base makes the check run through the behavior pools) finds the operands that are
+    enumerated objects (variables by their type; constants, which abaplint types as their base type,
+    by their declaration) converted to text: an embedded expression of a string template, an
+    operand of `&&`, `CONV string|c( … )`, an assignment to a character-like variable. They become
+    `zrap_eml=>enum_text( value = CONV <base>( x ) members = … )`: the name of the constant, upper
+    case, `<illegal enum value>` for another value, as in ABAP.
+  - Left as known gaps: the packed arithmetic of the runtime (it would need every arithmetic
+    expression rewritten), `UPDATE … SET` of packed values, the cursors (not ABAP Cloud).
+- **Why**: the gaps are fixed now, for the users, without waiting for releases of abaplint nor
+  forking it; each fix is local, tested, and goes away by removing its rewrite if abaplint fixes
+  the gap one day. Patching published packages would make each version upgrade a merge.
+- **Tests**: `abap-generate.test.ts` (the rewrites: kernel writes, typed aggregates, the SELECT
+  loop, the bounds, the enumerated objects, the forms still refused); `rap-variant-sql-writes.test.ts`
+  (a 30-digit amount and a 7-decimal stamp written exactly, `DELETE … FROM @wa` deleting one row,
+  a duplicate refused with sy-subrc 4); `rap-variant-sql.test.ts` (`SUM` inline, a SELECT loop with
+  a field list, an `int8` bound, enumerated objects as text, run).
+
+## D81 — Complete draft protocol (a): `SiblingEntity`
+
+- **Context**: SAP Fiori elements finds the draft of an active instance, and the other way
+  round, with the navigation `SiblingEntity` of the draft protocol, and filters the List Report
+  with it (Editing Status *All*: `IsActiveEntity eq false or SiblingEntity/IsActiveEntity eq
+  null`). The service had no such navigation: the protocol cases of D79 failed, and the OpenUI5 UI
+  filtered on `DraftAdministrativeData/InProcessByUser` with the name of the user (D58).
+- **Decision**: D81 is delivered in parts; part (a) is `SiblingEntity`.
+  - Each exposed entity of a draft BO gets the to-one association `SiblingEntity` to itself: the
+    ON pairs are its keys without `IsActiveEntity`, and a flag `sibling` adds the condition
+    `IsActiveEntity` opposite. Its target is read with the visibility of the drafts of the user
+    (D54, D59): the sibling of an active instance is the draft of the user, none when another
+    user edits it.
+  - Supported in a path (`Travel(…,IsActiveEntity=true)/SiblingEntity`), in `$filter` and
+    `$orderby` (`SiblingEntity/IsActiveEntity eq null`) and in `$expand`.
+  - A single-valued navigation without target answers 204 No Content, as OData V4 says (it was
+    404).
+  - The OpenUI5 UI filters the Editing Status with `SiblingEntity` (*All*, and *Locked by another
+    user*: `HasDraftEntity eq true and SiblingEntity/IsActiveEntity eq null`), without the name of
+    the user.
+- **Why**: the filter of the List Report of Fiori elements works as on SAP BTP, and the UI uses
+  the protocol instead of a workaround; the visibility rule of the drafts is the one of the reads.
+- **Tests**: `draft.test.ts` (sibling of the active instance and of the draft, the view of another
+  user, the *All* and *Locked* filters); the protocol cases `metadata-sibling-entity`,
+  `editing-status-all`, `sibling-entity-of-active`, `sibling-entity-expand` pass (8 of 13);
+  `ui-draft.test.ts` in the browser.
+
+## D81 — Complete draft protocol (b): the logic of the BO on the draft
+
+- **Context**: the draft was written in its tables without the logic of the BO (D54): the
+  determinations ran on activation only, `Prepare` returned the draft without a check, an action
+  of the application on a draft answered 501. SAP Fiori elements expects the draft to behave like
+  the BO: a total recomputed while typing, `Prepare` that validates before activation, an action
+  on the draft being edited.
+- **Decision**: the logic of the BO runs on the draft, in the managed runtime itself.
+  - **A transaction of its own whose buffer holds the draft.** For each request on a draft, a
+    transaction is created on the connection of the LUW (`RapRuntime.shadow`), and the draft tree
+    is put in its buffer without change events: each draft instance as a change of its active
+    instance (its image in the database), or as a creation; the active children the draft removed
+    as deletions. The handlers called by the kernel see this transaction (the context of the LUW),
+    so their EML reads and changes the draft.
+  - **The change, then the determinations.** The change of the request is recorded in this buffer:
+    a PATCH as an update event of its fields, a creation (root, child, inline children) as a
+    create event, the deletion of a child and an instance action by the managed runtime itself
+    (`delete`, `execute`). The determinations on modify follow, by rounds, as in any LUW.
+  - **`Prepare`** runs the determinations (on save) and validations that `draft determine action
+    Prepare { … }` names (`Alias~name` for a child entity), for the instances of the draft changed
+    since their active image or created; their messages, errors included, come back in
+    `sap-messages` with status 200, and the draft is kept. The compiler reads the list; a name the
+    entity does not define is BDEF030.
+  - **The buffer is written back** to the draft tables (changed fields, created and removed
+    instances); what the handlers did in the database is rolled back (a savepoint): only the draft
+    tables change, the active instances never.
+  - Activation is unchanged: the managed runtime applies the draft in the LUW of the request, with
+    the whole save sequence.
+- **Why**: the same handlers, the same buffer and the same trigger rules on the draft and on the
+  active instances, without a second implementation of RAP; the draft tables stay the store.
+- **Tests**: `draft.test.ts` (determinations on create and change of the draft and of its children,
+  `Prepare` with its message, an action on a draft, the deletion of an active child in an edited
+  draft, the active instance untouched); the protocol cases `prepare-runs-validations`,
+  `determination-on-draft-change`, `action-on-draft` pass (11 of 13).
+
+## D81 — Complete draft protocol (c): state messages
+
+- **Context**: SAP Fiori elements shows the messages of the validations of a draft next to its
+  fields, and keeps them while the user corrects the draft: they are state messages, read in the
+  property `SAP__Messages` that the annotation `Common.Messages` points to. They were only
+  returned as transition messages.
+- **Decision**:
+  - The draft entity types of a service with a UI have the property `SAP__Messages`, a collection
+    of the complex type `SAP__Message` (`code`, `message`, `target`, `additionalTargets`,
+    `transition`, `numericSeverity`, `longtextUrl`), and the annotation `Common.Messages`. Like the
+    feature control, the property is computed by the runtime: an active instance has none.
+  - `Prepare` stores the messages of the validations it ran (table `rapt_draft_message`, per
+    draft, instance, validation and `%state_area`): they replace the previous messages of the same
+    validation on the same instance; a reported entry with a `%state_area` and no message removes
+    the messages of its area. The target is relative to the instance (`BeginDate`).
+  - The messages go with the draft: removed with an instance of the draft, its discard or its
+    activation.
+- **Why**: the state messages of RAP, with their invalidation rules, on the store of the draft.
+- **Tests**: `draft.test.ts` (a message stored by Prepare with its target, none on an active
+  instance, removed when the validation runs again without error, the annotation); the protocol
+  cases `metadata-messages` and `state-messages-on-draft` pass: the 13 cases of D79 pass.
+
+## D82 — Nested `$expand`, `any` and `all`
+
+- **Context**: SAP Fiori elements expands several levels (a child and its own associations) and
+  filters on collections (`_Booking/any(b: …)`); the service answered 501. The subquery of a
+  `$filter` on a to-one navigation also read its target without its access controls (a known gap
+  of D35).
+- **Decision**:
+  - **`$expand`** is recursive: one query per navigation and per level for all the rows of the
+    page (no N+1), with the options of each level; at most 5 levels (400 beyond), not on a custom
+    entity.
+  - **`any` and `all`** on a collection navigation of the query: `EXISTS` (any) and
+    `NOT EXISTS (… AND NOT predicate)` (all, true for an empty collection) on the view of the
+    target, with the join of the navigation, the drafts of the user and the access controls of the
+    target; a member that starts with the variable is the instance of the collection, the others
+    the instance of the query (`$it`); `any()` without lambda.
+  - The subqueries of a `$filter` or `$orderby` on a to-one navigation apply the access controls of
+    their target too.
+  - JSON batch and `$value` stay for later (part of the provisional D83).
+- **Why**: the requests of Fiori elements on lists and Object Pages, translated to SQL without
+  reading the instances one by one, and the access controls applied wherever a target is read.
+- **Tests**: `odata-read.test.ts` (two and three levels, five levels and refusal beyond, `any`
+  with and without lambda, `all` on empty collections, `$it`, `not` and combination, refusal on a
+  to-one navigation). The access controls of the subqueries are not isolated by a test: in the
+  fixture, the DCL of the bookings follows their travel, so both sides of a navigation filter the
+  same rows.
+
+## D83 — Recording the Fiori elements protocol on the SAP BTP trial: guided, on a renamed copy
+
+- **Context**: the cases of D79 were to come from HAR files recorded by hand in the DevTools, on the
+  SAP BTP ABAP trial. Before building on it, the option was weighed against the others (a
+  specification only, replaying a `.http` file, a browser driving SAP Fiori elements alone, a
+  recording guided by a script). Two facts weigh: the trial is a system shared by its users, whose
+  objects need a suffix of their own (the SAP tutorials name them `…_###`), and a trial account
+  lasts 30 days by default, so the recording is done again with each account and each release. A
+  raw HAR also holds cookies, tokens and the code of SAPUI5.
+- **Decision**: keep the trial as the oracle (what Fiori elements sends and what SAP answers), with
+  a recording guided by a script, on a copy renamed for the shared system.
+  - **`rapt abapgit <src> --suffix XYZ --out <dir>`** writes a copy of the abapGit files whose
+    objects (Z, Y) all end with the suffix, in their file names and in every reference (CDS, BDEF,
+    ABAP, XML), in the case of each reference. A name too long for its type (16 characters for a
+    table, 20 for a message class, 10 for an authorization object, 30 otherwise) keeps its start;
+    a collision is an error. The project is not changed.
+  - **`scripts/fe-record-trial.mjs`**, run by the user on their machine (Playwright, Apache-2.0,
+    their own browser session kept in `~/.rapt/`): it opens the preview, the user signs in, then
+    plays each scenario the terminal describes and presses Enter. Each scenario is recorded in its
+    own HAR, limited to `/sap/opu/odata4/` while recording (no SAPUI5 resource is written), turned
+    at once into a case file (`trial-<scenario>-har.json`) and deleted. The user drives the UI: the
+    script never drives SAP Fiori elements itself (fragile, and closer to what its license
+    restricts).
+  - The namespace of the service, which changes with the suffix, becomes the placeholder `{{NS}}`
+    of the cases.
+  - `scripts/fe-har-to-cases.mjs` stays for a HAR recorded by hand; replaying the known requests of
+    a `.http` file against the trial is left to the round trip (D99).
+- **Why**: the same scenarios, recorded the same way at each release, with as little sensitive data
+  on the disk as possible; the cases keep the shape of standard OData requests, re-expressed on
+  the fixtures of the project.
+- **Not yet possible**: the scenarios need the draft variant of the fixture on the trial, which
+  only exists in the tests (its draft tables are not DDIC objects), and the authorization object
+  `ZAO_TRAVL` of the fixture names the field `ZAGENCY`, which the repository does not define: both
+  are for the round trip (D99).
+- **Tests**: `rename.test.ts` (names, lengths, case, collisions, a copy that compiles, the project
+  unchanged); `fe-record.test.mjs` (a headless browser on a local page that plays the preview: one
+  case file, the service only, no cookie nor resource, the HAR deleted); `fe-har.test.mjs` (the
+  namespace placeholder).
+
+## D84 — Round trip to the SAP BTP trial (a): the repository for the trial
+
+- **Context**: D99 of the plan compares Open RAP Runtime with SAP BTP on the same sources, and D83
+  records the protocol of Fiori elements on the trial. Three things kept the fixtures from being
+  imported there: the draft variant only existed in the tests; its draft tables are created by
+  Open RAP Runtime and are not DDIC objects; and a trial user cannot be granted authorizations of
+  their own (the SAP tutorials replace the access conditions by `true`), while the Travel fixture
+  checks the authorization object `ZAO_TRAVL` in its handlers and its access controls. The field
+  `ZAGENCY` of this object is also not defined by the fixture.
+- **Decision**:
+  - **`fixtures/variants.json`**: the variants needed both by the tests and on SAP, as exact
+    replacements per file (`null` removes a file). `draft` is the draft BO of D54 (the tests build
+    `DRAFT_CHANGES` from it); `trial` leaves the authorizations out: `AUTHORITY-CHECK` becomes
+    `sy-subrc = 0.` on the same line, the access conditions an unconditional `grant select`, and the
+    authorization object is removed.
+  - **Draft tables for SAP**: `rapt abapgit --suffix --out` adds to the copy the draft tables the
+    BDEFs name and the project does not define, as the ABAP keyword documentation asks: the client
+    first, a field per element of the CDS entity with its name and type (its data element, else the
+    built-in type), the currency or unit reference of the amounts, and the admin include
+    `SYCH_BDL_DRAFT_ADMIN_INC` (group `%ADMIN`). The project itself is not changed: Open RAP Runtime
+    keeps creating its draft tables.
+  - **`scripts/btp-roundtrip.mjs --suffix CR1 --out <dir>`** copies a fixture (default
+    `fixtures/travel`), applies variants (default `draft,trial`), writes the renamed repository
+    with its draft tables, an `expected.json` (variants, objects and their new names, the service
+    path) and a `README.md` of the steps on the trial (abapGit for ADT, activation, preview,
+    recording with D83, `$metadata`).
+  - Still to come (D99 b): the activation results and the `$metadata` of SAP kept in
+    `conformance/btp/<release>/`, the sources SAP must refuse (`fixtures/negative/`), the requests
+    of reference in a `.http` file, and their comparison with Open RAP Runtime.
+- **Why**: one definition of each variant, for the tests and for SAP; the user only pushes,
+  pulls and activates.
+- **Tests**: `roundtrip.test.mjs` (the variants: order, removal, text not found, unknown variant,
+  applied to the fixture; the repository: renamed files, draft tables with client, elements,
+  reference fields and admin include, no authorization, `expected.json`, `README.md`, an existing
+  folder refused); the draft tests run on the variant read from `fixtures/variants.json`. The
+  repository is not activated on SAP by the tests: the first activation on the trial will confirm
+  or correct the draft tables and the `trial` variant (KNOWN_GAPS.md).
+
+## D85 — First pull and activation on the SAP BTP trial: abapGit XML, `total etag`, authorizations
+
+- **Context**: the first pull of the Travel fixture on the SAP BTP ABAP trial (2611, D84) imported
+  20 objects of 23. The two metadata extensions failed with `The description is missing for …`
+  and the service binding with `Object description is missing`, then `Import of object … failed`.
+  Their XML put the fields directly under `<DDLX>` and `<SRVB>`. The abapGit of SAP BTP writes
+  them in sub-structures (`SAP-samples/abap-platform-rap-workshops`,
+  `SAP-samples/abap-partner-reference-application`): a DDLX has `METADATA` (`NAME`,
+  `DESCRIPTION`, `MASTER_LANGUAGE`); a SRVB has `METADATA` (`NAME`, `TYPE` `SRVB/SVB`,
+  `DESCRIPTION`, `LANGUAGE`, `MASTER_LANGUAGE`) and `CONTENT` (`BIND_TYPE`, `BIND_TYPE_CATEGORY`
+  1 for a Web API only, `BIND_TYPE_VERSION`, and per service its definition in
+  `SERVICE_CONTENT/item/SRVD_REF`). The flat XML of BDEF and SRVD is the one SAP writes, and they
+  imported.
+- **Decision**:
+  - `ddlxXml` and `srvbXml` (`authoring/abapgit.ts`) write this format, for `rapt abapgit`,
+    `rapt new` and `rapt generate … binding`. A binding is written unpublished, without
+    `ABAP_LANGU_VERSION` (that of the package applies).
+  - `readSrvbXml` reads both formats; the VS Code extension reads both categories.
+  - The DDLX and SRVB of `fixtures/` are rewritten in this format.
+  - `rapt abapgit --suffix` (D83) renames a name in a path too, as the `URI` of `SRVD_REF`
+    (`…/srvd/sources/zrt_ui_travelcr1`); a name after a namespace (`/DMO/ZRT_X`) is still left
+    alone.
+- **Context (activation)**: once pulled, the draft and trial variants of the fixture did not
+  activate:
+  - BDEF: `"( | changedocuments | early | extensible | late | with | {" was expected, not
+    "total".` on `total etag LastChangedAt` written on its own line: in BDL `total etag` is an
+    addition of `lock master` (`lock master total etag LastChangedAt`);
+  - behavior pool: `Only reads can be performed on the field "SY-SUBRC" in the current ABAP
+    language version.` on the six `sy-subrc = 0.` of the `trial` variant;
+  - behavior pool: `No component exists with the name "%ASSOC-_BOOKING".`, `The data object
+    "REQUESTED_AUTHORIZATIONS" does not have a component called "%ASSOC-_BOOKING".` and the same
+    for `RESULT`: the authorization types of SAP have no `%assoc` for the to-child association
+    `_Booking { create; }`; its creation is authorized as an update of the travel (*RAP -
+    Authorization* of the ABAP keyword documentation).
+  - warning: `Validation "validateMandatory" is not assigned to any determine action (not even
+    "Prepare").` for the booking.
+- **Decision (activation)**:
+  - **BDEF031**: `total etag` anywhere but right after `lock master` is an error; the `draft`
+    variant writes `lock master total etag LastChangedAt`.
+  - The `trial` variant replaces each `AUTHORITY-CHECK` and the `COND #( WHEN sy-subrc = 0 … )`
+    after it by `if_abap_behv=>auth-allowed`: it no longer writes `sy-subrc`.
+  - The authorization types (`ts_eN_gauth_req`, `ts_eN_iauth_req`, `ts_eN_iauth_r`) no longer
+    have `%assoc` (the failed responses keep it); the runtime asks the authorization of a creation
+    by association as an update of its source (`%update`). The behavior pool of the fixture no
+    longer names `%assoc-_Booking`. Open RAP Runtime has no `authorization:` addition per
+    association (`create ( authorization : … )`), which would give it its own indicator.
+  - The `Prepare` of the `draft` variant also runs `Booking~validateMandatory`.
+- **Not done**: `rapt abapgit` still never changes an existing XML file: a project written by an
+  earlier version keeps its flat DDLX and SRVB until they are deleted and written again. The
+  warnings of the secondary key `entity` (`READ TABLE … WITH KEY TravelUUID = …`) are left.
+- **Tests**: `abapgit-format.test.ts` (both writers, the Web API category, the flat binding still
+  read, no flat DDLX or SRVB left in `fixtures/`); `web-api-app.test.ts`, `web-api.test.ts`,
+  `rapt.test.ts` on the new category; `rename.test.ts` (the path renamed, the namespace not);
+  `ir.test.ts` (BDEF031); `abap-generate.test.ts` (no `%assoc` in the authorization types);
+  `roundtrip.test.mjs` (the variants: `lock master total etag`, no `sy-subrc` written, no
+  `%assoc-_Booking`); `rap-authorizations.test.ts` (the creation of bookings by the update
+  authorization of the travel).
+
+## D86 — `use side effects` and the value help of the draft fixture for the scenarios of Fiori elements
+
+- **Context**: in the Fiori elements preview of the draft fixture on the SAP BTP trial (D85), the
+  scenario `value-help` could not be played: no field has a value help. In the scenario
+  `side-effects`, Total Price was updated only on Save, not when Booking Fee was left. Both follow
+  from the sources: the fixture has no `@Consumption.valueHelpDefinition` and no `side effects`.
+  On SAP a projection BDEF exposes the side effects of its base only with the header
+  `use side effects;`. Open RAP Runtime ignored this header (BDEF003) and wrote the side effects
+  of the base in the `$metadata` of every projection.
+- **Decision**:
+  - `use side effects;` of a projection BDEF is read (`BehaviorModel.useSideEffects`); without
+    it the `$metadata` of a projection has no `Common.SideEffects`, as on SAP.
+  - The `draft` variant of `fixtures/variants.json` (the BO of the scenarios, on the trial and in
+    the draft tests) adds `side effects { field BookingFee affects field TotalPrice; field
+    CurrencyCode affects field TotalPrice; }` to the travel, `use side effects;` to its
+    projection, and a value help on `CurrencyCode` (`I_Currency`, a standard view of SAP and of
+    Open RAP Runtime, D44). The reference fixture itself is not changed.
+  - The scenario `value-help` opens the value help of Currency instead of Agency: the fixture has
+    no agency entity.
+- **Tests**: `csdl.test.ts` (no side effect without `use side effects`, the side effect with it,
+  no warning); `roundtrip.test.mjs` (the draft variant); `rap-variant-features.test.ts` (its
+  variant says `use side effects`).
+
+## D87 — The administrative data of the drafts as on SAP BTP
+
+- **Context**: the scenarios recorded on the SAP BTP trial (D84, release 2611) replay in
+  `fe-protocol.test.ts`; the first difference of most of them is the administrative data of the
+  drafts. On SAP the navigation `DraftAdministrativeData` of a draft entity leads to the entity set
+  `I_DraftAdministrativeData` (type `I_DraftAdministrativeDataType`, keys `DraftUUID` and
+  `DraftEntityType`, 17 properties: the users, the dates, `DraftAccessType`,
+  `DraftIsKeptByUser`, `DraftIsCreatedByMe`, `DraftIsLastChangedByMe`, `DraftIsProcessedByMe`, the
+  descriptions of the users), and every draft entity has `DraftEntityCreationDateTime` and
+  `DraftEntityLastChangeDateTime`. Fiori elements selects them (the List Report reads
+  `DraftAdministrativeData($select=DraftUUID,InProcessByUser,…,DraftIsCreatedByMe,…)`). Open RAP
+  Runtime had an entity set `DraftAdministrativeData` with 6 properties, the table
+  `rapt_draft_admin` itself.
+- **Decision**:
+  - The entity set is `I_DraftAdministrativeData`, its properties those of SAP, on the view
+    `rapt_draft_admin_v` of the table (unchanged): `DraftEntityType` the root entity in upper case,
+    `DraftAccessType` empty, `DraftIsKeptByUser` false, `ProcessingStartDateTime` the creation of
+    the draft, `EnqueueStartDateTime` its last change, the descriptions the full names of
+    `rapt_bususer` when the project has the table (D63), empty otherwise.
+  - `DraftIsCreatedByMe`, `DraftIsLastChangedByMe` and `DraftIsProcessedByMe` depend on the user
+    of the request: a field of the model may be `currentUserIn` a column, read as
+    `column = <user>` in `$select`, `$expand`, `$filter` and `$orderby` (not stored).
+  - The draft entities have `DraftEntityCreationDateTime` and `DraftEntityLastChangeDateTime`
+    (`timestampl`, the columns of the draft table that the runtime already kept; `null` for an active instance
+    in the `_all` view), hidden in the UI.
+  - The navigation keeps its name `DraftAdministrativeData`; the UI and `SiblingEntity` (D81)
+    are unchanged.
+  - With D87 the recorded scenario `list-report` passes; the others are marked `"fails": "D88"`
+    (`Prefer`, `Preference-Applied`, `Location`, 201 for `Edit`) or `"D89"` (advertised actions,
+    `__CreateByAssociationControl`).
+  - The round trip (D84) reads a working copy with CRLF line endings as LF (an older checkout with
+    `core.autocrlf`), writes the fixture as a POSIX path in `expected.json`, warns when a name is
+    cut before the suffix (16 characters for a table: `ZRT_D_BOOKING` with `CRG1`), and its
+    step 4 records the cases to `results/cases` of the repository for the trial.
+- **Tests**: `draft.test.ts` (the entity set, its properties, the `…ByMe` booleans for two users,
+  in `$expand` and `$filter`, the dates on a draft and `null` on an active instance);
+  `fe-protocol.test.ts` (`trial-list-report-har.json` passes); `roundtrip.test.mjs` (CRLF, the
+  POSIX path, `--out` in step 4, a cut name).
+
+## D88 — The answers of the requests as on SAP BTP: preferences, ETag, Location
+
+- **Context**: the scenarios recorded on the SAP BTP trial (D84) give the status and the headers of
+  each answer of SAP. After D87 their first differences were there: a `PATCH` with
+  `Prefer: return=minimal` answers `204` with `Preference-Applied: return=minimal` and the new
+  `ETag`; an action called with `Prefer: handling=strict` (every action of SAP Fiori elements)
+  answers `Preference-Applied: handling=strict`; `Edit` and `Activate` answer `201 Created` with
+  the `Location` of the draft or of the active instance; `Prepare` answers `204`, its messages in
+  `sap-messages`. Open RAP Runtime answered `200` to the three actions, no `Preference-Applied`,
+  no `ETag` on a `204`.
+- **Decision**:
+  - `Preference-Applied` names the preferences applied: `return=minimal` when the entity is not
+    returned, `handling=strict` when it was asked (D88 does not refuse an action on a warning: the
+    `412` of strict handling is a gap).
+  - A `204` of `return=minimal` carries the `ETag` of the instance, read after the commit.
+  - `Edit` answers `201` and the `Location` of the draft (also when the user resumes the draft or
+    joins a collaborative draft); `Activate` answers `201` and the `Location` of the active
+    instance; `Prepare` answers `204`. `Resume`, `Discard` and `Share` are unchanged (`Discard`
+    `204` as recorded; `Resume` and `Share` were not recorded).
+  - The cases written by hand in D79 (`draft-list-report.json`, `draft-object-page.json`) follow
+    the recordings: `201` for `Edit` and `Activate`, `204` for `Prepare`.
+  - With D88 the recorded scenarios `edit`, `discard` and `action` pass; `create`, `child`,
+    `validation-error`, `side-effects` and `value-help` wait for D89 (advertised actions,
+    `__CreateByAssociationControl`).
+- **Tests**: `draft.test.ts` (Edit and Activate `201` with their `Location`,
+  `Preference-Applied`, the `ETag` of a `204`, no preference applied without `Prefer`, Prepare
+  `204`); `fe-protocol.test.ts` (the recorded scenarios); the status of `Edit` and `Activate` in
+  `draft-collaborative.test.ts` and `cds-expressions.test.ts`.
+
+## D89 — The controls of the instances as on SAP BTP: creation by association, `Edit`, advertised actions
+
+- **Context**: after D88 the recorded scenarios `create`, `child`, `validation-error`,
+  `side-effects` and `value-help` (D84) still differed from SAP BTP: SAP reads
+  `$select=__CreateByAssociationControl/_Booking` before it offers the creation of bookings, and
+  answers the creation of a draft with the actions advertised, `#<namespace>.acceptTravel: {}`
+  and so on. Its `$metadata` (2611) has a property `__CreateByAssociationControl` of the complex
+  type `<Entity>CbAControl` (one boolean per composition), the `InsertRestrictions` of the
+  navigation on `__CreateByAssociationControl/_Booking`, and `Edit` in `__OperationControl` with
+  `Core.OperationAvailable`. Open RAP Runtime put the compositions in `__OperationControl` and
+  had no `Edit` there.
+- **Decision**:
+  - The compositions whose creation is under instance feature control or authorization (D36)
+    go to `__CreateByAssociationControl` (`ODataEntityType.createByAssociationControl`), no
+    longer to `__OperationControl`; in a draft they are `true`.
+  - `Edit` of a draft root is under operation control when the update is (instance features or
+    authorization): `__OperationControl/Edit`, `Core.OperationAvailable`, computed as the update
+    of the active instance; `false` on a draft.
+  - A full representation (no `$select`) advertises each action under operation control,
+    `"#<namespace>.<action>": {}`, as SAP does (also `Edit` on a draft, as recorded).
+  - The case files name the namespace of an advertised action `#{{NS}}.<action>`
+    (`scripts/fe-har-to-cases.mjs`, the runner replaces the placeholder in the names).
+  - With D89 the nine scenarios recorded on the trial pass. `SAP__Messages` on the entity types
+    without draft (on SAP every entity type of a UI service has it) stays a gap (D81).
+- **Tests**: `draft.test.ts` (`Edit` and `_Booking` controlled, the actions advertised on a new
+  draft); `odata-write.test.ts` (`__CreateByAssociationControl`, advertised in a full
+  representation only); `rap-authorizations.test.ts`; `csdl.test.ts` (snapshot);
+  `fe-har.test.mjs` (`#{{NS}}.Edit`); `fe-protocol.test.ts` (the nine recorded scenarios).
+
+## D90 — The `$metadata` compared with the one of SAP BTP
+
+- **Context**: the round trip (D84) brought back the `$metadata` SAP BTP generated for the draft
+  fixture (`conformance/btp/2611/metadata.xml`). Read by hand, it showed differences the
+  recorded scenarios of SAP Fiori elements do not exercise (qualifiers of the side effects, value
+  help service, `OnDelete`, labels of the data elements…). The plan (provisional D99, part b)
+  asks for `rapt conformance compare`, so that each difference is listed, and its fix measured.
+- **Decision**:
+  - `rapt conformance compare <src> --sap <metadata.xml> [--suffix XYZ] [--out file] [--json]`
+    generates the `$metadata` of the project and compares it with the one of SAP BTP. Both are
+    turned into facts: the key, properties (type, `Nullable`, `MaxLength`, `Precision`, `Scale`),
+    navigations (`Partner`, `OnDelete`, constraints), complex types, actions and functions
+    (binding, parameters, return type), entity sets and their bindings, and one fact per
+    annotation (target, term, qualifier: the canonical text of its value), inline or in an
+    `Annotations` block.
+  - Names are normalized: a vocabulary by its short name whatever its alias (`SAP__common` and
+    `Common` are `Common`), the schema of the service `self` (namespace or alias), the entity
+    container `self.Container`, and the suffix of a renamed copy (D83) removed from the names on
+    both sides (the project may be the fixture or the renamed copy). The type of a record that is
+    the type of its term (`Capabilities.InsertRestrictionsType`) is optional and SAP leaves it
+    out: it is ignored; a derived type (`UI.DataFieldForAction`) is kept. The order of the
+    property values of a record does not matter, the order of a collection does.
+  - The report (Markdown) counts the facts the same, only on SAP BTP, only in Open RAP Runtime,
+    and different, for the structure and the annotations, then lists the differences per target.
+    It is a measure: the command always succeeds.
+  - `conformance/btp/2611/metadata-diff.md` is the report of the draft fixture (variants `draft`
+    and `trial`) against the trial 2611, kept up to date by `conformance.test.ts`
+    (`toMatchFileSnapshot`): a change that removes a difference updates it with `vitest -u`.
+    First measure: 237 facts the same, 209 differences. Step 5 of the README of the round trip
+    runs the comparison.
+  - D90 changes no output of Open RAP Runtime: the differences are fixed by later decisions, in
+    the order of their effect on SAP Fiori elements.
+- **Tests**: `conformance.test.ts` (normalization: aliases, namespace, container, suffix, record
+  type; the report of the trial 2611; `rapt conformance compare --json`, refused without `--sap`).
+
+## D91 — Sources SAP BTP must refuse: `fixtures/negative`, system fields, function modules
+
+- **Context**: the plan (provisional D99) asks for sources that SAP must refuse, so that the
+  `standard` mode refuses what SAP BTP refuses. Trying candidates on `rapt check` showed that
+  Open RAP Runtime accepted two sources ABAP for Cloud Development refuses: `sy-subrc = 0.`
+  (refused by the trial 2611 with `Only reads can be performed on the field "SY-SUBRC" in the
+  current ABAP language version.`, D85) and `CALL FUNCTION` (no function module of the project,
+  and almost none released on SAP BTP). abaplint, configured for the Cloud version, accepts both.
+- **Decision**:
+  - `fixtures/negative/cases.json`: one case per source, each the business object of `rapt new`
+    with exact text replacements and a prefix of its own (`ZRNA`…`ZRNK`), so that one pull on the
+    trial tries them all independently. `control` has no change and must activate. Each case
+    gives the diagnostic of `rapt check` (`expect.code`), the outcome on SAP BTP (`sap`, `null`
+    until the trial is tried) and, when unsure, what the trial must settle (`confirm`).
+  - `node scripts/btp-roundtrip.mjs --negative --suffix XYZ --out <dir>` writes the cases for the
+    trial, each prefix followed by the suffix of the user (3 characters at most: the table names
+    have 16), with `expected.json` and the steps.
+  - ABP012 (error), in the rewriting pass of the behavior pools: a system field written (`sy-xxx
+    = …`, `CLEAR sy-xxx`), with the message of SAP BTP; `CALL FUNCTION`, whatever the function
+    module (the released ones are not known before D94).
+  - Two cases are refused by Open RAP Runtime but may be accepted at activation by SAP
+    (`missing-handler`, `database-write-in-handler`), one accepted by Open RAP Runtime may be
+    refused by SAP (`commit-in-handler`): the trial decides, and Open RAP Runtime follows SAP.
+- **Tests**: `negative.test.mjs` (each case and its diagnostic, the repository for the trial).
+
+## D92 — The `$metadata` closer to the one of SAP BTP
+
+- **Context**: the first comparison with the trial 2611 (D90) gave 237 facts the same and 209
+  differences. Many are cheap to remove and follow what SAP BTP generates for the same sources.
+- **Decision**, each as in the `$metadata` of SAP BTP:
+  - Structure: a composition navigation has `<OnDelete Action="Cascade"/>`; a UUID property is
+    not nullable (`Nullable="false"`, its initial value), except `DraftUUID` of an active
+    instance; `PreserveChanges` of `Edit` is not nullable; `Prepare` and `Resume` have no return
+    type (`Resume` now answers `204`, as `Prepare` since D88).
+  - The controls of the instances (`__EntityControl`, `__OperationControl`,
+    `__CreateByAssociationControl`): `Core.Computed`, `UI.HiddenFilter`, `UI.Hidden`. A
+    composition navigation: `Common.Composition`.
+  - The draft fields `IsActiveEntity`, `HasActiveEntity`, `HasDraftEntity`,
+    `DraftEntityCreationDateTime`, `DraftEntityLastChangeDateTime`: `UI.HiddenFilter` (from
+    `@Consumption.filter.hidden`, now read for every field); labels `Is active`, `Has active`.
+  - A draft node: `Common.DraftNode` without record and `Common.DraftActivationVia` the entity set
+    of its root (instead of a `PreparationAction`).
+  - The side effects of a field: qualified `SAP__Field_<field>`, one per source field (the
+    targets of several side effects of the same field merged), instead of `<field><n>`.
+  - `UI.DataFieldForAction`: the action named with its binding parameter
+    (`<namespace>.acceptTravel(<namespace>.TravelType)`) and `InvocationGrouping` `Isolated`
+    unless the source says otherwise. `UI.PresentationVariant` no longer adds `Visualizations`.
+  - `Common.CreatedBy`, `CreatedAt`, `ChangedBy`, `ChangedAt` on the entity type, from
+    `@Semantics.user.*` and `@Semantics.systemDateTime.*` of its fields (or of its base).
+  - `I_DraftAdministrativeData`: labels of SAP (`Draft Administration Data`, `Draft Entity ID`,
+    `Draft (Technical ID)`), every element hidden but the users and the dates, the users with
+    `Common.Text` to their descriptions.
+  - After D92: 298 facts the same, 145 different (`conformance/btp/2611/metadata-diff.md`); the
+    remaining differences are listed in KNOWN_GAPS.md.
+- **Tests**: `conformance.test.ts` (the report of the trial 2611); `csdl.test.ts` (the entity
+  annotations, the action with its binding, no `Visualizations`, `SAP__Field_BookingFee`;
+  snapshot); `rap-variant-features.test.ts`.
+
+## D93 — The identifiers of the interfaces of SAP are kept
+
+- **Context**: to behave as SAP BTP, the generated services use names that start with `SAP` or
+  `sap`: the property `SAP__Messages` (D81), the qualifiers `SAP__Field_<field>` of the side
+  effects (D92), the aliases `SAP__self`, the header `sap-messages`, the parameter `sap-client`,
+  the paths `/sap/opu/odata4/…`, the namespaces `com.sap.vocabularies.*` and
+  `com.sap.gateway.srvd.*`. The question was whether neutral names should replace them, since
+  the project takes nothing proprietary from SAP (AGENTS.md, rule 2).
+- **Decision**: they are kept.
+  - They are identifiers of interfaces, not software of SAP: rule 2 and LICENSES.md are about
+    the libraries the project uses (SAPUI5, `sap.fe`, CAP…), none of which is taken.
+  - The vocabularies of SAP (`Common`, `UI`, `Communication`…, with `Common.Messages` and
+    `Common.SideEffects`) are published by SAP under the Apache-2.0 license; the OData
+    vocabularies of OASIS too.
+  - Several cannot change without breaking the clients: OpenUI5 reads the header
+    `sap-messages`; SAP Fiori elements understands only the namespaces `com.sap.vocabularies.*`;
+    the requests SAP Fiori elements sends to SAP BTP (the cases recorded on the trial, D83)
+    select `SAP__Messages` by name. Renaming only the others (a qualifier, an alias) would not
+    change the picture and would add differences with SAP BTP.
+  - The name SAP appears only to designate the system the services are compatible with; the
+    project does not present itself as a product of SAP.
+- **Tests**: none (no change of behavior).
+
+## D94 — State messages on every entity of a business object; the capabilities of SAP BTP
+
+- **Context**: on SAP BTP, `SAP__Messages` is a property of the entity types of the business
+  objects of a UI service (`TravelType`, `BookingType`; not `I_DraftAdministrativeDataType`), and
+  the entity sets carry capabilities Open RAP Runtime did not write (D90:
+  `FilterRestrictions`, `SortRestrictions`, `DeepUpdateSupport`, details of
+  `UpdateRestrictions`, of `SearchRestrictions` and of `NavigationRestrictions`).
+- **Decision**:
+  - Every entity type of a business object (an exposed entity with a behavior, or a draft
+    entity) has `SAP__Messages` and `Common.Messages` in a service with a UI; without draft the
+    property is an empty collection (no state message is stored outside a draft, D81).
+  - Entity sets, as on SAP BTP: no `InsertRestrictions` when insertable (the default);
+    `UpdateRestrictions` with `DeltaUpdateSupported`, the `NonUpdatableNavigationProperties` (every
+    navigation, those of the draft first) and `QueryOptions/SelectSupported`;
+    `DeepUpdateSupport/ContentIDSupported` on an updatable set; `SearchRestrictions` of a
+    searchable set with `UnsupportedExpressions` (`AND`, `NOT`, groups: the terms of `$search` are
+    all required) and the `SearchSyntax` of SAP; `FilterRestrictions` with `Filterable`, the
+    controls of the instances in `NonFilterableProperties` and the dates of a draft
+    (`DraftEntity*DateTime`, `CreationDateTime` and `LastChangeDateTime` of the administrative
+    data) filtered by a single interval; `SortRestrictions` with the controls in
+    `NonSortableProperties`; `ReadRestrictions/Readable` false on `I_DraftAdministrativeData`
+    (read through the navigation of an instance; the entity set itself stays readable).
+  - `NavigationRestrictions` lists the compositions (insertable or not), the association to the
+    parent (not insertable, no deep update) and `SiblingEntity` (no deep update, not insertable
+    on the root), the navigations of the draft first; its records have no `Type`.
+  - After D94: 312 facts the same, 129 different with the trial 2611.
+- **Tests**: `conformance.test.ts` (the report of the trial 2611); `csdl.test.ts` (`SAP__Messages`
+  on an entity without draft; snapshot); `odata-write.test.ts` (`SAP__Messages` empty without
+  draft).
+
+## D95 — JSON batch, single properties and `$value`
+
+- **Context**: KNOWN_GAPS listed the JSON batch of OData 4.01 and `$value` as answered 400 or
+  501 (phase 1 of the roadmap, provisional D83). SAP BTP declares on its entity container that
+  it accepts both batch formats (`Capabilities.BatchSupport`) and the functions of `$filter`
+  (`Capabilities.FilterFunctions`).
+- **Decision**:
+  - `POST $batch` with `Content-Type: application/json` reads `{ "requests": [...] }`: each
+    request has an `id`, a `method`, a `url`, optional `headers` and `body`; the requests of an
+    `atomicityGroup` (next to each other, 400 otherwise) form a change set, one LUW (D23); the id
+    of a request is its Content-ID, referenced as `$<id>` (letters, digits, `_.~-`) by the later
+    requests, in a group or not. The answer is `{ "responses": [...] }` (`OData-Version: 4.01`):
+    `id`, `atomicityGroup`, `status`, `headers`, `body` (JSON when the content is JSON); a failed
+    group answers each of its requests with its error. `dependsOn` and `if` are not read: the
+    requests run in order.
+  - `GET Travel(…)/Description`: the value of a property, `{ "@odata.context": …, "value": … }`;
+    `…/Description/$value`: its raw value as `text/plain` (a decimal with its scale); `204` for a
+    null value. `$value` elsewhere: 400 (no media entity).
+  - The entity container carries `Capabilities.BatchSupport` (`application/json`,
+    `multipart/mixed`) and `Capabilities.FilterFunctions` (the list of SAP BTP, all supported).
+- **Tests**: `odata-write.test.ts` (JSON batch: atomicity group, `$id` reference, a read, a
+  failed group, a group split; a property, raw values of a string, a decimal, a navigation);
+  `conformance.test.ts`.
+
+## D96 — The value help of the users of the drafts
+
+- **Context**: on SAP BTP, `CreatedByUser` and `LastChangedByUser` of
+  `I_DraftAdministrativeData` have a value help (`I_DraftAdministrativeUserVH`, through a value
+  help service, D90). Open RAP Runtime had none.
+- **Decision**: a draft service exposes `I_DraftAdministrativeUserVH` (`UserID`, key, with its
+  text `UserDescription`), a view of the runtime (`rapt_draft_user_vh`) over the users of the
+  drafts (creators, last changers, users in process), named with `rapt_bususer` when the project
+  has it (D63). `CreatedByUser` and `LastChangedByUser` of the administrative data have it as
+  value help, inline (`Common.ValueList`) as every value help of Open RAP Runtime (D44), not
+  through a value help service.
+- **Tests**: `draft.test.ts` (the user of a draft in the value help, its `Common.ValueList`).
+
+## D97 — `minchar`, and the number range intervals as on SAP
+
+- **Context**: KNOWN_GAPS listed `cl_abap_char_utilities=>minchar` as missing, and a number range
+  interval that `rapt/number-ranges.json` does not configure was created on the first
+  `number_get`, where SAP BTP raises `cx_nr_object_not_found` (D40).
+- **Decision**:
+  - `cl_abap_char_utilities=>minchar` is the null character (U+0000), below every other one.
+  - In `standard` mode `cl_numberrange_runtime=>number_get` on an interval that is not configured
+    raises `cx_nr_object_not_found` ("… not found (configure it in rapt/number-ranges.json)"); the
+    `enhanced` mode (D45) keeps creating it from 1, a convenience of development.
+- **Tests**: `utilities.test.ts` (the self-test checks `minchar`; `cx_nr_object_not_found` without
+  configuration).
+
+## D98 — Counts of the tiles read again; mandatory fields marked while editing
+
+- **Context**: two gaps of KNOWN_GAPS: the counts of the dynamic tiles of the launchpad were read
+  on load only (D37), and a mandatory field left empty was only reported by the save (D45).
+- **Decision**:
+  - A tile with a `count` may have `refresh`, in seconds (at least 10, LPD006 otherwise or
+    without a count): the count is read again at that interval while the launchpad is visible,
+    as the refresh interval of the dynamic tiles of SAP. Every count is also read again when the
+    launchpad is shown again (`visibilitychange`).
+  - In edit mode, the Object Page marks a mandatory field (`required`, from `field ( mandatory )`
+    or `Common.FieldControl`) left empty when it is left: value state `Error`, "Fill in this
+    field"; the mark goes when a value is entered. The service still checks on save (enhanced
+    mode, D45).
+- **Tests**: `launchpad.test.ts` (`refresh`, LPD006); `launchpad-ui.test.ts` (counts read again
+  when the launchpad is shown again); `ui.test.ts` (a mandatory field emptied, then filled).
+
+## D99 — Round 2 on the SAP BTP trial: observed values, the `strict` variant
+
+- **Context**: several behaviors of SAP BTP cannot be guessed from the documentation nor from the
+  first round (D84 to D86): what an action with a warning answers to `Prefer: handling=strict`,
+  the value of `DraftEntityType`, whether a disabled action is advertised, `SAP__Messages` on the
+  entities of a service without draft, and three negative cases (D91). The case files of the
+  recordings keep the structure of the responses only (D79, D83), so they cannot answer the
+  questions about values.
+- **Decision**:
+  - `responseShape` of `scripts/lib/fe-har.mjs` keeps, when asked (`observe`: property names,
+    `Name*` for a prefix, `error`, `sap-messages`), the values of those properties in an
+    `observed` member of the expectation, read by people and not compared by the runner. The
+    users and their names (`…User`, `…UserDescription`) become `{{user}}`, the UUIDs `{{uuid}}`,
+    the namespace `{{NS}}`. `scripts/fe-har-to-cases.mjs --observe a,b`.
+  - The scenarios of `scripts/lib/fe-scenarios.mjs` name what they observe (`list-report`: the
+    administrative data; `create` and `action`: the advertised actions and the controls) and the
+    variants they need; a new scenario `strict-handling` plays an action that reports a warning.
+  - `fixtures/variants.json`: variant `strict`, `acceptTravel` reports its message as a warning.
+  - `conformance/btp/round-2.md`: the questions, what Open RAP Runtime does today, and the steps
+    of the session (draft service with `strict`, recordings, `$metadata` of the draft service and
+    of a service without draft, negative cases).
+  - Static and factory actions on a draft instance stay answered 501: a factory action that
+    creates a draft needs `%is_draft` in the derived types of EML (complete EML, phase 4).
+- **Tests**: `fe-har.test.mjs` (observed values without user nor key, `error`, `sap-messages`);
+  `fe-record.test.mjs` (the variants of the scenarios exist); `roundtrip.test.mjs` (the `strict`
+  variant applies).
+
+## D100 — Elements of to-one associations in the select list
+
+- **Context**: `_Travel.TravelID as TravelNumber` in a view entity, or `_Agency.Name` in a
+  projection, is among the most frequent constructs of RAP projections; Open RAP Runtime refused
+  every path (CDS002). Phase 4 of the roadmap (provisional D86) starts with it.
+- **Decision**:
+  - A path of to-one associations ending with an element is an element of the entity, in a view
+    entity (its own associations) or a projection (the associations of the projected entity),
+    alone or inside an expression (D67). It is typed by the element it reaches and keeps its
+    label; like a calculated element it is read-only (`Core.Computed`) and ignored in the bodies.
+  - The model holds it as an expression `{ kind: "path", from: "self" | "source", associations,
+    element }`; the PostgreSQL view computes it with nested correlated subqueries on the views of
+    the targets (`(SELECT p0_0."TravelID" FROM "zrt_r_travel" p0_0 WHERE p0_0."TravelUUID" =
+    "TravelUUID" LIMIT 1)`), so it is filtered and sorted like any element and `NULL` without a
+    target; the views read by a path are created first. In the `_all` view of a draft, the path
+    starts from the values of the draft and reads the active instances of its targets.
+  - A to-many association in a path (no single value), an unknown association or element: CDS002,
+    CDS004. Filters in a path (`_X[ … ]`) are not parsed yet.
+- **Tests**: `ir.test.ts` (type and expression of a path, CDS004, to-many refused);
+  `cds-paths.test.ts` (a view entity, an expression and a projection; `$filter`; a draft; a body
+  ignoring it; the label and `Core.Computed`).
+
+## D101 — The WHERE condition of view entities
+
+- **Context**: a view entity with a WHERE clause was compiled without it (warning CDS002): its
+  view returned rows SAP does not return.
+- **Decision**:
+  - The CDS parser keeps the condition of the WHERE clause (the condition grammar of CASE WHEN,
+    D67); the IR resolves it with the names of the select list: the columns of the source,
+    `$projection` elements, to-one association paths (D100). `EntityModel.where` holds it.
+  - The PostgreSQL view of the entity has the condition (`WHERE …` on its source); the views of
+    the ABAP SQL of the behavior pools (D26) and of the projections read it.
+  - The draft part of the `_all` view applies the conditions of the entity and of the views below
+    it to the values of the draft: a draft instance is read through the same views as an active
+    one.
+  - What the condition grammar does not parse (`BETWEEN`, `IN`) and a WHERE in a projection:
+    CDS002, an error (no longer a warning: the rows would differ from SAP).
+- **Tests**: `ir.test.ts` (the condition resolved; CDS004 on an unknown name); `cds-where.test.ts`
+  (a travel excluded, read by key: 404; bookings filtered on an element and through `_Travel`).
+
+## D102 — `BETWEEN`, `IS INITIAL` and the WHERE of projections
+
+- **Context**: D101 left `BETWEEN` and the WHERE of projections out. The ABAP keyword
+  documentation of ABAP Cloud (`cds_cond` of CDS view entities) lists the relational expressions
+  of a condition: comparisons, `BETWEEN`, `LIKE`, `IS NULL`, `IS INITIAL`; there is no `IN` list
+  (abaplint does not parse it either). A projection view may have a WHERE condition on the
+  elements of its projected entity.
+- **Decision**:
+  - `x [NOT] BETWEEN a AND b` is parsed as `x >= a AND x <= b` (negated with NOT), in a WHERE
+    condition and in `CASE WHEN`.
+  - `x IS [NOT] INITIAL` compares with the initial value of the type of `x`: `''` for the
+    character types, `0` for the numbers, `'0…0'` for NUMC, `FALSE` for booleans, `NULL` for the
+    types stored NULL when initial (dates, times, time stamps, UUIDs, D8).
+  - The WHERE of a projection is parsed and resolved on the elements of the projected entity and
+    its to-one associations; the view of the projection and the draft part of the `_all` view
+    apply it (D101). Before, it was silently ignored.
+  - `IN ( … )` stays refused (CDS001, the source cannot be parsed), as on SAP.
+- **Tests**: `ir.test.ts` (BETWEEN, IS INITIAL, IN refused); `cds-where.test.ts` (a projection
+  with BETWEEN and IS NOT INITIAL on top of a filtered view entity).
+
+## D103 — `$session.user`, `system_language` and `client`
+
+- **Context**: the PostgreSQL views of the CDS entities are shared by every request, so only
+  `$session.system_date` was supported (D67); `$session.user` is common in RAP views (the
+  instances of the user, a "created by me" flag).
+- **Decision**:
+  - `$session.user` (`char(12)`), `$session.system_language` (`lang`) and `$session.client`
+    (`clnt`) are expressions of the select list and of the WHERE conditions (D101).
+  - The views read `current_setting('rapt.user', true)` and `current_setting('rapt.language',
+    true)`; the client is `'100'` (one client, D9). In a CDS view entity the client handling is
+    implicit (SAP filters with `$session.client`): no client field is exposed (D9), but
+    `$session.client` stays an operand. `sy-mandt` of the ABAP code is `100` too (the runtime of
+    abaplint set `123`), so that both agree.
+  - The other built-in session variables of CDS view entities: `user_timezone` is `UTC` (the user
+    time zone of Open RAP Runtime, D40, also `sy-zonlo`), `user_date` the system date (`sy-datlo`,
+    `sy-timlo` set like `sy-datum`, `sy-uzeit`). The application session variables
+    (`$session.bs_…`) stay CDS002.
+  - Every LUW sets `rapt.user` (the ABAP name of the user) and `rapt.language` (the one-letter
+    ABAP language of `Accept-Language`, as `sy-langu`) on its transaction, so that the ABAP SQL of
+    the behavior pools reads them. The reads of the OData layer run in a transaction that sets
+    them, only when a view of the model reads `$session.user` or `system_language`; otherwise
+    nothing changes.
+- **Tests**: `ir.test.ts` (`$session.user` accepted, another session variable refused);
+  `cds-session.test.ts` (the user, the language of `Accept-Language`, the client, a flag computed
+  with the user and filtered).
+
+## D104 — Joins of view entities
+
+- **Context**: a view entity with a join was refused (CDS002). Joins are less frequent than
+  associations in RAP, but common in the read-only views of an application.
+- **Decision**:
+  - The CDS parser keeps the joins of the data source (kind, source, alias, ON condition);
+    `inner join` and `left outer join` of tables and CDS entities are supported, `right outer`
+    and `cross` joins stay CDS002 (an unknown joined source: CDS003).
+  - An element `alias.column` of a joined source, or a column found in a single joined source,
+    is an expression `{ kind: "column", source: alias }`: read-only like a calculated element,
+    possibly a key element. The ON conditions are resolved like the WHERE (D101).
+  - The PostgreSQL view joins the sources (`FROM primary AS t INNER JOIN … AS b ON …`), every
+    column qualified by its alias; the views of the joined entities are created first. In the
+    draft part of an `_all` view, a joined column is a correlated subquery on the joined source
+    from the values of the draft (first match).
+  - A left outer join without match gives `NULL`, read as the initial value, as ABAP SQL does.
+- **Tests**: `ir.test.ts` (the joins of the model, a column without alias, a key of a joined
+  source, right outer join and unknown source refused); `cds-joins.test.ts` (inner join of two
+  tables, left outer join of an entity with a condition on it, a filter on a joined column,
+  `Core.Computed`).
+
+## D105 — Aggregate expressions, GROUP BY and HAVING
+
+- **Context**: aggregate expressions were CDS002. The ABAP keyword documentation of ABAP Cloud
+  (aggregate expressions of CDS view entities) fixes them: `MAX`, `MIN`, `SUM`,
+  `AVG( [DISTINCT] arg AS dtype )` (the type is mandatory: DEC, CURR, QUAN, D16N, D34N or FLTP),
+  `COUNT( DISTINCT arg )` and `COUNT(*)` (INT4); no STRING or RAWSTRING operand; an aggregate in
+  the select list needs a `GROUP BY` that lists every non-aggregated field; `HAVING` follows a
+  `GROUP BY`.
+- **Decision**:
+  - The CDS parser reads the aggregate expressions, `GROUP BY` and `HAVING`; the IR types them
+    as above (`MAX`, `MIN`, `SUM`: the type of the operand) and checks the rules with CDS022:
+    an aggregate without `GROUP BY`, a field outside the aggregates not listed in `GROUP BY`
+    (its columns, also inside a calculated element), `AVG` without type or with another type,
+    `COUNT` of a value without `DISTINCT`, an aggregate in an aggregate, a string operand.
+  - The PostgreSQL view groups and filters (`GROUP BY …`, `HAVING …`); `COUNT` is cast to
+    `integer` (INT4). The aggregated elements are read-only, like calculated elements.
+  - Aggregates may appear inside another expression (a CASE, a CAST, a function), as SAP allows.
+- **Tests**: `ir.test.ts` (the rules, with the messages); `cds-aggregates.test.ts` (COUNT(*),
+  COUNT(DISTINCT), SUM, AVG, MAX per travel and currency, HAVING, Edm types, `Core.Computed`).
+
+## D106 — UNION and UNION ALL of view entities
+
+- **Context**: a view entity with a union was compiled as its first SELECT only (the other
+  branches were not read). The ABAP keyword documentation of ABAP Cloud (`UNION` of CDS view
+  entities) gives the rules: the same number of elements, the same element names and key
+  elements in each branch, element annotations in the first branch only, the types of the first
+  SELECT and a matrix of compatible types, no STRING or RAWSTRING without `ALL`, and the
+  annotation `@Metadata.ignorePropagatedAnnotations: true` mandatory.
+- **Decision**:
+  - The CDS parser reads each branch (a nested SELECT after `UNION [ALL]`) like the first one
+    (source, joins, WHERE, GROUP BY, elements); the IR builds each branch as a view entity and
+    keeps them in `EntityModel.union`, the entity being the first branch.
+  - The rules above are CDS022 errors; the type matrix is simplified to families (numbers,
+    character-like types, the same type otherwise, CURR only with CURR of the same decimals) and
+    its warnings are not reported. Associations in a union view: CDS002.
+  - The PostgreSQL view is `SELECT … UNION [ALL] SELECT …`, the columns of the other branches
+    cast to the types of the first SELECT; the sources of every branch are created first.
+- **Tests**: `ir.test.ts` (the rules, with their messages); `cds-unions.test.ts` (UNION ALL of
+  travels and bookings, a filter on it, UNION removing duplicates).
+
+## D107 — Parameters of view entities
+
+- **Context**: views `with parameters` were CDS002. A PostgreSQL view has no parameters, and
+  the views of Open RAP Runtime are shared by every request.
+- **Decision**:
+  - The CDS parser reads `with parameters name : type` (with `@Environment.systemField`) and the
+    actual parameters of a data source, `select from View( p: value )` (abaplint reads it as a
+    function call when the value is a literal, as a name with parameters otherwise).
+  - The IR types the parameters (built-in types, data elements; CDS014 otherwise); `$parameters.p`
+    is an expression of the select list and the conditions, read by the view from the setting of
+    the transaction `rapt.p_<view>__<parameter>`. An actual parameter is a literal, a parameter
+    or a session variable; an unknown one is CDS004, a missing one without system field CDS022.
+  - OData: the entity set of a parameterized view is of the type `<Set>Parameters` (keys: the
+    parameters, non-nullable) whose contained navigation `Set` gives the results; the results
+    type has the navigation `Parameters`. `GET View(p=…)/Set` (with `$filter`, `$select`…) sets the
+    parameters on the transaction of the read, a system field defaulting to the date, the user,
+    the language or the client of the request; a view reading a parameterized view with the
+    values it gives sets them the same way. `View` or `View/Set` without the parameters: 400.
+  - Not yet (CDS002): a projection of a parameterized view, a join or an association to one.
+    Not supported: the ABAP SQL of the behavior pools on a parameterized view. The form of the
+    `$metadata` follows the parameterized entity sets of SAP Fiori elements for OData V4 and is
+    to confirm on SAP BTP (round 2, D99).
+- **Tests**: `ir.test.ts` (the parameters, `$parameters`, missing and unknown actual parameters,
+  an unknown type); `cds-parameters.test.ts` (`View(p=…)/Set`, a system field from the session or
+  given, 400 without parameters, a view passing a literal, the `$metadata`).
+
+## D108 — CDS hierarchies and the OData recursive hierarchy
+
+- **Context**: `define hierarchy` was CDS002, and a tree table of SAP Fiori elements (RAP
+  treeview, read-only) needs the recursive hierarchy of OData V4 (`Aggregation.RecursiveHierarchy`,
+  `Hierarchy.RecursiveHierarchy`, the transformations of `$apply`).
+- **Decision**:
+  - The CDS parser reads `define hierarchy … [with parameters] as parent child hierarchy( source …
+    child to parent association … [directory … filter by …] [start where …] siblings order by …
+    [depth …] [multiple parents …] [orphans …] [cycles …] )` and its element list (elements of the
+    source, `$node.<attribute> as Alias`, associations of the source).
+  - The IR checks it as SAP does: the source is a view entity exposing the hierarchy association,
+    a self association compared with `=` only (CDS022, CDS004); START WHERE is implicit (the parent
+    is initial) only when the parent node is numeric; SIBLINGS ORDER BY is mandatory and on no
+    string; DEPTH (a literal or an integer parameter) only with ORPHANS IGNORE; CYCLES BREAKUP only
+    with MULTIPLE PARENTS ALLOWED. `$node.hierarchy_rank`, `hierarchy_tree_size`,
+    `hierarchy_parent_rank`, `hierarchy_level`, `hierarchy_is_cycle`, `hierarchy_is_orphan`,
+    `node_id`, `parent_id` are typed as SAP documents them. PERIOD and GENERATE SPANTREE: CDS002;
+    LOAD, CACHE and NODETYPE only tune the database or inform analytical engines: ignored.
+  - SQL: the view of a hierarchy is a recursive query on its source view: the root nodes (START
+    WHERE; with ORPHANS ROOT, the nodes whose parent is missing, flagged), then the children
+    through the ON condition, each with the sibling ranks from its root (`$path`): their order is
+    the preorder, which gives the hierarchy attributes. DIRECTORY … FILTER BY filters the source.
+    The exceptions SAP raises — a cycle (CYCLES ERROR, the default), a node with several parents
+    (MULTIPLE PARENTS NOT ALLOWED, the default; LEAVES ONLY for an inner node), an orphan (ORPHANS
+    ERROR) — are raised by the view (`rapt_hierarchy_error`), cycles first. Every hierarchy of the
+    project is in the model with its source, for the ABAP SQL of the behavior pools.
+  - OData: an exposed entity annotated `@OData.hierarchy.recursiveHierarchy: [{ entity.name: … }]`
+    has both annotations of the qualifier of the hierarchy (its name), NodeProperty the node
+    element, ParentNavigationProperty its to-one self association, and the properties
+    LimitedDescendantCount, DistanceFromRoot, DrillState, LimitedRank (computed, hidden), with the
+    vocabularies Aggregation and Hierarchy. `@UI.presentationVariant` gives RecursiveHierarchyQualifier
+    and InitialExpansionLevel. A hierarchy with parameters, or whose association compares several
+    elements: CDS002; a missing node element or parent association: CDS022.
+  - The runtime serves the requests of the OData V4 model of OpenUI5 for a tree table:
+    `ancestors(…, filter(…)/search(…), [n,] keep start)`, `descendants(…, filter(…), n)`,
+    `orderby(…)` (the siblings), `Hierarchy.TopLevels(…, Levels=n, ExpandLevels=[…], Show=[…])`,
+    then `$skip`, `$top`, `$count`, `$select`, `$expand`. It reads the nodes the user may read
+    (access controls, drafts), the preorder of the hierarchy view, and computes the result in
+    preorder; a node whose parent cannot be read is left out with its descendants. DrillState and
+    DistanceFromRoot follow the unlimited hierarchy of the Hierarchy vocabulary (the sub-hierarchy of
+    `descendants`).
+  - To confirm on SAP BTP (round 2, D111): the qualifier, the names of the four properties, the
+    distance of a node read by `descendants`.
+- **Tests**: `ir.test.ts` (the checks of SAP); `cds-hierarchies.test.ts` (preorder and attributes,
+  DEPTH by parameter, siblings descending, CYCLES BREAKUP and ERROR, ORPHANS ROOT and ERROR,
+  multiple parents; `$metadata`, TopLevels with Levels, ExpandLevels, orderby, paging, descendants,
+  ancestors with filter and search, another qualifier).
+
+## D109 — Late numbering
+
+- **Context**: `late numbering` was BDEF002 and `adjust_numbers` ABP007: a BO whose keys are drawn
+  gaplessly at the end of the transaction (numbers of documents, items) could not run.
+- **Decision**:
+  - The BDEF accepts `late numbering [in place]` on the entities of a managed BO (not in a projection
+    BDEF, which reuses it: BDEF012). As on SAP, the direct children of an entity with late
+    numbering have it too, and it excludes early numbering (BDEF032). The saver class must redefine
+    `adjust_numbers` (ABP002), declared `CHANGING mapped TYPE RESPONSE FOR MAPPED LATE reported
+    TYPE RESPONSE FOR REPORTED LATE` (and `failed` with `cl_abap_behavior_saver_failed`); its
+    `cleanup` is called after the save. MAPPED LATE of such an entity has `%pre` (`%pid`, and the
+    preliminary key `%tmp`) and `%key`.
+  - Interaction phase: a created instance gets a `%pid`, returned in `mapped` and accepted in the
+    keys of the next EML statements, and a preliminary key in its initial key fields, which no
+    instance has (negative integers, the highest NUMC values, `#`-prefixed texts, new UUIDs): the
+    buffer, the locks and the content IDs of a changeset use it.
+  - Late save phase: after the determinations and validations on save, `adjust_numbers` gets one
+    row per created instance (`%pid`, `%tmp`) and fills `%key`; the instances take their final keys,
+    the foreign keys of their children follow; then the managed write and `save_modified`. A
+    created instance left without final key is a runtime error, as on SAP.
+  - OData: the response of a create, its `Location` and the parts of a changeset are rendered with
+    the final keys.
+  - Not yet: late numbering in a draft BO (BDEF002; SAP needs the key `DRAFTUUID` in the draft
+    table), `CONVERT KEY`. Different from SAP: during the interaction phase the key fields hold the
+    preliminary values instead of initial ones.
+- **Tests**: `ir.test.ts` (the model, BDEF032 on a child without late numbering, ABP002 without
+  `adjust_numbers`); `rap-late-numbering.test.ts` (a deep create numbered by `adjust_numbers`, the
+  `Location`, a new item of an existing order, a changeset with content IDs).
+
+## D110 — The draft indicator `%is_draft` in EML
+
+- **Context**: the derived types of a draft BO had no `%is_draft`: ABAP code of SAP using it (`%tky`
+  with the indicator, `%is_draft = if_abap_behv=>mk-on` in a creation, `%is_draft = key-%is_draft`
+  in a copy) did not compile, and a factory action on a draft answered 501.
+- **Decision**:
+  - The derived types of the entities of a draft BO have `%is_draft` (ABP_BEHV_FLAG) in `%tky` and
+    in the rows of the creations.
+  - The rows the runtime gives the handlers carry the indicator of their instance: on in the
+    transaction of a draft (D81), off in a transaction on the active instances. EML reads it back,
+    as SAP: a key without it (off) names the active instance.
+  - A read of the other image goes to it: the draft table from an active transaction, the active
+    table from the transaction of a draft. Changing the other image is a runtime error (not yet).
+  - A creation with `%is_draft` on in a transaction on the active instances creates a new draft
+    (administrative data of the user, the draft tables; the children created by association with
+    it are drafts of it), written by the save; `mapped` carries `%is_draft`.
+  - OData: a factory action answers the draft its handler created (`IsActiveEntity` false). A
+    factory action on a draft instance runs in the transaction of the draft; a root it creates is a
+    draft of its own (its DraftUUID), apart from the draft it was called on. Static actions stay on
+    the collection (G1d).
+  - Not yet: changing the other image in EML; the determinations on modify of a draft created by
+    EML in an active transaction (they run on its first change).
+- **Tests**: `eml-draft.test.ts` (a factory action creating a draft from an active instance and
+  from a draft, its administrative data); the draft and variant tests run with the indicator.
+
+## D111 — Round 2 on the trial: the CDS of D100 to D110
+
+- **Context**: the CDS features of D100 to D108 follow the documentation of SAP; their `$metadata`
+  and their answers (the recursive hierarchy above all) are to confirm on SAP BTP, like the
+  protocol of D99.
+- **Decision**:
+  - `fixtures/cds` holds views on the tables of the Travel fixture: a join, a path, `$session`,
+    BETWEEN and IS NOT INITIAL (`ZRT_I_CdsBooking`); COUNT, SUM, MAX with GROUP BY and HAVING
+    (`ZRT_I_CdsBookingStats`); UNION ALL (`ZRT_I_CdsDates`); a parameter (`ZRT_I_CdsTravelByStatus`);
+    a table entity, a view with `@OData.hierarchy.recursiveHierarchy` and its hierarchy
+    (`ZRT_CDSNODE`, `ZRT_I_CdsNode`, `ZRT_I_CdsNodeHier`); a class that fills the nodes on the
+    trial (`ZRT_CL_CDS_FILL`). The variant `cds` adds them (`add`, a new member of the variants)
+    and exposes them in the service.
+  - `scripts/btp-read-trial.mjs` reads, with the session of the browser of the recordings, the
+    `$metadata` and the reads of `scripts/lib/cds-reads.mjs` on the trial, and writes the answers
+    without user name, key, namespace or suffix.
+  - `cds-round2.test.ts` builds the variant, reads each view, and replays the reads of the
+    hierarchy: when the answers of the trial are in `conformance/btp/<release>/cds/`, Open RAP
+    Runtime must give the same rows and count.
+  - `fixtures/negative` gets two CDS cases: COUNT(*) without GROUP BY (CDS022) and
+    `$session.bs_system_id` (CDS002, which SAP documents: to settle).
+  - Late numbering (D109) and `%is_draft` (D110) are not in round 2 yet (no draft BO with late
+    numbering on SAP, and the factory action of the fixture creates an active copy).
+- **Tests**: `cds-round2.test.ts`, `roundtrip.test.mjs` (the variant `cds`), `cds-reads.test.mjs`
+  (the URLs, the neutral answers), `negative.test.mjs` (the two cases).
+
+## D112 — The command line is `@open-rap/cli`, a package of the npm organization
+
+- **Context**: `open-rap-runtime` (D65) has no scope: an unscoped package belongs to user accounts,
+  so it appeared on the account of the maintainer, not in the organization `open-rap` that holds
+  `@open-rap/model`, `@open-rap/compiler` and `@open-rap/runtime`.
+- **Decision**: `packages/cli` is published as `@open-rap/cli` (`npm install -g @open-rap/cli`,
+  `npx @open-rap/cli check .`); the command stays `rapt` (D65). The four npm packages are packages
+  of the organization, with the same trusted publisher (D78). Once, by hand: publish
+  `@open-rap/cli` for the first time (the trusted publisher of a package is declared on its page,
+  so the package must exist), declare `release.yml` as its trusted publisher, then deprecate
+  `open-rap-runtime` (`npm deprecate open-rap-runtime "moved to @open-rap/cli"`) and unpublish it
+  if npm allows it.
+- **Tests**: `packages/cli/test` (the package and its command); the release workflow installs the
+  packed `@open-rap/cli` and runs `rapt`.
+
+
+## D113 — The MCP server as an OAuth 2.0 protected resource
+
+- **Context**: an MCP client that supports the authorization of the protocol (Claude, VS Code)
+  connects to a server it only knows by its URL: on a `401`, it looks for the metadata of the
+  protected resource (RFC 9728), which name the authorization server, then signs the user in
+  there (PKCE, dynamic client registration or a client given by hand). `/mcp` answered a bare
+  `Bearer realm="open-rap-runtime"`: the client did not know where to sign in, the server could
+  only be used with a token obtained by other means.
+- **Decision**: in OIDC mode, the application is the resource server and the identity provider
+  stays the only authorization server (the application never issues tokens):
+  - `GET /.well-known/oauth-protected-resource/mcp` (and `/.well-known/oauth-protected-resource`
+    for the clients that do not insert the path) returns, without authentication: `resource`
+    (`<PUBLIC_URL>mcp`), `authorization_servers` (`OIDC_ISSUER`), `bearer_methods_supported`,
+    `scopes_supported` (`OIDC_MCP_SCOPES`, when given) and `resource_name` (the name of the MCP
+    server);
+  - a refused request gets `WWW-Authenticate: Bearer realm="open-rap-runtime",
+    resource_metadata="…"`, with `error="invalid_token"` when a token was given and refused,
+    `error="insufficient_scope"` with a `403` (required role missing), and `scope="…"` when the
+    scopes are configured;
+  - the token is verified as before (issuer, signature, `OIDC_AUDIENCE`, `OIDC_REQUIRED_ROLE`):
+    the audience of the tokens of an MCP client is the resource, `OIDC_AUDIENCE=<PUBLIC_URL>mcp`;
+  - in development (`AUTH_MODE=none`), nothing changes: no metadata, the development user.
+- **Why**: an agent signed in as a user of the IdP acts with that user's authorizations, access
+  controls and messages, as in the UI; no secret to paste into the agent. The registration of the
+  clients and the consent stay with the IdP (Auth0, Keycloak, Entra ID…), which already does it.
+- **Tests**: `runtime/test/mcp-oauth.test.ts` (metadata, challenges, audience, required role,
+  environment).
+
+## D114 — Unique ABAP user names
+
+- **Context**: ABAP knows a user by a name of at most 12 characters: `sy-uname`, the
+  administrative fields (`abp_creation_user`, `abp_lastchange_user`), `aspect user` of the
+  access controls, the owner of a draft. The runtime gave the identifier of the identity provider
+  cut to 12 characters in upper case. Two identifiers with the same beginning
+  (`jean.dupont@acme.com`, `jean.dupont@acme-consulting.com`: `JEAN.DUPONT@`) became the same ABAP
+  user, without any message: each one read the documents of the other through `aspect user` and
+  passed the checks of the owner in the behavior pool. SAP BTP does not derive the name from the
+  e-mail: a business user gets a user ID of 12 characters (`CB9980000123`), the e-mail being an
+  alias of the sign-in.
+- **Decision**:
+  - each identifier of the identity provider (`OIDC_USER_CLAIM`, the development user, a client of
+    the *client credentials* flow) gets its own ABAP name, given at its first request and kept in
+    `rapt_abap_user` (`idp_id`, `abap_name` unique), created at the first use like the views of the
+    UI (D51), outside the schema of the business objects;
+  - the name is the identifier in upper case when it fits in 12 characters and no other identifier
+    has it; otherwise a generated name `CB` + 10 digits from the sequence `rapt_abap_user_seq`
+    (from `CB9980000001`, the form of the user IDs of SAP BTP); a name, once given, never changes;
+  - several processes (instances, serverless functions) give the names through the unique
+    constraints of the table (`ON CONFLICT DO NOTHING`, then read again): the first one wins, the
+    others read its name;
+  - the OData service and the MCP server resolve the name after the authentication, for every
+    request; the names are kept in memory per process;
+  - in every mode: it is a matter of security, not a difference with SAP.
+- **Why**: the same ABAP code as on SAP (`CreatedBy = sy-uname`, `aspect user`) stays correct
+  whatever the identifiers of the provider; the short identifiers (Keycloak usernames, `DEV_USER`)
+  keep their readable name, as before.
+- **Tests**: `runtime/test/abap-users.test.ts` (short identifier kept, two long identifiers with
+  the same beginning, a name already taken, the names kept in the database, the administrative
+  fields written through MCP).
+
+## D115 — The user menu of a standalone application
+
+- **Context**: the shell bar with the avatar, the user menu and *Sign Out* (D37) was shown only
+  when the application is opened behind a launchpad. Deployed alone with browser sessions
+  (`AUTH_MODE=oidc`), an application had no way to show who is signed in nor to sign out:
+  testers sharing a demo under several users (a requester, an agent, a manager) had to type
+  `/auth/logout`. They also could not tell which generated ABAP name (`CB…`, D114) is theirs in
+  *Created By*. On the Object Page, the title of a section with a form was not shown: a section
+  with one sub-section shows the title of the sub-section in place of its own (OpenUI5), and the
+  sub-section was generated with `showTitle="false"`.
+- **Decision**:
+  - when `/launchpad/config` does not answer, the UI reads `/auth/me`; with a session, the shell
+    bar of the application is shown with the avatar (initials), and its menu gives the name, the
+    identifier, the ABAP name (`$permissions`, D114) when it differs, the roles and *Sign Out*
+    (`/auth/logout`: the session and the IdP session);
+  - `/auth/me` returns `initials` and `logout` as well (no cache);
+  - without browser sessions (development, bearer tokens only), `/auth/me` does not exist: no
+    shell bar, as before; behind a launchpad, its shell bar, as before;
+  - a section of the Object Page with one form shows its title; a table keeps it in its toolbar.
+- **Why**: SAP Fiori apps always show the user and the sign-out in the shell; the identity of the
+  signed-in user matters as soon as authorizations differ by user.
+- **Tests**: `runtime/test/ui-user-menu.test.ts` (browser: login at a test OIDC provider, avatar,
+  menu with the identifier, ABAP name and roles, sign-out at the provider),
+  `runtime/test/auth-session.test.ts` (`/auth/me`), `compiler/test/ui.test.ts` (section titles).

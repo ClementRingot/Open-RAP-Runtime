@@ -70,6 +70,13 @@ describe("UI files", () => {
     expect(file("view/TravelObject.view.xml")).toContain("enabled=\"{= %{__OperationControl/acceptTravel} !== false &amp;&amp; !${ui&gt;/editMode} }\"");
   });
 
+  it("shows the title of a form section, and leaves the title of a table to its toolbar (D115)", () => {
+    const view = file("view/TravelObject.view.xml");
+    // one sub-section: OpenUI5 hides the title of the section and shows the one of the sub-section
+    expect(view).toContain('<uxap:ObjectPageSubSection id="sub_Dates" title="Dates">');
+    expect(view).toMatch(/<uxap:ObjectPageSubSection id="sub_Booking" title="[^"]*" showTitle="false">/);
+  });
+
   it("routes the List Report and the Object Pages", () => {
     const manifest = JSON.parse(file("manifest.json")) as { "sap.ui5": { routing: { routes: Array<{ pattern: string; name: string }> } } };
     expect(manifest["sap.ui5"].routing.routes.map((r) => [r.pattern, r.name])).toEqual([

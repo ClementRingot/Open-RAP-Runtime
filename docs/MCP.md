@@ -79,6 +79,45 @@ For a client configured by a file (for example `.mcp.json`):
 - In production (`AUTH_MODE=oidc`), each MCP request carries a token of the IdP
   (`Authorization: Bearer …`): the agent only has the authorizations of that user. The session
   cookie of the browser is never accepted on `/mcp`.
+- In production, `/mcp` is an OAuth 2.0 protected resource (D113): a client that supports the
+  authorization of the MCP protocol (Claude, VS Code…) finds the identity provider by itself and
+  signs the user in; see below.
 - `MCP=off` disables the MCP server of an application built with `rapt/mcp.json`.
+
+### Connecting an MCP client with OAuth 2.0 (D113)
+
+With `AUTH_MODE=oidc` and `PUBLIC_URL`, the application publishes the metadata of the protected
+resource (RFC 9728) at `/.well-known/oauth-protected-resource/mcp` (and at
+`/.well-known/oauth-protected-resource`):
+
+```json
+{
+  "resource": "https://helpdesk.example.com/mcp",
+  "authorization_servers": ["<OIDC_ISSUER>"],
+  "bearer_methods_supported": ["header"],
+  "scopes_supported": ["openid", "profile", "email"],
+  "resource_name": "zui_helpdesk"
+}
+```
+
+A request without a valid token gets a `401` whose `WWW-Authenticate` header gives
+`resource_metadata="…"` (and `error="invalid_token"` for a refused token, `insufficient_scope`
+with a `403`). The client then reads the metadata of the identity provider, registers itself
+(dynamic client registration) or uses a client declared by hand, signs the user in with PKCE and
+calls `/mcp` with the token: the tools run with the authorizations of that user.
+
+The identity provider must:
+
+- issue JWT access tokens whose audience is the resource: `OIDC_AUDIENCE=<PUBLIC_URL>mcp`, the
+  identifier of the API at the provider (Auth0: an API with this identifier and the `resource`
+  parameter accepted as the audience; Keycloak: an audience mapper);
+- put in the access token the claims the application reads: user (`OIDC_USER_CLAIM`) and roles
+  (`OIDC_ROLES_CLAIM`);
+- accept the client of the agent: dynamic client registration, or a client created by hand whose
+  identifier is given to the agent, with its redirect URI (for Claude:
+  `https://claude.ai/api/mcp/auth_callback`).
+
+`OIDC_MCP_SCOPES` (separated by spaces) gives the scopes the clients ask for
+(`scopes_supported`); without it, the client chooses.
 
 Limits: [KNOWN_GAPS.md](../KNOWN_GAPS.md#mcp-d47).

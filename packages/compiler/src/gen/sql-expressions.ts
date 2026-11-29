@@ -3,10 +3,14 @@
 import { isCharacterLike, isNumeric, type AbapType, type CdsCondition, type CdsExpression } from "@open-rap/model";
 
 export interface SqlRefs {
-  /** A column of the data source (`column` of the expression). */
-  column(name: string, type: AbapType): string;
+  /** A column of the data source (`column` of the expression), or of a joined one (`source`, D104). */
+  column(name: string, type: AbapType, source?: string): string;
   /** Another element of the entity (`$projection.X`). */
   element(name: string, type: AbapType): string;
+  /** D100: an element reached through to-one associations. */
+  path?(e: Extract<CdsExpression, { kind: "path" }>): string;
+  /** D108: a hierarchy attribute (`$node.…`) of a CDS hierarchy. */
+  node?(e: Extract<CdsExpression, { kind: "node" }>): string;
 }
 
 const literal = (value: string): string => `'${value.replace(/'/g, "''")}'`;
@@ -29,11 +33,37 @@ export function renderExpression(e: CdsExpression, sqlType: (t: AbapType) => str
       }
       return e.type.kind === "char" ? literal(e.value) : `${literal(e.value)}::${sqlType(e.type)}`;
     case "column":
-      return refs.column(e.name, e.type);
+      return refs.column(e.name, e.type, e.source);
     case "element":
       return refs.element(e.name, e.type);
+    case "path":
+      return refs.path === undefined ? `NULL::${sqlType(e.type)}` : refs.path(e);
+    case "node":
+      return refs.node === undefined ? `NULL::${sqlType(e.type)}` : refs.node(e);
+    case "parameter":
+      // D107: set by the runtime on the transaction of the read
+      return `nullif(current_setting('${e.setting}', true), '')::${sqlType(e.type)}`;
+    case "aggregate":
+      // D105: computed by the GROUP BY of the view; COUNT is an INT4 (bigint in PostgreSQL)
+      if (e.operand === undefined) {
+        return "count(*)::integer";
+      }
+      return e.fn === "count" ? `count(DISTINCT ${render(e.operand)})::integer` : `${e.fn}(${e.distinct ? "DISTINCT " : ""}${render(e.operand)})`;
     case "session":
-      return "current_date";
+      // D103: the user and the language of the request, set by the runtime on the transaction of
+      // each read and each LUW (rapt.user, rapt.language); one client (D9)
+      switch (e.variable) {
+        case "user":
+          return `coalesce(current_setting('rapt.user', true), '')`;
+        case "system_language":
+          return `coalesce(nullif(current_setting('rapt.language', true), ''), 'E')`;
+        case "client":
+          return `'100'`;
+        case "user_timezone":
+          return `'UTC'`;
+        default:
+          return "current_date";
+      }
     case "negate":
       return `(-${render(e.operand)})`;
     case "arithmetic":
@@ -135,6 +165,21 @@ export function renderCondition(c: CdsCondition, sqlType: (t: AbapType) => strin
     }
     case "isNull":
       return `(${render(c.operand)} IS ${c.negated ? "NOT " : ""}NULL)`;
+    case "isInitial": {
+      // D102: the initial value of the ABAP type; dates, times, time stamps and UUIDs are stored NULL
+      const value = render(c.operand);
+      const t = c.operand.type;
+      const initial = t.kind === "numc"
+        ? `coalesce(ltrim(${value}, '0'), '') = ''`
+        : isCharacterLike(t)
+        ? `coalesce(${value}, '') = ''`
+        : isNumeric(t)
+          ? `coalesce(${value}, 0) = 0`
+          : t.kind === "bool"
+            ? `coalesce(${value}, FALSE) = FALSE`
+            : `${value} IS NULL`;
+      return c.negated ? `(NOT (${initial}))` : `(${initial})`;
+    }
     case "and":
     case "or":
       return `(${renderCondition(c.left, sqlType, refs)} ${c.kind.toUpperCase()} ${renderCondition(c.right, sqlType, refs)})`;

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * rapt of the open-rap-runtime npm package (decision D65): the command line of
+ * rapt of the @open-rap/cli npm package (decisions D65, D112): the command line of
  * @open-rap/compiler, installed next to @open-rap/runtime and what rapt dev serves
- * (OpenUI5, PGlite, less-openui5), so that `npm install -g open-rap-runtime` gives a complete rapt.
+ * (OpenUI5, PGlite, less-openui5), so that `npm install -g @open-rap/cli` gives a complete rapt.
  */
 
 import { realpathSync } from "node:fs";

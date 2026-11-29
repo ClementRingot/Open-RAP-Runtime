@@ -131,6 +131,18 @@ describe("IR diagnostics", () => {
     expect(items.map((d) => d.code)).toEqual(["BDEF028", "BDEF028"]);
   });
 
+  it("needs total etag right after lock master (D85)", () => {
+    const draft = (c: string): string =>
+      c
+        .replace("strict ( 2 );", "strict ( 2 );\nwith draft;")
+        .replace("persistent table zrt_travel", "persistent table zrt_travel\ndraft table zrt_d_travel")
+        .replace("persistent table zrt_booking", "persistent table zrt_booking\ndraft table zrt_d_booking");
+    const apart = diagnosticsOf({ [bdef]: (c) => draft(c).replace("etag master LocalLastChangedAt\n{", "etag master LocalLastChangedAt\ntotal etag LastChangedAt\n{") });
+    expect(apart.map((d) => `${d.code} ${d.message}`)).toContain("BDEF031 ZRT_R_Travel: total etag is an addition of lock master: write lock master total etag LastChangedAt");
+    const after = diagnosticsOf({ [bdef]: (c) => draft(c).replace("lock master\n", "lock master total etag LastChangedAt\n") });
+    expect(after.map((d) => d.code)).not.toContain("BDEF031");
+  });
+
   it("checks the mapping against the CDS view and the table", () => {
     const items = diagnosticsOf({ [bdef]: (c) => c.replace("TravelID           = travel_id;", "TravelID           = agency_id;") });
     expect(items).toContainEqual(expect.objectContaining({ code: "BDEF008", message: "ZRT_R_Travel.TravelID: the BDEF maps it to agency_id, the CDS view selects travel_id" }));
@@ -208,12 +220,200 @@ describe("calculated elements (D67)", () => {
       build(withElement(line))
         .diagnostics.filter((d) => d.severity === "error")
         .map((d) => `${d.code} ${d.message}`);
-    expect(message("$session.user as CurrentUser")).toEqual([
-      "CDS002 ZRT_R_Travel.CurrentUser: session variable $session.user is not supported (the SQL views have no session of the request; only $session.system_date)",
+    // D103: user, client, system_language and system_date are supported
+    expect(message("$session.user as CurrentUser")).toEqual([]);
+    expect(message("$session.user_date as UserDate")).toEqual([]);
+    expect(message("$session.bs_instance_id as Instance")).toEqual([
+      "CDS002 ZRT_R_Travel.Instance: session variable $session.bs_instance_id is not supported (the built-in ones of CDS view entities only: user, client, system_language, system_date, user_timezone, user_date)",
     ]);
-    expect(message("concat( _Booking.BookingID, 'x' ) as FirstBooking")).toEqual(["CDS002 ZRT_R_Travel.FirstBooking: path expressions (_Booking.BookingID) are not supported yet"]);
-    expect(message("count( * ) as Bookings")).toEqual(["CDS002 ZRT_R_Travel.Bookings: aggregate functions (count ( * )) is not supported yet"]);
+    // D100: a path through a to-many association has no single value
+    expect(message("concat( _Booking.BookingID, 'x' ) as FirstBooking")).toEqual(["CDS002 ZRT_R_Travel.FirstBooking: _Booking.BookingID: _Booking is a to-many association: a path in the select list needs one value per instance"]);
+    expect(message("_Booking.BookingID as FirstBooking")).toEqual(["CDS002 ZRT_R_Travel.FirstBooking: _Booking.BookingID: _Booking is a to-many association: a path in the select list needs one value per instance"]);
+    // D105: an aggregate needs a GROUP BY listing the other elements
+    expect(message("count( * ) as Bookings")).toEqual(["CDS022 ZRT_R_Travel: aggregate expressions need a GROUP BY clause listing the other elements"]);
     expect(message("instr( description, 'a' ) as Position")).toEqual(["CDS002 ZRT_R_Travel.Position: the SQL function INSTR is not supported yet"]);
+  });
+
+  it("types an element reached through to-one associations (D100)", () => {
+    const booking = (line: string) =>
+      build({ "zrt_r_booking.ddls.asddls": (c: string) => lf(c).replace("      _Travel\n", `      ${line},\n      _Travel\n`) });
+    const ok = booking("_Travel.TravelID as TravelNumber");
+    expect(ok.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    expect(findEntity(ok.model, "ZRT_R_Booking")?.fields.find((f) => f.name === "TravelNumber")).toMatchObject({
+      type: { kind: "numc", length: 8 },
+      expression: { kind: "path", from: "self", associations: ["_Travel"], element: "TravelID" },
+    });
+    expect(booking("_Travel.Nothing as X").diagnostics.filter((d) => d.severity === "error").map((d) => d.code)).toEqual(["CDS004"]);
+  });
+
+  it("resolves the WHERE condition of a view entity (D101)", () => {
+    const where = (condition: string) => build({ [view]: (c: string) => lf(c).replace(/\n}\s*$/, `\n}\nwhere ${condition}\n`) });
+    const ok = where("overall_status <> 'X' and $projection.BookingFee >= 0");
+    expect(ok.diagnostics.filter((d) => d.severity !== "info")).toEqual([]);
+    expect(findEntity(ok.model, "ZRT_R_Travel")?.where).toMatchObject({ kind: "and", left: { kind: "compare", operator: "<>", left: { kind: "column", name: "overall_status" } }, right: { left: { kind: "element", name: "BookingFee" } } });
+    // D102: BETWEEN and IS INITIAL; no IN list in CDS view entities (as SAP)
+    expect(findEntity(where("booking_fee between 1 and 2 or description is initial").model, "ZRT_R_Travel")?.where).toMatchObject({ kind: "or", left: { kind: "and" }, right: { kind: "isInitial", negated: false } });
+    expect(where("overall_status in ( 'A' )").diagnostics.filter((d) => d.severity === "error").map((d) => d.code)).toContain("CDS001");
+    expect(where("nothing = 'X'").diagnostics.filter((d) => d.severity === "error").map((d) => `${d.code} ${d.message}`)).toEqual(["CDS004 ZRT_R_Travel: WHERE: zrt_travel has no element nothing"]);
+  });
+
+  it("models the joins of a view entity (D104)", () => {
+    const joinView = (join: string) =>
+      build({
+        "zrt_i_join.ddls.asddls": `define view entity ZRT_I_Join as select from zrt_travel as t ${join} {\n  key b.booking_uuid as BookingUUID,\n  t.travel_id as TravelID,\n  booking_id as BookingID\n}\n`,
+        "zrt_ui_travel.srvd.srvdsrv": (c: string) => lf(c).replace("  expose ZRT_C_Booking as Booking;", "  expose ZRT_C_Booking as Booking;\n  expose ZRT_I_Join as Joined;"),
+      });
+    const ok = joinView("inner join zrt_booking as b on b.parent_uuid = t.travel_uuid");
+    expect(ok.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    const entity = findEntity(ok.model, "ZRT_I_Join");
+    expect(entity?.joins).toMatchObject({ alias: "t", sources: [{ kind: "inner", alias: "b", table: "zrt_booking", on: { kind: "compare", left: { kind: "column", name: "parent_uuid", source: "b" }, right: { kind: "column", name: "travel_uuid" } } }] });
+    // a column of the joined source, without its alias when no other source has it
+    expect(entity?.fields.find((f) => f.name === "BookingID")?.expression).toMatchObject({ kind: "column", name: "booking_id", source: "b" });
+    expect(entity?.fields.find((f) => f.name === "BookingUUID")).toMatchObject({ key: true });
+    expect(joinView("right outer join zrt_booking as b on b.parent_uuid = t.travel_uuid").diagnostics.filter((d) => d.severity === "error").map((d) => d.code)).toContain("CDS002");
+    expect(joinView("inner join zrt_nothing as b on b.x = t.travel_uuid").diagnostics.filter((d) => d.severity === "error").map((d) => d.code)).toContain("CDS003");
+  });
+
+  it("checks the aggregate expressions and their GROUP BY as SAP (D105)", () => {
+    const stats = (elements: string, groupBy = "group by b.parent_uuid") =>
+      build({
+        "zrt_i_stats.ddls.asddls": `define view entity ZRT_I_Stats as select from zrt_booking as b {\n  key b.parent_uuid as TravelUUID,\n${elements}\n}\n${groupBy}\n`,
+        "zrt_ui_travel.srvd.srvdsrv": (c: string) => lf(c).replace("  expose ZRT_C_Booking as Booking;", "  expose ZRT_C_Booking as Booking;\n  expose ZRT_I_Stats as Stats;"),
+      })
+        .diagnostics.filter((d) => d.severity === "error")
+        .map((d) => `${d.code} ${d.message}`);
+    expect(stats("  count(*) as Bookings, max( flight_date ) as LastFlight")).toEqual([]);
+    expect(stats("  count(*) as Bookings", "")).toEqual(["CDS022 ZRT_I_Stats: aggregate expressions need a GROUP BY clause listing the other elements"]);
+    expect(stats("  booking_id as BookingID,\n  count(*) as Bookings")).toEqual(["CDS022 ZRT_I_Stats.BookingID: not aggregated, so listed in GROUP BY (booking_id)"]);
+    expect(stats("  avg( flight_price ) as Average")).toEqual(["CDS022 ZRT_I_Stats.Average: AVG needs the type of its result: AVG( … AS abap.dec(…) )"]);
+    expect(stats("  count( carrier_id ) as Carriers")).toEqual(["CDS022 ZRT_I_Stats.Carriers: COUNT counts COUNT(*) rows or COUNT( DISTINCT … ) values"]);
+  });
+
+  it("checks the branches of a UNION as SAP (D106)", () => {
+    const union = (second: string, annotation = "@Metadata.ignorePropagatedAnnotations: true\n", kind = "union all") =>
+      build({
+        "zrt_i_union.ddls.asddls": `${annotation}define view entity ZRT_I_Union as select from zrt_travel {\n  key travel_uuid as Id,\n  travel_id as Number\n}\n${kind} select from zrt_booking {\n${second}\n}\n`,
+        "zrt_ui_travel.srvd.srvdsrv": (c: string) => lf(c).replace("  expose ZRT_C_Booking as Booking;", "  expose ZRT_C_Booking as Booking;\n  expose ZRT_I_Union as Unioned;"),
+      });
+    const errors = (r: ReturnType<typeof union>) => r.diagnostics.filter((d) => d.severity === "error").map((d) => `${d.code} ${d.message}`);
+    const ok = union("  key booking_uuid as Id,\n  booking_id as Number");
+    expect(errors(ok)).toEqual([]);
+    expect(findEntity(ok.model, "ZRT_I_Union")?.union).toMatchObject([{ all: true, branch: { fields: [{ name: "Id", key: true }, { name: "Number" }] } }]);
+    expect(errors(union("  key booking_uuid as Id,\n  booking_id as Number", ""))).toEqual(["CDS022 ZRT_I_Union: UNION: a union view needs the annotation @Metadata.ignorePropagatedAnnotations: true"]);
+    expect(errors(union("  key booking_uuid as Id,\n  booking_id as Other"))).toEqual(["CDS022 ZRT_I_Union: UNION: branch 2: element 2 is Other, Number in the first SELECT"]);
+    expect(errors(union("  booking_uuid as Id,\n  key booking_id as Number"))).toContain("CDS022 ZRT_I_Union: UNION: branch 2: the key elements differ from the first SELECT (Id)");
+    expect(errors(union("  key booking_uuid as Id"))).toEqual(["CDS022 ZRT_I_Union: UNION: branch 2 has 1 elements, the first SELECT 2"]);
+    expect(errors(union("  key booking_uuid as Id,\n  @EndUserText.label: 'X'\n  booking_id as Number"))).toEqual(["CDS022 ZRT_I_Union: UNION: branch 2: element annotations are allowed in the first SELECT only (Number)"]);
+    expect(errors(union("  key booking_uuid as Id,\n  flight_price as Number"))).toEqual(["CDS022 ZRT_I_Union: UNION: branch 2: Number (curr) cannot be merged with numc"]);
+  });
+
+  it("checks the CDS hierarchies as SAP (D108)", () => {
+    const SOURCE = `define view entity ZRT_I_Bk as select from zrt_booking
+  association of many to one ZRT_I_Bk as _Parent on $projection.ParentId = _Parent.Id
+{
+  key booking_uuid as Id,
+  parent_uuid as ParentId,
+  booking_id as Number,
+  _Parent
+}
+`;
+    const hierarchy = (additions: string, source = "ZRT_I_Bk", association = "_Parent") =>
+      build({
+        "zrt_i_bk.ddls.asddls": SOURCE,
+        "zrt_i_bkhier.ddls.asddls": `define hierarchy ZRT_I_BkHier as parent child hierarchy(\n  source ${source}\n  child to parent association ${association}\n${additions}\n)\n{\n  Id,\n  ParentId,\n  $node.hierarchy_level as HierLevel\n}\n`,
+      });
+    const errors = (r: ReturnType<typeof hierarchy>) => r.diagnostics.filter((d) => d.severity === "error").map((d) => `${d.code} ${d.message}`);
+    const ok = hierarchy("  start where ParentId is initial\n  siblings order by Number descending");
+    expect(errors(ok)).toEqual([]);
+    expect(findEntity(ok.model, "ZRT_I_BkHier")).toMatchObject({
+      source: "ZRT_I_Bk",
+      hierarchy: { association: "_Parent", parent: [{ child: "ParentId", node: "Id" }], siblings: [{ element: "Number", descending: true }], multipleParents: "notAllowed", orphans: "ignore", cycles: "error" },
+      fields: [{ name: "Id" }, { name: "ParentId" }, { name: "HierLevel", type: { kind: "int4" }, expression: { kind: "node", attribute: "hierarchy_level" } }],
+    });
+    // the parent is a UUID: no implicit START WHERE
+    expect(errors(hierarchy("  siblings order by Number"))).toEqual(["CDS022 ZRT_I_BkHier: START WHERE is needed: it is implicit only when the parent node is numeric"]);
+    expect(errors(hierarchy("  start where ParentId is initial"))).toEqual(["CDS022 ZRT_I_BkHier: SIBLINGS ORDER BY is mandatory in a CDS hierarchy"]);
+    expect(errors(hierarchy("  start where ParentId is initial\n  siblings order by Number", "zrt_booking"))).toEqual(["CDS022 ZRT_I_BkHier: the source of a hierarchy must be a CDS view entity, not zrt_booking"]);
+    expect(errors(hierarchy("  start where ParentId is initial\n  siblings order by Number", "ZRT_I_Bk", "_Other"))).toEqual(["CDS004 ZRT_I_BkHier: ZRT_I_Bk exposes no association _Other: the hierarchy association must be in its select list"]);
+    expect(errors(hierarchy("  start where ParentId is initial\n  siblings order by Number\n  cycles breakup"))).toEqual(["CDS022 ZRT_I_BkHier: CYCLES BREAKUP needs MULTIPLE PARENTS ALLOWED"]);
+    expect(errors(hierarchy("  start where ParentId is initial\n  siblings order by Number\n  generate spantree"))).toEqual(["CDS002 ZRT_I_BkHier: GENERATE SPANTREE is not supported yet"]);
+  });
+
+  it("checks late numbering as SAP (D109)", () => {
+    const late = (bdef: (b: string) => string, saver = "    METHODS adjust_numbers REDEFINITION.") =>
+      build({
+        "zrt_lord.ddls.asddls": "@ClientHandling.type: #CLIENT_DEPENDENT\n@AbapCatalog.deliveryClass: #APPLICATION_DATA\ndefine table entity ZRT_LORD {\n  key OrderNo : abap.numc(8);\n  Description : abap.char(40);\n}\n",
+        "zrt_litem.ddls.asddls": "@ClientHandling.type: #CLIENT_DEPENDENT\n@AbapCatalog.deliveryClass: #APPLICATION_DATA\ndefine table entity ZRT_LITEM {\n  key OrderNo : abap.numc(8);\n  key ItemNo : abap.numc(4);\n}\n",
+        "zrt_r_lorder.ddls.asddls": "define root view entity ZRT_R_LOrder as select from ZRT_LORD composition [0..*] of ZRT_R_LItem as _Item {\n  key OrderNo,\n  Description,\n  _Item\n}\n",
+        "zrt_r_litem.ddls.asddls": "define view entity ZRT_R_LItem as select from ZRT_LITEM association to parent ZRT_R_LOrder as _Order on $projection.OrderNo = _Order.OrderNo {\n  key OrderNo,\n  key ItemNo,\n  _Order\n}\n",
+        "zrt_r_lorder.bdef.asbdef": bdef(`managed implementation in class zbp_rt_lorder unique;
+strict ( 2 );
+define behavior for ZRT_R_LOrder alias LOrder
+persistent table zrt_lord
+late numbering
+lock master
+authorization master ( global )
+{
+  create;
+  field ( readonly ) OrderNo;
+  association _Item { create; }
+}
+define behavior for ZRT_R_LItem alias LItem
+persistent table zrt_litem
+late numbering
+lock dependent by _Order
+authorization dependent by _Order
+{
+  field ( readonly ) OrderNo, ItemNo;
+  association _Order;
+}
+`),
+        "zbp_rt_lorder.clas.abap": "CLASS zbp_rt_lorder DEFINITION PUBLIC ABSTRACT FINAL FOR BEHAVIOR OF zrt_r_lorder.\nENDCLASS.\nCLASS zbp_rt_lorder IMPLEMENTATION.\nENDCLASS.\n",
+        "zbp_rt_lorder.clas.locals_imp.abap": `CLASS lhc_lorder DEFINITION INHERITING FROM cl_abap_behavior_handler.
+  PRIVATE SECTION.
+    METHODS get_global_authorizations FOR GLOBAL AUTHORIZATION
+      IMPORTING REQUEST requested_authorizations FOR LOrder RESULT result.
+ENDCLASS.
+CLASS lhc_lorder IMPLEMENTATION.
+  METHOD get_global_authorizations.
+  ENDMETHOD.
+ENDCLASS.
+CLASS lsc_zrt_r_lorder DEFINITION INHERITING FROM cl_abap_behavior_saver.
+  PROTECTED SECTION.
+${saver}
+ENDCLASS.
+CLASS lsc_zrt_r_lorder IMPLEMENTATION.
+${saver === "" ? "" : "  METHOD adjust_numbers.\n  ENDMETHOD."}
+ENDCLASS.
+`,
+        "zrt_ui_travel.srvd.srvdsrv": (c: string) => lf(c).replace("  expose ZRT_C_Booking as Booking;", "  expose ZRT_C_Booking as Booking;\n  expose ZRT_R_LOrder as LOrder;\n  expose ZRT_R_LItem as LItem;"),
+      });
+    const errors = (r: ReturnType<typeof late>) => r.diagnostics.filter((d) => d.severity === "error").map((d) => `${d.code} ${d.message}`);
+    const ok = late((b) => b);
+    expect(errors(ok)).toEqual([]);
+    expect(ok.model.behaviors.find((b) => b.name === "ZRT_R_LORDER")).toMatchObject({ entities: [{ lateNumbering: { inPlace: false } }, { lateNumbering: { inPlace: false } }], saver: { adjustNumbers: { method: "adjust_numbers" } } });
+    expect(errors(late((b) => b.replace("persistent table zrt_litem\nlate numbering\n", "persistent table zrt_litem\n")))).toEqual(["BDEF032 ZRT_R_LItem: the child of ZRT_R_LOrder, which has late numbering, needs late numbering too"]);
+    expect(errors(late((b) => b, ""))).toEqual(["ABP002 saver class LSC_ZRT_R_LORDER must redefine adjust_numbers (late numbering)"]);
+  });
+
+  it("checks the parameters of view entities and their actual parameters (D107)", () => {
+    const views = (byStatus: string, open: string) =>
+      build({
+        "zrt_i_bystatus.ddls.asddls": `define view entity ZRT_I_ByStatus\n  with parameters ${byStatus}\n  as select from zrt_travel { key travel_uuid as Id, overall_status as Status }\n  where overall_status = $parameters.p_status\n`,
+        "zrt_i_open.ddls.asddls": `define view entity ZRT_I_Open as select from ${open} { key Id }\n`,
+        "zrt_ui_travel.srvd.srvdsrv": (c: string) => lf(c).replace("  expose ZRT_C_Booking as Booking;", "  expose ZRT_C_Booking as Booking;\n  expose ZRT_I_ByStatus as ByStatus;\n  expose ZRT_I_Open as Open;"),
+      })
+        .diagnostics.filter((d) => d.severity === "error")
+        .map((d) => `${d.code} ${d.message}`);
+    const ok = build({
+      "zrt_i_bystatus.ddls.asddls": "define view entity ZRT_I_ByStatus\n  with parameters p_status : abap.char(1)\n  as select from zrt_travel { key travel_uuid as Id }\n  where overall_status = $parameters.p_status\n",
+      "zrt_ui_travel.srvd.srvdsrv": (c: string) => lf(c).replace("  expose ZRT_C_Booking as Booking;", "  expose ZRT_C_Booking as Booking;\n  expose ZRT_I_ByStatus as ByStatus;"),
+    });
+    expect(findEntity(ok.model, "ZRT_I_ByStatus")).toMatchObject({ parameters: [{ name: "p_status", type: { kind: "char", length: 1 } }], where: { right: { kind: "parameter", name: "p_status", setting: "rapt.p_zrt_i_bystatus__p_status" } } });
+    expect(views("p_status : abap.char(1)", "ZRT_I_ByStatus( p_status: 'O' )")).toEqual([]);
+    expect(views("p_status : abap.char(1)", "ZRT_I_ByStatus")).toEqual(["CDS022 ZRT_I_Open: the parameter p_status of ZRT_I_ByStatus is not given"]);
+    expect(views("p_status : abap.char(1)", "ZRT_I_ByStatus( p_other: 'O' )")).toEqual(["CDS004 ZRT_I_Open: ZRT_I_ByStatus has no parameter p_other", "CDS022 ZRT_I_Open: the parameter p_status of ZRT_I_ByStatus is not given"]);
+    expect(views("p_status : zunknown", "ZRT_I_ByStatus( p_status: 'O' )")[0]).toMatch(/^CDS014 ZRT_I_ByStatus: parameter p_status: unknown type zunknown/);
   });
 
   it("reports invalid expressions with CDS022", () => {

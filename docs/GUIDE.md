@@ -74,10 +74,10 @@ rapt new my-project Travel --prefix ZRT    # a complete managed BO
 rapt dev my-project                         # http://localhost:8080/: development launchpad
 ```
 
-Install it with `npm install -g open-rap-runtime` (Node.js 22): the package installs the `rapt`
+Install it with `npm install -g @open-rap/cli` (Node.js 22): the package installs the `rapt`
 command with everything it needs (runtime, OpenUI5, PGlite) ([D65](DECISIONS.md)). Without a
-global installation: `npx open-rap-runtime <command>` (for example `npx open-rap-runtime check
-my-project` in a CI), or `open-rap-runtime` as a `devDependency` of the project and `npx rapt …`.
+global installation: `npx @open-rap/cli <command>` (for example `npx @open-rap/cli check
+my-project` in a CI), or `@open-rap/cli` as a `devDependency` of the project and `npx rapt …`.
 The libraries `@open-rap/compiler`, `@open-rap/runtime` and `@open-rap/model`
 are published separately too. From a clone of the repository: `pnpm install && pnpm build`,
 then `node packages/compiler/dist/cli.js` instead of `rapt`.
@@ -250,7 +250,7 @@ projections (`use …`), side effects. Details and exceptions: [FEATURES.md](FEA
 otherwise), `total etag`, `draft action Edit; draft action Activate optimized; draft action
 Discard; draft action Resume; draft determine action Prepare;`. The draft table does not have to
 exist: it is generated. The service has the `IsActiveEntity` key, `HasDraftEntity`,
-`DraftAdministrativeData` and the actions of SAP; determinations and validations run on
+`DraftAdministrativeData` (to the entity set `I_DraftAdministrativeData`, as on SAP BTP, [D87](DECISIONS.md)) and the actions of SAP; determinations and validations run on
 activation. The UI follows Fiori Elements: *Editing Status* filter, *Locked by X*,
 "Draft updated", *Keep Draft* when leaving the page ([D58](DECISIONS.md)).
 
@@ -279,7 +279,7 @@ background processing (`cl_bgmc_process_factory`) and e-mail (`cl_bcs_mail_messa
 | `seed.json` | `{ "table": [ { "field": "value" } ] }`: data loaded on the first start of `rapt dev` (`SEED=auto`); random UUID keys | [D42](DECISIONS.md) |
 | `seed.sql` | data in SQL | [D42](DECISIONS.md) |
 | `authorizations.json` | roles of the IdP → authorization objects and values (`{claim:agency}`: value read from the token) | [D34](DECISIONS.md) |
-| `number-ranges.json` | intervals of `cl_numberrange_runtime` | [D40](DECISIONS.md) |
+| `number-ranges.json` | intervals of `cl_numberrange_runtime` (required in `standard` mode: `cx_nr_object_not_found` otherwise, D97) | [D40](DECISIONS.md) |
 | `mcp.json` | MCP tools and their descriptions | [D47](DECISIONS.md) |
 
 ## 6. The generated UI
@@ -367,11 +367,53 @@ rapt dev my-project [--port 8080] [--host 0.0.0.0] [--mode enhanced]
 - No sign-in (`AUTH_MODE=none`); `DEV_ROLES` and `DEV_ATTRIBUTES` simulate a user and their
   authorizations.
 
+### Checking with SAP Fiori elements locally
+
+Open RAP Runtime generates an OpenUI5 UI and does not load SAPUI5, which is licensed by SAP
+(D79). To check the service with the real SAP Fiori elements, under your own SAP license:
+
+1. `rapt dev my-project --fe-check`: once ready, it prints the URL of the service and of its
+   `$metadata`. The service path is the one of SAP BTP (`/sap/opu/odata4/sap/<binding>/srvd/sap/<srvd>/0001/`),
+   so an application generated for SAP BTP only needs its backend pointed to
+   `http://localhost:<port>` (through the proxy of its development server: no CORS). In VS Code,
+   run it in the terminal.
+2. Run your Fiori elements application with your SAP tools; the results are yours: the project
+   publishes none.
+
+To turn what Fiori elements sends into tests of the project (contributors, D79, D83):
+
+1. The SAP BTP ABAP trial is shared: every object gets a suffix of your own.
+   `node scripts/btp-roundtrip.mjs --suffix CR1 --out ../trial-travel` writes the abapGit
+   repository of the draft variant of the Travel fixture for the trial (D84): renamed
+   (`ZRT_TRAVEL` → `ZRT_TRAVELCR1`, every reference included), with the draft tables SAP needs,
+   without the authorization checks a trial user cannot be granted, with an `expected.json` and a
+   `README.md` of the steps: push it to a Git repository of yours, link it to a package of yours
+   with abapGit for ADT, pull, activate, publish the service binding and copy the URL of its Fiori
+   elements *Preview*. (`rapt abapgit <src> --suffix CR1 --out <dir>` renames any project the
+   same way.)
+2. `node scripts/fe-record-trial.mjs --url <preview URL> --release <release>` opens Chromium:
+   sign in, then play each scenario the terminal describes (list and Editing Status, create,
+   edit, a refused activation, discard, an action, a value help, side effects, a child) and press
+   Enter. Each scenario is recorded in its own HAR, limited to the OData service (no SAPUI5
+   resource is written), and turned at once into
+   `packages/runtime/test/fe-protocol/cases/trial-<scenario>-har.json`: the shape of the requests
+   and the structure of the responses, keys and namespace as placeholders; the HAR is then
+   deleted. The session of the browser stays in `~/.rapt/`. `--scenarios create,edit` records some
+   of them only.
+3. Review the request bodies, kept as recorded, then `npx vitest run packages/runtime/test/fe-protocol`;
+   mark a case that fails with the decision that will fix it (`"fails": "D81"`).
+
+A HAR recorded by hand (DevTools → *Save all as HAR*) is turned into cases by
+`node scripts/fe-har-to-cases.mjs trial.har --scenario <name> --floorplan objectPage --release <release>`
+(`--map <guid>=T1` for an instance that existed on SAP before).
+
 ## 8. AI agents: MCP server
 
 `rapt mcp` writes `rapt/mcp.json`; the application then serves `/mcp`: one tool per operation of
-the service (list, read, create, update, delete, actions), run with the checks of the BO. Guide:
-[MCP.md](MCP.md).
+the service (list, read, create, update, delete, actions), run with the checks of the BO. In
+production (`AUTH_MODE=oidc`), `/mcp` is an OAuth 2.0 protected resource: Claude or another MCP
+client signs the user in at the identity provider and acts with their authorizations (D113).
+Guide: [MCP.md](MCP.md).
 
 ## 9. Launchpad
 
@@ -470,18 +512,19 @@ Dockerfile, docker-compose.yml, keycloak/, manifest.yml   container, PostgreSQL,
 ## 11. CLI reference
 
 `rapt` comes with the VS Code extension (on the PATH of its terminals) or from npm
-(`npm install -g open-rap-runtime`, [D65](DECISIONS.md)).
+(`npm install -g @open-rap/cli`, [D65](DECISIONS.md)).
 
 
 | Command | Purpose |
 |---|---|
 | `rapt check <src>` | diagnostics (`file:line:column: severity CODE message`), exit code 1 on error |
 | `rapt build <src> --out <dir>` | generated application |
-| `rapt dev <src>` | development loop |
+| `rapt dev <src> [--fe-check]` | development loop; `--fe-check`: where to point an SAP Fiori elements application (§7) |
 | `rapt new <src> <Entity> [--prefix ZRT] [--description …] [--binding-type webapi]` | complete BO, added to the launchpad of the workspace; with `--binding-type webapi`, a Web API (no UI, not in the launchpad) |
 | `rapt generate <src> <type> <name> [--from X] [--for Y] [--expose A,B] [--root]` | one object |
 | `rapt floorplan <src> [<EntitySet> <floorplan>]` | floorplan of a root entity set; the application is added to the launchpad |
-| `rapt abapgit <src> [--check]` | missing abapGit XML files |
+| `rapt abapgit <src> [--check]` | missing abapGit XML files; `--suffix XYZ --out <dir>`: a renamed copy for a shared SAP system (§7) |
+| `rapt conformance compare <src> --sap <metadata.xml> [--suffix XYZ] [--out f]` | differences between the `$metadata` of the service and the one SAP BTP generated for the same sources ([D90](DECISIONS.md)) |
 | `rapt mcp <src>` | MCP tools (`rapt/mcp.json`) |
 | `rapt launchpad <launchpad.json> --out <dir>` | launchpad, and the applications of their sources (`source`) |
 | `rapt launchpad dev <launchpad.json> [--port 8090]` | development loop of all the applications of the launchpad, behind it |
@@ -507,6 +550,8 @@ and `rapt floorplan`: `--launchpad <file>` (another launchpad) and `--no-launchp
 | `DEV_USER`, `DEV_ROLES`, `DEV_ATTRIBUTES` | — | development user |
 | `DEV_OAUTH`, `DEV_OAUTH_CLIENTS` | `on` in `rapt dev` | development OAuth 2.0 server under `/oauth` (D60) |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_AUDIENCE`, `OIDC_REQUIRED_ROLE` | — | identity provider |
+| `OIDC_MCP_SCOPES` | — | scopes the MCP clients ask for, in the metadata of `/mcp` (D113) |
+| `OIDC_USER_CLAIM`, `OIDC_ROLES_CLAIM` | `preferred_username`, Keycloak roles | claims of the user and of the roles; the user becomes the ABAP name (`sy-uname`): itself in upper case up to 12 characters, a generated name `CB…` beyond (D114) |
 | `SESSION_SECRET` | — | signature of the sessions (shared with the launchpad) |
 | `AUTHORIZATIONS_FILE` | — | roles replacing `rapt/authorizations.json` |
 | `DESTINATION_<NAME>_URL`, `_USER`, `_PASSWORD`, `_TOKEN`, `_HEADERS` | — | remote APIs |
@@ -517,7 +562,7 @@ and `rapt floorplan`: `--launchpad <file>` (another launchpad) and `--no-launchp
 
 ## 12b. Web APIs and OAuth 2.0
 
-A service bound as *OData V4 - Web API* (`BINDING_TYPE_CATEGORY` 1 in the SRVB, or
+A service bound as *OData V4 - Web API* (`BIND_TYPE_CATEGORY` 1 in the SRVB, or
 `rapt generate . binding ZAPI_TRAVEL_O4 --for ZUI_TRAVEL --binding-type webapi`) has neither UI
 nor UI annotations; a draft BO only exposes its active instances there ([D60](DECISIONS.md)).
 
@@ -539,7 +584,7 @@ ZRT_UI_TRAVEL --binding-type webapi`.
 
 A service can have both bindings, as on SAP: `rapt dev` and the launchpad serve the UI one
 (SRVD002 info), `rapt dev . --binding ZPA_API_PARTNER_O4` the Web API. To turn an application
-into a Web API, change `BINDING_TYPE_CATEGORY` of its binding to `1` (or add a Web API binding
+into a Web API, set `BIND_TYPE_CATEGORY` of its binding to `1` (or add a Web API binding
 with *New RAP object… > Service binding*).
 
 In development, `rapt dev` serves an OAuth 2.0 server under `/oauth`:
@@ -558,12 +603,17 @@ In production (`AUTH_MODE=oidc`), the tokens come from the IdP, with either flow
 credentials* token acts on behalf of its client (technical user), with the roles of the token
 (`OIDC_ROLES_CLAIM=scope` to read the scopes).
 
+With browser sessions, the UI shows the signed-in user in its shell bar: the avatar opens a menu
+with the name, the ABAP name (`CreatedBy`, `sy-uname`) when it differs from the identifier, the
+roles and *Sign Out*, which ends the session and the session at the IdP (`/auth/logout`). The same
+information is at `/auth/me` ([D115](DECISIONS.md)).
+
 ## 13. For an AI agent writing a BO
 
 An agent uses rapt in either of two ways ([D64](DECISIONS.md)):
 
 - **Commands**: `rapt check <src> --json` and the other commands of §11. In VS Code, `rapt` is on
-  the PATH of the integrated terminals; elsewhere, `npm install -g open-rap-runtime`.
+  the PATH of the integrated terminals; elsewhere, `npm install -g @open-rap/cli`.
 - **MCP server** `rapt agent`: in VS Code, the agent mode finds it by itself (*Open RAP Runtime*
   extension, setting `rapt.agent.enabled`). Other clients start it:
   `claude mcp add rapt -- rapt agent .` (Claude Code), or in a `.mcp.json` file

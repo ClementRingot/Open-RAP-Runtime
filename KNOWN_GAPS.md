@@ -5,8 +5,21 @@ This file lists what is not (yet) supported, in particular the ABAP features
 than to work around the transpiler. The overall feature coverage is tracked in
 [docs/FEATURES.md](docs/FEATURES.md).
 
-Reference versions: `@abaplint/core` 2.120.98, `@abaplint/transpiler` 2.14.24,
-`@abaplint/runtime` 2.14.24.
+Reference versions: `@abaplint/core` 2.120.107, `@abaplint/transpiler` 2.14.33,
+`@abaplint/runtime` 2.14.33.
+
+## Not planned
+
+What the project deliberately leaves out; the planned work is in
+[docs/ROADMAP.md](docs/ROADMAP.md).
+
+| Item | Reason |
+|---|---|
+| Classic ABAP: reports, module pools, dynpros, Adobe forms | Not part of ABAP Cloud: the target is the ABAP environment of SAP BTP, where they do not exist. |
+| Table functions (`define table function`, AMDP) | They run SQLScript, the proprietary language of SAP HANA; translating it to PostgreSQL would not be faithful. They will be refused with a positioned diagnostic. |
+| SAPUI5 (`sap.fe`, `sap.ovp`, `sap.ushell`) in the repository, the published packages or the CI | Licensed by SAP under the SAP Developer License. Compatibility with SAP Fiori elements is shown by OData protocol tests written by the project; running the real `sap.fe` against Open RAP Runtime is done by each user, locally, under their own license. Only a written agreement of SAP would change this. |
+| ABAP cleaner embedded in the tools | A Java tool: offered when the user has installed it, never shipped. |
+| Release check method by method | SAP releases objects (classes, interfaces, views), not single methods; the clean-room base only exposes the public signatures of the released classes (D24). |
 
 ## abaplint transpiler and runtime
 
@@ -18,10 +31,11 @@ Reference versions: `@abaplint/core` 2.120.98, `@abaplint/transpiler` 2.14.24,
 | The SQL layer of the transpiler fails on CDS associations. | Transpilation impossible with the original DDLS. | "Shadow" DDIC without CDS views (D19). | Solved (M4) |
 | The private methods of the local classes are only reachable through `FRIENDS_ACCESS_INSTANCE`, an internal detail of the generated code. | May change with a version of the transpiler. | Pinned versions; the tests of M4 call all the handlers through this path. | — |
 | Namespaced objects (`/DMO/…`) give modules named with `#`, imported as `%23`. | The module loader of Vitest does not find them. | The modules are renamed (`#` → `_`) on generation. | Solved (M4) |
-| abaplint does not type the inline declaration of the result of a `SELECT` with a literal, an aggregate other than `COUNT(*)` or an expression (`void` type "SELECT_todo"). | The transpiled method fails as soon as it is called. | The rewriting pass declares the existence check (`@abap_true`: `abap_boolean`) and `MAX`/`MIN` of a single source (type of the column); diagnostic ABP009 for the other forms (D26). | Worked around |
+| abaplint does not type the inline declaration of the result of a `SELECT` with a literal, an aggregate or an expression (`void` type "SELECT_todo"). | The transpiled method fails as soon as it is called. | The rewriting pass declares the existence check (`@abap_true`: `abap_boolean`), `MAX`/`MIN`/`SUM` of a single source (type of the column), `AVG` (`f`) and `COUNT` (`int8`); diagnostic ABP009 for the other forms (D26, D80). | Worked around |
 | The transpiler reads a component host (`@ls-comp`) as a subtraction (`ls - comp`) when the `SELECT` uses fields prefixed by an alias (`t~col`). | Invalid or ambiguous SQL at runtime. | The rewriting pass writes it `@( ls-comp )` (equivalent host expression) in these `SELECT`s. | Worked around |
-| `SELECT … ENDSELECT` reads whole rows of the table then assigns them to the target. | With a field list, elementary target failing, shorter structure filled by position. | Diagnostic ABP007: `SELECT *`, or `INTO TABLE` then `LOOP AT`. | — |
-| An `int8` value (`get_offset( )`, `get_page_size( )` of the paging of a query) in `LOOP AT … FROM`/`TO` | The runtime mixes BigInt and numbers: exception "Cannot mix BigInt" | `CONV i( … )` before the `LOOP`, as in the `custom-entity` fixture. | — |
+| `SELECT … ENDSELECT` reads whole rows of the table then assigns them to the target. | With a field list, elementary target failing, shorter structure filled by position. | The rewriting pass reads a loop with a field list into a table, then `LOOP AT` (D80); `sy-dbcnt` is not counted in the loop. ABP007 for an inline target, a list of targets, `PACKAGE SIZE`, `APPENDING`. | Worked around |
+| An `int8` value (`get_offset( )`, `get_page_size( )` of the paging of a query) in `LOOP AT … FROM`/`TO` | The runtime mixes BigInt and numbers: exception "Cannot mix BigInt" | The rewriting pass writes the bounds `CONV i( … )` (D80). | Worked around |
+| An enumerated object converted to `c` or `string` (string template, `&&`, `CONV string( … )`, assignment to a character-like variable) gives its base value (`1`), not the name of its constant (`M`). | Texts and messages differ from SAP. | The rewriting pass calls the kernel with the members of the enumerated type (D80). Other conversions (a component of a structure, a method parameter of type `string`, `WRITE … TO`) keep the base value. | Worked around |
 | `OPEN CURSOR … ORDER BY`: the transpiler writes `ORDER BY` twice; `FETCH NEXT CURSOR … INTO TABLE @DATA(…)` makes it fail ("InlineDeclarations"). | — | The duplicate is removed on SQL translation; declare the target of the `FETCH`. Cursors are not part of ABAP Cloud anyway (refused by the check). | — |
 
 ## Behavior pool (ABAP)
@@ -29,19 +43,19 @@ Reference versions: `@abaplint/core` 2.120.98, `@abaplint/transpiler` 2.14.24,
 | Gap | Status |
 |---|---|
 | ABAP SQL writes (`INSERT`, `UPDATE`, `MODIFY`, `DELETE` on a table) outside the saver, `WITH` | Diagnostic ABP007 (D26): the RAP runtime writes the BO, change it with EML. Allowed in `save_modified` (D30). |
-| Classic ABAP SQL writes of packed numbers (including `TIMESTAMPL`) | The abaplint runtime passes the values through JavaScript numbers: about 15 significant digits, the microseconds of a timestamp are lost. `MAPPING FROM ENTITY` (kernel) is exact. |
-| `DELETE dbtab FROM @wa` | The transpiler loses the row (the query would empty the table): diagnostic ABP007; `DELETE FROM dbtab WHERE …`, `FROM TABLE` or `MAPPING FROM ENTITY`. A `DELETE` without a condition is refused at runtime. |
+| Classic ABAP SQL writes of packed numbers (including `TIMESTAMPL`) | Exact for `INSERT|UPDATE|MODIFY|DELETE dbtab FROM @wa`, `FROM TABLE @itab` and `INSERT INTO dbtab VALUES @wa`, written by the kernel (D80), and for `MAPPING FROM ENTITY`. `UPDATE dbtab SET col = @value WHERE …` goes through the abaplint runtime: about 15 significant digits, the microseconds of a timestamp are lost. |
+| `DELETE dbtab FROM @wa` | Deletes the row of the key of the work area, written by the kernel (D80); the transpiler alone would empty the table. A `DELETE` without a condition is refused at runtime. |
 | Tables and views outside the project in a `SELECT` (`/dmo/agency`, SAP tables) | Error ABP004: only the tables and CDS entities of the project exist in the generated database. |
 | `SELECT` and unsaved changes of the LUW | Not visible, as in RAP: `SELECT` reads the database (read the BO with EML to see the buffer). |
 | `SELECT` conditions on a date, a UUID, a timestamp or a boolean | Evaluated on the ABAP form computed by the view: no usable index, sequential read of the table (D26). |
 | ABAP SQL functions (`concat`, `division`, `dats_days_between`, `tstmp_*`…) | Passed as is: only those that exist under the same name in PostgreSQL work. |
 | SQL error at runtime | Runtime error (500), no catchable `CX_SY_OPEN_SQL_DB` exception; the transaction of the LUW stays usable (savepoint). |
 | `SELECT … FOR UPDATE`, `OFFSET`, `CLIENT SPECIFIED`, `USING CLIENT`, secondary connections | Not supported by the transpiler or irrelevant (single tenant, D9). |
-| Saver class (`lsc_…`) | `save_modified` and `cleanup` for additional and unmanaged save (D30). `adjust_numbers` (late numbering): ABP007; the other methods are not called (ABP003). The rows of `update` always carry all the values. |
+| Saver class (`lsc_…`) | `save_modified` and `cleanup` for additional and unmanaged save (D30), `adjust_numbers` for late numbering (D109); the other methods are not called (ABP003). The rows of `update` always carry all the values. |
 | Unmanaged save: database constraints | No child → parent foreign key (the BDEF has no persistent table): `save_modified` deletes the children (`delete` contains them). |
 | EML on a projection BDEF (`MODIFY ENTITIES OF zc_travel`) | Diagnostic ABP007: use the base BDEF. |
 | `MODIFY ENTITIES OPERATIONS` (dynamic EML), `RELATING TO`, `AUGMENTING`, `COMMIT ENTITIES RESPONSES`, `GET PERMISSIONS`, `SET LOCKS`, `RAISE ENTITY EVENT` | Diagnostics ABP005/ABP007. |
-| Late numbering (`adjust_numbers`) | Not supported (ABP007). Early numbering, direct or by association, is. |
+| Late numbering (D109) | Managed BOs without draft: `adjust_numbers` gives the final keys in the late save phase. Not yet: in a draft BO (BDEF002), `CONVERT KEY`. Until then the key fields of a created instance hold preliminary values (initial on SAP, with the `%pid`). |
 | `COMMIT ENTITIES` and `ROLLBACK ENTITIES` in a handler | Runtime error, as in RAP. |
 | Responses of an EML statement | Replace the content of the given `FAILED`/`REPORTED`/`MAPPED` targets; `sy-subrc` is 4 when `failed` is not empty (convention, not documented by SAP). |
 | Seventh decimal of the generated `TIMESTAMPL`s | The runtime generates them to the microsecond (D8). |
@@ -63,23 +77,27 @@ Reference versions: `@abaplint/core` 2.120.98, `@abaplint/transpiler` 2.14.24,
 
 | Gap | Status |
 |---|---|
-| Expressions in the select list (D67): `$session.user`, `$session.client`, `$session.system_language`, `BETWEEN`, aggregates, SQL functions outside the list of D67 | Diagnostic CDS002 |
+| Expressions in the select list (D67): SQL functions outside the list of D67, application session variables (`$session.bs_…`), only the built-in ones are supported (D103) | Diagnostic CDS002 |
+| `$session.client`, `user_timezone` | Always `100` (one client, D9; also `sy-mandt`) and `UTC` (D40); `user_date` is the system date. `$session.user` and `system_language` are those of the OData request or of the LUW; a read outside a request (background, e-mail) has an empty user. |
 | Calculated elements read with EML in the behavior pool (D67) | Value of the active view (last save), not recomputed on the changes of the transaction; initial value for a draft instance. |
-| Association paths in the select list (`_Agency.Name`), including in an expression | Diagnostic CDS002 |
-| Joins, WHERE clause | Diagnostic CDS002 (WHERE ignored with a warning) |
-| Views with parameters, unions, hierarchies | Diagnostic CDS002 |
+| Association paths in the select list (`_Agency.Name`) | To-one associations, also in an expression and in a projection (D100): read-only, from the active instances of the targets (also for a draft instance); a to-many association or a filter in the path (`_X[…]`): CDS002. |
+| Aggregates (D105) | `MAX`, `MIN`, `SUM`, `AVG( … AS type )`, `COUNT( DISTINCT … )`, `COUNT(*)` with `GROUP BY` and `HAVING` in view entities; the reference annotations of the aggregated amounts and quantities are not checked; the analytical annotations (`@Aggregation.default`, D52) are separate. |
+| Joins (D104) | Inner and left outer joins of tables and CDS entities, in view entities: the columns of a joined source are read-only (also a key); a left outer join without match gives the initial value, as ABAP reads it. Right outer and cross joins: CDS002. In the draft part of a view with joins, a joined column is read from the first match (an inner join does not remove a draft instance). |
+| WHERE clause (D101, D102) | View entities and projections: comparisons, `[NOT] BETWEEN`, `LIKE`, `IS [NOT] NULL`, `IS [NOT] INITIAL`, `AND`/`OR`/`NOT` on the columns, the elements and to-one association paths; also applied to the draft instances. As on SAP, no `IN` list (CDS001). |
+| Hierarchies (D108) | `define hierarchy` with START WHERE, SIBLINGS ORDER BY, DEPTH, DIRECTORY … FILTER BY, MULTIPLE PARENTS, ORPHANS, CYCLES and the `$node` attributes; the OData recursive hierarchy (`@OData.hierarchy.recursiveHierarchy`) read by `ancestors`, `descendants`, `orderby` and `Hierarchy.TopLevels`. Not yet: PERIOD (temporal hierarchies) and GENERATE SPANTREE (CDS002), island orphans with ORPHANS ROOT, an OData hierarchy with parameters or on several node elements, the editable treeview (`instance hierarchy` in the BDEF, hierarchy actions), the tree table in the generated UI (the list report shows the rows as a table). The qualifier and the four hierarchy properties of the `$metadata`, and the distance of the nodes read by `descendants`, are to confirm on SAP BTP. |
+| Parameters (D107) | View entities `with parameters`, `$parameters`, `@Environment.systemField` (SYSTEM_DATE, SYSTEM_LANGUAGE, USER, CLIENT), actual parameters of the data source (literals, parameters, session variables); read in OData as `View(p=…)/Set`. Not yet: a projection of a parameterized view, a join or an association to one, parameters in the ABAP SQL of the behavior pools (`SELECT FROM view( p = … )`), two uses of one parameterized view with different values in one query; the form of the `$metadata` (parameter type, `Set` contained) is to confirm on SAP BTP. |
+| UNION (D106) | `UNION` and `UNION ALL` of view entities, nested as a chain; associations in a union view: CDS002; the type matrix of SAP is simplified to families (numbers, characters, the same type otherwise; CURR with the same decimals), its warnings are not reported. |
 | Custom entities (D43): parameters, aggregation (`get_aggregation`), nested `$expand`; DCL not applied (the query class filters itself) | Not handled |
 | Custom entities: a `$filter` outside ranges (OR between elements, functions other than `contains`/`startswith`/`endswith`, comparison between elements) | `get_as_ranges` raises `cx_rap_query_filter_no_range`, as in SAP; `get_as_sql_string` stays available. Functions and expressions that cannot be translated: 501. |
 | Managed BO with unmanaged save on a custom entity (D43) | Specific to Open RAP Runtime (BDEF027 warning); no database lock: the LUWs of the application are serialized, the target API keeps its own checks. |
 | DCL access control: EML and ABAP SQL of the behavior pool | Not filtered (like `WITH PRIVILEGED ACCESS`); only the OData reads are (D35). As in RAP, changes go through the instance authorization, not through the DCL. |
-| DCL access control: other aspects (`bypass when`, user-defined aspects), paths of several associations, `$filter` on a navigation | A condition that is not evaluated grants no row (DCL002); the subquery of a `$filter` on `_Travel/…` reads the target without its DCL. |
+| DCL access control: other aspects (`bypass when`, user-defined aspects), paths of several associations | A condition that is not evaluated grants no row (DCL002). The subqueries of `$filter` on a navigation (`_Travel/…`, `any`/`all`) apply the DCL of their target (D82). |
 | `@AccessControl.authorizationCheck` | Informative: a role applies if it exists, whatever the value. |
 | Included structures (`.INCLUDE`) in the tables | Diagnostic DDIC003 |
 | Table entities (D55): `@ClientHandling.type` | Read, without effect: no client column (D9). |
 | Table entities: `null` columns | The PostgreSQL column keeps its default value (ABAP initial value) like the others; `null` is a distinct state only for the types without an initial value. |
 | Table entities: `SOURCE_TYPE` of the abapGit XML written by `rapt abapgit` | `T`, derived from the documentation: to check on the first import; ADT rewrites the XML on activation. |
-| Enumerated types: `CAST( x AS enum )`, constant `Type.#CONST` in a view, `CONV string( enum )` (name of the constant) in the behavior pool, `cl_abap_enumdescr` | Not handled: only the `CAST`s to an `abap.xxx` type or a data element are supported (D67); in the behavior pool, an enumerated value is its base value. |
-| Enumerated types in the behavior pool: constant in a string template (`|{ type-const }|`) | Not replaced: the transpiler reports the unknown name (ABP004); go through a variable. |
+| Enumerated types: `CAST( x AS enum )`, constant `Type.#CONST` in a view, `cl_abap_enumdescr` | Not handled: only the `CAST`s to an `abap.xxx` type or a data element are supported (D67). In the behavior pool, an ABAP enumerated object converted to text gives the name of its constant (D80); a CDS enumerated type is its base value. |
 | Enumerated types exposed in OData | Refused in `standard` mode as on SAP (CDS021); `EnumType` in `enhanced` mode only. |
 | Conversion exits (ALPHA…), ISO conversion of the languages | Not handled |
 
@@ -95,7 +113,7 @@ Reference versions: `@abaplint/core` 2.120.98, `@abaplint/transpiler` 2.14.24,
 | Gap | Status |
 |---|---|
 | `lt`/`le` comparisons on an initial date: in ABAP `00000000` is lower than any date; here the initial value is `NULL` and no comparison keeps it (OData semantics of `null`). | Accepted |
-| `$filter` with `any`/`all`, nested `$expand`, JSON batch, `$value` | 501 or 400 response |
+| `$value` of a media entity (no stream properties); `dependsOn` and `if` of a JSON batch (the order of the requests is kept); `any`/`all` on a path of several navigations or on a custom entity; nested `$expand` of a custom entity, deeper than 5 levels | 501 or 400 response |
 | `$apply` (D52): transformations other than `filter`, `groupby`, `aggregate` (`topcount`, `compute`, `concat`…), transformation after a grouping, `@Aggregation` annotation | 501 response; the aggregates are on the properties of the type, without hierarchy. |
 | Enumeration literals (D55): a single member (`Ns.Type'A'`, no `'A,B'` flags), `has` operator | The first member is taken; `has`: 400. |
 | `etag dependent by`: master with unmanaged save, or ETag field of the master that is not an administrative timestamp | The runtime does not change the ETag of the master when a dependent entity changes: `save_modified` or the application must do it (D32). |
@@ -108,6 +126,7 @@ Reference versions: `@abaplint/core` 2.120.98, `@abaplint/transpiler` 2.14.24,
 |---|---|
 | First load of the UI: about 400 OpenUI5 modules served one by one (no `ui5 build` bundle) | Accepted (D27); one-hour HTTP caching. |
 | Sessions: neither token refresh, nor revocation before the expiry of the cookie (8 h) | Accepted (D28). |
+| ABAP user names (D114): an identifier of more than 12 characters gets a generated name `CB…` | Kept in the database of each application: behind a launchpad whose applications have their own databases, the same person may have a different generated name in each one. The identifiers of 12 characters or less keep their name everywhere: choose a short claim with `OIDC_USER_CLAIM` when the documents of several applications must name the same user. The generated name appears as such in `CreatedBy`; `I_BusinessUserBasic` gives the full name. |
 | Locks between several instances of the application | PostgreSQL row locks (`NOWAIT`), tested against another transaction (`rap-locks.test.ts`); no load test. |
 | TypeScript 7.0.2 compiles `new (x as T).Y()` without parentheses | Form avoided in the code (D29). |
 
@@ -120,7 +139,7 @@ Reference versions: `@abaplint/core` 2.120.98, `@abaplint/transpiler` 2.14.24,
 | Application loaded full page, not in a container of the shell | Accepted: one application per page; the shell bar is shown by the application. |
 | Personalization (groups and tiles of the user), notifications, enterprise search | Not planned. Spaces and pages are supported (D48). |
 | Pages of a space: drop-down list above the sections | Accepted: SAP shows them in the menu of the tab of the space. |
-| Tile counters read on load only | Gap: no refresh interval. |
+| Tile counters | Read on load, when the launchpad is shown again, and every `refresh` seconds of the tile (D98); no refresh while the launchpad is hidden. |
 | Shared session: same `SESSION_SECRET` for the launchpad and its applications, no revocation before expiry | Accepted: one level of trust, like the sessions (D28). |
 | Applications behind the launchpad in `AUTH_MODE=none`: their development user, independent of the one of the launchpad | Development only. |
 | OpenUI5 resources served by each application (`/apps/<id>/resources/`) | Accepted: no cache shared between the applications. |
@@ -131,13 +150,12 @@ Reference versions: `@abaplint/core` 2.120.98, `@abaplint/transpiler` 2.14.24,
 |---|---|
 | Time zone of the user | UTC: `xco_cp_time=>time_zone->user` and `->utc` give the same values, `systemtstmp_*` does not convert. |
 | Numbering and application log | Written in the LUW of the request: rolled back if it fails (on SAP, a drawn number is consumed). `use_2nd_db_connection` is ignored. |
-| Number range interval not configured | Created on the first request, from 1 to 99999999999999999999 (on SAP: `cx_nr_object_not_found`). External numbering and alphanumeric intervals not supported. |
+| Number range interval not configured | `cx_nr_object_not_found` in standard mode, as on SAP (D97); created on the first request from 1 to 99999999999999999999 in enhanced mode. External numbering and alphanumeric intervals not supported. |
 | `/ui2/cl_json` | No `generate` (dynamic data), nor `assoc_arrays`, nor `conversion_exits`, nor `type_descr`; object references are written `null`. Invalid JSON leaves the data unchanged. |
 | `xco_cp_json` | `from_abap` writes the `abap_bool`s as `"X"`/`""`; the names of the members are matched ignoring case and `_` on read. |
 | `cl_abap_regex`, `cl_abap_matcher` | Regular expression engine of JavaScript: the constructs specific to PCRE (possessive quantifiers, `\K`, recursion…) are not supported (`cx_sy_regex`, or another meaning); the POSIX syntax is approximated (classes `[:alpha:]`…, `\<`, `\>`). `FIND … REGEX object` with a `cl_abap_regex` object is not supported. |
 | RTTS | `describe_by_name` raises `cx_sy_rtti_type_not_released`; no creation of types (`cl_abap_structdescr=>create`, `CREATE DATA … TYPE HANDLE`), no attributes nor methods in `cl_abap_classdescr`. `absolute_name` comes from the qualified name of the transpiler. |
 | `cl_abap_random*` | Park-Miller generator (not cryptographic): the sequences differ from those of SAP for the same seed. No `cl_abap_random_packed*` nor `decfloat16`. |
-| `cl_abap_char_utilities=>minchar` | Missing (null character). |
 | Background processing (D41) | The operations stay in memory until they run: a process not yet run when the application stops never is (it stays `NEW`). No restart nor retry of an `ERRONEOUS` process, no queue by name (`set_name` is used for tracking), no check of the transactional phase of the call (on SAP, `save_for_execution` of a controlled operation happens in the save phase). `if_bgmc_process_monitor`: states `NEW`, `SUCCESSFUL`, `ERRONEOUS` (names specific to Open RAP Runtime). A single `COMMIT ENTITIES` per operation. |
 | E-mail (D41) | Sent after the commit of the LUW, without retry; `send( )` always returns the state `W` (waiting). No e-mail templates (`cl_bcs_mail_message=>create_instance_by_template`), nor signature, nor encryption. |
 
@@ -153,15 +171,30 @@ Reference versions: `@abaplint/core` 2.120.98, `@abaplint/transpiler` 2.14.24,
 | Elements of the standard views | The commonly used ones; the other elements of the SAP views (and their associations) do not exist. |
 | Value help | A single value help per element (the first one if several, without `qualifier`); `useForValidation` checked in the UI, not by the service (as in RAP); no `distinctValues`, nor `presentationVariantQualifier`. |
 
+## Round trip to SAP BTP (D84)
+
+| Gap | Status |
+|---|---|
+| The authorization object `ZAO_TRAVL` of `fixtures/travel` names the authorization field `ZAGENCY`, which the fixture does not define (nor its data element, nor the object class `ZRT`) | The Travel fixture does not activate on SAP as is; the `trial` variant leaves the authorizations out. To fix with the first activation results. |
+| The `trial` variant replaces each `AUTHORITY-CHECK` and its `COND #( WHEN sy-subrc = 0 … )` by `if_abap_behv=>auth-allowed` (writing `sy-subrc` is refused by ABAP Cloud, D85), and the access conditions by an unconditional `grant select` (SAP warns: `Conditions defined by full access rule in role …`) | A trial user cannot be granted authorizations of their own; the behavior of the authorizations is not compared with SAP. |
+| Draft tables written for SAP: element names, types and the reference fields of the amounts derived from the model | No message on them at the first activation on the trial (2611, D85); not compared field by field with the tables ADT generates. |
+| No `authorization:` addition per association (`create ( authorization : … )`): a creation by association is always authorized as an update of its source (D85) | As SAP by default; the own indicator `%assoc` of such an addition is not supported. |
+| Sources SAP BTP must refuse (D91) | `fixtures/negative/cases.json` holds 11 cases; the outcome of SAP BTP is known for `write-sy-subrc` only. To settle on the trial: `missing-handler` and `database-write-in-handler` (refused by Open RAP Runtime, maybe accepted at activation by SAP), `commit-in-handler` (accepted by Open RAP Runtime, maybe refused by SAP). `CALL FUNCTION` is refused whatever the function module: the few function modules released on SAP BTP are not known (D94). |
+| `$metadata` compared with SAP BTP (D90, D92) | [conformance/btp/2611/metadata-diff.md](conformance/btp/2611/metadata-diff.md) lists every difference with the trial 2611 (314 facts the same, 141 different after D96: the value helps are inline, D44). Still different: `Scale=variable` of the amounts with a currency; `DraftUUID` exposed; the value help entities exposed as entity sets with an inline `Common.ValueList` instead of `ValueListReferences` to a value help service `ResultIsActiveEntity` of a factory action on a draft BO; the labels, headings, quick infos and documentation of the data elements of SAP; the capabilities SAP adds to the entity container (`BatchSupport`, `FilterFunctions`, `KeyAsSegmentSupported`…) and `Searchable` of `I_DraftAdministrativeData`; `Common.IsUpperCase`; the order of the actions in `UI.Identification`; annotations nested in records are not compared. Matching is by name: the comparison does not say which difference matters to SAP Fiori elements. |
+| The DDLX and SRVB written flat were refused by the abapGit of SAP BTP at the first pull (D85) | Written in the format of SAP BTP since D85; an existing flat XML file of a project is not rewritten by `rapt abapgit`. |
+
 ## Draft (D54)
 
 | Gap | Status |
 |---|---|
-| Determinations and validations while editing the draft (`on modify` on the draft, `Prepare` that validates) | Not run in the draft: they run on activation; `Prepare` returns the draft without a check. |
-| Actions of the application on a draft | 501 response: activate first. |
-| `SiblingEntity`, `draft query view`, `with draft` on a BO with unmanaged save | Not supported (the list gets the effect of `SiblingEntity` through `DraftAdministrativeData/InProcessByUser`, D58). |
+| Logic of the BO on a draft (D81) | Runs in a transaction of its own whose buffer holds the draft, on each request: what the handlers write elsewhere (another instance through EML, the database) is dropped; ABAP SQL in a handler reads the active instances, not the draft (as on SAP). |
+| Actions of the application on a draft | Instance and factory actions run on a draft (D81, D110; a factory action on a draft creates a draft of its own); static actions apply to the collection. `%is_draft` (D110): a creation with it on makes a new draft, a read of the other image works; changing the other image in EML is a runtime error, and a draft created by EML gets the determinations on modify at its first change. |
+| `draft query view`, `with draft` on a BO with unmanaged save | Not supported. |
 | Collaborative draft (D59) | No real time (WebSocket): the Object Page reads the draft again every 5 s; no field lock; `ShareAll` ignored; joining a draft only checks the Edit authorization; two-segment navigation `DraftAdministrativeData/DraftAdministrativeUser`: read `DraftAdministrativeUser?$filter=DraftUUID eq …`. |
-| State messages (`%state_area`) | Returned as transition messages on activation. |
+| State messages (D81, D94) | `SAP__Messages` on every entity type of a business object in a service with a UI (D94); stored by `Prepare` for the drafts only (empty without draft); the messages of a refused activation are returned, not stored (the LUW is rolled back). The property on the entities without draft is to confirm on a service without draft on the trial. |
+| Administrative data (D87) | `I_DraftAdministrativeData` has the elements of SAP BTP; `DraftEntityType` is the root entity of the BO in upper case (on SAP the name of the draft entity, to confirm on the trial); `DraftAccessType` empty, `DraftIsKeptByUser` false, `ProcessingStartDateTime` and `EnqueueStartDateTime` are the creation and the last change of the draft; the descriptions of the users come from `rapt_bususer` when the project has it, empty otherwise; the value help of the users (`I_DraftAdministrativeUserVH`, D96) is an entity set of the service with an inline `Common.ValueList` (on SAP a value help service) and lists the users who have had a draft. |
+| Advertised actions (D89) | Every action under operation control is advertised (`{}`) in a full representation, available or not, without `title` nor `target`; not in a `$select` naming it. |
+| Strict handling (D88) | `Prefer: handling=strict` is answered in `Preference-Applied` as on SAP BTP, but no warning refuses an action with `412 Precondition Failed` (the confirmation popup of SAP Fiori elements). |
 | Exclusive lock | Taken over by another user after 15 minutes without a change, as on SAP; no adjustable duration. |
 
 ## Floorplans (D53)
@@ -185,14 +218,14 @@ Reference versions: `@abaplint/core` 2.120.98, `@abaplint/transpiler` 2.14.24,
 
 | Gap | Status |
 |---|---|
-| Check of the mandatory fields | On save only (not while typing); fields under dynamic feature control (instance `fc-mandatory`) not checked. |
+| Check of the mandatory fields | By the service on save; the UI marks a mandatory field left empty when it is left (D98, both modes); fields under dynamic feature control (instance `fc-mandatory`) not checked. |
 
 ## MCP (D47)
 
 | Gap | Status |
 |---|---|
 | Transport | HTTP, JSON responses; no SSE stream, nor MCP session, nor server notifications. No stdio transport (a client that only speaks stdio goes through an HTTP relay). |
-| Authentication | Bearer token or development user; no OAuth authorization built into the MCP protocol (OAuth metadata discovery). |
+| Authentication | Bearer token or development user; in OIDC mode the server publishes its protected resource metadata (D113) but is not an authorization server itself: the identity provider signs the users in and registers the clients. The audience of the tokens is the one of `OIDC_AUDIENCE`, shared with the OData service (no separate audience for `/mcp`). |
 | Tools | No MCP resources nor prompts; `$expand` not offered in `_list`. |
 
 ## UI variants (D51)
