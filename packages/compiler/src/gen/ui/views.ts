@@ -170,9 +170,20 @@ function actionButton(action: UiAction, owner: string, scope: "object" | "list" 
           </Button>`;
 }
 
+/**
+ * Responsive columns as in Fiori Elements V4 (mdc ResponsiveTableType): the table places them
+ * itself (autoPopinMode), by @UI.lineItem importance, in pop-in on a narrow screen.
+ */
+function popin(c: UiField): string {
+  return c.importance === undefined ? "" : ` importance="${c.importance}"`;
+}
+
+/** The attributes of a sap.m.Table whose columns move in pop-in on a narrow screen. */
+const responsive = `autoPopinMode="true" contextualWidth="Auto" popinLayout="Block"`;
+
 function columns(table: UiTable): string {
   return table.columns
-    .map((c) => `<Column id="${esc(`${idOf(table.set)}${table.navigation === undefined ? "" : "Child"}Col_${idOf(c.property)}`)}"${c.importance === "Low" ? ' demandPopin="true" minScreenWidth="Tablet"' : ""}${c.kind === "amount" || c.kind === "decimal" || c.kind === "integer" ? ' hAlign="End"' : ""}><Text text="${esc(c.label)}"/></Column>`)
+    .map((c) => `<Column id="${esc(`${idOf(table.set)}${table.navigation === undefined ? "" : "Child"}Col_${idOf(c.property)}`)}"${popin(c)}${c.kind === "amount" || c.kind === "decimal" || c.kind === "integer" ? ' hAlign="End"' : ""}><Text text="${esc(c.label)}"/></Column>`)
     .join("\n            ");
 }
 
@@ -275,7 +286,7 @@ function listReport(page: UiPage): string {
       <VBox id="content" renderType="Bare" height="100%">
       ${tabs}
       ${chartArea}
-      <Table id="table" visible="{= \${lr>/view} !== 'chart' }" growing="true" growingThreshold="25" growingScrollToLoad="true" mode="SingleSelectLeft" selectionChange=".onSelectionChange" updateFinished=".onUpdateFinished" sticky="ColumnHeaders,HeaderToolbar"
+      <Table id="table" ${responsive} visible="{= \${lr>/view} !== 'chart' }" growing="true" growingThreshold="25" growingScrollToLoad="true" mode="SingleSelectLeft" selectionChange=".onSelectionChange" updateFinished=".onUpdateFinished" sticky="ColumnHeaders,HeaderToolbar"
         items="{path: '/${esc(page.set)}', parameters: {${esc(parameters.join(", "))}}}">
         <headerToolbar>
           <OverflowToolbar>
@@ -365,7 +376,7 @@ function overviewPage(layout: UiLayout): string {
 /** The columns of the list report: their visibility is a setting of the user (variants). */
 function listColumns(table: UiTable): string {
   return table.columns
-    .map((c) => `<Column id="${esc(`${idOf(table.set)}Col_${idOf(c.property)}`)}" visible="{= %{lr>/columns/${c.property}} !== false }"${c.importance === "Low" ? ' demandPopin="true" minScreenWidth="Tablet"' : ""}${c.kind === "amount" || c.kind === "decimal" || c.kind === "integer" ? ' hAlign="End"' : ""}><Text text="${esc(c.label)}"/></Column>`)
+    .map((c) => `<Column id="${esc(`${idOf(table.set)}Col_${idOf(c.property)}`)}" visible="{= %{lr>/columns/${c.property}} !== false }"${popin(c)}${c.kind === "amount" || c.kind === "decimal" || c.kind === "integer" ? ' hAlign="End"' : ""}><Text text="${esc(c.label)}"/></Column>`)
     .join("\n            ");
 }
 
@@ -383,7 +394,7 @@ function form(section: Extract<UiSection, { kind: "form" }>): string {
 function childTable(section: Extract<UiSection, { kind: "table" }>): string {
   const table = section.table;
   const id = `table_${idOf(section.id)}`;
-  return `<Table id="${id}" growing="true" growingThreshold="20" mode="{= \${ui>/editMode} ? 'SingleSelectLeft' : 'None' }" selectionChange=".onChildSelectionChange"
+  return `<Table id="${id}" ${responsive} growing="true" growingThreshold="20" mode="{= \${ui>/editMode} ? 'SingleSelectLeft' : 'None' }" selectionChange=".onChildSelectionChange"
               items="{path: '${esc(table.navigation ?? "")}', parameters: {$$updateGroupId: '${table.draft === true ? "$auto" : "changes"}'${table.orderby === undefined ? "" : `, $orderby: '${esc(table.orderby)}'`}}}">
               <customData><core:CustomData key="set" value="${esc(table.set)}"/></customData>
               <headerToolbar>
