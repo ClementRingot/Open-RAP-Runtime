@@ -116,7 +116,8 @@ export function manifest(layout: UiLayout): string {
 
 /**
  * The root view: the pages of the application in an App; above them the shell bar of the
- * launchpad (D37) when the application is served behind one (home, user, logout).
+ * launchpad (D37) when the application is served behind one (home, user, logout), or of the
+ * application itself when it has browser sessions (D115: user menu and logout).
  */
 export const APP_VIEW = `<mvc:View controllerName="rapt.app.controller.App" xmlns:mvc="sap.ui.core.mvc" xmlns="sap.m" xmlns:f="sap.f" displayBlock="true" height="100%">
   <Page id="shell" showHeader="{= !!\${ui>/shell} }" enableScrolling="false" class="raptShell">
@@ -152,9 +153,17 @@ export const APP_CONTROLLER = `sap.ui.define([
     onAvatarPressed: function (oEvent) {
       if (!this._oUserMenu) {
         var oShell = this.getView().getModel("ui").getProperty("/shell");
+        // the ABAP name of the user (CreatedBy, Assigned To…), unique per user (D114)
+        var sAbapName = this.getView().getModel("ui").getProperty("/user") || "";
         var aItems = [];
         if (oShell.user.id !== oShell.user.name) {
-          aItems.push(new Text({ text: oShell.user.id }));
+          aItems.push(new Text(this.createId("userId"), { text: oShell.user.id }));
+        }
+        if (sAbapName && sAbapName !== String(oShell.user.id).toUpperCase() && sAbapName !== String(oShell.user.name).toUpperCase()) {
+          aItems.push(new Text(this.createId("userAbapName"), { text: "User name: " + sAbapName }));
+        }
+        if (oShell.user.roles && oShell.user.roles.length > 0) {
+          aItems.push(new Text(this.createId("userRoles"), { text: "Roles: " + oShell.user.roles.join(", ") }).addStyleClass("sapUiTinyMarginTop"));
         }
         if (!oShell.logout) {
           aItems.push(new Text({ text: "Development user (no login)" }));
@@ -210,14 +219,24 @@ export const COMPONENT = `sap.ui.define([
         .catch(function () { /* the permissions stay unknown: every button is shown */ oUi.setProperty("/user", ""); that._fireUser(); });
       // behind a launchpad (D37): its shell bar above the pages; standalone, the request fails
       var sTitle = this.getManifestEntry("/sap.app/title");
-      fetch("/launchpad/config", { credentials: "same-origin", headers: { accept: "application/json" } })
-        .then(function (oResponse) { return oResponse.ok ? oResponse.json() : undefined; })
-        .then(function (oLaunchpad) {
-          if (oLaunchpad && oLaunchpad.user) {
-            oUi.setProperty("/shell", { title: sTitle, launchpad: oLaunchpad.title, home: oLaunchpad.home || "/", logo: oLaunchpad.logo || "", user: oLaunchpad.user, logout: oLaunchpad.logout || "" });
+      var fnJson = function (sUrl) {
+        return fetch(sUrl, { credentials: "same-origin", headers: { accept: "application/json" } })
+          .then(function (oResponse) { return oResponse.ok ? oResponse.json() : undefined; })
+          .catch(function () { return undefined; });
+      };
+      fnJson("/launchpad/config").then(function (oLaunchpad) {
+        if (oLaunchpad && oLaunchpad.user) {
+          oUi.setProperty("/shell", { title: sTitle, launchpad: oLaunchpad.title, home: oLaunchpad.home || "/", logo: oLaunchpad.logo || "", user: oLaunchpad.user, logout: oLaunchpad.logout || "" });
+          return;
+        }
+        // standalone with browser sessions (D115): a shell bar with the user menu and the logout
+        return fnJson("/auth/me").then(function (oMe) {
+          if (oMe && oMe.authenticated && oMe.id) {
+            var oUser = { id: oMe.id, name: oMe.name || oMe.id, initials: oMe.initials || "", roles: oMe.roles || [] };
+            oUi.setProperty("/shell", { title: sTitle, launchpad: "", home: "", logo: "", user: oUser, logout: oMe.logout || "" });
           }
-        })
-        .catch(function () { /* not behind a launchpad */ });
+        });
+      });
       this.getRouter().initialize();
     },
 

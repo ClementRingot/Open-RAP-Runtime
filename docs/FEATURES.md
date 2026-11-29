@@ -239,7 +239,7 @@ dependent ETag, remote APIs.
 | Refresh of the list after a change on the Object Page, breadcrumbs | ✅ | D51. |
 | Non-draft creation from the List Report | ✅ | Object Page in create mode, `POST` on save. |
 | Delete, table actions (`#FOR_ACTION` in `UI.lineItem`) | ✅ | On the selected row. |
-| Object Page: header (`UI.headerInfo`), sections (`UI.facet`: identification, field groups, tables) | ✅ | `sap.uxap.ObjectPageLayout`. |
+| Object Page: header (`UI.headerInfo`), sections (`UI.facet`: identification, field groups, tables) | ✅ | `sap.uxap.ObjectPageLayout`; the title of a form section shown, the one of a table in its toolbar (D115). |
 | Edit and save (PATCH in a change set, `If-Match`) | ✅ | Cancel with `resetChanges`. |
 | Tables of the compositions, creation and deletion of children in edit mode | ✅ | New row at the top of the table, creation and deletion sent in the same change set on save. |
 | Header actions (`UI.identification`), parameters (dialog), factory actions | ✅ | Parameter dialog, error message of the action, opening of the instance created by a factory action. |
@@ -260,7 +260,7 @@ dependent ETag, remote APIs.
 | Tiles assigned to roles of the IdP (business catalog of a business role) | ✅ | Filtered by the server; without a role, visible to everyone. |
 | Dynamic tiles: `$count` of an entity set, `$filter` | ✅ | With the access controls of the user (DCL); read on load. |
 | Intent navigation (`/#Object-action`, `/go/Object-action?…`) | ✅ | Parameters passed to the application in the query string. |
-| Shell bar: home, tile search, user, sign-out | ✅ | `sap.f.ShellBar`, also above the applications opened from the launchpad. |
+| Shell bar: home, tile search, user, sign-out | ✅ | `sap.f.ShellBar`, also above the applications opened from the launchpad; a standalone application with browser sessions has its own (user menu with the ABAP name and the roles, sign-out: D115). |
 | A single origin: UI of the applications under `/apps/<id>/`, services at their paths | ✅ | Redirects rewritten; 502 when an application does not answer. |
 | Single sign-on: OIDC session of the launchpad read by the applications | ✅ | Authorizations, DCL, CSRF and required role of each application kept; tested (`launchpad.test.ts`). |
 | External tiles (URL) | ✅ | Opened in a new tab. |

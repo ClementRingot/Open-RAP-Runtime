@@ -603,6 +603,11 @@ In production (`AUTH_MODE=oidc`), the tokens come from the IdP, with either flow
 credentials* token acts on behalf of its client (technical user), with the roles of the token
 (`OIDC_ROLES_CLAIM=scope` to read the scopes).
 
+With browser sessions, the UI shows the signed-in user in its shell bar: the avatar opens a menu
+with the name, the ABAP name (`CreatedBy`, `sy-uname`) when it differs from the identifier, the
+roles and *Sign Out*, which ends the session and the session at the IdP (`/auth/logout`). The same
+information is at `/auth/me` ([D115](DECISIONS.md)).
+
 ## 13. For an AI agent writing a BO
 
 An agent uses rapt in either of two ways ([D64](DECISIONS.md)):

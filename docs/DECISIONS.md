@@ -2800,3 +2800,28 @@ _The issues moved to the repository itself once public: see D74._
 - **Tests**: `runtime/test/abap-users.test.ts` (short identifier kept, two long identifiers with
   the same beginning, a name already taken, the names kept in the database, the administrative
   fields written through MCP).
+
+## D115 — The user menu of a standalone application
+
+- **Context**: the shell bar with the avatar, the user menu and *Sign Out* (D37) was shown only
+  when the application is opened behind a launchpad. Deployed alone with browser sessions
+  (`AUTH_MODE=oidc`), an application had no way to show who is signed in nor to sign out:
+  testers sharing a demo under several users (a requester, an agent, a manager) had to type
+  `/auth/logout`. They also could not tell which generated ABAP name (`CB…`, D114) is theirs in
+  *Created By*. On the Object Page, the title of a section with a form was not shown: a section
+  with one sub-section shows the title of the sub-section in place of its own (OpenUI5), and the
+  sub-section was generated with `showTitle="false"`.
+- **Decision**:
+  - when `/launchpad/config` does not answer, the UI reads `/auth/me`; with a session, the shell
+    bar of the application is shown with the avatar (initials), and its menu gives the name, the
+    identifier, the ABAP name (`$permissions`, D114) when it differs, the roles and *Sign Out*
+    (`/auth/logout`: the session and the IdP session);
+  - `/auth/me` returns `initials` and `logout` as well (no cache);
+  - without browser sessions (development, bearer tokens only), `/auth/me` does not exist: no
+    shell bar, as before; behind a launchpad, its shell bar, as before;
+  - a section of the Object Page with one form shows its title; a table keeps it in its toolbar.
+- **Why**: SAP Fiori apps always show the user and the sign-out in the shell; the identity of the
+  signed-in user matters as soon as authorizations differ by user.
+- **Tests**: `runtime/test/ui-user-menu.test.ts` (browser: login at a test OIDC provider, avatar,
+  menu with the identifier, ABAP name and roles, sign-out at the provider),
+  `runtime/test/auth-session.test.ts` (`/auth/me`), `compiler/test/ui.test.ts` (section titles).
