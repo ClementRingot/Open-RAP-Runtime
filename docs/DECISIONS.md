@@ -2768,3 +2768,35 @@ _The issues moved to the repository itself once public: see D74._
   clients and the consent stay with the IdP (Auth0, Keycloak, Entra ID…), which already does it.
 - **Tests**: `runtime/test/mcp-oauth.test.ts` (metadata, challenges, audience, required role,
   environment).
+
+## D114 — Unique ABAP user names
+
+- **Context**: ABAP knows a user by a name of at most 12 characters: `sy-uname`, the
+  administrative fields (`abp_creation_user`, `abp_lastchange_user`), `aspect user` of the
+  access controls, the owner of a draft. The runtime gave the identifier of the identity provider
+  cut to 12 characters in upper case. Two identifiers with the same beginning
+  (`jean.dupont@acme.com`, `jean.dupont@acme-consulting.com`: `JEAN.DUPONT@`) became the same ABAP
+  user, without any message: each one read the documents of the other through `aspect user` and
+  passed the checks of the owner in the behavior pool. SAP BTP does not derive the name from the
+  e-mail: a business user gets a user ID of 12 characters (`CB9980000123`), the e-mail being an
+  alias of the sign-in.
+- **Decision**:
+  - each identifier of the identity provider (`OIDC_USER_CLAIM`, the development user, a client of
+    the *client credentials* flow) gets its own ABAP name, given at its first request and kept in
+    `rapt_abap_user` (`idp_id`, `abap_name` unique), created at the first use like the views of the
+    UI (D51), outside the schema of the business objects;
+  - the name is the identifier in upper case when it fits in 12 characters and no other identifier
+    has it; otherwise a generated name `CB` + 10 digits from the sequence `rapt_abap_user_seq`
+    (from `CB9980000001`, the form of the user IDs of SAP BTP); a name, once given, never changes;
+  - several processes (instances, serverless functions) give the names through the unique
+    constraints of the table (`ON CONFLICT DO NOTHING`, then read again): the first one wins, the
+    others read its name;
+  - the OData service and the MCP server resolve the name after the authentication, for every
+    request; the names are kept in memory per process;
+  - in every mode: it is a matter of security, not a difference with SAP.
+- **Why**: the same ABAP code as on SAP (`CreatedBy = sy-uname`, `aspect user`) stays correct
+  whatever the identifiers of the provider; the short identifiers (Keycloak usernames, `DEV_USER`)
+  keep their readable name, as before.
+- **Tests**: `runtime/test/abap-users.test.ts` (short identifier kept, two long identifiers with
+  the same beginning, a name already taken, the names kept in the database, the administrative
+  fields written through MCP).

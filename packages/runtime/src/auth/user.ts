@@ -3,7 +3,10 @@
 export interface User {
   /** Identifier from the identity provider (or the development user). */
   id: string;
-  /** User name in ABAP form: upper case, at most 12 characters (sy-uname, CreatedBy…). */
+  /**
+   * User name in ABAP form, at most 12 characters (sy-uname, CreatedBy…): unique per identifier
+   * once the service has resolved it (auth/abap-users.ts, D114).
+   */
   abapName: string;
   name?: string;
   email?: string;
@@ -15,6 +18,7 @@ export interface User {
   session?: string;
 }
 
+/** The preliminary ABAP name of an identifier, before the service gives it its unique name (D114). */
 export function abapUserName(id: string): string {
   return id.toUpperCase().slice(0, 12);
 }

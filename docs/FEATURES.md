@@ -285,6 +285,7 @@ dependent ETag, remote APIs.
 | Keycloak profile (imported realm: client `rapt-app`, user `alice`) | ✅ | `keycloak.test.ts` against a real Keycloak: sign-in form, PKCE, session, CSRF, sign-out, bearer tokens (JWKS); in CI with the `oidc` profile of the generated docker-compose (D33). |
 | OIDC: bearer tokens (JWKS), browser sessions (code + PKCE), CSRF, sign-out | ✅ | Sign-out with `id_token_hint`: no confirmation page at the provider (D37). |
 | Required role (`OIDC_REQUIRED_ROLE`) | ✅ | Keycloak roles (`realm_access.roles`) or configurable claim. |
+| Unique ABAP user names (`sy-uname`, `CreatedBy`, `aspect user`) | ✅ | The identifier of the IdP in upper case when it fits in 12 characters and is free, otherwise a generated name `CB…` as on SAP BTP, kept in `rapt_abap_user`: never cut (D114). |
 | Optimized UI5 bundle (`ui5 build`) | ❌ | Resources served from the npm sources (D27). |
 | Cloud Foundry (SAP BTP): `manifest.yml`, route and bound PostgreSQL read from `VCAP_*` | ✅ | D50, guide [DEPLOYMENT.md](DEPLOYMENT.md). |
 | MCP server of the service (`rapt mcp`, `/mcp`) | ✅ | One tool per operation, descriptions in `rapt/mcp.json` (D47, guide [MCP.md](MCP.md)). |

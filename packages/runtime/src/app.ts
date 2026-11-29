@@ -21,6 +21,7 @@ import type { RapRuntime } from "./rap/runtime.js";
 import { registerUi, type UiOptions } from "./ui/plugin.js";
 import { UiVariants, VariantError } from "./ui/variants.js";
 import { BUSINESS_USER_TABLE, BusinessUsers } from "./auth/business-users.js";
+import { AbapUsers } from "./auth/abap-users.js";
 import type { Kysely } from "kysely";
 
 export interface AppOptions {
@@ -106,6 +107,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   const variants = new UiVariants(() => options.db);
   // I_BusinessUserBasic (D44): the users who used the application
   const businessUsers = options.model.tables.some((t) => t.name === BUSINESS_USER_TABLE) ? new BusinessUsers(() => options.db) : undefined;
+  const abapUsers = new AbapUsers(() => options.db);
   const sessions = auth?.mode === "oidc" && auth.session !== undefined ? new OidcSessions(authenticator, { ...auth, session: auth.session }) : undefined;
 
   // bodies are read as text: the OData layer parses JSON (decimals as strings) and multipart
@@ -132,18 +134,21 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
     if (!request.url.startsWith(servicePath.replace(/\/$/, ""))) {
       return;
     }
+    let user: User | undefined;
     try {
-      const user = request.user ?? (request.headers.authorization === undefined ? sessions?.user(request) : undefined) ?? (await authenticator.fromAuthorization(request.headers.authorization));
+      user = request.user ?? (request.headers.authorization === undefined ? sessions?.user(request) : undefined) ?? (await authenticator.fromAuthorization(request.headers.authorization));
       if (user === undefined) {
         throw new AuthenticationError("authentication required");
       }
-      request.user = user;
-      businessUsers?.record(user);
     } catch (error) {
       const status = error instanceof AuthenticationError ? error.status : 401;
       const odata = new ODataError(status, status === 403 ? "FORBIDDEN" : "UNAUTHORIZED", (error as Error).message, undefined, [], status === 401 ? { "WWW-Authenticate": 'Bearer realm="open-rap-runtime"' } : {});
       await send(reply, errorResponse(odata, false));
+      return;
     }
+    // the ABAP name of the user, unique (D114): sy-uname, CreatedBy, aspect user
+    request.user = await abapUsers.resolve(user);
+    businessUsers?.record(request.user);
   });
 
   const serve = async (request: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> => {
@@ -210,7 +215,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
 
   app.get("/health", async () => ({ status: "ok" }));
   if (options.mcp !== undefined) {
-    registerMcp(app, { tools: options.mcp, handler, authenticator });
+    registerMcp(app, { tools: options.mcp, handler, authenticator, resolveUser: (user) => abapUsers.resolve(user) });
   }
   sessions?.register(app);
 

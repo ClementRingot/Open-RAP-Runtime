@@ -551,6 +551,7 @@ and `rapt floorplan`: `--launchpad <file>` (another launchpad) and `--no-launchp
 | `DEV_OAUTH`, `DEV_OAUTH_CLIENTS` | `on` in `rapt dev` | development OAuth 2.0 server under `/oauth` (D60) |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_AUDIENCE`, `OIDC_REQUIRED_ROLE` | — | identity provider |
 | `OIDC_MCP_SCOPES` | — | scopes the MCP clients ask for, in the metadata of `/mcp` (D113) |
+| `OIDC_USER_CLAIM`, `OIDC_ROLES_CLAIM` | `preferred_username`, Keycloak roles | claims of the user and of the roles; the user becomes the ABAP name (`sy-uname`): itself in upper case up to 12 characters, a generated name `CB…` beyond (D114) |
 | `SESSION_SECRET` | — | signature of the sessions (shared with the launchpad) |
 | `AUTHORIZATIONS_FILE` | — | roles replacing `rapt/authorizations.json` |
 | `DESTINATION_<NAME>_URL`, `_USER`, `_PASSWORD`, `_TOKEN`, `_HEADERS` | — | remote APIs |
