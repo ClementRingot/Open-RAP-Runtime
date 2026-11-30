@@ -2845,3 +2845,39 @@ _The issues moved to the repository itself once public: see D74._
 - **Tests**: `runtime/test/ui-user-menu.test.ts` (browser: no shell bar, the avatar in the title,
   its menu and the sign-out), `runtime/test/launchpad-ui.test.ts` (the shell bar behind a
   launchpad).
+
+## D117 — OAuth 2.0 client credentials for the destinations
+
+- **Context**: a destination (D31) authenticated with basic, a fixed bearer token or headers.
+  Many APIs, those of SAP BTP (XSUAA, IAS) and most cloud APIs, want an OAuth 2.0 access token of
+  a short lifetime: a fixed `_TOKEN` stops working after a few minutes. On SAP, an outbound
+  communication user or a destination of SAP BTP (`OAuth2ClientCredentials`) gets the token
+  itself.
+- **Decision**:
+  - variables `DESTINATION_<NAME>_TOKEN_URL`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_CLIENT_AUTH`
+    (`basic`, the default: HTTP basic with the form-encoded ID and secret of RFC 6749 section
+    2.3.1; `post`: in the body), `_SCOPE` and `_TOKEN_PARAMS` (a JSON object of further
+    parameters, `audience` or `resource`); with `_TOKEN_URL` the kernel asks for a token
+    (`grant_type=client_credentials`) and sends it as `Authorization: Bearer`, over the
+    authorization of `_USER` and `_TOKEN`;
+  - the token is kept in memory per client, one token request at a time, until 30 seconds before
+    the end of its lifetime (a tenth of a short one; without `expires_in`, until refused); a
+    `401` answer to a kept token forgets it and tries once more with a new one;
+  - the HTTP client and the OData client proxy both go through `exchangeWith`; a request whose
+    ABAP code sets its own `Authorization` header is sent as is;
+  - a wrong variable (`_TOKEN_URL` without `_CLIENT_ID`, an unknown `_CLIENT_AUTH`, a
+    `_TOKEN_PARAMS` or `_HEADERS` that is not a JSON object) raises
+    `cx_http_dest_provider_error` (`/iwbep/cx_cp_remote` for the client proxy) when the
+    destination is created; an error of the authorization server is the text of the exception
+    of the call.
+- **Why**: the client credentials grant is the one of a server calling an API without a user,
+  the only authentication of SAP outbound communication users besides basic and certificates.
+  The authorization code grant (and PKCE) needs a user in a browser, the password grant is
+  deprecated by the OAuth 2.0 Security BCP; user propagation (SAML bearer, token exchange) and
+  client authentication by certificate or `private_key_jwt` stay in KNOWN_GAPS.md.
+- **Tests**: `runtime/test/http-client.test.ts` (the variables and their errors, basic and post
+  client authentication, further parameters, lifetime of the token with a fake clock, concurrent
+  calls, errors of the authorization server, the 401 retry, an own `Authorization`),
+  `runtime/test/rap-variant-remote.test.ts` (the OData V2 client proxy of a behavior pool behind
+  a mock authorization server: the token request, its reuse, a revoked token, a wrong secret),
+  `compiler/test/app-scaffold.test.ts` (the `.env.example` and the README of the application).

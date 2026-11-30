@@ -3,7 +3,8 @@
  * ABAP Cloud (destination with basic authentication), an OData V4 service through the client
  * proxy and the consumption model class of an SCM2 (reads from the fixture service listening on a
  * port, writes to a mock that wants a CSRF token and ETags), an OData V2 service through the
- * client proxy and the abstract entity of an SCM.
+ * client proxy and the abstract entity of an SCM, its destination with an OAuth 2.0 client of the
+ * client credentials grant (D117).
  */
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -139,8 +140,31 @@ function archiveRequest(req: Received, res: ServerResponse): void {
   return reply(res, 405);
 }
 
+/** The authorization server of the legacy service: client credentials, client_secret_basic. */
+const LEGACY_CLIENT = "sb-legacy!b1|rapt";
+let accessTokens = 0;
+let validToken = "";
+
+function tokenRequest(req: Received, res: ServerResponse): void {
+  // RFC 6749 2.3.1: the client ID and secret are form-encoded before base64 (`!` and `|` of the ID)
+  const [scheme = "", encoded = ""] = String(req.headers["authorization"] ?? "").split(" ");
+  const [id = "", secret = ""] = Buffer.from(encoded, "base64").toString("utf8").split(":");
+  if (scheme !== "Basic" || id.includes("!") || id.includes("|") || decodeURIComponent(id) !== LEGACY_CLIENT || decodeURIComponent(secret) !== "s3cret") {
+    return reply(res, 401, { error: "invalid_client", error_description: "Bad credentials" });
+  }
+  const form = new URLSearchParams(req.body);
+  if (form.get("grant_type") !== "client_credentials" || form.get("scope") !== "legacy.read") {
+    return reply(res, 400, { error: "invalid_request" });
+  }
+  validToken = `legacy-at-${++accessTokens}`;
+  return reply(res, 200, { access_token: validToken, token_type: "bearer", expires_in: 3600, scope: "legacy.read" });
+}
+
 function legacyRequest(req: Received, res: ServerResponse): void {
   const path = req.url.slice(LEGACY_ROOT.length);
+  if (req.headers["authorization"] !== `Bearer ${validToken}`) {
+    return reply(res, 401, { error: { code: "401", message: { lang: "en", value: "invalid token" } } });
+  }
   if (path === "$metadata") {
     return reply(res, 200, LEGACY_METADATA, { "content-type": "application/xml" });
   }
@@ -182,6 +206,8 @@ async function startMock(): Promise<void> {
         archiveRequest(request, res);
       } else if (request.url.startsWith(LEGACY_ROOT)) {
         legacyRequest(request, res);
+      } else if (request.url === "/oauth/token" && request.method === "POST") {
+        tokenRequest(request, res);
       } else if (request.url.startsWith("/api/ratings/")) {
         ratingRequest(request, res);
       } else {
@@ -212,6 +238,10 @@ beforeAll(async () => {
   process.env["DESTINATION_ARCHIVE_TOKEN"] = "archive-token";
   process.env["DESTINATION_ARCHIVE_HEADERS"] = JSON.stringify({ "X-Api-Key": "k-1" });
   process.env["DESTINATION_ZRT_LEGACY_URL"] = mockBase;
+  process.env["DESTINATION_ZRT_LEGACY_TOKEN_URL"] = `${mockBase}/oauth/token`;
+  process.env["DESTINATION_ZRT_LEGACY_CLIENT_ID"] = LEGACY_CLIENT;
+  process.env["DESTINATION_ZRT_LEGACY_CLIENT_SECRET"] = "s3cret";
+  process.env["DESTINATION_ZRT_LEGACY_SCOPE"] = "legacy.read";
 
   local = await writableApp(generatedVariant(remoteVariant()));
 }, 180_000);
@@ -371,7 +401,38 @@ describe("an OData V2 service through the client proxy (SCM, abstract entity)", 
     ]);
     // fetch writes the quotes of the query as %27 (WHATWG URL)
     const filter = encodeURIComponent("(TravelID eq '00000001') and ((Nights ge 1 and Nights le 30))").replace(/'/g, "%27");
-    expect(received.map((r) => `${r.method} ${r.url}`)).toEqual([`GET ${LEGACY_ROOT}$metadata`, `GET ${LEGACY_ROOT}LegacyTravelSet?$top=5&$inlinecount=allpages&$filter=${filter}`]);
-    expect((received[1] as Received).headers["accept"]).toBe("application/json");
+    // the access token of the client credentials grant first, then the requests with it
+    expect(received.map((r) => `${r.method} ${r.url}`)).toEqual(["POST /oauth/token", `GET ${LEGACY_ROOT}$metadata`, `GET ${LEGACY_ROOT}LegacyTravelSet?$top=5&$inlinecount=allpages&$filter=${filter}`]);
+    expect((received[0] as Received).headers["content-type"]).toBe("application/x-www-form-urlencoded");
+    expect((received[2] as Received).headers["accept"]).toBe("application/json");
+    expect((received[2] as Received).headers["authorization"]).toBe("Bearer legacy-at-1");
+  });
+
+  it("keeps the access token for the next requests, and gets a new one when the service refuses it", async () => {
+    let response = await call("POST", `Travel(${T1})/${NS}.importLegacy`, {});
+    expect(response.status, JSON.stringify(response.body)).toBe(204);
+    expect(received.map((r) => r.method)).toEqual(["GET", "GET"]);
+    expect(received.every((r) => r.headers["authorization"] === "Bearer legacy-at-1")).toBe(true);
+
+    // revoked before the end of its lifetime: a 401, a new token, the request again
+    validToken = "revoked";
+    received.length = 0;
+    response = await call("POST", `Travel(${T1})/${NS}.importLegacy`, {});
+    expect(response.status, JSON.stringify(response.body)).toBe(204);
+    expect(received.map((r) => `${r.method} ${r.url.split("?")[0]}`)).toEqual([`GET ${LEGACY_ROOT}$metadata`, "POST /oauth/token", `GET ${LEGACY_ROOT}$metadata`, `GET ${LEGACY_ROOT}LegacyTravelSet`]);
+    expect((received[3] as Received).headers["authorization"]).toBe("Bearer legacy-at-2");
+  });
+
+  it("raises /iwbep/cx_cp_remote with the error of the authorization server", async () => {
+    const secret = process.env["DESTINATION_ZRT_LEGACY_CLIENT_SECRET"];
+    process.env["DESTINATION_ZRT_LEGACY_CLIENT_SECRET"] = "wrong";
+    validToken = "revoked"; // the token of the cache is refused, the new token request fails
+    try {
+      const response = await call("POST", `Travel(${T1})/${NS}.importLegacy`, {});
+      expect(response.status).toBe(400);
+      expect(JSON.stringify(response.body)).toContain(`the token request to ${mockBase}/oauth/token failed: 401 invalid_client: Bad credentials`);
+    } finally {
+      process.env["DESTINATION_ZRT_LEGACY_CLIENT_SECRET"] = secret;
+    }
   });
 });

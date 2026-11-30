@@ -5,7 +5,10 @@
  * Destinations come from the environment of the application, one set of variables per
  * destination: `DESTINATION_<NAME>_URL` (required), `DESTINATION_<NAME>_USER` and `_PASSWORD`
  * (basic authentication), `DESTINATION_<NAME>_TOKEN` (bearer), `DESTINATION_<NAME>_HEADERS` (a
- * JSON object of further headers, an API key for example). `<NAME>` is the name of
+ * JSON object of further headers, an API key for example), or an OAuth 2.0 client of the
+ * client credentials grant (D117): `DESTINATION_<NAME>_TOKEN_URL`, `_CLIENT_ID`, `_CLIENT_SECRET`,
+ * `_CLIENT_AUTH` (`basic`, the default, or `post`), `_SCOPE` and `_TOKEN_PARAMS` (a JSON object of
+ * further parameters of the token request: `audience`, `resource`…). `<NAME>` is the name of
  * create_by_cloud_destination, or the communication scenario of create_by_comm_arrangement
  * (`<SCENARIO>_<SERVICE_ID>` first when a service ID is given), in upper case, other characters
  * than letters and digits as `_`. The credentials stay in the kernel: the ABAP code only sees the
@@ -19,11 +22,66 @@ export { destinationKeys };
 
 type Input = Record<string, AbapData> | undefined;
 
+/** OAuth 2.0 client of a destination: the client credentials grant (RFC 6749, section 4.4). */
+export interface OAuthClient {
+  tokenUrl: string;
+  clientId: string;
+  clientSecret: string;
+  /** `basic`: the client authenticates with HTTP basic (client_secret_basic); `post`: in the body (client_secret_post). */
+  clientAuth: "basic" | "post";
+  scope?: string;
+  params: Record<string, string>;
+}
+
 export interface Destination {
   url: string;
   headers: Record<string, string>;
+  oauth?: OAuthClient;
 }
 
+function jsonObject(variable: string, text: string): Record<string, string> {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    throw new Error(`${variable} is not a JSON object`);
+  }
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error(`${variable} is not a JSON object`);
+  }
+  return Object.fromEntries(Object.entries(value).map(([name, v]) => [name, String(v)]));
+}
+
+function oauthClient(key: string, env: NodeJS.ProcessEnv): OAuthClient | undefined {
+  const variable = (suffix: string): string => env[`DESTINATION_${key}_${suffix}`] ?? "";
+  const tokenUrl = variable("TOKEN_URL");
+  if (tokenUrl === "") {
+    return undefined;
+  }
+  const clientId = variable("CLIENT_ID");
+  if (clientId === "") {
+    throw new Error(`DESTINATION_${key}_TOKEN_URL is set without DESTINATION_${key}_CLIENT_ID`);
+  }
+  const clientAuth = (variable("CLIENT_AUTH") || "basic").toLowerCase();
+  if (clientAuth !== "basic" && clientAuth !== "post") {
+    throw new Error(`DESTINATION_${key}_CLIENT_AUTH is ${clientAuth}: basic or post expected`);
+  }
+  const scope = variable("SCOPE");
+  const params = variable("TOKEN_PARAMS");
+  return {
+    tokenUrl,
+    clientId,
+    clientSecret: variable("CLIENT_SECRET"),
+    clientAuth,
+    ...(scope === "" ? {} : { scope }),
+    params: params === "" ? {} : jsonObject(`DESTINATION_${key}_TOKEN_PARAMS`, params),
+  };
+}
+
+/**
+ * The destination of a name, from the environment; undefined when no URL is set. An Error when a
+ * variable of the destination is wrong (the caller raises the exception of the framework).
+ */
 export function resolveDestination(name: string, env: NodeJS.ProcessEnv = process.env): Destination | undefined {
   for (const key of destinationKeys(name)) {
     const url = env[`DESTINATION_${key}_URL`];
@@ -41,13 +99,115 @@ export function resolveDestination(name: string, env: NodeJS.ProcessEnv = proces
     }
     const extra = env[`DESTINATION_${key}_HEADERS`];
     if (extra !== undefined && extra !== "") {
-      for (const [header, value] of Object.entries(JSON.parse(extra) as Record<string, unknown>)) {
-        headers[header.toLowerCase()] = String(value);
+      for (const [header, value] of Object.entries(jsonObject(`DESTINATION_${key}_HEADERS`, extra))) {
+        headers[header.toLowerCase()] = value;
       }
     }
-    return { url, headers };
+    const oauth = oauthClient(key, env);
+    return oauth === undefined ? { url, headers } : { url, headers, oauth };
   }
   return undefined;
+}
+
+// ------------------------------------------------------------------- OAuth 2.0 client credentials
+
+interface Token {
+  token: string;
+  /** Time (ms) after which the token is requested again; Infinity when the server gives no lifetime. */
+  expires: number;
+}
+
+/** The access tokens of the destinations, shared by the requests of the process (one request at a time per client). */
+const tokens = new Map<string, Promise<Token>>();
+
+function tokenKey(oauth: OAuthClient): string {
+  return JSON.stringify([oauth.tokenUrl, oauth.clientId, oauth.clientAuth, oauth.scope ?? "", oauth.params]);
+}
+
+/** application/x-www-form-urlencoded, as RFC 6749 (section 2.3.1) wants it for HTTP basic. */
+function formEncode(text: string): string {
+  return new URLSearchParams({ v: text }).toString().slice(2);
+}
+
+async function requestToken(oauth: OAuthClient): Promise<Token> {
+  const body = new URLSearchParams({ grant_type: "client_credentials" });
+  if (oauth.scope !== undefined) {
+    body.set("scope", oauth.scope);
+  }
+  for (const [name, value] of Object.entries(oauth.params)) {
+    body.set(name, value);
+  }
+  const headers: Record<string, string> = { "content-type": "application/x-www-form-urlencoded", accept: "application/json" };
+  if (oauth.clientAuth === "basic") {
+    headers["authorization"] = `Basic ${Buffer.from(`${formEncode(oauth.clientId)}:${formEncode(oauth.clientSecret)}`).toString("base64")}`;
+  } else {
+    body.set("client_id", oauth.clientId);
+    body.set("client_secret", oauth.clientSecret);
+  }
+  const failed = (reason: string): Error => new Error(`the token request to ${oauth.tokenUrl} failed: ${reason}`);
+  let response: Exchange;
+  try {
+    response = await exchange("POST", oauth.tokenUrl, headers, body.toString());
+  } catch (error) {
+    throw failed((error as { cause?: { message?: string } }).cause?.message ?? (error as Error).message);
+  }
+  let json: Record<string, unknown> | undefined;
+  try {
+    json = JSON.parse(response.body.toString("utf8")) as Record<string, unknown>;
+  } catch {
+    json = undefined;
+  }
+  if (response.status !== 200 || typeof json?.["access_token"] !== "string" || json["access_token"] === "") {
+    const error = typeof json?.["error"] === "string" ? `${json["error"]}${typeof json["error_description"] === "string" ? `: ${json["error_description"]}` : ""}` : "";
+    throw failed(`${response.status} ${error || response.reason || "no access_token in the response"}`);
+  }
+  const type = json["token_type"];
+  if (typeof type === "string" && type.toLowerCase() !== "bearer") {
+    throw failed(`token type ${type}, only bearer tokens are supported`);
+  }
+  const lifetime = Number(json["expires_in"]);
+  // requested again a little before the end of its lifetime: 30 seconds, a tenth for a short one
+  const expires = Number.isFinite(lifetime) && lifetime > 0 ? Date.now() + (lifetime - Math.min(30, lifetime / 10)) * 1000 : Infinity;
+  return { token: json["access_token"], expires };
+}
+
+/** An access token of the client: from the cache while it is valid (`reused`), else requested. */
+export async function accessToken(oauth: OAuthClient): Promise<{ token: string; reused: boolean }> {
+  const key = tokenKey(oauth);
+  const cached = tokens.get(key);
+  if (cached !== undefined) {
+    const token = await cached.catch(() => undefined);
+    if (token !== undefined && token.expires > Date.now()) {
+      return { token: token.token, reused: true };
+    }
+    if (tokens.get(key) === cached) {
+      tokens.delete(key);
+    }
+  }
+  let pending = tokens.get(key);
+  const reused = pending !== undefined;
+  if (pending === undefined) {
+    pending = requestToken(oauth);
+    tokens.set(key, pending);
+  }
+  try {
+    return { token: (await pending).token, reused };
+  } catch (error) {
+    if (tokens.get(key) === pending) {
+      tokens.delete(key);
+    }
+    throw error;
+  }
+}
+
+/** Forgets the token of a client (refused by the server before the end of its lifetime). */
+export function forgetToken(oauth: OAuthClient): void {
+  tokens.delete(tokenKey(oauth));
+}
+
+/** Forgets every token (tests). */
+export function clearTokens(): void {
+  tokens.clear();
 }
 
 /** Raises an ABAP exception of the framework with a text (`zrap_text`) and further attributes. */
@@ -87,6 +247,27 @@ export async function exchange(method: string, url: string, headers: Record<stri
   return { status: response.status, reason: response.statusText, headers: response.headers, body: Buffer.from(await response.arrayBuffer()) };
 }
 
+/**
+ * A request to a destination: its headers, an access token of its OAuth client unless the request
+ * sets its own `authorization`, then the headers of the request. A 401 answer to a token of the
+ * cache (revoked before the end of its lifetime) gets one more try with a new token.
+ */
+export async function exchangeWith(destination: Destination | undefined, method: string, url: string, own: Record<string, string>, body?: string | Buffer, timeoutSeconds = 0): Promise<Exchange> {
+  const oauth = own["authorization"] === undefined ? destination?.oauth : undefined;
+  const headers: Record<string, string> = { ...(destination?.headers ?? {}), ...own };
+  let token = oauth === undefined ? undefined : await accessToken(oauth);
+  if (token !== undefined) {
+    headers["authorization"] = `Bearer ${token.token}`;
+  }
+  let response = await exchange(method, url, headers, body, timeoutSeconds);
+  if (response.status === 401 && oauth !== undefined && token?.reused === true) {
+    forgetToken(oauth);
+    token = await accessToken(oauth);
+    response = await exchange(method, url, { ...headers, authorization: `Bearer ${token.token}` }, body, timeoutSeconds);
+  }
+  return response;
+}
+
 function headerTable(table: AbapData): Record<string, string> {
   const result: Record<string, string> = {};
   for (const row of rowsOf(table)) {
@@ -103,7 +284,12 @@ export function installHttp(kernel: AbapData): void {
 
   kernel.destination = async (input: Input): Promise<AbapData> => {
     const name = abapString(input?.["name"]);
-    const destination = resolveDestination(name);
+    let destination: Destination | undefined;
+    try {
+      destination = resolveDestination(name);
+    } catch (error) {
+      return raise("CX_HTTP_DEST_PROVIDER_ERROR", `the destination ${name} is not configured correctly: ${(error as Error).message}`);
+    }
     if (destination === undefined) {
       return raise("CX_HTTP_DEST_PROVIDER_ERROR", `the destination ${name} is not configured: set ${destinationKeys(name).map((k) => `DESTINATION_${k}_URL`).join(" or ")}`);
     }
@@ -117,8 +303,7 @@ export function installHttp(kernel: AbapData): void {
     const url = requestUrl(abapString(input?.["base"]), abapString(input?.["path"]), abapString(input?.["query"]));
     const own = headerTable(input?.["headers"]);
     const name = abapString(input?.["destination"]);
-    const destination = name === "" ? undefined : resolveDestination(name);
-    const headers: Record<string, string> = { ...(destination?.headers ?? {}), ...own };
+    const headers = own;
     const binary = abapString(input?.["binary"]);
     const text = String(input?.["body"]?.get?.() ?? "");
     const form = rowsOf(input?.["form"]);
@@ -133,7 +318,8 @@ export function installHttp(kernel: AbapData): void {
     }
     let response: Exchange;
     try {
-      response = await exchange(method, url, headers, body, Number(input?.["timeout"]?.get?.() ?? 0));
+      const destination = name === "" ? undefined : resolveDestination(name);
+      response = await exchangeWith(destination, method, url, headers, body, Number(input?.["timeout"]?.get?.() ?? 0));
     } catch (error) {
       const cause = (error as { cause?: { message?: string } }).cause?.message;
       return raise("CX_WEB_HTTP_CLIENT_ERROR", `${method} ${url}: ${cause ?? (error as Error).message}`);

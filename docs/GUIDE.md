@@ -555,6 +555,7 @@ and `rapt floorplan`: `--launchpad <file>` (another launchpad) and `--no-launchp
 | `SESSION_SECRET` | — | signature of the sessions (shared with the launchpad) |
 | `AUTHORIZATIONS_FILE` | — | roles replacing `rapt/authorizations.json` |
 | `DESTINATION_<NAME>_URL`, `_USER`, `_PASSWORD`, `_TOKEN`, `_HEADERS` | — | remote APIs |
+| `DESTINATION_<NAME>_TOKEN_URL`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_CLIENT_AUTH`, `_SCOPE`, `_TOKEN_PARAMS` | `_CLIENT_AUTH`: `basic` | OAuth 2.0 client credentials of a remote API (D117) |
 | `MAIL_SMTP_URL`, `MAIL_FROM` | — | e-mails |
 | `MCP` | — | `off`: no MCP server |
 | `UI` | — | `off`: no UI |
