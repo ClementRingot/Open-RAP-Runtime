@@ -39,26 +39,26 @@ importers:
         specifier: workspace:*
         version: link:../runtime
       '@openui5/sap.f':
-        specifier: 1.136.22
-        version: 1.136.22
+        specifier: 1.154.0
+        version: 1.154.0
       '@openui5/sap.m':
-        specifier: 1.136.22
-        version: 1.136.22
+        specifier: 1.154.0
+        version: 1.154.0
       '@openui5/sap.ui.core':
-        specifier: 1.136.22
-        version: 1.136.22
+        specifier: 1.154.0
+        version: 1.154.0
       '@openui5/sap.ui.layout':
-        specifier: 1.136.22
-        version: 1.136.22
+        specifier: 1.154.0
+        version: 1.154.0
       '@openui5/sap.ui.unified':
-        specifier: 1.136.22
-        version: 1.136.22
+        specifier: 1.154.0
+        version: 1.154.0
       '@openui5/sap.uxap':
-        specifier: 1.136.22
-        version: 1.136.22
+        specifier: 1.154.0
+        version: 1.154.0
       '@openui5/themelib_sap_horizon':
-        specifier: 1.136.22
-        version: 1.136.22
+        specifier: 1.154.0
+        version: 1.154.0
       less-openui5:
         specifier: 0.12.0
         version: 0.12.0
@@ -120,26 +120,26 @@ importers:
         specifier: workspace:*
         version: link:../compiler
       '@openui5/sap.f':
-        specifier: 1.136.22
-        version: 1.136.22
+        specifier: 1.154.0
+        version: 1.154.0
       '@openui5/sap.m':
-        specifier: 1.136.22
-        version: 1.136.22
+        specifier: 1.154.0
+        version: 1.154.0
       '@openui5/sap.ui.core':
-        specifier: 1.136.22
-        version: 1.136.22
+        specifier: 1.154.0
+        version: 1.154.0
       '@openui5/sap.ui.layout':
-        specifier: 1.136.22
-        version: 1.136.22
+        specifier: 1.154.0
+        version: 1.154.0
       '@openui5/sap.ui.unified':
-        specifier: 1.136.22
-        version: 1.136.22
+        specifier: 1.154.0
+        version: 1.154.0
       '@openui5/sap.uxap':
-        specifier: 1.136.22
-        version: 1.136.22
+        specifier: 1.154.0
+        version: 1.154.0
       '@openui5/themelib_sap_horizon':
-        specifier: 1.136.22
-        version: 1.136.22
+        specifier: 1.154.0
+        version: 1.154.0
       '@types/pg':
         specifier: ^8.23.1
         version: 8.23.1
@@ -599,26 +599,26 @@ packages:
   '@nodable/entities@3.1.0':
     resolution: {integrity: sha512-LsS/DjHr+uDM647Gru/cA8+J3a3HfhttwCKLyuoyN7yXTFCxKBtSgMQBvrW9yNPa2/zDRUNuGPaH5QUFoa4arQ==}
 
-  '@openui5/sap.f@1.136.22':
-    resolution: {integrity: sha512-OZq31xDe/Hw5wmQiygezDKuG4wql6FpTIR7RVXPXTJ3lkqBoQFbdPblkDNoVzUlYUat0Wz7n211qPLE4BrEdTQ==}
+  '@openui5/sap.f@1.154.0':
+    resolution: {integrity: sha512-IoB56YMHWES33X8aM7YVGDDOtk51iEIpUFFK7+5s9Dh9OIbjbCZaZHxZQadMAKAWzii1qSej0GPuDVZZ8YzsVg==}
 
-  '@openui5/sap.m@1.136.22':
-    resolution: {integrity: sha512-rKRvgNbWnOLsHfXkxZJ/V3TfkCgPTCng+9gPdMUaRRSUE0c1o9qe8cDP/upKb86f0BBLD1tV3M65AUf+uEJulA==}
+  '@openui5/sap.m@1.154.0':
+    resolution: {integrity: sha512-sgJz8q2Ez6/ISK6ScO+sbMvsgVz/4i7xY+ObsTamhVwWO6M2lcRK4gxvJPRDVl4wuBmZ4ZH23a0oXEowf5PRrA==}
 
-  '@openui5/sap.ui.core@1.136.22':
-    resolution: {integrity: sha512-hBRIoc9sZuFgYvPEMBWTeQyB4tBsuSoBCIg+doxltinxDe2zB5u3o25d2KjWysEPZCbWsX/3xiZQEwQCAojzvQ==}
+  '@openui5/sap.ui.core@1.154.0':
+    resolution: {integrity: sha512-7siWTCKJxmL/zOc7m6tci8aY/Svkm/+uLTsPJJr2lelRHt/Ywel+jtn7cmFWrF2cWyx/zlwBA7tLGTHnlGo5DQ==}
 
-  '@openui5/sap.ui.layout@1.136.22':
-    resolution: {integrity: sha512-4Knf/WdMfaB3FIGRdTKghfNMnxTU7Ru5Aeb/6QxtHG1nX8ll4rrogKpJh/EtjxaOt3/KKyf/rTDisDnTRcLJfw==}
+  '@openui5/sap.ui.layout@1.154.0':
+    resolution: {integrity: sha512-VLYtNjfXcKHoYBrUAaeSFNh9wrDySHGAI+Gid0JBWF7vSURJRMJE9nKQq06hAcOKyjSetj9Ao7xO4cy7udub5w==}
 
-  '@openui5/sap.ui.unified@1.136.22':
-    resolution: {integrity: sha512-3Z2NuEY1WO9QQT+Wr2/IXh3boB5vo154Nc5fUk7B3bPXr5tHIBOkLGCAv5Ng2IUapB1U+d6t1XjyX8zq0wcmlw==}
+  '@openui5/sap.ui.unified@1.154.0':
+    resolution: {integrity: sha512-F28PWbqV9OICF75l+YBZQd6zqz2/bvWGmfZfYTFF4mcM468fj7cSAGGtAmsM9mymYgyu3UNBkhkaNlrEdwSAag==}
 
-  '@openui5/sap.uxap@1.136.22':
-    resolution: {integrity: sha512-kAfBESA+Vo0/GDGo34gMp3HC9oErQx5d6CKFtR18jlMcSATzRS2kfHFynY9tG+IMlMly414oCLog7bw+1l2DVQ==}
+  '@openui5/sap.uxap@1.154.0':
+    resolution: {integrity: sha512-ej9qUaPPHmucSJj0DdR055avTUBvCoOlkZ0/cC9M/hCgSLJAMSMnXs/JA9FWsgirYTvU+ffXRsJ6C1Yt861FDA==}
 
-  '@openui5/themelib_sap_horizon@1.136.22':
-    resolution: {integrity: sha512-NzaZbmbHS03ma6R+Vo+zH+iNJt6MekjvMbCo7YYXg9LOl2Oq++WlgVTOaLq7LjUzMGFyencClCaxKpGzzDHkkQ==}
+  '@openui5/themelib_sap_horizon@1.154.0':
+    resolution: {integrity: sha512-bJm317vPmZypkyg7eFLgh05Pvn5Z86qzqG/M8kw6315hllSXp4OLIkMK8LJTF8PdBksPPFePbKlnHQcX7MzYUw==}
 
   '@oxc-project/types@0.156.0':
     resolution: {integrity: sha512-1Duyg48TdJNdyhEB8Xn1L36bT9Pv6GUtlKjHxOys8xkaF/rQq3XJE+bAurSK/AgIz5mGFsb77cn9Pb20+WCScw==}
@@ -2289,36 +2289,36 @@ snapshots:
 
   '@nodable/entities@3.1.0': {}
 
-  '@openui5/sap.f@1.136.22':
+  '@openui5/sap.f@1.154.0':
     dependencies:
-      '@openui5/sap.m': 1.136.22
-      '@openui5/sap.ui.core': 1.136.22
-      '@openui5/sap.ui.layout': 1.136.22
+      '@openui5/sap.m': 1.154.0
+      '@openui5/sap.ui.core': 1.154.0
+      '@openui5/sap.ui.layout': 1.154.0
 
-  '@openui5/sap.m@1.136.22':
+  '@openui5/sap.m@1.154.0':
     dependencies:
-      '@openui5/sap.ui.core': 1.136.22
-      '@openui5/sap.ui.layout': 1.136.22
-      '@openui5/sap.ui.unified': 1.136.22
+      '@openui5/sap.ui.core': 1.154.0
+      '@openui5/sap.ui.layout': 1.154.0
+      '@openui5/sap.ui.unified': 1.154.0
 
-  '@openui5/sap.ui.core@1.136.22': {}
+  '@openui5/sap.ui.core@1.154.0': {}
 
-  '@openui5/sap.ui.layout@1.136.22':
+  '@openui5/sap.ui.layout@1.154.0':
     dependencies:
-      '@openui5/sap.ui.core': 1.136.22
+      '@openui5/sap.ui.core': 1.154.0
 
-  '@openui5/sap.ui.unified@1.136.22':
+  '@openui5/sap.ui.unified@1.154.0':
     dependencies:
-      '@openui5/sap.ui.core': 1.136.22
+      '@openui5/sap.ui.core': 1.154.0
 
-  '@openui5/sap.uxap@1.136.22':
+  '@openui5/sap.uxap@1.154.0':
     dependencies:
-      '@openui5/sap.f': 1.136.22
-      '@openui5/sap.m': 1.136.22
-      '@openui5/sap.ui.core': 1.136.22
-      '@openui5/sap.ui.layout': 1.136.22
+      '@openui5/sap.f': 1.154.0
+      '@openui5/sap.m': 1.154.0
+      '@openui5/sap.ui.core': 1.154.0
+      '@openui5/sap.ui.layout': 1.154.0
 
-  '@openui5/themelib_sap_horizon@1.136.22': {}
+  '@openui5/themelib_sap_horizon@1.154.0': {}
 
   '@oxc-project/types@0.156.0': {}
 

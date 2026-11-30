@@ -1,7 +1,8 @@
 /**
  * The fixed files of the generated UI: bootstrap, component, manifest, and the generic
  * controllers of the List Report and the Object Page, driven by `model/layout.json`.
- * Plain OpenUI5 1.136 (sap.m, sap.f, sap.uxap, sap.ui.layout), ODataModel V4.
+ * Plain OpenUI5 (sap.m, sap.f, sap.uxap, sap.ui.layout), ODataModel V4: served at 1.154 (D118),
+ * using only APIs of 1.136 (the minUI5Version of the manifests).
  */
 
 import type { UiLayout } from "./layout.js";

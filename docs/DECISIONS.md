@@ -105,6 +105,7 @@ correspond to points 1 to 13 of §11 of PLAN.md. The milestones M1 to M6 are tho
 - **Decision**: `sap.m`, `sap.f`, `sap.uxap`, `sap.ui.layout` controls, `sap_horizon` theme,
   ODataModel V4 with `autoExpandSelect`. `sap.ui.mdc` is a possible evolution.
 - **Why**: Apache-2.0 libraries; the ODataModel V4 is the one of Fiori Elements V4.
+- **Version**: OpenUI5 1.154 since D118 (1.136 is out of maintenance).
 - **Implementation (M5)**: `rapt build` writes `ui/`: one List Report XML view per root entity
   set and one Object Page view per entity set, generated from the `@UI` annotations (same
   derivation as the CSDL), and generic controllers driven by `ui/model/layout.json` (filters,
@@ -313,9 +314,9 @@ correspond to points 1 to 13 of §11 of PLAN.md. The milestones M1 to M6 are tho
 ## D27 — OpenUI5 resources served from the npm packages
 
 - **Decision**: the runtime serves `/resources/` from the npm packages of OpenUI5 (`@openui5/*`
-  1.136, Apache-2.0): the sources of the libraries as they are, and the themes compiled on the
-  first request with `less-openui5` (Apache-2.0), then kept in memory. `/ui/` serves the
-  generated application.
+  1.136, 1.154 since D118, Apache-2.0): the sources of the libraries as they are, and the themes
+  compiled on the first request with `less-openui5` (Apache-2.0), then kept in memory. `/ui/`
+  serves the generated application.
 - **Why**: the OpenUI5 CDN is not always reachable (it is not from the development environment
   of this project) and a standalone application must not depend on it; npm is enough, without
   UI5 tooling on startup. The first load requests about 400 modules: a bundle built by the UI5
@@ -2870,3 +2871,27 @@ _The issues moved to the repository itself once public: see D74._
   the remaining gap is smaller and documented precisely.
 - **Tests**: `runtime/test/rap-variant-sql-writes.test.ts` (`( x + 1 ) * 3 - x - x` and `MOD 7`
   on a packed number of 29 digits, written by the kernel and read back exactly from PostgreSQL).
+
+## D118 — OpenUI5 1.154
+
+- **Context**: the UI, the launchpad and the documentation (D10, D27, D37) ran on OpenUI5 1.136,
+  a long-term maintenance line whose maintenance ended in Q3/2026 (version overview of
+  OpenUI5, `versionoverview.json`, 2026-11-30). 1.154 is the latest version on npm, in
+  maintenance (mid-term support until Q3/2027, cumulative patches until Q3/2028); the current
+  long-term line is 1.148, maintained until the same quarter. The deprecations from 1.136.22 to
+  1.154.0 (`sap.m.ActionSheet`, `JSONModel#getObject`, `sap.m.NotificationList*`,
+  `sap.m.PDFViewer` events, `IAccessKeySupport`, analytical and V2 tree bindings…) touch no API
+  of the generated UI; the bootstrap (async, `compat-version="edge"`, `sap_horizon`) and
+  `less-openui5` 0.12.0 compile and run as before.
+- **Decision**:
+  - the runtime and `@open-rap/cli` pin the `@openui5/*` packages at 1.154.0 (Apache-2.0, no new
+    transitive dependency);
+  - `/resources/sap-ui-version.json` is served from the `package.json` of the packages (name and
+    version of each library), as a UI5 build would write it: the theming of the 1.154 core
+    requests it on every start, and its absence logged an error and a 404;
+  - the generated code keeps `minUI5Version` 1.136.0: it uses no newer API.
+- **Why**: a maintained version, the latest one, with the same end of maintenance as the
+  long-term line; nothing to rewrite in the generated UI.
+- **Tests**: `runtime/test/ui-resources.test.ts` (version info, sources, Horizon theme compiled
+  with less-openui5), `runtime/test/ui.test.ts` (`sap/ui/VersionInfo` loads in the browser), and
+  the browser tests of the UI, the launchpad and the floorplans unchanged on 1.154.
