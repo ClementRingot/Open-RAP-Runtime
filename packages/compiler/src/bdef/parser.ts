@@ -12,6 +12,7 @@ import type {
   BehaviorAst,
   BodyItemAst,
   Cardinality,
+  CopyActionAst,
   EntityOptionAst,
   HeaderItemAst,
   ImplementationKind,
@@ -538,6 +539,10 @@ class BdefParser extends EmbeddedActionsParser {
     return this.OR({
       IGNORE_AMBIGUITIES: true,
       DEF: [
+        // D118: instance hierarchy (editable treeview) and its copy action; `instance`, `hierarchy`
+        // and `copy` are not keywords, a field or an association may have these names
+        { GATE: () => isWord(this.LA(1), "instance") && isWord(this.LA(2), "hierarchy"), ALT: () => this.SUBRULE(this.instanceHierarchy) },
+        { GATE: () => isWord(this.LA(1), "copy") && isWord(this.LA(2), "action"), ALT: () => this.SUBRULE(this.copyAction) },
         { ALT: () => this.SUBRULE(this.operation) },
         { ALT: () => this.SUBRULE(this.useItem) },
         { ALT: () => this.SUBRULE(this.association) },
@@ -944,6 +949,60 @@ class BdefParser extends EmbeddedActionsParser {
       item.factoryCardinality = factoryCardinality;
     }
     return item;
+  });
+
+  /** D118: `copy action [( features : instance, … )] Name [external 'Name'];` */
+  private copyAction = this.RULE("copyAction", (): CopyActionAst => {
+    const start = locOf(this.CONSUME(Name));
+    this.CONSUME(K.action);
+    let options: OperationOptionAst[] = [];
+    this.OPTION(() => {
+      options = this.SUBRULE(this.operationOptions);
+    });
+    const name = nameOf(this.CONSUME1(Name));
+    let external: string | undefined;
+    this.OPTION1(() => {
+      this.CONSUME(K.external);
+      external = img(this.CONSUME(StringLiteral)).slice(1, -1);
+    });
+    this.CONSUME(Semicolon);
+    const item: CopyActionAst = { kind: "copyAction", name, options, loc: start };
+    if (external !== undefined) {
+      item.external = external;
+    }
+    return item;
+  });
+
+  /**
+   * D118: `instance hierarchy CDSHierarchy { … }`. The copy action is read; the other statements of
+   * the block (reorder action, `field ( hierarchy-index )`, ascending and descending associations)
+   * are kept as text, up to their `;` or their `{ … }` block.
+   */
+  private instanceHierarchy = this.RULE("instanceHierarchy", (): BodyItemAst => {
+    const start = locOf(this.CONSUME(Name));
+    this.CONSUME1(Name);
+    const hierarchy = nameOf(this.CONSUME2(Name));
+    this.CONSUME(LCurly);
+    const items: Array<CopyActionAst | { kind: "unknown"; text: string; loc: Loc }> = [];
+    this.MANY(() => {
+      const item = this.OR({
+        IGNORE_AMBIGUITIES: true,
+        DEF: [
+          { GATE: () => isWord(this.LA(1), "copy") && isWord(this.LA(2), "action"), ALT: () => this.SUBRULE(this.copyAction) },
+          {
+            ALT: () => {
+              const loc = locOf(this.LA(1));
+              const text = this.SUBRULE(this.unknownStatement);
+              return { kind: "unknown" as const, text, loc };
+            },
+          },
+        ],
+      });
+      this.ACTION(() => items.push(item));
+    });
+    this.CONSUME(RCurly);
+    this.OPTION(() => this.CONSUME(Semicolon));
+    return { kind: "instanceHierarchy", hierarchy, items, loc: start };
   });
 
   private mapping = this.RULE("mapping", (): BodyItemAst => {

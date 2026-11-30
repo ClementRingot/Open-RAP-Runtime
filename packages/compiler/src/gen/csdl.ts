@@ -629,6 +629,12 @@ class CsdlBuilder {
         ),
         annotation("Hierarchy.RecursiveHierarchy", { Qualifier: recursive.qualifier }, record(undefined, ...HIERARCHY_PROPERTIES.map((p) => pv(p.name, { PropertyPath: p.name })))),
       );
+      // D118: the copy action of the instance hierarchy (the Template_CopyAction of the vocabulary)
+      if (recursive.copyAction !== undefined) {
+        children.push(
+          annotation("Hierarchy.RecursiveHierarchyActions", { Qualifier: recursive.qualifier }, record(undefined, pv("CopyAction", { String: `${this.service.namespace}.${recursive.copyAction}` }))),
+        );
+      }
     }
     this.annotations(this.qualified(type.name), children);
     for (const property of recursive === undefined ? [] : HIERARCHY_PROPERTIES) {
