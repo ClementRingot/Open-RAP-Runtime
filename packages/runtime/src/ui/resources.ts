@@ -97,7 +97,7 @@ export class Ui5Resources {
 
   /**
    * The version info that a UI5 build writes (`sap/ui/VersionInfo`), from the npm packages: since
-   * OpenUI5 1.154 the theming of the core requests it on every start (D118).
+   * OpenUI5 1.154 the theming of the core requests it on every start (D121).
    */
   private versionInfo(): string {
     const core = this.packages.find((p) => p.name === "sap.ui.core");

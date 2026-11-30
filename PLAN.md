@@ -140,7 +140,7 @@ date with each new dependency (name, version, license, use, date of the check).
 | OIDC | `jose` 6 (JWT, JWKS), `openid-client` 6 (code + PKCE), `@fastify/secure-session` 8 | MIT | Generic OIDC provider (Keycloak, Entra ID, Auth0…). |
 | Static files | `@fastify/static` 10 | MIT | Serves the built UI. |
 | OIDC tests | `oauth2-mock-server` 9 (dev); Keycloak (Docker image) | MIT, Apache-2.0 | Fake provider in Vitest; real Keycloak in e2e. |
-| UI | OpenUI5 1.154 (1.136 LTS until D118): `sap.m`, `sap.f`, `sap.uxap`, `sap.ui.layout`, `sap.ui.core`, `sap_horizon` theme | Apache-2.0 | Allowed. The ODataModel V4 is the same as the one of Fiori Elements V4. `sap.fe`, `sap.ui.comp` and `sap.suite` are not part of OpenUI5 and are not used. |
+| UI | OpenUI5 1.154 (1.136 LTS until D121): `sap.m`, `sap.f`, `sap.uxap`, `sap.ui.layout`, `sap.ui.core`, `sap_horizon` theme | Apache-2.0 | Allowed. The ODataModel V4 is the same as the one of Fiori Elements V4. `sap.fe`, `sap.ui.comp` and `sap.suite` are not part of OpenUI5 and are not used. |
 | UI build | UI5 Tooling (`@ui5/cli` 4) | Apache-2.0 | `ui5 build self-contained`: standalone bundle, usable offline. |
 | Browser E2E | Playwright 1.65 | Apache-2.0 | Chromium already installed here. |
 | XML | in-house writing for the CSDL; `fast-xml-parser` 5 in dev | MIT | No runtime dependency for the XML. |
@@ -472,7 +472,7 @@ to it without changing its manifest. The path is configurable (decision 6).
 - The child object page (Booking) is generated the same way; the i18n labels come from
   `@EndUserText`.
 - `sap.ui.mdc` (present in OpenUI5) is a possible evolution, not in the MVP. OpenUI5 version
-  pinned on a maintained release: 1.136 LTS, then 1.154 (D118).
+  pinned on a maintained release: 1.136 LTS, then 1.154 (D121).
 
 ### 6.10 Packaging
 
@@ -636,7 +636,7 @@ adjustments due to this requirement. The details are in [docs/DECISIONS.md](docs
 | 7 | Fixture activatable on a real system (D7) | The global authorization of the fixture is really run, not only accepted. |
 | 8 | Timestamps as `timestamptz(6)` (D8) | |
 | 9 | Client removed (D9) | |
-| 10 | OpenUI5 1.136 LTS (1.154 since D118), `sap.m`, `sap.f`, `sap.uxap` (D10) | |
+| 10 | OpenUI5 1.136 LTS (1.154 since D121), `sap.m`, `sap.f`, `sap.uxap` (D10) | |
 | 11 | Serialized ABP execution (D11) | The lock is reentrant for the LUW that holds it. |
 | 12 | `@open-rap/*`, `rapt` CLI, MIT license (D12) | |
 | 13 | Extract of the SAP-samples corpus to test the parsers (D13) | |

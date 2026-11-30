@@ -1,6 +1,6 @@
 /**
  * The OpenUI5 resources served from the npm packages (D27): the sources of the libraries, the
- * themes compiled by less-openui5, and the version info that a UI5 build would write (D118).
+ * themes compiled by less-openui5, and the version info that a UI5 build would write (D121).
  */
 
 import { createRequire } from "node:module";

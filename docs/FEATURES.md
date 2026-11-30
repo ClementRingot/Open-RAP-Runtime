@@ -232,7 +232,7 @@ dependent ETag, remote APIs.
 
 | Feature | Status | Note |
 |---|---|---|
-| OpenUI5 1.154 served from the npm packages, Horizon theme compiled on the first request, version info (`sap-ui-version.json`) | ✅ | D27, D118; `ui-resources.test.ts`. |
+| OpenUI5 1.154 served from the npm packages, Horizon theme compiled on the first request, version info (`sap-ui-version.json`) | ✅ | D27, D121; `ui-resources.test.ts`. |
 | List Report: columns (`UI.lineItem`), sorting (`UI.presentationVariant`), growing | ✅ | `sap.f.DynamicPage`, `sap.m.Table`. |
 | Filter fields (`UI.selectionField`), search (`@Search.searchable`) | ✅ | Conditions as in SAP Fiori (`=`, `!=`, `>`, `>=`, `<`, `<=`, `a...b`, `*x*`, `<empty>`, exclusions `!(…)`), several values per field, NUMC without leading zeros, dates in the format of the language; *Search and Select* / *Define Conditions* dialog as in Fiori elements, operators according to the type and `selectionType` (D68); *Clear*, *Adapt Filters* (columns added as filters), "Filtered By" summary (D51). |
 | User variants (`sap.m.VariantManagement`) | ✅ | Filters, filters and visible columns, sorting; saved per user by the service (`$variants`); default variant, favorites (D51). |

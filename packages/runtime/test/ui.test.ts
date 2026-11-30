@@ -60,7 +60,7 @@ describe.skipIf(browserType === undefined)("generated UI (OpenUI5)", () => {
     expect(await page.locator(ROWS).count()).toBe(3);
     // TravelID desc: the first row is the third travel
     expect(await page.locator(ROWS).first().textContent()).toContain("Jan 5, 2027");
-    // D118: the version info that the theming of the core requests is served
+    // D121: the version info that the theming of the core requests is served
     expect(await page.evaluate(`new Promise(function (r) { sap.ui.require(["sap/ui/VersionInfo"], function (V) { V.load().then(function (o) { r(o.version); }, function (e) { r(String(e)); }); }); })`)).toMatch(/^1\.\d+\.\d+$/);
     if (SHOTS !== undefined) await page.screenshot({ path: path.join(SHOTS, "list-report.png") });
   }, 120_000);

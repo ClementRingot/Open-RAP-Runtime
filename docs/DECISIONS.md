@@ -105,7 +105,7 @@ correspond to points 1 to 13 of §11 of PLAN.md. The milestones M1 to M6 are tho
 - **Decision**: `sap.m`, `sap.f`, `sap.uxap`, `sap.ui.layout` controls, `sap_horizon` theme,
   ODataModel V4 with `autoExpandSelect`. `sap.ui.mdc` is a possible evolution.
 - **Why**: Apache-2.0 libraries; the ODataModel V4 is the one of Fiori Elements V4.
-- **Version**: OpenUI5 1.154 since D118 (1.136 is out of maintenance).
+- **Version**: OpenUI5 1.154 since D121 (1.136 is out of maintenance).
 - **Implementation (M5)**: `rapt build` writes `ui/`: one List Report XML view per root entity
   set and one Object Page view per entity set, generated from the `@UI` annotations (same
   derivation as the CSDL), and generic controllers driven by `ui/model/layout.json` (filters,
@@ -314,7 +314,7 @@ correspond to points 1 to 13 of §11 of PLAN.md. The milestones M1 to M6 are tho
 ## D27 — OpenUI5 resources served from the npm packages
 
 - **Decision**: the runtime serves `/resources/` from the npm packages of OpenUI5 (`@openui5/*`
-  1.136, 1.154 since D118, Apache-2.0): the sources of the libraries as they are, and the themes
+  1.136, 1.154 since D121, Apache-2.0): the sources of the libraries as they are, and the themes
   compiled on the first request with `less-openui5` (Apache-2.0), then kept in memory. `/ui/`
   serves the generated application.
 - **Why**: the OpenUI5 CDN is not always reachable (it is not from the development environment
@@ -2872,7 +2872,7 @@ _The issues moved to the repository itself once public: see D74._
 - **Tests**: `runtime/test/rap-variant-sql-writes.test.ts` (`( x + 1 ) * 3 - x - x` and `MOD 7`
   on a packed number of 29 digits, written by the kernel and read back exactly from PostgreSQL).
 
-## D118 — OpenUI5 1.154
+## D121 — OpenUI5 1.154
 
 - **Context**: the UI, the launchpad and the documentation (D10, D27, D37) ran on OpenUI5 1.136,
   a long-term maintenance line whose maintenance ended in Q3/2026 (version overview of
