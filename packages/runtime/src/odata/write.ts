@@ -362,6 +362,10 @@ export class RapWriteHandler implements WriteHandler {
       const responses = await tx.update(set.bo, [{ key, values, fields }], ODATA_MODE);
       this.failIf(responses, set, resolved.key);
       await this.determine(tx, responses);
+      // D120: `$<id>` of a later request is the entity returned by the update, as for a creation
+      if (request.contentId !== undefined && ctx.contentIds !== undefined) {
+        ctx.contentIds.set(request.contentId, this.path(set, resolved.key));
+      }
       return { ...outcome(minimal ? 204 : 200), entity: { set, key: resolved.key }, messages: this.messages(responses.reported, { set, key }) };
     }
     if (method === "DELETE") {
