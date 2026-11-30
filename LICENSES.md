@@ -34,7 +34,7 @@ No external dependency.
 | `kysely` | 0.29.8 | MIT | Building parameterized SQL queries; built-in PGlite dialect | 2026-11-09 |
 | `pg` | 8.23.1 | MIT | PostgreSQL driver | 2026-11-09 |
 | `chevrotain` | 13.2.0 | Apache-2.0 | Grammar of the OData URLs (`$filter`, `$orderby`, `$select`, `$expand`) | 2026-11-09 |
-| `jose` | 6.2.16 | MIT | Verification of JWTs and JWKS (OIDC) | 2026-11-09 |
+| `jose` | 6.2.16 | MIT | Verification of JWTs and JWKS (OIDC), client assertions of the destinations (D119) | 2026-11-09 |
 | `nodemailer` | 10.5.0 | MIT-0 | MIME composition and SMTP sending of the mails of `cl_bcs_mail_message` (D41) | 2026-11-11 |
 | `@abaplint/runtime` | 2.14.33 | MIT | Execution of the transpiled JavaScript of the ABP (ABAP types and statements) | 2026-11-14 |
 | `fast-xml-parser` | 5.12.0 | MIT | Reading of the `$metadata` of the remote OData services (client proxy, D31) | 2026-11-10 |

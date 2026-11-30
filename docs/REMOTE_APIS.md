@@ -92,10 +92,14 @@ destination service of BTP. In the generated application, they are environment v
 | `DESTINATION_<NAME>_HEADERS` | other headers, JSON object: `{"APIKey":"…"}` |
 | `DESTINATION_<NAME>_TOKEN_URL` | token endpoint of an OAuth 2.0 authorization server: the client credentials grant (D117) |
 | `DESTINATION_<NAME>_CLIENT_ID`, `DESTINATION_<NAME>_CLIENT_SECRET` | the OAuth client (the ID is mandatory with `_TOKEN_URL`) |
-| `DESTINATION_<NAME>_CLIENT_AUTH` | how the client authenticates: `basic` (HTTP basic, `client_secret_basic`, the default) or `post` (in the body, `client_secret_post`) |
+| `DESTINATION_<NAME>_CLIENT_AUTH` | how the client authenticates: `basic` (HTTP basic, `client_secret_basic`, the default), `post` (in the body, `client_secret_post`), `none` (its ID only), `mtls` (its certificate, D119) or `jwt` (a JWT signed with its key, D119) |
 | `DESTINATION_<NAME>_SCOPE` | scopes of the token request, separated by spaces |
 | `DESTINATION_<NAME>_TOKEN_PARAMS` | further parameters of the token request, JSON object: `{"audience":"…"}`, `{"resource":"…"}` |
 | `DESTINATION_<NAME>_REFRESH_TOKEN` | a refresh token: the refresh token grant instead of client credentials (D118) |
+| `DESTINATION_<NAME>_CLIENT_CERT`, `DESTINATION_<NAME>_CLIENT_KEY`, `DESTINATION_<NAME>_CLIENT_KEY_PASSPHRASE` | X.509 client certificate and its private key (D119), PEM: the PEM itself or the path of a file |
+| `DESTINATION_<NAME>_CA` | certificate authorities trusted for the server of the destination, besides the ones of Node.js (PEM or file) |
+| `DESTINATION_<NAME>_CLIENT_KEY_ID` | `kid` of the client assertion of `_CLIENT_AUTH=jwt` |
+| `DESTINATION_<NAME>_OAUTH1_CONSUMER_KEY`, `_OAUTH1_CONSUMER_SECRET`, `_OAUTH1_TOKEN`, `_OAUTH1_TOKEN_SECRET`, `_OAUTH1_SIGNATURE_METHOD`, `_OAUTH1_REALM` | OAuth 1.0 (D119) |
 
 `<NAME>` is the name of `create_by_cloud_destination` (`RATINGS`), or for
 `create_by_comm_arrangement`: `<SCENARIO>_<SERVICE_ID>`, otherwise `<SCENARIO>`
@@ -161,14 +165,47 @@ DESTINATION_ENERGY_REFRESH_TOKEN=...      # from the consent of the owner of the
 - The refresh tokens are kept in clear text in the database, like the other data of the
   application: protect its access accordingly.
 
+### The other authentication methods of ABAP Cloud (D119)
+
+The users of outbound communication of a communication system of ABAP Cloud authenticate with a
+user and a password, an X.509 client certificate, OAuth 1.0 or OAuth 2.0, whose client
+authenticates with a secret (*Basic*), mTLS, a JWT or nothing (*None*). All of them are
+destinations of the environment:
+
+| ABAP Cloud | Variables |
+|---|---|
+| User name and password | `_USER`, `_PASSWORD` |
+| SSL client certificate | `_CLIENT_CERT`, `_CLIENT_KEY` (`_CLIENT_KEY_PASSPHRASE`) |
+| OAuth 2.0, client authentication *Basic* | `_TOKEN_URL`, `_CLIENT_ID`, `_CLIENT_SECRET` (`_CLIENT_AUTH=basic` or `post`) |
+| OAuth 2.0, client authentication *mTLS* | `_TOKEN_URL` (the mTLS endpoint: `certurl` + `/oauth/token` for XSUAA), `_CLIENT_ID`, `_CLIENT_AUTH=mtls`, `_CLIENT_CERT`, `_CLIENT_KEY` |
+| OAuth 2.0, client authentication *JWT* | `_TOKEN_URL`, `_CLIENT_ID`, `_CLIENT_AUTH=jwt`, `_CLIENT_KEY`, `_CLIENT_CERT` (the certificate registered at the authorization server) or `_CLIENT_KEY_ID` |
+| OAuth 2.0, client authentication *None* | `_TOKEN_URL`, `_CLIENT_ID`, `_CLIENT_AUTH=none` |
+| OAuth 1.0 | `_OAUTH1_CONSUMER_KEY`, `_OAUTH1_CONSUMER_SECRET`, `_OAUTH1_TOKEN`, `_OAUTH1_TOKEN_SECRET` (`_OAUTH1_SIGNATURE_METHOD`, `_OAUTH1_REALM`) |
+
+- **Certificates**: PEM, given as the PEM itself (a `\n` written as two characters is a new line,
+  for the environment variables that hold one line) or as the path of a file (a volume of the
+  container, a file of the platform). From a PKCS#12 file of SAP:
+  `openssl pkcs12 -in client.p12 -out client.pem -nodes` (certificate and key in one file, given
+  to both variables). A server signed by an authority of its own: `_CA`.
+- **Client certificate**: shown to the API, unless `_CLIENT_AUTH` is `mtls` or `jwt`: then it
+  authenticates the OAuth client at the token endpoint only, and the API gets the access token.
+- **JWT client authentication** (`private_key_jwt`, RFC 7523): a JWT signed with the key (RSA:
+  RS256, EC: ES256 to ES512, Ed25519: EdDSA), issuer and subject the client ID, audience the token
+  endpoint, valid 5 minutes, with the thumbprints of the certificate in its header (`x5t`, the
+  SHA-1 Microsoft Entra ID reads, and `x5t#S256`) or `kid`.
+- **OAuth 1.0** (RFC 5849): each request is signed (HMAC-SHA1 by default, or HMAC-SHA256), the
+  query and a form body in the signature; `_OAUTH1_REALM` for the APIs that want it (NetSuite).
+  It excludes OAuth 2.0 (`_TOKEN_URL`).
+- A destination with a certificate or `_CA` is called with `node:https`: redirects are followed on
+  the same origin only, and the outgoing proxy (`HTTPS_PROXY`) is not used.
+
 ### Authorization code
 
 The authorization code grant (with PKCE) needs a user in a browser: it has no place in a call of
 the ABAP code. It gives the first refresh token: do the consent once with the tools of the
 provider (its developer portal, an OAuth client such as `oauth2c` or Postman) and set the refresh
 token it gives in `_REFRESH_TOKEN`. Not supported: the password grant (deprecated by the OAuth
-2.0 Security BCP), client authentication with a certificate or a signed JWT (`private_key_jwt`,
-mTLS), user propagation (SAML bearer, token exchange, a token per user).
+2.0 Security BCP), user propagation (SAML bearer, token exchange, a token per user).
 
 With docker compose, in the `app` service:
 

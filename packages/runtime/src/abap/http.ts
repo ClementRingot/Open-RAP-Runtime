@@ -9,7 +9,13 @@
  * client credentials grant (D117): `DESTINATION_<NAME>_TOKEN_URL`, `_CLIENT_ID`, `_CLIENT_SECRET`,
  * `_CLIENT_AUTH` (`basic`, the default, or `post`), `_SCOPE` and `_TOKEN_PARAMS` (a JSON object of
  * further parameters of the token request: `audience`, `resource`…); with
- * `DESTINATION_<NAME>_REFRESH_TOKEN`, the refresh token grant instead (D118). `<NAME>` is the name of
+ * `DESTINATION_<NAME>_REFRESH_TOKEN`, the refresh token grant instead (D118). The other methods of
+ * the outbound communication users of ABAP Cloud (D119): an X.509 client certificate
+ * (`_CLIENT_CERT`, `_CLIENT_KEY`, `_CLIENT_KEY_PASSPHRASE`) and a certificate authority of the
+ * server (`_CA`), the client of OAuth 2.0 authenticated by mTLS, a signed JWT or nothing
+ * (`_CLIENT_AUTH` `mtls`, `jwt`, `none`, `_CLIENT_KEY_ID`), OAuth 1.0 (`_OAUTH1_CONSUMER_KEY`,
+ * `_OAUTH1_CONSUMER_SECRET`, `_OAUTH1_TOKEN`, `_OAUTH1_TOKEN_SECRET`, `_OAUTH1_SIGNATURE_METHOD`,
+ * `_OAUTH1_REALM`). `<NAME>` is the name of
  * create_by_cloud_destination, or the communication scenario of create_by_comm_arrangement
  * (`<SCENARIO>_<SERVICE_ID>` first when a service ID is given), in upper case, other characters
  * than letters and digits as `_`. The credentials stay in the kernel: the ABAP code only sees the
@@ -19,6 +25,7 @@
 import { createHash } from "node:crypto";
 import { destinationKeys } from "@open-rap/model";
 import { abapGlobal, abapString, appendRow, component, rowsOf, type AbapData } from "./convert.js";
+import { certificateOf, clientAssertion, exchangeTls, oauth1Authorization, pemOf, privateKeyOf, type OAuth1Config, type TlsMaterial } from "./destination-auth.js";
 
 export { destinationKeys };
 
@@ -29,8 +36,16 @@ export interface OAuthClient {
   tokenUrl: string;
   clientId: string;
   clientSecret: string;
-  /** `basic`: the client authenticates with HTTP basic (client_secret_basic); `post`: in the body (client_secret_post). */
-  clientAuth: "basic" | "post";
+  /**
+   * How the client authenticates at the token endpoint: `basic` (client_secret_basic), `post`
+   * (client_secret_post), `none` (its ID only), `mtls` (its certificate, RFC 8705), `jwt` (a JWT
+   * signed with its private key, private_key_jwt of RFC 7523).
+   */
+  clientAuth: "basic" | "post" | "none" | "mtls" | "jwt";
+  /** The certificate and key of `mtls` and `jwt`, the certificate authority of the token endpoint. */
+  tls?: TlsMaterial;
+  /** `kid` of the client assertion (`jwt`). */
+  keyId?: string;
   scope?: string;
   params: Record<string, string>;
   /** The refresh token grant (D118): the refresh token of the environment, and the key of the destination it belongs to. */
@@ -42,6 +57,50 @@ export interface Destination {
   url: string;
   headers: Record<string, string>;
   oauth?: OAuthClient;
+  /** Client certificate and certificate authority of the requests to the API (D119). */
+  tls?: TlsMaterial;
+  oauth1?: OAuth1Config;
+}
+
+const CLIENT_AUTHS = ["basic", "post", "none", "mtls", "jwt"] as const;
+
+/** The certificates of a destination: client certificate and key, certificate authority. */
+function tlsMaterial(key: string, env: NodeJS.ProcessEnv): TlsMaterial {
+  const name = (suffix: string): string => `DESTINATION_${key}_${suffix}`;
+  const variable = (suffix: string): string => env[name(suffix)] ?? "";
+  const tls: TlsMaterial = {};
+  if (variable("CLIENT_CERT") !== "") {
+    tls.cert = pemOf(name("CLIENT_CERT"), variable("CLIENT_CERT"));
+    certificateOf(name("CLIENT_CERT"), tls.cert);
+  }
+  if (variable("CLIENT_KEY") !== "") {
+    tls.key = pemOf(name("CLIENT_KEY"), variable("CLIENT_KEY"));
+    if (variable("CLIENT_KEY_PASSPHRASE") !== "") {
+      tls.passphrase = variable("CLIENT_KEY_PASSPHRASE");
+    }
+    privateKeyOf(name("CLIENT_KEY"), tls);
+  }
+  if ((tls.cert === undefined) !== (tls.key === undefined) && variable("CLIENT_AUTH").toLowerCase() !== "jwt") {
+    throw new Error(`${name("CLIENT_CERT")} and ${name("CLIENT_KEY")} go together`);
+  }
+  if (variable("CA") !== "") {
+    tls.ca = pemOf(name("CA"), variable("CA"));
+  }
+  return tls;
+}
+
+function oauth1Config(key: string, env: NodeJS.ProcessEnv): OAuth1Config | undefined {
+  const variable = (suffix: string): string => env[`DESTINATION_${key}_OAUTH1_${suffix}`] ?? "";
+  const consumerKey = variable("CONSUMER_KEY");
+  if (consumerKey === "") {
+    return undefined;
+  }
+  const method = (variable("SIGNATURE_METHOD") || "HMAC-SHA1").toUpperCase();
+  if (method !== "HMAC-SHA1" && method !== "HMAC-SHA256") {
+    throw new Error(`DESTINATION_${key}_OAUTH1_SIGNATURE_METHOD is ${method}: HMAC-SHA1 or HMAC-SHA256 expected`);
+  }
+  const optional = (suffix: string, field: "token" | "tokenSecret" | "realm"): Partial<OAuth1Config> => (variable(suffix) === "" ? {} : { [field]: variable(suffix) });
+  return { consumerKey, consumerSecret: variable("CONSUMER_SECRET"), signatureMethod: method, ...optional("TOKEN", "token"), ...optional("TOKEN_SECRET", "tokenSecret"), ...optional("REALM", "realm") };
 }
 
 function jsonObject(variable: string, text: string): Record<string, string> {
@@ -57,7 +116,7 @@ function jsonObject(variable: string, text: string): Record<string, string> {
   return Object.fromEntries(Object.entries(value).map(([name, v]) => [name, String(v)]));
 }
 
-function oauthClient(key: string, env: NodeJS.ProcessEnv): OAuthClient | undefined {
+function oauthClient(key: string, env: NodeJS.ProcessEnv, tls: TlsMaterial): OAuthClient | undefined {
   const variable = (suffix: string): string => env[`DESTINATION_${key}_${suffix}`] ?? "";
   const tokenUrl = variable("TOKEN_URL");
   if (tokenUrl === "") {
@@ -67,10 +126,19 @@ function oauthClient(key: string, env: NodeJS.ProcessEnv): OAuthClient | undefin
   if (clientId === "") {
     throw new Error(`DESTINATION_${key}_TOKEN_URL is set without DESTINATION_${key}_CLIENT_ID`);
   }
-  const clientAuth = (variable("CLIENT_AUTH") || "basic").toLowerCase();
-  if (clientAuth !== "basic" && clientAuth !== "post") {
-    throw new Error(`DESTINATION_${key}_CLIENT_AUTH is ${clientAuth}: basic or post expected`);
+  const clientAuth = (variable("CLIENT_AUTH") || "basic").toLowerCase() as OAuthClient["clientAuth"];
+  if (!CLIENT_AUTHS.includes(clientAuth)) {
+    throw new Error(`DESTINATION_${key}_CLIENT_AUTH is ${clientAuth}: ${CLIENT_AUTHS.join(", ")} expected`);
   }
+  if (clientAuth === "mtls" && (tls.cert === undefined || tls.key === undefined)) {
+    throw new Error(`DESTINATION_${key}_CLIENT_AUTH mtls needs DESTINATION_${key}_CLIENT_CERT and DESTINATION_${key}_CLIENT_KEY`);
+  }
+  if (clientAuth === "jwt" && tls.key === undefined) {
+    throw new Error(`DESTINATION_${key}_CLIENT_AUTH jwt needs DESTINATION_${key}_CLIENT_KEY (and DESTINATION_${key}_CLIENT_CERT for its thumbprints, or DESTINATION_${key}_CLIENT_KEY_ID)`);
+  }
+  // the certificate and key of mtls and jwt serve the token endpoint, the authority both
+  const own: TlsMaterial = clientAuth === "mtls" || clientAuth === "jwt" ? tls : tls.ca === undefined ? {} : { ca: tls.ca };
+  const keyId = variable("CLIENT_KEY_ID");
   const scope = variable("SCOPE");
   const params = variable("TOKEN_PARAMS");
   const refreshToken = variable("REFRESH_TOKEN");
@@ -79,6 +147,8 @@ function oauthClient(key: string, env: NodeJS.ProcessEnv): OAuthClient | undefin
     clientId,
     clientSecret: variable("CLIENT_SECRET"),
     clientAuth,
+    ...(Object.keys(own).length === 0 ? {} : { tls: own }),
+    ...(keyId === "" ? {} : { keyId }),
     ...(scope === "" ? {} : { scope }),
     params: params === "" ? {} : jsonObject(`DESTINATION_${key}_TOKEN_PARAMS`, params),
     ...(refreshToken === "" ? {} : { refreshToken, destination: key }),
@@ -110,8 +180,21 @@ export function resolveDestination(name: string, env: NodeJS.ProcessEnv = proces
         headers[header.toLowerCase()] = value;
       }
     }
-    const oauth = oauthClient(key, env);
-    return oauth === undefined ? { url, headers } : { url, headers, oauth };
+    const tls = tlsMaterial(key, env);
+    const oauth = oauthClient(key, env, tls);
+    const oauth1 = oauth1Config(key, env);
+    if (oauth !== undefined && oauth1 !== undefined) {
+      throw new Error(`DESTINATION_${key}_TOKEN_URL (OAuth 2.0) and DESTINATION_${key}_OAUTH1_CONSUMER_KEY (OAuth 1.0) exclude each other`);
+    }
+    // the client certificate serves the API unless the OAuth client authenticates with it
+    const api: TlsMaterial = oauth?.clientAuth === "mtls" || oauth?.clientAuth === "jwt" ? (tls.ca === undefined ? {} : { ca: tls.ca }) : tls;
+    return {
+      url,
+      headers,
+      ...(oauth === undefined ? {} : { oauth }),
+      ...(Object.keys(api).length === 0 ? {} : { tls: api }),
+      ...(oauth1 === undefined ? {} : { oauth1 }),
+    };
   }
   return undefined;
 }
@@ -223,19 +306,30 @@ async function requestToken(oauth: OAuthClient, again = false): Promise<Token> {
     body.set(name, value);
   }
   const headers: Record<string, string> = { "content-type": "application/x-www-form-urlencoded", accept: "application/json" };
-  if (refresh !== undefined && oauth.clientSecret === "") {
-    // a public client (RFC 6749 section 6): its ID only, in the body
+  const failed = (reason: string): Error => new Error(`the token request to ${oauth.tokenUrl} failed: ${reason}`);
+  if (oauth.clientAuth === "none" || oauth.clientAuth === "mtls" || (refresh !== undefined && oauth.clientSecret === "" && (oauth.clientAuth === "basic" || oauth.clientAuth === "post"))) {
+    // a public client (RFC 6749 section 6), or one its certificate authenticates (RFC 8705): its ID in the body
     body.set("client_id", oauth.clientId);
+  } else if (oauth.clientAuth === "jwt") {
+    const tls = oauth.tls ?? {};
+    let assertion: string;
+    try {
+      assertion = await clientAssertion(oauth.clientId, oauth.tokenUrl, privateKeyOf("the client key", tls), tls.cert === undefined ? undefined : certificateOf("the client certificate", tls.cert), oauth.keyId);
+    } catch (error) {
+      throw failed((error as Error).message);
+    }
+    body.set("client_id", oauth.clientId);
+    body.set("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer");
+    body.set("client_assertion", assertion);
   } else if (oauth.clientAuth === "basic") {
     headers["authorization"] = `Basic ${Buffer.from(`${formEncode(oauth.clientId)}:${formEncode(oauth.clientSecret)}`).toString("base64")}`;
   } else {
     body.set("client_id", oauth.clientId);
     body.set("client_secret", oauth.clientSecret);
   }
-  const failed = (reason: string): Error => new Error(`the token request to ${oauth.tokenUrl} failed: ${reason}`);
   let response: Exchange;
   try {
-    response = await exchange("POST", oauth.tokenUrl, headers, body.toString());
+    response = await exchange("POST", oauth.tokenUrl, headers, body.toString(), 0, oauth.tls);
   } catch (error) {
     throw failed((error as { cause?: { message?: string } }).cause?.message ?? (error as Error).message);
   }
@@ -340,8 +434,11 @@ export interface Exchange {
   body: Buffer;
 }
 
-/** One HTTP request; a failure of the connection is an Error with the cause. */
-export async function exchange(method: string, url: string, headers: Record<string, string>, body?: string | Buffer, timeoutSeconds = 0): Promise<Exchange> {
+/** One HTTP request, with the certificates of a destination when it has some; a failure of the connection is an Error with the cause. */
+export async function exchange(method: string, url: string, headers: Record<string, string>, body?: string | Buffer, timeoutSeconds = 0, tls?: TlsMaterial): Promise<Exchange> {
+  if (tls !== undefined && (tls.cert !== undefined || tls.ca !== undefined)) {
+    return exchangeTls(method, url, headers, body, timeoutSeconds, tls);
+  }
   const init: RequestInit = { method, headers, redirect: "follow", signal: AbortSignal.timeout((timeoutSeconds > 0 ? timeoutSeconds : 60) * 1000) };
   if (body !== undefined && method !== "GET" && method !== "HEAD") {
     init.body = typeof body === "string" ? body : new Uint8Array(body);
@@ -358,15 +455,20 @@ export async function exchange(method: string, url: string, headers: Record<stri
 export async function exchangeWith(destination: Destination | undefined, method: string, url: string, own: Record<string, string>, body?: string | Buffer, timeoutSeconds = 0): Promise<Exchange> {
   const oauth = own["authorization"] === undefined ? destination?.oauth : undefined;
   const headers: Record<string, string> = { ...(destination?.headers ?? {}), ...own };
+  const tls = destination?.tls;
+  if (destination?.oauth1 !== undefined && own["authorization"] === undefined) {
+    // OAuth 1.0: each request signed (a new nonce for each)
+    headers["authorization"] = oauth1Authorization(destination.oauth1, method, url, body, headers["content-type"]);
+  }
   let token = oauth === undefined ? undefined : await accessToken(oauth);
   if (token !== undefined) {
     headers["authorization"] = `Bearer ${token.token}`;
   }
-  let response = await exchange(method, url, headers, body, timeoutSeconds);
+  let response = await exchange(method, url, headers, body, timeoutSeconds, tls);
   if (response.status === 401 && oauth !== undefined && token?.reused === true) {
     forgetToken(oauth);
     token = await accessToken(oauth);
-    response = await exchange(method, url, { ...headers, authorization: `Bearer ${token.token}` }, body, timeoutSeconds);
+    response = await exchange(method, url, { ...headers, authorization: `Bearer ${token.token}` }, body, timeoutSeconds, tls);
   }
   return response;
 }

@@ -58,13 +58,15 @@ function destinationLines(destinations: string[]): string {
     "# authentication (_USER, _PASSWORD), a bearer token (_TOKEN), further headers (_HEADERS, JSON)",
     "# or an OAuth 2.0 client of the client credentials grant (_TOKEN_URL, _CLIENT_ID, _CLIENT_SECRET,",
     "# _CLIENT_AUTH basic or post, _SCOPE, _TOKEN_PARAMS: JSON of further parameters), with",
-    "# _REFRESH_TOKEN for the refresh token grant.",
+    "# _REFRESH_TOKEN for the refresh token grant; an X.509 client certificate (_CLIENT_CERT, _CLIENT_KEY:",
+    "# PEM or file), the authority of the server (_CA), _CLIENT_AUTH mtls, jwt or none; OAuth 1.0",
+    "# (_OAUTH1_CONSUMER_KEY, _OAUTH1_CONSUMER_SECRET, _OAUTH1_TOKEN, _OAUTH1_TOKEN_SECRET).",
     "# Behind an outbound proxy: HTTPS_PROXY=... and NODE_USE_ENV_PROXY=1.",
   ];
   for (const name of destinations) {
     const [key = ""] = destinationKeys(name);
     lines.push(`# ${name}${destinationKeys(name).length > 1 ? ` (or DESTINATION_${destinationKeys(name)[1]}_URL for the whole scenario)` : ""}`);
-    lines.push(`DESTINATION_${key}_URL=`, `# DESTINATION_${key}_USER=`, `# DESTINATION_${key}_PASSWORD=`, `# DESTINATION_${key}_TOKEN=`, `# DESTINATION_${key}_HEADERS={"APIKey":"..."}`, `# DESTINATION_${key}_TOKEN_URL=`, `# DESTINATION_${key}_CLIENT_ID=`, `# DESTINATION_${key}_CLIENT_SECRET=`, `# DESTINATION_${key}_SCOPE=`, `# DESTINATION_${key}_REFRESH_TOKEN=`);
+    lines.push(`DESTINATION_${key}_URL=`, `# DESTINATION_${key}_USER=`, `# DESTINATION_${key}_PASSWORD=`, `# DESTINATION_${key}_TOKEN=`, `# DESTINATION_${key}_HEADERS={"APIKey":"..."}`, `# DESTINATION_${key}_TOKEN_URL=`, `# DESTINATION_${key}_CLIENT_ID=`, `# DESTINATION_${key}_CLIENT_SECRET=`, `# DESTINATION_${key}_SCOPE=`, `# DESTINATION_${key}_REFRESH_TOKEN=`, `# DESTINATION_${key}_CLIENT_CERT=`, `# DESTINATION_${key}_CLIENT_KEY=`);
   }
   return `${lines.join("\n")}\n`;
 }
@@ -246,7 +248,11 @@ API key for example) or an OAuth 2.0 client of the client credentials grant: \`_
 \`_CLIENT_ID\`, \`_CLIENT_SECRET\`, \`_CLIENT_AUTH\` (\`basic\`, the default, or \`post\`),
 \`_SCOPE\` and \`_TOKEN_PARAMS\` (a JSON object of further parameters: \`audience\`, \`resource\`…),
 with \`_REFRESH_TOKEN\` for the refresh token grant (a new refresh token of the provider is kept in
-the table \`rapt_oauth_refresh_token\`); the access token is kept until shortly before it expires. The credentials stay in the server: the
+the table \`rapt_oauth_refresh_token\`); the access token is kept until shortly before it expires.
+The other methods of ABAP Cloud: an X.509 client certificate (\`_CLIENT_CERT\`, \`_CLIENT_KEY\`, the PEM
+or the path of a file) and the authority of the server (\`_CA\`), \`_CLIENT_AUTH\` \`mtls\`, \`jwt\` or
+\`none\`, OAuth 1.0 (\`_OAUTH1_CONSUMER_KEY\`, \`_OAUTH1_CONSUMER_SECRET\`, \`_OAUTH1_TOKEN\`,
+\`_OAUTH1_TOKEN_SECRET\`). The credentials stay in the server: the
 ABAP code only sees the URL.
 ${rows.length === 0 ? "" : `
 | Destination in the ABAP code | Variable |

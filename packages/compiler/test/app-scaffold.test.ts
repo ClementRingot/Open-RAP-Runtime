@@ -40,7 +40,7 @@ describe("destinations of the generated application", () => {
     expect(diagnostics.hasErrors()).toBe(false);
     const env = files.find((f) => f.path === ".env.example")?.content ?? "";
     expect(env).toContain("DESTINATION_RATINGS_URL=\n# DESTINATION_RATINGS_USER=\n# DESTINATION_RATINGS_PASSWORD=\n# DESTINATION_RATINGS_TOKEN=");
-    expect(env).toContain("# DESTINATION_RATINGS_TOKEN_URL=\n# DESTINATION_RATINGS_CLIENT_ID=\n# DESTINATION_RATINGS_CLIENT_SECRET=\n# DESTINATION_RATINGS_SCOPE=\n# DESTINATION_RATINGS_REFRESH_TOKEN=");
+    expect(env).toContain("# DESTINATION_RATINGS_TOKEN_URL=\n# DESTINATION_RATINGS_CLIENT_ID=\n# DESTINATION_RATINGS_CLIENT_SECRET=\n# DESTINATION_RATINGS_SCOPE=\n# DESTINATION_RATINGS_REFRESH_TOKEN=\n# DESTINATION_RATINGS_CLIENT_CERT=\n# DESTINATION_RATINGS_CLIENT_KEY=");
     expect(env).toContain("# ZRT_TRAVEL_REMOTE.OUTBOUND (or DESTINATION_ZRT_TRAVEL_REMOTE_URL for the whole scenario)\nDESTINATION_ZRT_TRAVEL_REMOTE_OUTBOUND_URL=");
     const readme = files.find((f) => f.path === "README.md")?.content ?? "";
     expect(readme).toContain("## Remote APIs");

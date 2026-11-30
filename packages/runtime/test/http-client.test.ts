@@ -97,7 +97,8 @@ describe("OAuth 2.0 client credentials (D117)", () => {
     });
     expect(resolveDestination("ENERGY", { ...env, DESTINATION_ENERGY_CLIENT_AUTH: "" })?.oauth?.clientAuth).toBe("basic");
     expect(() => resolveDestination("ENERGY", { ...env, DESTINATION_ENERGY_CLIENT_ID: "" })).toThrow("DESTINATION_ENERGY_TOKEN_URL is set without DESTINATION_ENERGY_CLIENT_ID");
-    expect(() => resolveDestination("ENERGY", { ...env, DESTINATION_ENERGY_CLIENT_AUTH: "jwt" })).toThrow("DESTINATION_ENERGY_CLIENT_AUTH is jwt: basic or post expected");
+    expect(() => resolveDestination("ENERGY", { ...env, DESTINATION_ENERGY_CLIENT_AUTH: "saml" })).toThrow("DESTINATION_ENERGY_CLIENT_AUTH is saml: basic, post, none, mtls, jwt expected");
+    expect(() => resolveDestination("ENERGY", { ...env, DESTINATION_ENERGY_CLIENT_AUTH: "jwt" })).toThrow("DESTINATION_ENERGY_CLIENT_AUTH jwt needs DESTINATION_ENERGY_CLIENT_KEY");
     expect(() => resolveDestination("ENERGY", { ...env, DESTINATION_ENERGY_TOKEN_PARAMS: "[1]" })).toThrow("DESTINATION_ENERGY_TOKEN_PARAMS is not a JSON object");
   });
 

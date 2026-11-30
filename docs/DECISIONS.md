@@ -2911,3 +2911,36 @@ _The issues moved to the repository itself once public: see D74._
   (a behavior pool behind a mock provider that replaces the refresh token at each use: the row of
   the table, a restart that reads it, a revoked refresh token),
   `compiler/test/app-scaffold.test.ts`.
+
+## D119 — The outbound authentication methods of ABAP Cloud for the destinations
+
+- **Context**: a user of outbound communication of a communication system of ABAP Cloud
+  authenticates with a user and a password, an X.509 client certificate, OAuth 1.0 or OAuth 2.0
+  (client credentials), whose client authenticates with a secret (*Basic*), mTLS, a JWT or
+  nothing (*None*). D31, D117 and D118 covered basic, a bearer token, headers and OAuth 2.0 with
+  a secret.
+- **Decision**:
+  - `_CLIENT_CERT`, `_CLIENT_KEY`, `_CLIENT_KEY_PASSPHRASE` (PEM, the PEM itself with `\n`
+    allowed, or the path of a file) and `_CA` (authorities trusted for the server, added to the
+    ones of Node.js); checked when the destination is created (`cx_http_dest_provider_error`);
+  - the certificate is shown to the API, unless the OAuth client authenticates with it:
+    `_CLIENT_AUTH=mtls` (RFC 8705, the client ID in the body) or `_CLIENT_AUTH=jwt` (RFC 7523
+    `private_key_jwt`: a JWT signed with the key, RS256, ES256 to ES512 or EdDSA by the type of the
+    key, 5 minutes, audience the token endpoint, `x5t` and `x5t#S256` of the certificate or
+    `_CLIENT_KEY_ID` as `kid`, signed by `jose`); `_CLIENT_AUTH=none`: the client ID only;
+  - OAuth 1.0 (RFC 5849): `_OAUTH1_CONSUMER_KEY`, `_OAUTH1_CONSUMER_SECRET`, `_OAUTH1_TOKEN`,
+    `_OAUTH1_TOKEN_SECRET`, `_OAUTH1_SIGNATURE_METHOD` (`HMAC-SHA1`, `HMAC-SHA256`),
+    `_OAUTH1_REALM`; each request signed with a new nonce, the query and a form body in the
+    signature; it excludes OAuth 2.0;
+  - a request with a certificate or `_CA` goes through `node:https` (the `fetch` of Node.js takes
+    no client certificate without the `undici` package): redirects on the same origin only, the
+    certificate is not shown to another server; the outgoing proxy is not used (KNOWN_GAPS.md).
+- **Why**: the same configurations as the communication systems of SAP, without a new
+  dependency. User propagation (SAML bearer assertion) needs a signed SAML assertion and the trust
+  of the target: a decision of its own.
+- **Tests**: `runtime/test/destination-auth.test.ts` (certificates made by openssl: a client
+  certificate shown to a TLS server, the authority of a destination and the refusal without it,
+  redirects, mtls and jwt client authentication checked by the server, an EC key with `kid`,
+  none, the OAuth 1.0 reference request of the Twitter documentation, a signed request with its
+  query), `runtime/test/http-client.test.ts` (the values of `_CLIENT_AUTH`),
+  `compiler/test/app-scaffold.test.ts`.
