@@ -80,6 +80,8 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | BDEF030 | error | `draft determine action Prepare` names a validation or a determination the entity does not define (D81) |
 | BDEF031 | error | `total etag` anywhere but right after `lock master` (`lock master total etag Field`), refused by SAP (D85) |
 | BDEF032 | error | Late numbering refused by SAP: on a child of an entity with late numbering but not on the child, or with early numbering (D109) |
+| BDEF033 | error | `instance hierarchy` that does not name a CDS hierarchy whose source is the entity, or written twice in an entity (D118) |
+| BDEF034 | error | Copy action outside `instance hierarchy`, a second copy action, or a copy action with the name of another action (D118) |
 | ABP001 | error | Behavior pool not found |
 | ABP002 | error | Missing handler method, or missing saver class (with `save_modified`) for additional or unmanaged save, or without `adjust_numbers` for late numbering (D109) |
 | ABP003 | warning | Handler or saver method without a matching BDEF element (including an undeclared precheck, a saver without additional or unmanaged save): it is not called |

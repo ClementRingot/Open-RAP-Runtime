@@ -246,6 +246,14 @@ determinations, validations, actions (instance, static, factory, internal, with 
 results), functions, `with additional save`, `with unmanaged save`, `with privileged mode`,
 projections (`use …`), side effects. Details and exceptions: [FEATURES.md](FEATURES.md).
 
+**Copy action** ([D118](DECISIONS.md)): in an editable treeview, `instance hierarchy
+ZI_NodeHier { copy action copyNode; }` names the CDS hierarchy of the entity (its source) and its
+copy action, an instance-bound factory action you implement like any factory action
+(`METHODS copyNode FOR MODIFY IMPORTING keys FOR ACTION Node~copyNode.`: create the copy with
+the `%cid` of each key, return it in `mapped`); a projection reuses it with `use action`. The
+`$metadata` names it in `Hierarchy.RecursiveHierarchyActions`. The reorder action and the other
+statements of the block are not supported yet (BDEF003).
+
 **Draft** ([D54](DECISIONS.md)): `with draft;`, one `draft table` per entity (BDEF028
 otherwise), `total etag`, `draft action Edit; draft action Activate optimized; draft action
 Discard; draft action Resume; draft determine action Prepare;`. The draft table does not have to

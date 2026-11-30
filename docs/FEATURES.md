@@ -71,6 +71,7 @@ dependent ETag, remote APIs.
 | `internal action` | ✅ | Available in EML, not exposed in OData. |
 | `static action` | ✅ | Bound to the collection; result `$self` = the created instance. |
 | `factory action` | ✅ | The result is the instance of `mapped` for the `%cid` of the call. |
+| `copy action` in `instance hierarchy` (D118) | 🟡 | An instance-bound factory action of one instance implemented in the behavior pool, also on a draft; `Hierarchy.RecursiveHierarchyActions/CopyAction` in the `$metadata`. Not yet: the reorder action, the hierarchy index field, the ascending and descending associations (BDEF003). |
 | Action parameter (`parameter` to an abstract entity) | ✅ | |
 | `( features : instance )` on an action | ✅ | `Core.OperationAvailable` through `__OperationControl`. |
 | `( features : global )` on an action | ✅ | Instance action: `Core.OperationAvailable` through `__OperationControl` (one value for all the instances); static action: check at runtime only. |
