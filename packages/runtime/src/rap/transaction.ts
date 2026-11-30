@@ -14,6 +14,7 @@ import type { User } from "../auth/user.js";
 import { withSavepoint } from "../db/database.js";
 import { fromSql, initialValue, isInitial, toSql, type CanonicalValue } from "../values.js";
 import { keyOf, keyString, type BoAssociation, type BoEntity, type BoModel } from "./bo.js";
+import { changeDocumentItems, keyText, writeChangeDocuments, type ChangeDocument } from "./change-documents.js";
 import { RapRuntimeError, Responses, type AccessMode, type FailCause, type FailedOperation, type Row } from "./types.js";
 
 export interface CreateRequest {
@@ -1455,7 +1456,12 @@ export class Transaction {
     // D109: the late save phase, the final keys of late numbering
     responses.add(await this.adjustNumbers());
     await this.refreshEtagMasters();
+    // D119: the change documents, from the images before the write
+    const changeDocuments = await this.changeDocuments();
     await this.write();
+    if (changeDocuments.length > 0) {
+      await writeChangeDocuments(this.db, changeDocuments, this.user.abapName, this.services.now());
+    }
     await this.writeNewDrafts();
     // additional and unmanaged save: save_modified, whose failed (cl_abap_behavior_saver_failed)
     // makes the caller roll the LUW back
@@ -1670,6 +1676,74 @@ export class Transaction {
       responses.add(await this.bridge.readResponses(first, failed, reported));
     }
     return responses;
+  }
+
+  /**
+   * D119: the change documents of the save: for each instance of a change documents-enabled entity
+   * written by the managed runtime, the items of its logging option, gathered in one document per
+   * instance of the change documents master it belongs to. As on SAP, the active persistence is
+   * logged: an instance created and changed in the LUW is a creation with its last values.
+   */
+  private async changeDocuments(): Promise<ChangeDocument[]> {
+    const documents = new Map<string, ChangeDocument>();
+    for (const instance of this.instances.values()) {
+      const { bo } = instance;
+      const cd = bo.behavior.changeDocuments;
+      const created = instance.persisted === undefined;
+      if (cd === undefined || bo.saving === "unmanaged" || (instance.deleted && created) || (!instance.deleted && !created && instance.changed.size === 0)) {
+        continue;
+      }
+      const kind = instance.deleted ? "delete" : created ? "create" : "update";
+      const items = changeDocumentItems(bo, kind, cd.logging[kind], instance.persisted, instance.row);
+      if (items.length === 0) {
+        continue;
+      }
+      const master = await this.changeDocumentMaster(bo, instance.deleted ? (instance.persisted as Row) : instance.row);
+      const object = master?.bo.behavior.changeDocuments?.object;
+      if (master === undefined || object === undefined) {
+        continue;
+      }
+      const objectId = keyText(master.bo, master.key);
+      const id = `${object}|${objectId}`;
+      const document = documents.get(id) ?? { object, objectId, indicator: "U", utc: master.bo.behavior.changeDocuments?.utc === true, items: [] };
+      documents.set(id, document);
+      document.items.push(...items);
+      if (master.bo === bo) {
+        document.indicator = kind === "create" ? "I" : kind === "delete" ? "D" : document.indicator;
+      }
+    }
+    return [...documents.values()];
+  }
+
+  /**
+   * D119: the instance of the change documents master an instance belongs to, through the
+   * `changedocuments dependent by` associations (else the to-parent ones); the images of the
+   * buffer first, deleted instances included, then the database.
+   */
+  private async changeDocumentMaster(bo: BoEntity, row: Row): Promise<{ bo: BoEntity; key: Row } | undefined> {
+    let current = bo;
+    let currentRow = row;
+    for (let depth = 0; depth < 20; depth++) {
+      const cd = current.behavior.changeDocuments;
+      if (cd?.kind === "master") {
+        return { bo: current, key: keyOf(current, currentRow) };
+      }
+      const association = cd?.by === undefined ? current.parent : this.bo.association(current, cd.by);
+      if (association === undefined) {
+        return undefined;
+      }
+      const target = association.target;
+      const values: Row = {};
+      for (const pair of association.on) {
+        const source = current.fields.find((f) => same(f.name, pair.source))?.name ?? pair.source;
+        values[target.fields.find((f) => same(f.name, pair.target))?.name ?? pair.target] = currentRow[source] ?? null;
+      }
+      const key = keyOf(target, values);
+      const buffered = this.instances.get(this.id(target, key));
+      currentRow = buffered?.persisted ?? buffered?.row ?? (await this.load(target, key)) ?? values;
+      current = target;
+    }
+    return undefined;
   }
 
   private async write(): Promise<void> {
