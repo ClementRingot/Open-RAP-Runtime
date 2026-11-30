@@ -105,6 +105,7 @@ redistributed:
 |---|---|---|---|
 | `esbuild` | 0.28.2 | MIT | Single CommonJS file of the extension |
 | `@vscode/vsce` | 4.1.1 | MIT | Building of the `.vsix`, publication to the Marketplace by trusted publishing (D78) |
+| `minimatch` (dependency of `@vscode/vsce`) | 11.0.9 | BlueOak-1.0.0 | Forced by an override in `pnpm-workspace.yaml`: `@vscode/vsce` 4.1.1 asks for `^10.2.6`, affected by GHSA-g3hv-75wg-m249 (fixed in 11.0.1); the `.vsix` built is identical |
 | `@types/vscode` | 1.101.0 | MIT | Types of the VS Code API |
 | `vscode-textmate`, `vscode-oniguruma` | 9.3.2, 2.0.1 | MIT | Tests of the grammars (the highlighting engine of VS Code) |
 
