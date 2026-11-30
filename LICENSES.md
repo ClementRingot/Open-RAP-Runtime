@@ -72,7 +72,7 @@ Transitive dependencies: `@adobe/css-tools` and `mime` (MIT).
 | `typescript` | 7.0.2 | Apache-2.0 | Compilation and typecheck |
 | `vitest` | 5.1.2 | MIT | Tests (required by the specification) |
 | `@types/node` | 22.20.7 | MIT | Node.js types |
-| `@electric-sql/pglite` | 0.5.16 | Apache-2.0 | In-process PostgreSQL (WASM) for the tests (D18) |
+| `@electric-sql/pglite` | 0.6.1 | Apache-2.0 | In-process PostgreSQL (WASM) for the tests (D18) |
 | `@types/pg` | 8.x | MIT | Types of `pg` |
 | `playwright` | 1.63 | Apache-2.0 | Tests of the UI in Chromium (pre-installed in the development environment; added in M6 for the CI) |
 | `@changesets/cli` | 3.1.0 | MIT | Versions and changelogs of the packages (D77) |
