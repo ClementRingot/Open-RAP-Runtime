@@ -3,7 +3,8 @@
  * and `INSERT INTO dbtab VALUES` are written by the kernel, with the exact values of packed
  * numbers (31 digits, 7 decimals) and the work area of DELETE (the transpiler would delete every
  * row). The variant of the additional save logs an amount and a precise stamp, and removes one
- * log row of a travel on request.
+ * log row of a travel on request. The arithmetic of packed numbers (`+`, `-`, `*`, `MOD`) is exact
+ * since `@abaplint/runtime` 2.14.41 (D117); the division still goes through JavaScript numbers.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -31,6 +32,21 @@ const COLUMNS = `    <DD03P>
      <MASK>  DEC</MASK>
     </DD03P>
    </DD03P_TABLE>`;
+
+const EXACT = `          IF updated-Description = 'Exact arithmetic'.
+            entry-log_uuid = cl_system_uuid=>create_uuid_x16_static( ).
+            entry-travel_uuid = updated-TravelUUID.
+            entry-operation = 'U'.
+            entry-amount = '123456789012345678901234566.89'.
+            DATA(exact_step) = entry-amount.
+            entry-amount = ( entry-amount + 1 ) * 3 - exact_step - exact_step.
+            DATA exact_rest TYPE p LENGTH 16 DECIMALS 2.
+            exact_rest = entry-amount MOD 7.
+            entry-description = |mod { exact_rest }|.
+            INSERT INTO zrt_travel_log VALUES @entry.
+            CONTINUE.
+          ENDIF.
+`;
 
 const FORGET = `          IF updated-Description = 'Forget the log'.
             SELECT * FROM zrt_travel_log WHERE travel_uuid = @updated-TravelUUID ORDER BY log_uuid INTO TABLE @DATA(old).
@@ -61,7 +77,7 @@ beforeAll(async () => {
       [ABP]: (c) =>
         edit(saver(c), [
           ["          entry-description = created-Description.", "          entry-description = created-Description.\n          entry-amount = '123456789012345678901234567.89'.\n          entry-stamp = '20261114123456.1234567'."],
-          ["          IF updated-Description = 'Refused by the saver'.", FORGET],
+          ["          IF updated-Description = 'Refused by the saver'.", EXACT + FORGET],
         ]),
     }),
   );
@@ -104,5 +120,13 @@ describe("classic ABAP SQL writes in a saver (D102)", () => {
     expect(descriptions.filter((d) => d === "first" || d === "second")).toHaveLength(1);
     // the other rows of the table are still there
     expect(await rows(T2)).toEqual([expect.objectContaining({ description: "other travel" })]);
+  });
+
+  it("adds, subtracts, multiplies and takes MOD of packed numbers exactly beyond 15 digits (D117)", async () => {
+    const exact = await call("PATCH", `Travel(${T2})`, { Description: "Exact arithmetic" });
+    expect(exact.status, JSON.stringify(exact.body)).toBe(200);
+    // ( x + 1 ) * 3 - x - x = x + 3, with x = 123456789012345678901234566.89 (29 digits);
+    // x + 3 = 7 * 17636684144620811271604938 + 3.89
+    expect(await rows(T2)).toContainEqual(expect.objectContaining({ operation: "U", amount: "123456789012345678901234569.89", description: "mod 3.89" }));
   });
 });

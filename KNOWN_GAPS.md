@@ -5,8 +5,8 @@ This file lists what is not (yet) supported, in particular the ABAP features
 than to work around the transpiler. The overall feature coverage is tracked in
 [docs/FEATURES.md](docs/FEATURES.md).
 
-Reference versions: `@abaplint/core` 2.120.107, `@abaplint/transpiler` 2.14.33,
-`@abaplint/runtime` 2.14.33.
+Reference versions: `@abaplint/core` 2.120.126, `@abaplint/transpiler` 2.14.41,
+`@abaplint/runtime` 2.14.41.
 
 ## Not planned
 
@@ -27,7 +27,7 @@ What the project deliberately leaves out; the planned work is in
 |---|---|---|---|
 | The RAP derived types (`TYPE TABLE FOR …`, `keys`, `failed`, `reported`, `result`) are typed `void` by abaplint. | The transpiler refuses the ABP (`TypeNameOrInfer, type not found: #`). | The compiler generates the types and rewrites the ABP before transpilation (D2). | Solved (M4) |
 | abaplint does not parse all the EML forms (`CREATE AUTO FILL CID SET FIELDS WITH`, `CREATE BY \_assoc SET FIELDS WITH` are unknown statements for it), and the EML lowering of the transpiler handles neither `BY \_assoc`, nor `LINK`, nor `CREATE BY`, nor `IN LOCAL MODE`. | Syntax error or "not supported" at runtime. | Our own EML parser and lowering to `ZRAP_EML` by the rewriting pass (D2). | Solved (M4) |
-| The arithmetic operations of the runtime on packed numbers (`p`) go through JavaScript numbers (the storage itself is exact). | A calculation beyond about 15 significant digits can lose decimals. | The values travel as exact text between the buffer and the ABP (D8); usual amounts are not affected. | — |
+| The division (`/`) of packed numbers (`p`) goes through JavaScript numbers (the storage itself is exact); `+`, `-`, `*` and `MOD` between `p`, `i` and `int8` are exact since `@abaplint/runtime` 2.14.41 (D117). | A division beyond about 15 significant digits can lose decimals. | The values travel as exact text between the buffer and the ABP (D8); usual amounts are not affected. | — |
 | The SQL layer of the transpiler fails on CDS associations. | Transpilation impossible with the original DDLS. | "Shadow" DDIC without CDS views (D19). | Solved (M4) |
 | The private methods of the local classes are only reachable through `FRIENDS_ACCESS_INSTANCE`, an internal detail of the generated code. | May change with a version of the transpiler. | Pinned versions; the tests of M4 call all the handlers through this path. | — |
 | Namespaced objects (`/DMO/…`) give modules named with `#`, imported as `%23`. | The module loader of Vitest does not find them. | The modules are renamed (`#` → `_`) on generation. | Solved (M4) |

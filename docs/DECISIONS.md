@@ -2845,3 +2845,28 @@ _The issues moved to the repository itself once public: see D74._
 - **Tests**: `runtime/test/ui-user-menu.test.ts` (browser: no shell bar, the avatar in the title,
   its menu and the sign-out), `runtime/test/launchpad-ui.test.ts` (the shell bar behind a
   launchpad).
+
+## D117 — Exact packed arithmetic from `@abaplint/runtime` 2.14.41
+
+- **Context**: since M4 the arithmetic of the abaplint runtime on packed numbers (`p`) went
+  through JavaScript numbers (D8, KNOWN_GAPS.md): `12345678901234567.89 + '0.01'` lost its last
+  digits, and D90 of the roadmap considered rewriting every arithmetic expression of the behavior
+  pools to fix it. `@abaplint/runtime` 2.14.41 (with `@abaplint/transpiler` 2.14.41 and
+  `@abaplint/core` 2.120.126) computes `+`, `-`, `*` and `MOD` exactly when one operand is a `p`
+  and the other one a `p`, an `i` or an `int8`, on scaled `BigInt` values. Checked again on the new
+  versions: the division (`/`) still goes through a JavaScript number (with an `f` operand the
+  calculation type is `f`, as on SAP); the `int8` bounds of `LOOP AT … FROM … TO` still mix `BigInt` and numbers (the rewriting
+  pass keeps its `CONV i( … )`, D80); an enumerated object converted to text still gives its base
+  value (the kernel keeps its conversion, D80); abaplint now types the existence check
+  `SELECT SINGLE @abap_true … INTO @DATA(x)` (`c LENGTH 1`), the other inline `SELECT` targets
+  of D80 are still `void`.
+- **Decision**: the project moves to these versions and relies on the abaplint runtime for the
+  exact addition, subtraction, multiplication and `MOD` of packed numbers; nothing is rewritten in
+  our layers (rule 3 of AGENTS.md). The division and `UPDATE dbtab SET col = @value` stay known
+  gaps; the rest of D80 is unchanged (the declaration of the existence check by the
+  rewriting pass is kept: it gives the same type, `abap_boolean`).
+- **Why**: the most common calculations of a behavior pool on amounts and quantities (totals,
+  price × quantity, discounts as a difference) become exact without a rewriting pass of our own;
+  the remaining gap is smaller and documented precisely.
+- **Tests**: `runtime/test/rap-variant-sql-writes.test.ts` (`( x + 1 ) * 3 - x - x` and `MOD 7`
+  on a packed number of 29 digits, written by the kernel and read back exactly from PostgreSQL).
