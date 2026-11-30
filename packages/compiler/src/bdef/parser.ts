@@ -479,6 +479,37 @@ class BdefParser extends EmbeddedActionsParser {
           },
         },
         {
+          // D119: changedocuments master [asynchronous] [utc] ( Object )
+          ALT: (): EntityOptionAst => {
+            this.CONSUME(K.changedocuments);
+            this.CONSUME3(K.master);
+            const additions: NameAst[] = [];
+            this.MANY1({
+              GATE: () => this.LA(1).tokenType !== LParen,
+              DEF: () => {
+                additions.push(nameOf(this.CONSUME9(Name)));
+              },
+            });
+            this.CONSUME(LParen);
+            const object = nameOf(this.consume(10, Name));
+            this.CONSUME(RParen);
+            return { kind: "changeDocumentsMaster", object, additions, loc: start };
+          },
+        },
+        {
+          // D119: changedocuments dependent [by _Assoc]
+          ALT: (): EntityOptionAst => {
+            this.CONSUME1(K.changedocuments);
+            this.CONSUME3(K.dependent);
+            let by: NameAst | undefined;
+            this.OPTION7(() => {
+              this.CONSUME3(K.by);
+              by = nameOf(this.consume(11, Name));
+            });
+            return by === undefined ? { kind: "changeDocumentsDependent", loc: start } : { kind: "changeDocumentsDependent", by, loc: start };
+          },
+        },
+        {
           ALT: (): EntityOptionAst => {
             const token = this.CONSUME(Any);
             return { kind: "unknown", text: img(token), loc: start };
@@ -547,6 +578,7 @@ class BdefParser extends EmbeddedActionsParser {
         { ALT: () => this.SUBRULE(this.action) },
         { ALT: () => this.SUBRULE(this.mapping) },
         { ALT: () => this.SUBRULE(this.sideEffects) },
+        { ALT: () => this.SUBRULE(this.changeDocumentsOptions) },
         {
           ALT: (): BodyItemAst => {
             const start = locOf(this.LA(1));
@@ -980,6 +1012,14 @@ class BdefParser extends EmbeddedActionsParser {
       { ALT: () => this.CONSUME2(Semicolon) },
     ]);
     return { kind: "mapping", table, corresponding, pairs, loc: start };
+  });
+
+  /** D119: `changedocuments ( create : key, update : data, delete : none );` */
+  private changeDocumentsOptions = this.RULE("changeDocumentsOptions", (): BodyItemAst => {
+    const start = locOf(this.CONSUME(K.changedocuments));
+    const options = this.SUBRULE(this.operationOptions);
+    this.CONSUME(Semicolon);
+    return { kind: "changeDocumentsOptions", options, loc: start };
   });
 
   private sideEffects = this.RULE("sideEffects", (): BodyItemAst => {

@@ -91,7 +91,7 @@ export interface Model {
   /** Intervals of the number ranges (D40): `rapt/number-ranges.json` next to the sources. */
   numberRanges?: NumberRangeIntervalModel[];
   /** Services of the clean-room framework the behavior pools use, with tables of their own (D40). */
-  services?: { numberRanges?: boolean; applicationLog?: boolean; background?: boolean; mail?: boolean };
+  services?: { numberRanges?: boolean; applicationLog?: boolean; background?: boolean; mail?: boolean; changeDocuments?: boolean };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -579,6 +579,32 @@ export interface SideEffectModel {
   targets: Array<{ kind: "field" | "entity" | "messages" | "permissions"; path: string }>;
 }
 
+/** D119: what a standard operation logs in the change documents. */
+export type ChangeDocumentLogging = "none" | "key" | "data";
+
+/**
+ * D119: RAP change documents (`changedocuments master ( Object )`, `changedocuments dependent`),
+ * written by the managed runtime when it saves the instances of the entity.
+ */
+export interface ChangeDocumentsModel {
+  kind: "master" | "dependent";
+  /** The change document object of a master, upper case: the OBJECTCLAS of its documents. */
+  object?: string;
+  /** A dependent: the association to its master (`by _Assoc`), else the to-parent association. */
+  by?: string;
+  /** `asynchronous`: the documents are written after the save (here in the same commit, D119). */
+  asynchronous?: true;
+  /** `utc`: the date and time of the documents in UTC (the system time zone is UTC here). */
+  utc?: true;
+  /** `changedocuments ( create : …, update : …, delete : … )`, with the defaults of SAP. */
+  logging: { create: ChangeDocumentLogging; update: "none" | "data"; delete: ChangeDocumentLogging };
+  /**
+   * The elements relevant for change documents: typed with a data element with the change
+   * document flag, or a CDS simple type with `@AbapCatalog.typeSpec.changeDocumentRelevant: true`.
+   */
+  fields: string[];
+}
+
 export interface EntityBehaviorModel {
   /** CDS entity name as written in the BDEF. */
   entity: string;
@@ -626,6 +652,8 @@ export interface EntityBehaviorModel {
   instanceFeaturesHandler?: HandlerRef;
   /** Precheck handlers, by operation (`create`, `update`, `delete`, `action:<name>`, `create:<assoc>`). */
   precheckHandlers: Record<string, HandlerRef>;
+  /** D119: RAP change documents of the entity. */
+  changeDocuments?: ChangeDocumentsModel;
   src?: SourceRef;
 }
 

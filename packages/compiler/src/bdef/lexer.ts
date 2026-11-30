@@ -65,6 +65,7 @@ export const K = {
   authorization: keyword("authorization"),
   behavior: keyword("behavior"),
   by: keyword("by"),
+  changedocuments: keyword("changedocuments"),
   class: keyword("class"),
   control: keyword("control"),
   collaborative: keyword("collaborative"),

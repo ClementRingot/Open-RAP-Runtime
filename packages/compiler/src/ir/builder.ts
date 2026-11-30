@@ -256,7 +256,11 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
   // ------------------------------------------------------- authorization objects and roles (D34)
   const authorizations = loadAuthorizations(project, diagnostics);
   const numberRanges = loadNumberRanges(project, diagnostics);
-  const services = usedServices(project);
+  let services = usedServices(project);
+  // D119: the tables of the change documents, written by the managed runtime
+  if (behaviors.some((b) => b.implementationType === "managed" && b.entities.some((e) => e.changeDocuments !== undefined))) {
+    services = { ...services, changeDocuments: true };
+  }
 
   // --------------------------------------------------------------------- behavior pools (ABAP)
   const pools = behaviors.flatMap((b) => [b.implementationClass, ...b.entities.map((e) => e.implementationClass)]).filter((c): c is string => c !== undefined);
