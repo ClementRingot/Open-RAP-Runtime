@@ -2845,3 +2845,71 @@ _The issues moved to the repository itself once public: see D74._
 - **Tests**: `runtime/test/ui-user-menu.test.ts` (browser: no shell bar, the avatar in the title,
   its menu and the sign-out), `runtime/test/launchpad-ui.test.ts` (the shell bar behind a
   launchpad).
+
+## D119 — RAP change documents
+
+- **Context**: `changedocuments` was ignored (BDEF003) and listed ❌: a managed BO of SAP that logs
+  its changes (ABAP 9.16, SAP BTP ABAP environment 2508) built, but recorded nothing. The roadmap
+  planned "change documents written by the managed runtime" in phase 4 (provisional D89).
+- **SAP semantics** (read in full):
+  [RAP - `changedocuments`](https://help.sap.com/doc/abapdocu_cp_index_htm/CLOUD/en-US/ABENBDL_CHANGE_DOCUMENTS.html),
+  [RAP - `changedocuments`, Options](https://help.sap.com/doc/abapdocu_cp_index_htm/CLOUD/en-US/ABENBDL_CHANGEDOCS_OPTIONS.html),
+  the [feature table](https://help.sap.com/docs/ABAP_Cloud/abap-cloud-docs_abap-keyword-documentation_abap-for-cloud-development/abenrap_feature_table.html),
+  the RAP guide [Integrating Change Documents](https://help.sap.com/docs/ABAP_PLATFORM_NEW/fc4c71aa50014fd1b43721701471913d/0dd9323b464244538295fc7457c39d8f.html)
+  and [Evaluating Change Document Data](https://help.sap.com/docs/ABAP_Cloud/f055b8bf582d4f34b91da667bc1fcce6/f076e967e58f40008d2f396feff44926.html),
+  [Reading Change Documents](https://help.sap.com/docs/BTP/65de2977205c403bbc107264b8eccf4b/c34f02daa1824f96a9a9e2cb2017d80f.html)
+  and [Writing Change Documents](https://help.sap.com/docs/BTP/65de2977205c403bbc107264b8eccf4b/bf7a980559e44ddf91cbf6a0f6696387.html),
+  the sample of `SAP-samples/abap-platform-reuse-services` (a change document object, data
+  elements with *Change Document Logging*, a custom entity reading through `cl_chdo_read_tools`).
+  In short: managed BOs only, strict mode and a persistent table required; one change documents
+  master per BO with its change document object (only its name matters: the options of the object
+  are not evaluated), dependents below it forming a tree, `by _Assoc` to the master or the ancestor
+  association; options `create`/`delete` `none|key|data`, `update` `none|data`, each once, at
+  least one, defaults `create : key, update : data, delete : key`; relevant fields typed with a
+  data element with the change document flag or a CDS simple type with
+  `@AbapCatalog.typeSpec.changeDocumentRelevant: true`; no code in the behavior pool; the active
+  persistence is logged (an instance created and changed in a LUW is a creation with its last
+  values); actions are logged by the standard operations they run; a projection or an interface
+  reuses the documents of its base; `asynchronous` writes with the background processing framework
+  the data determined at save; `utc` records the time in UTC rather than the system time zone; `for
+  persistent tables` is not available in ABAP Cloud. Released on SAP BTP (Cloudification
+  Repository): `CL_CHDO_READ_TOOLS`, `CL_CHDO_WRITE_TOOLS`, `CL_CHDO_DELETE_TOOLS`,
+  `CL_CHDO_OBJECT_TOOLS_REL` and their exceptions; `I_ChangeDocument_2` and `C_ChangeDocument_2`,
+  named by the RAP guide for a Fiori display, are not in the SAP BTP set.
+- **Decision**:
+  - The BDEF parser reads `changedocuments master [asynchronous] [utc] ( Object )`, `changedocuments
+    dependent [by _Assoc]` and the body statement `changedocuments ( … );`; the IR checks them as SAP:
+    BDEF035 (strict mode, persistent table, one master, dependents below it and forming a tree, `by`
+    leading to the master, `for persistent tables`, unknown additions), BDEF036 (logging options),
+    BDEF037 (change document object not in the sources), DDIC011 (unreadable `.chdo.xml`). A
+    projection BDEF that writes them gets BDEF012, as SAP reuses the base.
+  - The change document object is read from its abapGit file (`<CHDO>`; tables and text kept);
+    `LOGFLAG` of a DTEL and the annotation of a DRTY make a field relevant. The model has
+    `EntityBehaviorModel.changeDocuments` (kind, object, `by`, `asynchronous`, `utc`, logging
+    options, relevant elements) and `services.changeDocuments`.
+  - The generated database has `rapt_change_document` (as CDHDR: object class, object ID, change
+    number from `rapt_change_number_seq` on 10 digits, user, date, time, change indicator, `utc`)
+    and `rapt_change_document_item` (as CDPOS: CDS entity, key, element, label, indicator, old and
+    new value).
+  - The managed save, after the late numbering and before the write, gathers per instance of the
+    master the items of each created, changed or deleted instance it writes (not those of an
+    unmanaged save, nor drafts): `key` → a `KEY` item `I` or `D`; `data` → the `KEY` item and one
+    `J` or `E` item per relevant field with a value; `update : data` → one `U` item per relevant
+    field whose value changed; the header indicator is `I`, `D` or `U` after the master instance;
+    no document without items. They are written in the same database transaction as the instances.
+  - `cl_chdo_read_tools=>changedocument_read` (clean room, public signature, DDIC structure
+    `CDREDADD`, `cx_chdo_read_error`) reads them, with the kernel method `chdo_read`.
+  - Assumptions where SAP is silent: object ID = key of the master instance, table key = key of the
+    changed instance, in character form; TABNAME the CDS entity and FNAME the element, upper case;
+    the items of `data` as the classic field documentation (`J`, `E`). `asynchronous` is written in
+    the commit (same result after the commit); `utc` changes nothing (UTC is the system time zone,
+    D40). See KNOWN_GAPS.md.
+- **Why**: change logging is declarative in RAP: the BO of SAP must log the same changes here
+  without code, and the read API released on SAP BTP keeps the behavior pools portable. Writing in
+  the save transaction keeps the documents consistent with the data (a rolled back save writes
+  none).
+- **Tests**: `bdef-parser.test.ts` (the syntax and its positions); `ir.test.ts` (the model, the
+  relevance of a data element and of a CDS simple type, BDEF035, BDEF036, BDEF037, DDIC011);
+  `rap-change-documents.test.ts` (variant of the Travel fixture: an update with old and new
+  values, a field not relevant, `update : none`, an action, a deep create, a cascading delete, the
+  read through `cl_chdo_read_tools` in a function).

@@ -46,6 +46,7 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | DDIC004 | warning | Table class other than transparent |
 | DDIC005 | info | Table of the project left out of the database (it cannot be built and no entity uses it) |
 | DDIC010 | error | Unreadable table definition |
+| DDIC011 | error | Unreadable change document object (`.chdo.xml` without `CHDO`) (D119) |
 | TABL001 | error | Error in the source of a table (`.tabl.astabl`): syntax, unknown type, name different from the one of the file, table without a key |
 | TABL002 | warning | Construct of the source of a table not carried over to the abapGit XML (foreign key) |
 | BDEF001 | error | BDEF syntax error |
@@ -80,6 +81,9 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | BDEF030 | error | `draft determine action Prepare` names a validation or a determination the entity does not define (D81) |
 | BDEF031 | error | `total etag` anywhere but right after `lock master` (`lock master total etag Field`), refused by SAP (D85) |
 | BDEF032 | error | Late numbering refused by SAP: on a child of an entity with late numbering but not on the child, or with early numbering (D109) |
+| BDEF035 | error | Change documents refused by SAP (D119): without strict mode or persistent table, `changedocuments` twice, more than one change documents master, a dependent without master, not below it or whose parent is not enabled, `by` an association that does not lead to the master, `for persistent tables` (not in ABAP Cloud) or an unknown addition |
+| BDEF036 | error | Logging options of change documents refused by SAP (D119): without `changedocuments master` or `dependent`, empty, an operation twice, an unknown operation or option, `update : key` |
+| BDEF037 | error | Unknown change document object in `changedocuments master ( … )`: its abapGit file `<name>.chdo.xml` is missing (D119) |
 | ABP001 | error | Behavior pool not found |
 | ABP002 | error | Missing handler method, or missing saver class (with `save_modified`) for additional or unmanaged save, or without `adjust_numbers` for late numbering (D109) |
 | ABP003 | warning | Handler or saver method without a matching BDEF element (including an undeclared precheck, a saver without additional or unmanaged save): it is not called |

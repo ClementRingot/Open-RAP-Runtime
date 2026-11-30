@@ -55,6 +55,7 @@ The sections below use the provisional numbers, unless they say "final".
 | D84 | — | ALP and OVP driven by CDS annotations | 2 |
 | D85 | — | OData V2 at the Gateway URL | 7 |
 | D86 | — | CDS: joins, WHERE, paths, parameters, unions, hierarchies, `$session`, aggregates | 4 |
+| D89 | D119 (part) | RAP change documents written by the managed runtime, read with `cl_chdo_read_tools` | 4 |
 | D87 | D109 (part) | Late numbering (without draft) | 4 |
 | D88 | D110 (part) | Complete EML (`%is_draft` done) | 4 |
 | D89 | — | Business events, change documents, extensions, attachments | 4 |
@@ -178,7 +179,9 @@ The sections below use the provisional numbers, unless they say "final".
 - **Complete EML (D88).** `MODIFY ENTITIES OPERATIONS`, `GET PERMISSIONS`, `SET LOCKS`, EML on a
   projection BDEF, `AUGMENTING` and `RELATING TO`.
 - **Events, change documents, extensions, attachments (D89).** `RAISE ENTITY EVENT` published
-  after the commit, local event handlers; change documents written by the managed runtime;
+  after the commit, local event handlers; change documents written by the managed runtime (final
+  D119: written at save, read with `cl_chdo_read_tools`; left: `I_ChangeDocument_2`, a real
+  asynchronous write);
   `extensible` and extensions merged in the IR; `Edm.Stream` attachments with `$value`.
 - **Exact decimals (D90).** The classic SQL writes from a work area or a table are exact (final D80);
   `UPDATE … SET` and the packed arithmetic of the abaplint runtime (JavaScript numbers) are left:

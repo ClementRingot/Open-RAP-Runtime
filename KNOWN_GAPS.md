@@ -159,6 +159,17 @@ What the project deliberately leaves out; the planned work is in
 | Background processing (D41) | The operations stay in memory until they run: a process not yet run when the application stops never is (it stays `NEW`). No restart nor retry of an `ERRONEOUS` process, no queue by name (`set_name` is used for tracking), no check of the transactional phase of the call (on SAP, `save_for_execution` of a controlled operation happens in the save phase). `if_bgmc_process_monitor`: states `NEW`, `SUCCESSFUL`, `ERRONEOUS` (names specific to Open RAP Runtime). A single `COMMIT ENTITIES` per operation. |
 | E-mail (D41) | Sent after the commit of the LUW, without retry; `send( )` always returns the state `W` (waiting). No e-mail templates (`cl_bcs_mail_message=>create_instance_by_template`), nor signature, nor encryption. |
 
+## Change documents (D119)
+
+| Gap | Status |
+|---|---|
+| `asynchronous` | Accepted; the documents are written in the commit of the save, not by the background processing framework afterwards: after the commit, the result is the same. |
+| `utc` | The date and time of the documents are UTC with or without it: the system time zone of Open RAP Runtime is UTC, as on SAP BTP. |
+| Object ID, table key, field names | Assumptions where SAP documents nothing: the object ID is the key of the master instance and the table key the key of the changed instance, in character form (UUIDs in upper-case hexadecimal, key fields concatenated); TABNAME is the CDS entity and FNAME the element, in upper case (RAP logs on the level of the CDS entity). |
+| Items of `create : data` and `delete : data` | A `KEY` item (`I` or `D`) and one item per relevant field with a value (`J` or `E`), as the classic change documents with field documentation; on SAP the exact items are to be confirmed on the trial. |
+| Reading | `cl_chdo_read_tools=>changedocument_read` (released on SAP BTP): object class, object IDs, dates and times, user names, change numbers, `only_headers`; not `local_time`, `time_zone` nor the archive. The views `I_ChangeDocument_2` and `C_ChangeDocument_2` (the Fiori display of the RAP guide) are not provided: not released on SAP BTP (CDS005). |
+| Not yet | `for persistent tables` (not in ABAP Cloud: BDEF035), the short syntax `( lock, authorization, etag, changedocuments ) dependent by _Assoc`, change documents in BDEF extensions, long texts, currency and unit keys of the items, `cl_chdo_delete_tools`, the deletion of the documents with the instances. |
+
 ## Standard views and value helps (D44)
 
 | Gap | Status |
