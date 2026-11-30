@@ -2845,3 +2845,54 @@ _The issues moved to the repository itself once public: see D74._
 - **Tests**: `runtime/test/ui-user-menu.test.ts` (browser: no shell bar, the avatar in the title,
   its menu and the sign-out), `runtime/test/launchpad-ui.test.ts` (the shell bar behind a
   launchpad).
+
+## D120 — `dependsOn` of a JSON batch
+
+- **Context**: D95 read the JSON batch of OData 4.01 but not `dependsOn` nor `if`: the requests
+  ran in their order and a request ran even when the one it needed had failed. Since release
+  2608, the ABAP environment of SAP BTP supports `dependsOn` ("Operation Dependency Management
+  in JSON $batch", SAP Help, ABAP Cloud): inside an atomicity group, the RAP runtime then
+  serializes the phases of the dependent operations, and the group is still one commit; S/4HANA
+  Cloud APIs document `$<id>` references to the result of a previous request (`$100`,
+  `$100/_BillingPlanItem`, also for a `PATCH`). SAP leaves out the references to an ETag and to
+  a value of the response body (sections 19.3 and 19.4 of OData JSON 4.02) and asynchronous
+  batches; it says nothing of `if`. It announces the JSON batch with `Capabilities.BatchSupport`
+  (`SupportedFormats`), which D95 already writes. OData JSON 4.01, section 19: `dependsOn` lists
+  the ids or atomicity groups of preceding requests (no forward reference), a request whose
+  dependency failed (a status other than 2xx) is not executed and answers `424 Failed
+  Dependency`, a `$<id>` reference must be listed in `dependsOn`, a service without `if`
+  answers 424 for the request and for each request of its atomicity group; the response
+  carries the `atomicityGroup` of its request.
+- **Decision**:
+  - parsing (400 for the whole batch, nothing executed): `dependsOn` is an array of names, each
+    the id of a preceding request or a preceding atomicity group; an unknown name, a forward
+    reference (so any cycle), the own atomicity group of the request, a `$<id>` reference to a
+    later request, an id used twice, or an id that is also an atomicity group is rejected with
+    a message naming the request;
+  - a `$<id>` reference at the start of a URL is a dependency even when `dependsOn` omits it
+    (D95 accepted it without, and a failed creation now answers 424 rather than an unknown
+    reference); `$<id>` is the entity created by a `POST` or updated by a `PATCH`/`PUT`;
+  - execution, in the order of the requests (dependencies always point backwards, so it is a
+    valid order): a request whose dependency failed is not executed, 424 with the code
+    `FAILED_DEPENDENCY` and the name of the failed dependency; an atomicity group with such a
+    request, a dependency outside the group, is not executed: 424 for each of its requests; a
+    failed group fails all its ids and its name; dependencies inside a group are already met by
+    the order of the LUW (D23), the group failing as one;
+  - `if` stays out, as on SAP: the request (and its atomicity group) answers 424, as OData 4.01
+    requires of a service without request dependency conditions, rather than being run without
+    its condition;
+  - the response of a request of an atomicity group carries the name of its group (D95 named
+    them `g1`, `g2`…).
+- **Why**: the dependent requests of a client (update then create, create then act) must not
+  run when what they need failed, and the order of SAP is the one of the dependencies. Running
+  the requests in their order keeps the change set of D23: SAP's restrictions (only RAP
+  entities in a group with dependencies, navigation paths resolved before the change set) do
+  not arise, every writable entity of the runtime has a behavior definition and the paths are
+  resolved request after request; `continue-on-error` needs nothing more, every request is
+  processed according to its dependencies, the default of OData 4.01.
+- **Tests**: `runtime/test/odata-write.test.ts` (a chain through an atomicity group and a `$<id>`
+  reference; 424 for a failed request, a failed dependency of a dependency, a group depending on
+  a failed request; a dependency on a failed group and on one of its requests; a failed `$<id>`
+  without `dependsOn`; `if`; `$<id>` of a `PATCH`; the 400 of an unknown name, a forward
+  reference, a cycle, the own group, a later `$<id>`, a wrong `dependsOn`, a duplicate id, an id
+  that is a group).
