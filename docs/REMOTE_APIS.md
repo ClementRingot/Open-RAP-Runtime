@@ -95,6 +95,7 @@ destination service of BTP. In the generated application, they are environment v
 | `DESTINATION_<NAME>_CLIENT_AUTH` | how the client authenticates: `basic` (HTTP basic, `client_secret_basic`, the default) or `post` (in the body, `client_secret_post`) |
 | `DESTINATION_<NAME>_SCOPE` | scopes of the token request, separated by spaces |
 | `DESTINATION_<NAME>_TOKEN_PARAMS` | further parameters of the token request, JSON object: `{"audience":"…"}`, `{"resource":"…"}` |
+| `DESTINATION_<NAME>_REFRESH_TOKEN` | a refresh token: the refresh token grant instead of client credentials (D118) |
 
 `<NAME>` is the name of `create_by_cloud_destination` (`RATINGS`), or for
 `create_by_comm_arrangement`: `<SCENARIO>_<SERVICE_ID>`, otherwise `<SCENARIO>`
@@ -128,10 +129,46 @@ DESTINATION_ENERGY_CLIENT_SECRET=...
 DESTINATION_ENERGY_SCOPE=meter.read
 ```
 
-The other grants have no place in a call of the server: the authorization code grant (with PKCE)
-needs a user in a browser, the password grant is deprecated (OAuth 2.0 Security BCP). Not
-supported either: client authentication with a certificate or a signed JWT (`private_key_jwt`,
-mTLS) and user propagation (SAML bearer, token exchange).
+### OAuth 2.0 refresh token
+
+Many APIs (energy, home automation, the consumer APIs of the cloud) give no client credentials:
+the owner of the account consents once (authorization code grant, in a browser), and the
+application gets a refresh token, from which it asks for access tokens. With
+`_REFRESH_TOKEN`, the application uses the refresh token grant (`grant_type=refresh_token`, RFC
+6749 section 6) with the same `_TOKEN_URL`, `_CLIENT_ID`, `_CLIENT_SECRET` (none for a public
+client: its ID is sent in the body), `_CLIENT_AUTH`, `_SCOPE` and `_TOKEN_PARAMS`:
+
+```sh
+DESTINATION_ENERGY_URL=https://api.energy.example.com
+DESTINATION_ENERGY_TOKEN_URL=https://auth.energy.example.com/oauth/token
+DESTINATION_ENERGY_CLIENT_ID=my-client
+DESTINATION_ENERGY_CLIENT_SECRET=...
+DESTINATION_ENERGY_REFRESH_TOKEN=...      # from the consent of the owner of the account
+```
+
+- **Rotation**: many providers give a new refresh token with each access token and invalidate the
+  previous one. The application uses the new one at once and keeps it in its database (table
+  `rapt_oauth_refresh_token`, created at the first use), so that it survives a restart and is
+  shared by the instances of the application. It is written when the LUW that asked for it ends,
+  committed or rolled back: the provider has invalidated the previous one in any case.
+- **A new consent**: a new `_REFRESH_TOKEN` in the environment replaces the one kept (the row is
+  kept per destination and SHA-256 of the refresh token of the environment).
+- **Several instances**: when the provider refuses the refresh token (`invalid_grant`), the
+  application reads the database once more, in case another instance replaced it.
+- **Revoked**: the text of the exception says to set a new refresh token
+  (`… 400 invalid_grant; the refresh token is no longer valid, set a new one in
+  DESTINATION_ENERGY_REFRESH_TOKEN`).
+- The refresh tokens are kept in clear text in the database, like the other data of the
+  application: protect its access accordingly.
+
+### Authorization code
+
+The authorization code grant (with PKCE) needs a user in a browser: it has no place in a call of
+the ABAP code. It gives the first refresh token: do the consent once with the tools of the
+provider (its developer portal, an OAuth client such as `oauth2c` or Postman) and set the refresh
+token it gives in `_REFRESH_TOKEN`. Not supported: the password grant (deprecated by the OAuth
+2.0 Security BCP), client authentication with a certificate or a signed JWT (`private_key_jwt`,
+mTLS), user propagation (SAML bearer, token exchange, a token per user).
 
 With docker compose, in the `app` service:
 
@@ -148,7 +185,7 @@ Behind an outgoing proxy: `HTTPS_PROXY=…` and `NODE_USE_ENV_PROXY=1`.
 
 See [KNOWN_GAPS.md](../KNOWN_GAPS.md#remote-apis-d31): no `$batch`, `$expand`, deep insert,
 navigation by association nor actions of the remote service in the client proxy; value controls
-not filled; no user propagation, no OAuth grant other than client credentials;
+not filled; no user propagation, no OAuth grant other than client credentials and refresh token;
 no communication targets, SOAP nor RFC. As on SAP, a remote call made during the interaction is
 not undone by a rollback of the LUW.
 

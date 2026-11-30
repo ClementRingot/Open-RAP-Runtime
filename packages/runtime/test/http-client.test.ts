@@ -6,7 +6,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { accessToken, clearTokens, destinationKeys, exchangeWith, requestUrl, resolveDestination, type OAuthClient } from "../src/abap/http.js";
+import { accessToken, clearTokens, destinationKeys, exchangeWith, requestUrl, resolveDestination, setRefreshTokenStore, type OAuthClient } from "../src/abap/http.js";
 import { parseMetadata } from "../src/abap/odata-client.js";
 
 describe("destinations", () => {
@@ -152,6 +152,108 @@ describe("OAuth 2.0 client credentials (D117)", () => {
     expect(response.status).toBe(401);
     expect(response.body.toString()).toBe("Bearer at-3");
     expect(requests).toHaveLength(3);
+  });
+});
+
+describe("OAuth 2.0 refresh tokens (D118)", () => {
+  let server: Server;
+  let base = "";
+  const forms: URLSearchParams[] = [];
+  const authorizations: Array<string | undefined> = [];
+  /** The provider: the valid refresh token, replaced at each use when `rotate`. */
+  let valid = "rt-1";
+  let rotate = true;
+  let issued = 0;
+  /** The store of the kernel (the database), here a map. */
+  const kept = new Map<string, string>();
+
+  beforeAll(async () => {
+    server = createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on("data", (chunk: Buffer) => chunks.push(chunk));
+      req.on("end", () => {
+        const form = new URLSearchParams(Buffer.concat(chunks).toString("utf8"));
+        forms.push(form);
+        authorizations.push(req.headers["authorization"]);
+        res.writeHead(form.get("refresh_token") === valid ? 200 : 400, { "content-type": "application/json" });
+        if (form.get("refresh_token") !== valid) {
+          res.end(JSON.stringify({ error: "invalid_grant" }));
+          return;
+        }
+        issued++;
+        if (rotate) {
+          valid = `rt-${issued + 1}`;
+        }
+        res.end(JSON.stringify({ access_token: `at-${issued}`, token_type: "Bearer", expires_in: 300, ...(rotate ? { refresh_token: valid } : {}) }));
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    setRefreshTokenStore({
+      load: async (destination, initial) => kept.get(`${destination} ${initial}`),
+      save: async (destination, initial, token) => void kept.set(`${destination} ${initial}`, token),
+    });
+  });
+
+  afterAll(async () => {
+    setRefreshTokenStore(undefined);
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  beforeEach(() => {
+    clearTokens();
+    forms.length = 0;
+    authorizations.length = 0;
+    kept.clear();
+    valid = "rt-1";
+    rotate = true;
+    issued = 0;
+  });
+
+  const client = (extra: Partial<OAuthClient> = {}): OAuthClient => ({ tokenUrl: `${base}/token`, clientId: "app", clientSecret: "s3cret", clientAuth: "basic", params: {}, refreshToken: "rt-1", destination: "ENERGY", ...extra });
+
+  it("reads the refresh token of a destination", () => {
+    const env = { DESTINATION_ENERGY_URL: "https://api.example.com", DESTINATION_ENERGY_TOKEN_URL: "https://auth.example.com/token", DESTINATION_ENERGY_CLIENT_ID: "app", DESTINATION_ENERGY_REFRESH_TOKEN: "rt-1" };
+    expect(resolveDestination("energy", env)?.oauth).toEqual({ tokenUrl: "https://auth.example.com/token", clientId: "app", clientSecret: "", clientAuth: "basic", params: {}, refreshToken: "rt-1", destination: "ENERGY" });
+  });
+
+  it("uses the refresh token grant, then the refresh token the provider gave in its place, kept by the store", async () => {
+    expect((await accessToken(client({ scope: "meter.read" }))).token).toBe("at-1");
+    expect(Object.fromEntries(forms[0] ?? [])).toEqual({ grant_type: "refresh_token", refresh_token: "rt-1", scope: "meter.read" });
+    expect(authorizations[0]).toBe(`Basic ${Buffer.from("app:s3cret").toString("base64")}`);
+    expect([...kept.values()]).toEqual(["rt-2"]);
+    clearTokens(); // a restart: the store gives rt-2
+    expect((await accessToken(client({ scope: "meter.read" }))).token).toBe("at-2");
+    expect(forms[1]?.get("refresh_token")).toBe("rt-2");
+    expect([...kept.values()]).toEqual(["rt-3"]);
+  });
+
+  it("sends only the client ID of a public client (no secret)", async () => {
+    rotate = false;
+    await accessToken(client({ clientSecret: "" }));
+    expect(authorizations[0]).toBeUndefined();
+    expect(Object.fromEntries(forms[0] ?? [])).toEqual({ grant_type: "refresh_token", refresh_token: "rt-1", client_id: "app" });
+    expect(kept.size).toBe(0);
+  });
+
+  it("takes the refresh token another instance kept when the provider refuses its own", async () => {
+    await accessToken(client());
+    // another instance used rt-2: the provider gave rt-3, that instance kept it
+    valid = "rt-3";
+    kept.set([...kept.keys()][0] ?? "", "rt-3");
+    issued = 2;
+    const other = client({ scope: "x" }); // another access token, the same refresh token
+    expect((await accessToken(other)).token).toBe("at-3");
+    expect(forms.map((f) => f.get("refresh_token"))).toEqual(["rt-1", "rt-2", "rt-3"]);
+    expect([...kept.values()]).toEqual(["rt-4"]);
+  });
+
+  it("starts again from a new refresh token of the environment (a new consent)", async () => {
+    await accessToken(client());
+    expect([...kept.values()]).toEqual(["rt-2"]);
+    valid = "rt-new";
+    expect((await accessToken(client({ refreshToken: "rt-new" }))).token).toBe("at-2");
+    expect(forms[1]?.get("refresh_token")).toBe("rt-new");
   });
 });
 

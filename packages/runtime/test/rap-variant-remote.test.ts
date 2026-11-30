@@ -9,7 +9,9 @@
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { sql } from "kysely";
+import { clearTokens } from "../src/abap/http.js";
 import { fixtureApp, generatedVariant, SERVICE, T1, T2, T3, writableApp, type TestApp } from "./helpers.js";
 import { remoteVariant } from "./variants.js";
 
@@ -144,6 +146,9 @@ function archiveRequest(req: Received, res: ServerResponse): void {
 const LEGACY_CLIENT = "sb-legacy!b1|rapt";
 let accessTokens = 0;
 let validToken = "";
+/** The refresh token grant (D118): the provider replaces the refresh token at each use. */
+let validRefresh = "rt-1";
+let refreshes = 1;
 
 function tokenRequest(req: Received, res: ServerResponse): void {
   // RFC 6749 2.3.1: the client ID and secret are form-encoded before base64 (`!` and `|` of the ID)
@@ -153,6 +158,14 @@ function tokenRequest(req: Received, res: ServerResponse): void {
     return reply(res, 401, { error: "invalid_client", error_description: "Bad credentials" });
   }
   const form = new URLSearchParams(req.body);
+  if (form.get("grant_type") === "refresh_token") {
+    if (form.get("refresh_token") !== validRefresh) {
+      return reply(res, 400, { error: "invalid_grant", error_description: "Refresh token revoked" });
+    }
+    validRefresh = `rt-${++refreshes}`;
+    validToken = `legacy-at-${++accessTokens}`;
+    return reply(res, 200, { access_token: validToken, token_type: "Bearer", expires_in: 300, refresh_token: validRefresh });
+  }
   if (form.get("grant_type") !== "client_credentials" || form.get("scope") !== "legacy.read") {
     return reply(res, 400, { error: "invalid_request" });
   }
@@ -433,6 +446,40 @@ describe("an OData V2 service through the client proxy (SCM, abstract entity)", 
       expect(JSON.stringify(response.body)).toContain(`the token request to ${mockBase}/oauth/token failed: 401 invalid_client: Bad credentials`);
     } finally {
       process.env["DESTINATION_ZRT_LEGACY_CLIENT_SECRET"] = secret;
+    }
+  });
+});
+
+describe("a refresh token the provider replaces at each use (D118)", () => {
+  const keptRefreshToken = async (): Promise<string | undefined> =>
+    (await sql<{ refresh_token: string }>`SELECT refresh_token FROM rapt_oauth_refresh_token WHERE destination = 'ZRT_LEGACY'`.execute(local.db)).rows[0]?.refresh_token;
+
+  it("asks for the access token with the refresh token, keeps the new one in the database, uses it after a restart", async () => {
+    process.env["DESTINATION_ZRT_LEGACY_REFRESH_TOKEN"] = "rt-1";
+    try {
+      let response = await call("POST", `Travel(${T1})/${NS}.importLegacy`, {});
+      expect(response.status, JSON.stringify(response.body)).toBe(204);
+      const form = new URLSearchParams((received[0] as Received).body);
+      expect(Object.fromEntries(form)).toEqual({ grant_type: "refresh_token", refresh_token: "rt-1", scope: "legacy.read" });
+      // written once the LUW has ended
+      await vi.waitFor(async () => expect(await keptRefreshToken()).toBe("rt-2"));
+
+      // a restart: nothing in memory, the refresh token of the database (rt-1 is no longer valid)
+      clearTokens();
+      received.length = 0;
+      response = await call("POST", `Travel(${T1})/${NS}.importLegacy`, {});
+      expect(response.status, JSON.stringify(response.body)).toBe(204);
+      expect(new URLSearchParams((received[0] as Received).body).get("refresh_token")).toBe("rt-2");
+      await vi.waitFor(async () => expect(await keptRefreshToken()).toBe("rt-3"));
+
+      // revoked at the provider: the error says what to do
+      clearTokens();
+      validRefresh = "revoked";
+      response = await call("POST", `Travel(${T1})/${NS}.importLegacy`, {});
+      expect(response.status).toBe(400);
+      expect(JSON.stringify(response.body)).toContain("400 invalid_grant: Refresh token revoked; the refresh token is no longer valid, set a new one in DESTINATION_ZRT_LEGACY_REFRESH_TOKEN");
+    } finally {
+      delete process.env["DESTINATION_ZRT_LEGACY_REFRESH_TOKEN"];
     }
   });
 });

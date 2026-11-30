@@ -83,7 +83,7 @@ rapt dev my-project                         # http://localhost:8080/ — rebuilt
   by the database view.
 - **Security**: OIDC (Keycloak, SAP Cloud Identity Services, Entra ID…), Web API bindings with
   OAuth 2.0 (client credentials, PKCE), authorization objects and `AUTHORITY-CHECK`, DCL, roles;
-  remote APIs called with basic, bearer, API key or OAuth 2.0 client credentials.
+  remote APIs called with basic, bearer, API key or OAuth 2.0 (client credentials, refresh token).
 - **Web APIs**: a business object created as an API for other systems
   (`rapt new … --binding-type webapi`, or the first question of *New complete business object…*)
   has no UI and stays out of the launchpad.

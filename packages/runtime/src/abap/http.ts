@@ -8,13 +8,15 @@
  * JSON object of further headers, an API key for example), or an OAuth 2.0 client of the
  * client credentials grant (D117): `DESTINATION_<NAME>_TOKEN_URL`, `_CLIENT_ID`, `_CLIENT_SECRET`,
  * `_CLIENT_AUTH` (`basic`, the default, or `post`), `_SCOPE` and `_TOKEN_PARAMS` (a JSON object of
- * further parameters of the token request: `audience`, `resource`…). `<NAME>` is the name of
+ * further parameters of the token request: `audience`, `resource`…); with
+ * `DESTINATION_<NAME>_REFRESH_TOKEN`, the refresh token grant instead (D118). `<NAME>` is the name of
  * create_by_cloud_destination, or the communication scenario of create_by_comm_arrangement
  * (`<SCENARIO>_<SERVICE_ID>` first when a service ID is given), in upper case, other characters
  * than letters and digits as `_`. The credentials stay in the kernel: the ABAP code only sees the
  * URL.
  */
 
+import { createHash } from "node:crypto";
 import { destinationKeys } from "@open-rap/model";
 import { abapGlobal, abapString, appendRow, component, rowsOf, type AbapData } from "./convert.js";
 
@@ -31,6 +33,9 @@ export interface OAuthClient {
   clientAuth: "basic" | "post";
   scope?: string;
   params: Record<string, string>;
+  /** The refresh token grant (D118): the refresh token of the environment, and the key of the destination it belongs to. */
+  refreshToken?: string;
+  destination?: string;
 }
 
 export interface Destination {
@@ -68,6 +73,7 @@ function oauthClient(key: string, env: NodeJS.ProcessEnv): OAuthClient | undefin
   }
   const scope = variable("SCOPE");
   const params = variable("TOKEN_PARAMS");
+  const refreshToken = variable("REFRESH_TOKEN");
   return {
     tokenUrl,
     clientId,
@@ -75,6 +81,7 @@ function oauthClient(key: string, env: NodeJS.ProcessEnv): OAuthClient | undefin
     clientAuth,
     ...(scope === "" ? {} : { scope }),
     params: params === "" ? {} : jsonObject(`DESTINATION_${key}_TOKEN_PARAMS`, params),
+    ...(refreshToken === "" ? {} : { refreshToken, destination: key }),
   };
 }
 
@@ -121,7 +128,84 @@ interface Token {
 const tokens = new Map<string, Promise<Token>>();
 
 function tokenKey(oauth: OAuthClient): string {
-  return JSON.stringify([oauth.tokenUrl, oauth.clientId, oauth.clientAuth, oauth.scope ?? "", oauth.params]);
+  return JSON.stringify([oauth.tokenUrl, oauth.clientId, oauth.clientAuth, oauth.scope ?? "", oauth.params, oauth.destination ?? "", refreshOf(oauth)?.initial ?? ""]);
+}
+
+// ------------------------------------------------------------------------- refresh tokens (D118)
+
+/**
+ * Where the refresh tokens the provider gives in place of the one of the environment are kept, so
+ * that they survive a restart (the kernel keeps them in the database of the application). A
+ * token is kept for its destination and the SHA-256 of the refresh token of the environment: a new
+ * refresh token in the environment (a new consent) replaces what was kept.
+ */
+export interface RefreshTokenStore {
+  load(destination: string, initial: string): Promise<string | undefined>;
+  save(destination: string, initial: string, token: string): Promise<void>;
+}
+
+let store: RefreshTokenStore | undefined;
+
+export function setRefreshTokenStore(value: RefreshTokenStore | undefined): void {
+  store = value;
+}
+
+/** The refresh token in use per destination and refresh token of the environment (the memory is the reference of the process). */
+const refreshTokens = new Map<string, string>();
+
+function refreshOf(oauth: OAuthClient): { destination: string; initial: string; key: string } | undefined {
+  if (oauth.refreshToken === undefined) {
+    return undefined;
+  }
+  const destination = oauth.destination ?? "";
+  const initial = createHash("sha256").update(oauth.refreshToken).digest("hex");
+  return { destination, initial, key: `${destination} ${initial}` };
+}
+
+function warn(text: string, error: unknown): void {
+  process.stderr.write(`open-rap-runtime: ${text}: ${(error as Error).message ?? String(error)}\n`);
+}
+
+async function storedRefreshToken(oauth: OAuthClient): Promise<string | undefined> {
+  const refresh = refreshOf(oauth);
+  if (refresh === undefined || store === undefined) {
+    return undefined;
+  }
+  try {
+    return await store.load(refresh.destination, refresh.initial);
+  } catch (error) {
+    warn(`the refresh token of the destination ${refresh.destination} could not be read`, error);
+    return undefined;
+  }
+}
+
+/** The refresh token to use: in memory, else the one kept by the store, else the one of the environment. */
+async function currentRefreshToken(oauth: OAuthClient): Promise<string> {
+  const refresh = refreshOf(oauth);
+  if (refresh === undefined || oauth.refreshToken === undefined) {
+    throw new Error("no refresh token");
+  }
+  const current = refreshTokens.get(refresh.key);
+  if (current !== undefined) {
+    return current;
+  }
+  const token = (await storedRefreshToken(oauth)) ?? oauth.refreshToken;
+  refreshTokens.set(refresh.key, token);
+  return token;
+}
+
+/** A new refresh token of the provider (rotation): in memory at once, then kept by the store. */
+async function replaceRefreshToken(oauth: OAuthClient, token: string): Promise<void> {
+  const refresh = refreshOf(oauth);
+  if (refresh === undefined) {
+    return;
+  }
+  refreshTokens.set(refresh.key, token);
+  try {
+    await store?.save(refresh.destination, refresh.initial, token);
+  } catch (error) {
+    warn(`the new refresh token of the destination ${refresh.destination} could not be kept, it is lost at the next restart`, error);
+  }
 }
 
 /** application/x-www-form-urlencoded, as RFC 6749 (section 2.3.1) wants it for HTTP basic. */
@@ -129,8 +213,9 @@ function formEncode(text: string): string {
   return new URLSearchParams({ v: text }).toString().slice(2);
 }
 
-async function requestToken(oauth: OAuthClient): Promise<Token> {
-  const body = new URLSearchParams({ grant_type: "client_credentials" });
+async function requestToken(oauth: OAuthClient, again = false): Promise<Token> {
+  const refresh = oauth.refreshToken === undefined ? undefined : await currentRefreshToken(oauth);
+  const body = new URLSearchParams(refresh === undefined ? { grant_type: "client_credentials" } : { grant_type: "refresh_token", refresh_token: refresh });
   if (oauth.scope !== undefined) {
     body.set("scope", oauth.scope);
   }
@@ -138,7 +223,10 @@ async function requestToken(oauth: OAuthClient): Promise<Token> {
     body.set(name, value);
   }
   const headers: Record<string, string> = { "content-type": "application/x-www-form-urlencoded", accept: "application/json" };
-  if (oauth.clientAuth === "basic") {
+  if (refresh !== undefined && oauth.clientSecret === "") {
+    // a public client (RFC 6749 section 6): its ID only, in the body
+    body.set("client_id", oauth.clientId);
+  } else if (oauth.clientAuth === "basic") {
     headers["authorization"] = `Basic ${Buffer.from(`${formEncode(oauth.clientId)}:${formEncode(oauth.clientSecret)}`).toString("base64")}`;
   } else {
     body.set("client_id", oauth.clientId);
@@ -158,12 +246,26 @@ async function requestToken(oauth: OAuthClient): Promise<Token> {
     json = undefined;
   }
   if (response.status !== 200 || typeof json?.["access_token"] !== "string" || json["access_token"] === "") {
+    if (refresh !== undefined && json?.["error"] === "invalid_grant") {
+      // another instance of the application may have replaced it: the one it kept, once
+      const stored = again ? undefined : await storedRefreshToken(oauth);
+      if (stored !== undefined && stored !== refresh) {
+        await replaceRefreshToken(oauth, stored);
+        return requestToken(oauth, true);
+      }
+      const description = typeof json["error_description"] === "string" ? `: ${json["error_description"]}` : "";
+      throw failed(`${response.status} invalid_grant${description}; the refresh token is no longer valid, set a new one in DESTINATION_${oauth.destination ?? "<NAME>"}_REFRESH_TOKEN`);
+    }
     const error = typeof json?.["error"] === "string" ? `${json["error"]}${typeof json["error_description"] === "string" ? `: ${json["error_description"]}` : ""}` : "";
     throw failed(`${response.status} ${error || response.reason || "no access_token in the response"}`);
   }
   const type = json["token_type"];
   if (typeof type === "string" && type.toLowerCase() !== "bearer") {
     throw failed(`token type ${type}, only bearer tokens are supported`);
+  }
+  const next = json["refresh_token"];
+  if (refresh !== undefined && typeof next === "string" && next !== "" && next !== refresh) {
+    await replaceRefreshToken(oauth, next);
   }
   const lifetime = Number(json["expires_in"]);
   // requested again a little before the end of its lifetime: 30 seconds, a tenth for a short one
@@ -205,9 +307,10 @@ export function forgetToken(oauth: OAuthClient): void {
   tokens.delete(tokenKey(oauth));
 }
 
-/** Forgets every token (tests). */
+/** Forgets every token, access and refresh tokens (tests). */
 export function clearTokens(): void {
   tokens.clear();
+  refreshTokens.clear();
 }
 
 /** Raises an ABAP exception of the framework with a text (`zrap_text`) and further attributes. */

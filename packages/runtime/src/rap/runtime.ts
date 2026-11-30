@@ -47,6 +47,8 @@ export interface LuwContext {
   language: string;
   statements: Statement[];
   afterCommit: AfterCommit[];
+  /** Work started when the LUW ends, committed or rolled back (a refresh token the provider replaced, D118). */
+  afterEnd: AfterCommit[];
   background?: BackgroundLuw;
 }
 
@@ -124,6 +126,7 @@ export class RapRuntime {
    */
   public async transaction<T>(db: Kysely<unknown>, user: User, language: string, fn: (tx: Transaction) => Promise<T>, options: { background?: BackgroundLuw } = {}): Promise<T> {
     const afterCommit: AfterCommit[] = [];
+    const afterEnd: AfterCommit[] = [];
     const run = async (): Promise<T> =>
       db.transaction().execute(async (trx) => {
         const services: TransactionServices = { bo: this.bo, bridge: this.bridge, now: () => this.now() };
@@ -137,7 +140,7 @@ export class RapRuntime {
           // a transactionally uncontrolled operation may write the database at any time
           tx.inSaver = true;
         }
-        const context: LuwContext = { tx, user, language, statements: [], afterCommit, ...(options.background === undefined ? {} : { background: options.background }) };
+        const context: LuwContext = { tx, user, language, statements: [], afterCommit, afterEnd, ...(options.background === undefined ? {} : { background: options.background }) };
         return this.storage.run(context, async () => {
           setSystemFields(user, language);
           return fn(tx);
@@ -145,7 +148,14 @@ export class RapRuntime {
       });
     const result = this.tail.then(run, run);
     this.tail = result.catch(() => undefined);
-    const value = await result;
+    let value: T;
+    try {
+      value = await result;
+    } finally {
+      for (const work of afterEnd) {
+        this.start(() => work({ db, user, language }));
+      }
+    }
     for (const work of afterCommit) {
       this.start(() => work({ db, user, language }));
     }

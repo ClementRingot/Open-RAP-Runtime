@@ -9,6 +9,7 @@ import { same, type ActionModel } from "@open-rap/model";
 import { setSubrc } from "../abap/bridge.js";
 import { installHttp } from "../abap/http.js";
 import { installODataClient } from "../abap/odata-client.js";
+import { installRefreshTokenStore } from "../abap/oauth-store.js";
 import { installUtilities } from "../abap/utils.js";
 import { installBackground } from "../abap/background.js";
 import { installMail } from "../abap/mail.js";
@@ -281,6 +282,8 @@ export function installKernel(runtime: RapRuntime): void {
   // consumption of remote APIs: HTTP client and OData client proxy (D31)
   installHttp(kernel);
   installODataClient(kernel);
+  // the refresh tokens a provider replaced, kept in the database of the application (D118)
+  installRefreshTokenStore(runtime);
   // utilities of ABAP Cloud: JSON, encodings, number ranges, application log, RTTS… (D40)
   installUtilities(kernel, { db: () => runtime.context().tx.db, user: () => runtime.context().user.abapName, enhanced: runtime.model.mode === "enhanced" });
   // background processing (bgPF) and e-mails, after the commit of the LUW (D41)

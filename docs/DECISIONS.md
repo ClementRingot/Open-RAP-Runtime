@@ -2881,3 +2881,33 @@ _The issues moved to the repository itself once public: see D74._
   `runtime/test/rap-variant-remote.test.ts` (the OData V2 client proxy of a behavior pool behind
   a mock authorization server: the token request, its reuse, a revoked token, a wrong secret),
   `compiler/test/app-scaffold.test.ts` (the `.env.example` and the README of the application).
+
+## D118 — OAuth 2.0 refresh tokens for the destinations
+
+- **Context**: many APIs (energy, home automation, the consumer APIs of the cloud) give no client
+  credentials (D117): the owner of the account consents once in a browser (authorization code
+  grant) and the application holds a refresh token. Many providers replace the refresh token at
+  each use and invalidate the previous one: a refresh token kept only in memory, or only in the
+  environment, is lost at the next restart.
+- **Decision**:
+  - `DESTINATION_<NAME>_REFRESH_TOKEN`: the refresh token grant (`grant_type=refresh_token`) with
+    the variables of D117; without `_CLIENT_SECRET`, a public client (its ID in the body);
+  - a new refresh token of the provider is used at once (the memory of the process is the
+    reference) and kept in the table `rapt_oauth_refresh_token` (destination, SHA-256 of the
+    refresh token of the environment, refresh token), created at the first use; it is read in
+    the transaction of the running LUW and written when that LUW ends, committed or rolled back
+    (`afterEnd` of the LUW context), on a connection of its own;
+  - a new refresh token in the environment (a new consent) has another SHA-256: it starts again
+    from it;
+  - an `invalid_grant` answer: the table is read once more (another instance may have replaced
+    the refresh token), else the text of the exception says to set a new refresh token.
+- **Why**: written in the transaction of the LUW, the new refresh token would be lost with a
+  rollback although the provider has invalidated the previous one; written during the LUW on
+  another connection, it would wait for the end of the LUW with PGlite (one connection). The
+  authorization code grant itself needs a user in a browser: the first refresh token comes from a
+  consent done outside the application.
+- **Tests**: `runtime/test/http-client.test.ts` (the grant, the store, a public client, the
+  refresh token of another instance, a new consent), `runtime/test/rap-variant-remote.test.ts`
+  (a behavior pool behind a mock provider that replaces the refresh token at each use: the row of
+  the table, a restart that reads it, a revoked refresh token),
+  `compiler/test/app-scaffold.test.ts`.
