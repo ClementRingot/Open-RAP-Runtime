@@ -28,7 +28,7 @@ const DDIC_FOOTER = `  </asx:values>
 
 interface Field {
   name: string;
-  type?: "INT4" | "CHAR" | "STRG" | "NUMC";
+  type?: "INT4" | "CHAR" | "STRG" | "NUMC" | "DATS" | "TIMS";
   length?: number;
   table?: string;
 }
@@ -69,6 +69,28 @@ ${DDIC_FOOTER}`,
 
 const DDIC: FrameworkSource[] = [
   tableType("STRING_TABLE", "Table of strings", { datatype: "STRG" }),
+  // D119: a change document read by cl_chdo_read_tools (the fields SAP documents for it)
+  structure("CDREDADD", "Change document with header data", [
+    { name: "OBJECTCLAS", type: "CHAR", length: 15 },
+    { name: "OBJECTID", type: "CHAR", length: 90 },
+    { name: "CHANGENR", type: "CHAR", length: 10 },
+    { name: "USERNAME", type: "CHAR", length: 12 },
+    { name: "UDATE", type: "DATS", length: 8 },
+    { name: "UTIME", type: "TIMS", length: 6 },
+    { name: "TCODE", type: "CHAR", length: 20 },
+    { name: "CHANGE_IND", type: "CHAR", length: 1 },
+    { name: "TABNAME", type: "CHAR", length: 30 },
+    { name: "TABKEY", type: "CHAR", length: 70 },
+    { name: "TABKEY254", type: "CHAR", length: 254 },
+    { name: "CHNGIND", type: "CHAR", length: 1 },
+    { name: "FNAME", type: "CHAR", length: 30 },
+    { name: "FTEXT", type: "CHAR", length: 60 },
+    { name: "OUTLEN", type: "INT4" },
+    { name: "F_OLD", type: "CHAR", length: 254 },
+    { name: "F_NEW", type: "CHAR", length: 254 },
+    { name: "VALUE_OLD", type: "STRG", length: 0 },
+    { name: "VALUE_NEW", type: "STRG", length: 0 },
+  ]),
   tableType("XSTRING_TABLE", "Table of byte strings", { datatype: "RSTR" }),
   structure("SUBMATCH_RESULT", "Submatch of a regular expression", [
     { name: "OFFSET", type: "INT4" },
@@ -164,6 +186,7 @@ const EXCEPTIONS: FrameworkSource[] = [
   textRoot("cx_bgmc_operation", "cx_static_check"),
   textRoot("cx_bcs_mail", "cx_static_check"),
   exception("cx_bali_not_possible", "cx_bali_runtime"),
+  textRoot("cx_chdo_read_error", "cx_static_check"),
   exception("cx_bali_invalid_parameter", "cx_bali_runtime"),
 ];
 
@@ -3492,6 +3515,76 @@ CLASS cl_bcs_mail_message IMPLEMENTATION.
 ENDCLASS.
 `;
 
+// ------------------------------------------------------------------------------ change documents
+
+/**
+ * D119: cl_chdo_read_tools, released on SAP BTP: the change documents of a change document object,
+ * as the RAP managed runtime writes them (rapt_change_document, rapt_change_document_item).
+ */
+const CL_CHDO_READ_TOOLS = `CLASS cl_chdo_read_tools DEFINITION PUBLIC FINAL CREATE PUBLIC.
+  PUBLIC SECTION.
+    TYPES: BEGIN OF ty_r_objectid_line,
+             sign   TYPE c LENGTH 1,
+             option TYPE c LENGTH 2,
+             low    TYPE c LENGTH 90,
+             high   TYPE c LENGTH 90,
+           END OF ty_r_objectid_line.
+    TYPES tt_r_objectid TYPE STANDARD TABLE OF ty_r_objectid_line WITH EMPTY KEY.
+    TYPES: BEGIN OF ty_r_username_line,
+             sign   TYPE c LENGTH 1,
+             option TYPE c LENGTH 2,
+             low    TYPE c LENGTH 12,
+             high   TYPE c LENGTH 12,
+           END OF ty_r_username_line.
+    TYPES tt_r_username TYPE STANDARD TABLE OF ty_r_username_line WITH EMPTY KEY.
+    TYPES: BEGIN OF ty_r_changenr_line,
+             sign   TYPE c LENGTH 1,
+             option TYPE c LENGTH 2,
+             low    TYPE c LENGTH 10,
+             high   TYPE c LENGTH 10,
+           END OF ty_r_changenr_line.
+    TYPES tt_r_changenr TYPE STANDARD TABLE OF ty_r_changenr_line WITH EMPTY KEY.
+    TYPES: BEGIN OF ty_read_options,
+             local_time   TYPE abap_bool,
+             time_zone    TYPE c LENGTH 6,
+             it_changenr  TYPE tt_r_changenr,
+             only_headers TYPE abap_bool,
+           END OF ty_read_options.
+    TYPES tt_cdredadd_tab TYPE STANDARD TABLE OF cdredadd WITH EMPTY KEY.
+    CLASS-METHODS changedocument_read
+      IMPORTING i_objectclass    TYPE csequence
+                it_objectid      TYPE tt_r_objectid OPTIONAL
+                i_date_of_change TYPE d OPTIONAL
+                i_time_of_change TYPE t OPTIONAL
+                i_date_until     TYPE d OPTIONAL
+                i_time_until     TYPE t OPTIONAL
+                it_username      TYPE tt_r_username OPTIONAL
+                is_read_options  TYPE ty_read_options OPTIONAL
+                iv_read_archive  TYPE REF TO object OPTIONAL
+      EXPORTING et_cdredadd_tab  TYPE tt_cdredadd_tab
+      RAISING   cx_chdo_read_error.
+ENDCLASS.
+
+CLASS cl_chdo_read_tools IMPLEMENTATION.
+  METHOD changedocument_read.
+    CLEAR et_cdredadd_tab.
+    IF i_objectclass IS INITIAL.
+      RAISE EXCEPTION NEW cx_chdo_read_error( zrap_text = \`no change document object given\` ).
+    ENDIF.
+    zrap_eml=>chdo_read( EXPORTING objectclass  = |{ i_objectclass }|
+                                   objectid     = it_objectid
+                                   date_from    = i_date_of_change
+                                   time_from    = i_time_of_change
+                                   date_until   = i_date_until
+                                   time_until   = i_time_until
+                                   username     = it_username
+                                   changenr     = is_read_options-it_changenr
+                                   only_headers = is_read_options-only_headers
+                         CHANGING  result       = et_cdredadd_tab ).
+  ENDMETHOD.
+ENDCLASS.
+`;
+
 // ------------------------------------------------------------------------------ the kernel
 
 /** Methods of ZRAP_EML for the utilities; their bodies are replaced at run time. */
@@ -3650,6 +3743,18 @@ export const UTILS_KERNEL_DEFINITIONS = `    "! /ui2/cl_json and xco_cp_json: mo
       CHANGING  items  TYPE ANY TABLE.
     CLASS-METHODS bali_delete
       IMPORTING handle TYPE string.
+    "! D119: the change documents of an object class (cl_chdo_read_tools), as CDREDADD rows.
+    CLASS-METHODS chdo_read
+      IMPORTING objectclass  TYPE string
+                objectid     TYPE ANY TABLE OPTIONAL
+                date_from    TYPE d OPTIONAL
+                time_from    TYPE t OPTIONAL
+                date_until   TYPE d OPTIONAL
+                time_until   TYPE t OPTIONAL
+                username     TYPE ANY TABLE OPTIONAL
+                changenr     TYPE ANY TABLE OPTIONAL
+                only_headers TYPE abap_bool DEFAULT abap_false
+      CHANGING  result       TYPE ANY TABLE.
     "! RTTS: kind (E S T R), type kind, length (bytes), decimals, absolute name, components of a structure.
     CLASS-METHODS rtti_describe
       IMPORTING data       TYPE any
@@ -3716,6 +3821,7 @@ export const UTILS_KERNEL_METHODS = [
   "bali_query",
   "bali_items",
   "bali_delete",
+  "chdo_read",
   "rtti_describe",
   "class_name",
   "bgmc_save",
@@ -3792,6 +3898,7 @@ export const UTILS_FRAMEWORK_SOURCES: FrameworkSource[] = [
   clas("cl_bali_log_filter", CL_BALI_LOG_FILTER),
   intf("if_bali_log_db", IF_BALI_LOG_DB),
   clas("cl_bali_log_db", CL_BALI_LOG_DB),
+  clas("cl_chdo_read_tools", CL_CHDO_READ_TOOLS),
   clas("cl_abap_message_digest", CL_ABAP_MESSAGE_DIGEST),
   clas("cl_abap_hmac", CL_ABAP_HMAC),
   clas("cl_abap_random", CL_ABAP_RANDOM),

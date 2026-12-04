@@ -36,7 +36,8 @@ dependent ETag, remote APIs.
 | `with draft`, `draft table`, `total etag`, `draft action Edit / Activate optimized / Discard / Resume`, `draft determine action Prepare` | ✅ | Draft tables, `IsActiveEntity`, exclusive lock, activation by the managed runtime (D54); `SiblingEntity` in paths, `$filter` and `$expand`, the draft of the user only; the determinations on modify run on each change of the draft, `Prepare` runs what it names and returns the messages (`204`, the messages in `sap-messages`; `Edit` and `Activate` answer `201` and the `Location` of the result, D88), instance actions run on a draft (D81); the administrative data as on SAP BTP, entity set `I_DraftAdministrativeData` with `DraftEntityType` and the `…ByMe` booleans for the user of the request, `DraftEntityCreationDateTime` and `DraftEntityLastChangeDateTime` on the draft entities (D87). See the gaps in [KNOWN_GAPS.md](../KNOWN_GAPS.md). |
 | `unmanaged` implementation | ❌ | Out of the target (managed BO). |
 | `with privileged mode` | ✅ | `PRIVILEGED` skips the authorization checks. |
-| `changedocuments`, `event`, `extensible` | ❌ | No equivalent infrastructure. |
+| `changedocuments master [asynchronous] [utc] ( Object )`, `changedocuments dependent [by _Assoc]`, `changedocuments ( create : …, update : …, delete : … )` | 🟡 | Written by the managed runtime when it saves the active instances: one document per instance of the master (header and items, old and new values of the fields typed with a data element with the change document flag or a CDS simple type `changeDocumentRelevant`), as the logging options say; read with `cl_chdo_read_tools` (D119). The change document object (`.chdo.xml`) is required (BDEF037). `asynchronous` written in the same commit; `I_ChangeDocument_2` not provided. See [KNOWN_GAPS.md](../KNOWN_GAPS.md). |
+| `event`, `extensible` | ❌ | No equivalent infrastructure. |
 
 ## Operations
 

@@ -42,6 +42,10 @@ export type EntityOptionAst =
   | { kind: "implementationInClass"; className: Name; unique: boolean; loc: Loc }
   | { kind: "withSave"; variant: "additional" | "unmanaged"; fullData: boolean; loc: Loc }
   | { kind: "useEtag"; loc: Loc }
+  /** D119: `changedocuments master [asynchronous] [utc] ( Object )`: the words between master and the object. */
+  | { kind: "changeDocumentsMaster"; object: Name; additions: Name[]; loc: Loc }
+  /** D119: `changedocuments dependent [by _Assoc]`. */
+  | { kind: "changeDocumentsDependent"; by?: Name; loc: Loc }
   | { kind: "unknown"; text: string; loc: Loc };
 
 export interface OperationOptionAst {
@@ -120,6 +124,8 @@ export type BodyItemAst =
   | { kind: "instanceHierarchy"; hierarchy: Name; items: Array<CopyActionAst | { kind: "unknown"; text: string; loc: Loc }>; loc: Loc }
   | { kind: "mapping"; table: Name; corresponding: boolean; pairs: Array<{ field: Name; column: Name }>; loc: Loc }
   | { kind: "sideEffects"; items: SideEffectAst[]; loc: Loc }
+  /** D119: `changedocuments ( create : key, update : data, delete : none );` */
+  | { kind: "changeDocumentsOptions"; options: OperationOptionAst[]; loc: Loc }
   | { kind: "unsupported"; what: string; text: string; loc: Loc }
   | { kind: "unknown"; text: string; loc: Loc };
 

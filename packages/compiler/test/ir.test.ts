@@ -1,8 +1,9 @@
 import { findEntity, findEntityBehavior, getAnnotation, type Model } from "@open-rap/model";
 import { afterEach, describe, expect, it } from "vitest";
-import { formatDiagnostic, type Diagnostic } from "../src/diagnostics.js";
+import { Diagnostics, formatDiagnostic, type Diagnostic } from "../src/diagnostics.js";
 import { loadProject } from "../src/input/project.js";
 import { buildModel } from "../src/ir/builder.js";
+import { Dictionary } from "../src/ir/dictionary.js";
 import { CALCULATED_CHANGES, FIXTURE_DIR, fixtureVariant, lf } from "./helpers.js";
 
 function fixtureModel(): Model {
@@ -337,6 +338,89 @@ describe("calculated elements (D67)", () => {
     expect(errors(hierarchy("  start where ParentId is initial\n  siblings order by Number", "ZRT_I_Bk", "_Other"))).toEqual(["CDS004 ZRT_I_BkHier: ZRT_I_Bk exposes no association _Other: the hierarchy association must be in its select list"]);
     expect(errors(hierarchy("  start where ParentId is initial\n  siblings order by Number\n  cycles breakup"))).toEqual(["CDS022 ZRT_I_BkHier: CYCLES BREAKUP needs MULTIPLE PARENTS ALLOWED"]);
     expect(errors(hierarchy("  start where ParentId is initial\n  siblings order by Number\n  generate spantree"))).toEqual(["CDS002 ZRT_I_BkHier: GENERATE SPANTREE is not supported yet"]);
+  });
+
+  it("reads RAP change documents and checks them as SAP (D119)", () => {
+    const chdo = `<?xml version="1.0" encoding="utf-8"?>
+<abapGit version="v1.0.0" serializer="LCL_OBJECT_CHDO" serializer_version="v1.0.0">
+ <asx:abap xmlns:asx="http://www.sap.com/abapxml" version="1.0">
+  <asx:values>
+   <CHDO>
+    <OBJECTS>
+     <TCDOBS>
+      <OBJECT>ZRT_TRAVEL_CD</OBJECT>
+      <TABNAME>ZRT_TRAVEL</TABNAME>
+     </TCDOBS>
+    </OBJECTS>
+   </CHDO>
+  </asx:values>
+ </asx:abap>
+</abapGit>
+`;
+    const dtel = `<?xml version="1.0" encoding="utf-8"?>
+<abapGit version="v1.0.0" serializer="LCL_OBJECT_DTEL" serializer_version="v1.0.0">
+ <asx:abap xmlns:asx="http://www.sap.com/abapxml" version="1.0">
+  <asx:values>
+   <DD04V>
+    <ROLLNAME>ZRT_CD_DESCRIPTION</ROLLNAME>
+    <DDTEXT>Description</DDTEXT>
+    <SCRTEXT_M>Description</SCRTEXT_M>
+    <DATATYPE>CHAR</DATATYPE>
+    <LENG>000256</LENG>
+    <LOGFLAG>X</LOGFLAG>
+   </DD04V>
+  </asx:values>
+ </asx:abap>
+</abapGit>
+`;
+    const changeDocuments = (travel: string, booking = "", options: { strict?: boolean; chdo?: string | null } = {}) =>
+      build({
+        "zrt_travel_cd.chdo.xml": options.chdo === undefined ? chdo : options.chdo,
+        "zrt_cd_description.dtel.xml": dtel,
+        "zrt_travel.tabl.xml": (c: string) =>
+          lf(c).replace(
+            "<FIELDNAME>DESCRIPTION</FIELDNAME>\n     <ADMINFIELD>0</ADMINFIELD>\n     <INTTYPE>C</INTTYPE>\n     <INTLEN>000512</INTLEN>\n     <DATATYPE>CHAR</DATATYPE>\n     <LENG>000256</LENG>\n     <MASK>  CHAR</MASK>",
+            "<FIELDNAME>DESCRIPTION</FIELDNAME>\n     <ROLLNAME>ZRT_CD_DESCRIPTION</ROLLNAME>\n     <COMPTYPE>E</COMPTYPE>",
+          ),
+        "zrt_r_travel.bdef.asbdef": (c: string) => {
+          const source = lf(c)
+            .replace("etag master LocalLastChangedAt\n{\n  create;", `etag master LocalLastChangedAt\n${travel}{\n  create;`)
+            .replace("authorization dependent by _Travel\netag master LocalLastChangedAt\n{", `authorization dependent by _Travel\netag master LocalLastChangedAt\n${booking.includes("{") ? booking : `${booking}{`}`);
+          return options.strict === false ? source.replace("strict ( 2 );\n", "") : source;
+        },
+      });
+    const errors = (r: ReturnType<typeof changeDocuments>) => r.diagnostics.filter((d) => d.severity === "error").map((d) => `${d.code} ${d.line ?? 0}:${d.column ?? 0} ${d.message}`);
+    const master = "changedocuments master utc ( ZRT_TRAVEL_CD )\n";
+
+    const ok = changeDocuments(master, "changedocuments dependent by _Travel\n{\n  changedocuments ( update : none, delete : data );\n");
+    expect(errors(ok)).toEqual([]);
+    expect(findEntityBehavior(ok.model, "ZRT_R_Travel")?.entity.changeDocuments).toEqual({ kind: "master", object: "ZRT_TRAVEL_CD", utc: true, logging: { create: "key", update: "data", delete: "key" }, fields: ["Description"] });
+    // a CDS simple type with @AbapCatalog.typeSpec.changeDocumentRelevant: true is relevant, as a data element with the flag
+    const types = fixtureVariant({ "zrt_cd_status.drty.acds": "@AbapCatalog.typeSpec.changeDocumentRelevant: true\ndefine type zrt_cd_status : abap.char(1);\n", "zrt_cd_description.dtel.xml": dtel });
+    const dictionary = new Dictionary(loadProject(types.dir), new Diagnostics());
+    types.cleanup();
+    expect([dictionary.dataElement("ZRT_CD_STATUS")?.changeDocument, dictionary.dataElement("ZRT_CD_DESCRIPTION")?.changeDocument, dictionary.dataElement("SYSUUID_X16")?.changeDocument]).toEqual([true, true, undefined]);
+    expect(findEntityBehavior(ok.model, "ZRT_R_Booking")?.entity.changeDocuments).toEqual({ kind: "dependent", by: "_Travel", logging: { create: "key", update: "none", delete: "data" }, fields: [] });
+    expect(ok.model.services).toMatchObject({ changeDocuments: true });
+
+    // the change document object is in the sources, and readable
+    expect(errors(changeDocuments(master.replace("ZRT_TRAVEL_CD", "ZRT_OTHER_CD")))).toEqual(["BDEF037 9:30 unknown change document object ZRT_OTHER_CD (add its abapGit file zrt_other_cd.chdo.xml to the sources)"]);
+    expect(errors(changeDocuments(master, "", { chdo: "<abapGit><asx:abap><asx:values><TABL/></asx:values></asx:abap></abapGit>" }))).toEqual([
+      "DDIC011 1:1 ZRT_TRAVEL_CD: the change document object (CHDO) could not be read",
+      "BDEF037 9:30 unknown change document object ZRT_TRAVEL_CD (add its abapGit file zrt_travel_cd.chdo.xml to the sources)",
+    ]);
+    // the logging options (BDEF036)
+    expect(errors(changeDocuments(master, "{\n  changedocuments ( create : data );\n"))).toEqual(["BDEF036 58:3 ZRT_R_Booking: logging options need changedocuments master or changedocuments dependent in the entity behavior characteristics"]);
+    expect(errors(changeDocuments(master, "changedocuments dependent\n{\n  changedocuments ( update : key, create : data, create : none, copy : data );\n"))).toEqual([
+      "BDEF036 59:21 ZRT_R_Booking: update : key is not possible, update logs none or data",
+      "BDEF036 59:50 ZRT_R_Booking: the logging option of create is specified twice",
+      "BDEF036 59:65 ZRT_R_Booking: unknown logging option copy (create, update, delete)",
+    ]);
+    // the structure of the change documents (BDEF035)
+    expect(errors(changeDocuments("", "changedocuments dependent\n"))).toEqual(["BDEF035 56:1 ZRT_R_Booking: changedocuments dependent needs a change documents master entity in the BO"]);
+    expect(errors(changeDocuments(master, "changedocuments master ( ZRT_TRAVEL_CD )\n"))).toEqual(["BDEF035 57:1 ZRT_R_Booking: a RAP BO has at most one change documents master entity (ZRT_R_Travel is one)"]);
+    expect(errors(changeDocuments(master, "", { strict: false }))).toEqual(["BDEF035 8:1 change documents need BDEF strict mode (strict or strict ( 2 ))"]);
+    expect(errors(changeDocuments("changedocuments master for persistent tables ( ZRT_TRAVEL_CD )\n"))).toEqual(["BDEF035 9:24 ZRT_R_Travel: changedocuments master for persistent tables is not available in ABAP Cloud"]);
   });
 
   it("checks late numbering as SAP (D109)", () => {

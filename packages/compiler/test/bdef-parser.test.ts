@@ -259,6 +259,46 @@ describe("BDEF parser: syntax around the supported subset", () => {
     expect(items(root, "unknown").map((u) => u.text)).toEqual(["some unknown statement ( with parentheses );", "another { block; with; } ;"]);
   });
 
+  it("parses RAP change documents (D119)", () => {
+    const ast = parseOk(`managed implementation in class zbp unique;
+strict ( 2 );
+define behavior for ZR_Root alias Root
+persistent table zroot
+lock master
+changedocuments master asynchronous utc ( ZCHDO )
+{
+  changedocuments ( create : key, update : data, delete : none );
+  create;
+}
+define behavior for ZR_Child alias Child
+persistent table zchild
+lock dependent by _Root
+ChangeDocuments Dependent by _Root
+{
+  changedocuments(delete:data);
+}
+define behavior for ZR_Other alias Other
+persistent table zother
+changedocuments dependent
+{
+}
+`);
+    const [root, child, other] = ast.behaviors;
+    expect(root?.options[2]).toEqual({
+      kind: "changeDocumentsMaster",
+      object: { text: "ZCHDO", loc: { line: 6, column: 43 } },
+      additions: [
+        { text: "asynchronous", loc: { line: 6, column: 24 } },
+        { text: "utc", loc: { line: 6, column: 37 } },
+      ],
+      loc: { line: 6, column: 1 },
+    });
+    expect(items(root, "changeDocumentsOptions")[0]?.options.map((o) => `${o.name}:${o.value ?? ""}`)).toEqual(["create:key", "update:data", "delete:none"]);
+    expect(child?.options[2]).toEqual({ kind: "changeDocumentsDependent", by: { text: "_Root", loc: { line: 14, column: 30 } }, loc: { line: 14, column: 1 } });
+    expect(items(child, "changeDocumentsOptions")[0]).toMatchObject({ options: [{ name: "delete", value: "data", loc: { line: 16, column: 19 } }], loc: { line: 16, column: 3 } });
+    expect(other?.options[1]).toEqual({ kind: "changeDocumentsDependent", loc: { line: 20, column: 1 } });
+  });
+
   it("reports syntax errors with their position", () => {
     const result = parseBdef("managed implementation in class zbp unique;\ndefine behavior for ZR_X alias X\npersistent table zx\n{\n  field ( readonly ) ;\n}\n");
     expect(result.ast).toBeUndefined();
