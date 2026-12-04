@@ -4,7 +4,7 @@
  * proxy and the consumption model class of an SCM2 (reads from the fixture service listening on a
  * port, writes to a mock that wants a CSRF token and ETags), an OData V2 service through the
  * client proxy and the abstract entity of an SCM, its destination with an OAuth 2.0 client of the
- * client credentials grant (D117).
+ * client credentials grant (D122).
  */
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -146,7 +146,7 @@ function archiveRequest(req: Received, res: ServerResponse): void {
 const LEGACY_CLIENT = "sb-legacy!b1|rapt";
 let accessTokens = 0;
 let validToken = "";
-/** The refresh token grant (D118): the provider replaces the refresh token at each use. */
+/** The refresh token grant (D123): the provider replaces the refresh token at each use. */
 let validRefresh = "rt-1";
 let refreshes = 1;
 
@@ -450,7 +450,7 @@ describe("an OData V2 service through the client proxy (SCM, abstract entity)", 
   });
 });
 
-describe("a refresh token the provider replaces at each use (D118)", () => {
+describe("a refresh token the provider replaces at each use (D123)", () => {
   const keptRefreshToken = async (): Promise<string | undefined> =>
     (await sql<{ refresh_token: string }>`SELECT refresh_token FROM rapt_oauth_refresh_token WHERE destination = 'ZRT_LEGACY'`.execute(local.db)).rows[0]?.refresh_token;
 

@@ -1,5 +1,5 @@
 /**
- * The refresh tokens of the destinations that the provider replaced (D118), kept in the database
+ * The refresh tokens of the destinations that the provider replaced (D123), kept in the database
  * of the application (table `rapt_oauth_refresh_token`, created at the first use, not part of the
  * schema of the business objects) so that they survive a restart and are shared by the instances.
  *

@@ -6,11 +6,11 @@
  * destination: `DESTINATION_<NAME>_URL` (required), `DESTINATION_<NAME>_USER` and `_PASSWORD`
  * (basic authentication), `DESTINATION_<NAME>_TOKEN` (bearer), `DESTINATION_<NAME>_HEADERS` (a
  * JSON object of further headers, an API key for example), or an OAuth 2.0 client of the
- * client credentials grant (D117): `DESTINATION_<NAME>_TOKEN_URL`, `_CLIENT_ID`, `_CLIENT_SECRET`,
+ * client credentials grant (D122): `DESTINATION_<NAME>_TOKEN_URL`, `_CLIENT_ID`, `_CLIENT_SECRET`,
  * `_CLIENT_AUTH` (`basic`, the default, or `post`), `_SCOPE` and `_TOKEN_PARAMS` (a JSON object of
  * further parameters of the token request: `audience`, `resource`…); with
- * `DESTINATION_<NAME>_REFRESH_TOKEN`, the refresh token grant instead (D118). The other methods of
- * the outbound communication users of ABAP Cloud (D119): an X.509 client certificate
+ * `DESTINATION_<NAME>_REFRESH_TOKEN`, the refresh token grant instead (D123). The other methods of
+ * the outbound communication users of ABAP Cloud (D124): an X.509 client certificate
  * (`_CLIENT_CERT`, `_CLIENT_KEY`, `_CLIENT_KEY_PASSPHRASE`) and a certificate authority of the
  * server (`_CA`), the client of OAuth 2.0 authenticated by mTLS, a signed JWT or nothing
  * (`_CLIENT_AUTH` `mtls`, `jwt`, `none`, `_CLIENT_KEY_ID`), OAuth 1.0 (`_OAUTH1_CONSUMER_KEY`,
@@ -48,7 +48,7 @@ export interface OAuthClient {
   keyId?: string;
   scope?: string;
   params: Record<string, string>;
-  /** The refresh token grant (D118): the refresh token of the environment, and the key of the destination it belongs to. */
+  /** The refresh token grant (D123): the refresh token of the environment, and the key of the destination it belongs to. */
   refreshToken?: string;
   destination?: string;
 }
@@ -57,7 +57,7 @@ export interface Destination {
   url: string;
   headers: Record<string, string>;
   oauth?: OAuthClient;
-  /** Client certificate and certificate authority of the requests to the API (D119). */
+  /** Client certificate and certificate authority of the requests to the API (D124). */
   tls?: TlsMaterial;
   oauth1?: OAuth1Config;
 }
@@ -214,7 +214,7 @@ function tokenKey(oauth: OAuthClient): string {
   return JSON.stringify([oauth.tokenUrl, oauth.clientId, oauth.clientAuth, oauth.scope ?? "", oauth.params, oauth.destination ?? "", refreshOf(oauth)?.initial ?? ""]);
 }
 
-// ------------------------------------------------------------------------- refresh tokens (D118)
+// ------------------------------------------------------------------------- refresh tokens (D123)
 
 /**
  * Where the refresh tokens the provider gives in place of the one of the environment are kept, so

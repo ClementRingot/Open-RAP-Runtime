@@ -40,7 +40,7 @@ interface Metadata {
 interface Proxy {
   version: 2 | 4;
   service: string;
-  /** The destination: its headers and its OAuth client (D117). */
+  /** The destination: its headers and its OAuth client (D122). */
   destination?: Destination;
   metadata?: Promise<Metadata>;
   /** Whether modifying requests fetch a CSRF token first (iv_do_fetch_csrf_token). */

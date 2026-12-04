@@ -47,7 +47,7 @@ export interface LuwContext {
   language: string;
   statements: Statement[];
   afterCommit: AfterCommit[];
-  /** Work started when the LUW ends, committed or rolled back (a refresh token the provider replaced, D118). */
+  /** Work started when the LUW ends, committed or rolled back (a refresh token the provider replaced, D123). */
   afterEnd: AfterCommit[];
   background?: BackgroundLuw;
 }

@@ -282,7 +282,7 @@ export function installKernel(runtime: RapRuntime): void {
   // consumption of remote APIs: HTTP client and OData client proxy (D31)
   installHttp(kernel);
   installODataClient(kernel);
-  // the refresh tokens a provider replaced, kept in the database of the application (D118)
+  // the refresh tokens a provider replaced, kept in the database of the application (D123)
   installRefreshTokenStore(runtime);
   // utilities of ABAP Cloud: JSON, encodings, number ranges, application log, RTTS… (D40)
   installUtilities(kernel, { db: () => runtime.context().tx.db, user: () => runtime.context().user.abapName, enhanced: runtime.model.mode === "enhanced" });

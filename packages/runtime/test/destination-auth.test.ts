@@ -1,5 +1,5 @@
 /**
- * The authentication methods of the outbound communication users of ABAP Cloud (D119) against a
+ * The authentication methods of the outbound communication users of ABAP Cloud (D124) against a
  * real TLS server: a client certificate for the API, the certificate authority of a destination,
  * an OAuth 2.0 client authenticated by mTLS, by a signed JWT or by nothing, OAuth 1.0. The
  * certificates are made by openssl for the test (a certificate authority, the server, the client).
@@ -57,7 +57,7 @@ describe("OAuth 1.0 signature (RFC 5849)", () => {
   });
 });
 
-describe.skipIf(!hasOpenssl)("certificates and client authentication (D119)", () => {
+describe.skipIf(!hasOpenssl)("certificates and client authentication (D124)", () => {
   let dir = "";
   let server: Server;
   let base = "";

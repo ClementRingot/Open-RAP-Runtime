@@ -2846,7 +2846,7 @@ _The issues moved to the repository itself once public: see D74._
   its menu and the sign-out), `runtime/test/launchpad-ui.test.ts` (the shell bar behind a
   launchpad).
 
-## D117 — OAuth 2.0 client credentials for the destinations
+## D122 — OAuth 2.0 client credentials for the destinations
 
 - **Context**: a destination (D31) authenticated with basic, a fixed bearer token or headers.
   Many APIs, those of SAP BTP (XSUAA, IAS) and most cloud APIs, want an OAuth 2.0 access token of
@@ -2882,16 +2882,16 @@ _The issues moved to the repository itself once public: see D74._
   a mock authorization server: the token request, its reuse, a revoked token, a wrong secret),
   `compiler/test/app-scaffold.test.ts` (the `.env.example` and the README of the application).
 
-## D118 — OAuth 2.0 refresh tokens for the destinations
+## D123 — OAuth 2.0 refresh tokens for the destinations
 
 - **Context**: many APIs (energy, home automation, the consumer APIs of the cloud) give no client
-  credentials (D117): the owner of the account consents once in a browser (authorization code
+  credentials (D122): the owner of the account consents once in a browser (authorization code
   grant) and the application holds a refresh token. Many providers replace the refresh token at
   each use and invalidate the previous one: a refresh token kept only in memory, or only in the
   environment, is lost at the next restart.
 - **Decision**:
   - `DESTINATION_<NAME>_REFRESH_TOKEN`: the refresh token grant (`grant_type=refresh_token`) with
-    the variables of D117; without `_CLIENT_SECRET`, a public client (its ID in the body);
+    the variables of D122; without `_CLIENT_SECRET`, a public client (its ID in the body);
   - a new refresh token of the provider is used at once (the memory of the process is the
     reference) and kept in the table `rapt_oauth_refresh_token` (destination, SHA-256 of the
     refresh token of the environment, refresh token), created at the first use; it is read in
@@ -2912,12 +2912,12 @@ _The issues moved to the repository itself once public: see D74._
   the table, a restart that reads it, a revoked refresh token),
   `compiler/test/app-scaffold.test.ts`.
 
-## D119 — The outbound authentication methods of ABAP Cloud for the destinations
+## D124 — The outbound authentication methods of ABAP Cloud for the destinations
 
 - **Context**: a user of outbound communication of a communication system of ABAP Cloud
   authenticates with a user and a password, an X.509 client certificate, OAuth 1.0 or OAuth 2.0
   (client credentials), whose client authenticates with a secret (*Basic*), mTLS, a JWT or
-  nothing (*None*). D31, D117 and D118 covered basic, a bearer token, headers and OAuth 2.0 with
+  nothing (*None*). D31, D122 and D123 covered basic, a bearer token, headers and OAuth 2.0 with
   a secret.
 - **Decision**:
   - `_CLIENT_CERT`, `_CLIENT_KEY`, `_CLIENT_KEY_PASSPHRASE` (PEM, the PEM itself with `\n`

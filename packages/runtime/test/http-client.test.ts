@@ -38,7 +38,7 @@ describe("destinations", () => {
   });
 });
 
-describe("OAuth 2.0 client credentials (D117)", () => {
+describe("OAuth 2.0 client credentials (D122)", () => {
   interface TokenRequest {
     headers: Record<string, string | string[] | undefined>;
     form: URLSearchParams;
@@ -156,7 +156,7 @@ describe("OAuth 2.0 client credentials (D117)", () => {
   });
 });
 
-describe("OAuth 2.0 refresh tokens (D118)", () => {
+describe("OAuth 2.0 refresh tokens (D123)", () => {
   let server: Server;
   let base = "";
   const forms: URLSearchParams[] = [];

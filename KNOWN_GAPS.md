@@ -66,8 +66,8 @@ What the project deliberately leaves out; the planned work is in
 |---|---|
 | Client proxy: `$batch` (`create_request_for_batch`), `$expand`, deep insert, navigation by association (`navigate_to_many`…), actions and functions of the remote service, `$search`, delta | Not supported: methods missing from the base (ABAP check error). |
 | Value controls (`value_controls` of the SCM2 classes, `_vc` fields of the abstract entities) | Neither read nor filled: a `null` value of the service gives the initial value; updating a value to `null` is not possible. |
-| `comm_system_id`, `i_service_instance_name`, `i_authn_mode` | Ignored: a destination is a set of environment variables. No user propagation (principal propagation); OAuth 2.0: the client credentials and refresh token grants only (D117, D118; the first refresh token comes from a consent done outside the application); OAuth 1.0 with HMAC signatures only (no RSA-SHA1, no PLAINTEXT, D119). |
-| Destination with a client certificate or `_CA` (D119) | Called with `node:https`: the outgoing proxy (`HTTPS_PROXY`) is not used, redirects only on the same origin. |
+| `comm_system_id`, `i_service_instance_name`, `i_authn_mode` | Ignored: a destination is a set of environment variables. No user propagation (principal propagation); OAuth 2.0: the client credentials and refresh token grants only (D122, D123; the first refresh token comes from a consent done outside the application); OAuth 1.0 with HMAC signatures only (no RSA-SHA1, no PLAINTEXT, D124). |
+| Destination with a client certificate or `_CA` (D124) | Called with `node:https`: the outgoing proxy (`HTTPS_PROXY`) is not used, redirects only on the same origin. |
 | Parameters `is_proxy_model_key`, `iv_service_definition_name` | Ignored: the proxy reads the `$metadata` of the remote service (one more call per proxy). |
 | Destination named by a variable | Works, but is not listed in the generated `.env.example` (only literals are). |
 | Communication targets (COTA), SOAP (`cl_soap_destination_provider`), RFC | Not supported. |

@@ -555,10 +555,10 @@ and `rapt floorplan`: `--launchpad <file>` (another launchpad) and `--no-launchp
 | `SESSION_SECRET` | — | signature of the sessions (shared with the launchpad) |
 | `AUTHORIZATIONS_FILE` | — | roles replacing `rapt/authorizations.json` |
 | `DESTINATION_<NAME>_URL`, `_USER`, `_PASSWORD`, `_TOKEN`, `_HEADERS` | — | remote APIs |
-| `DESTINATION_<NAME>_TOKEN_URL`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_CLIENT_AUTH`, `_SCOPE`, `_TOKEN_PARAMS` | `_CLIENT_AUTH`: `basic` | OAuth 2.0 client credentials of a remote API (D117) |
-| `DESTINATION_<NAME>_CLIENT_CERT`, `_CLIENT_KEY`, `_CLIENT_KEY_PASSPHRASE`, `_CA`, `_CLIENT_KEY_ID` | — | X.509 client certificate, certificate authority of the server, `kid` of a client assertion (D119) |
-| `DESTINATION_<NAME>_OAUTH1_CONSUMER_KEY`, `_CONSUMER_SECRET`, `_TOKEN`, `_TOKEN_SECRET`, `_SIGNATURE_METHOD`, `_REALM` | `HMAC-SHA1` | OAuth 1.0 of a remote API (D119) |
-| `DESTINATION_<NAME>_REFRESH_TOKEN` | — | OAuth 2.0 refresh token of a remote API, replaced in the database when the provider rotates it (D118) |
+| `DESTINATION_<NAME>_TOKEN_URL`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_CLIENT_AUTH`, `_SCOPE`, `_TOKEN_PARAMS` | `_CLIENT_AUTH`: `basic` | OAuth 2.0 client credentials of a remote API (D122) |
+| `DESTINATION_<NAME>_CLIENT_CERT`, `_CLIENT_KEY`, `_CLIENT_KEY_PASSPHRASE`, `_CA`, `_CLIENT_KEY_ID` | — | X.509 client certificate, certificate authority of the server, `kid` of a client assertion (D124) |
+| `DESTINATION_<NAME>_OAUTH1_CONSUMER_KEY`, `_CONSUMER_SECRET`, `_TOKEN`, `_TOKEN_SECRET`, `_SIGNATURE_METHOD`, `_REALM` | `HMAC-SHA1` | OAuth 1.0 of a remote API (D124) |
+| `DESTINATION_<NAME>_REFRESH_TOKEN` | — | OAuth 2.0 refresh token of a remote API, replaced in the database when the provider rotates it (D123) |
 | `MAIL_SMTP_URL`, `MAIL_FROM` | — | e-mails |
 | `MCP` | — | `off`: no MCP server |
 | `UI` | — | `off`: no UI |

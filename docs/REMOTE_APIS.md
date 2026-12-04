@@ -90,16 +90,16 @@ destination service of BTP. In the generated application, they are environment v
 | `DESTINATION_<NAME>_USER`, `DESTINATION_<NAME>_PASSWORD` | basic authentication |
 | `DESTINATION_<NAME>_TOKEN` | bearer token (`Authorization: Bearer`) |
 | `DESTINATION_<NAME>_HEADERS` | other headers, JSON object: `{"APIKey":"…"}` |
-| `DESTINATION_<NAME>_TOKEN_URL` | token endpoint of an OAuth 2.0 authorization server: the client credentials grant (D117) |
+| `DESTINATION_<NAME>_TOKEN_URL` | token endpoint of an OAuth 2.0 authorization server: the client credentials grant (D122) |
 | `DESTINATION_<NAME>_CLIENT_ID`, `DESTINATION_<NAME>_CLIENT_SECRET` | the OAuth client (the ID is mandatory with `_TOKEN_URL`) |
-| `DESTINATION_<NAME>_CLIENT_AUTH` | how the client authenticates: `basic` (HTTP basic, `client_secret_basic`, the default), `post` (in the body, `client_secret_post`), `none` (its ID only), `mtls` (its certificate, D119) or `jwt` (a JWT signed with its key, D119) |
+| `DESTINATION_<NAME>_CLIENT_AUTH` | how the client authenticates: `basic` (HTTP basic, `client_secret_basic`, the default), `post` (in the body, `client_secret_post`), `none` (its ID only), `mtls` (its certificate, D124) or `jwt` (a JWT signed with its key, D124) |
 | `DESTINATION_<NAME>_SCOPE` | scopes of the token request, separated by spaces |
 | `DESTINATION_<NAME>_TOKEN_PARAMS` | further parameters of the token request, JSON object: `{"audience":"…"}`, `{"resource":"…"}` |
-| `DESTINATION_<NAME>_REFRESH_TOKEN` | a refresh token: the refresh token grant instead of client credentials (D118) |
-| `DESTINATION_<NAME>_CLIENT_CERT`, `DESTINATION_<NAME>_CLIENT_KEY`, `DESTINATION_<NAME>_CLIENT_KEY_PASSPHRASE` | X.509 client certificate and its private key (D119), PEM: the PEM itself or the path of a file |
+| `DESTINATION_<NAME>_REFRESH_TOKEN` | a refresh token: the refresh token grant instead of client credentials (D123) |
+| `DESTINATION_<NAME>_CLIENT_CERT`, `DESTINATION_<NAME>_CLIENT_KEY`, `DESTINATION_<NAME>_CLIENT_KEY_PASSPHRASE` | X.509 client certificate and its private key (D124), PEM: the PEM itself or the path of a file |
 | `DESTINATION_<NAME>_CA` | certificate authorities trusted for the server of the destination, besides the ones of Node.js (PEM or file) |
 | `DESTINATION_<NAME>_CLIENT_KEY_ID` | `kid` of the client assertion of `_CLIENT_AUTH=jwt` |
-| `DESTINATION_<NAME>_OAUTH1_CONSUMER_KEY`, `_OAUTH1_CONSUMER_SECRET`, `_OAUTH1_TOKEN`, `_OAUTH1_TOKEN_SECRET`, `_OAUTH1_SIGNATURE_METHOD`, `_OAUTH1_REALM` | OAuth 1.0 (D119) |
+| `DESTINATION_<NAME>_OAUTH1_CONSUMER_KEY`, `_OAUTH1_CONSUMER_SECRET`, `_OAUTH1_TOKEN`, `_OAUTH1_TOKEN_SECRET`, `_OAUTH1_SIGNATURE_METHOD`, `_OAUTH1_REALM` | OAuth 1.0 (D124) |
 
 `<NAME>` is the name of `create_by_cloud_destination` (`RATINGS`), or for
 `create_by_comm_arrangement`: `<SCENARIO>_<SERVICE_ID>`, otherwise `<SCENARIO>`
@@ -165,7 +165,7 @@ DESTINATION_ENERGY_REFRESH_TOKEN=...      # from the consent of the owner of the
 - The refresh tokens are kept in clear text in the database, like the other data of the
   application: protect its access accordingly.
 
-### The other authentication methods of ABAP Cloud (D119)
+### The other authentication methods of ABAP Cloud (D124)
 
 The users of outbound communication of a communication system of ABAP Cloud authenticate with a
 user and a password, an X.509 client certificate, OAuth 1.0 or OAuth 2.0, whose client

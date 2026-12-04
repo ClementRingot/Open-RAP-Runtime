@@ -1,6 +1,6 @@
 /**
  * The authentication methods of the outbound communication users of ABAP Cloud beyond basic and
- * OAuth 2.0 client credentials with a secret (D119):
+ * OAuth 2.0 client credentials with a secret (D124):
  *
  * - X.509 client certificate (mTLS) for the API, and a certificate authority of its own for the
  *   server of a destination: `node:https` (the `fetch` of Node.js takes no client certificate);
