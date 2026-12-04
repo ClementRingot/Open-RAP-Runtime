@@ -157,7 +157,9 @@ export function shadowEntity(entity: EntityModel): ShadowFile {
 export function shadowTable(table: TableModel & { structure?: boolean }): ShadowFile {
   const columns = table.structure === true ? table.columns : table.columns.filter((c) => !c.client);
   const fields = columns.map((column) => {
-    const t = ddicType(column.type);
+    // D117: a UTCLONG column stays CHAR 27, as @abaplint/core typed it up to 2.120.107; since
+    // 2.120.126 it is utclong, which the database schema of @abaplint/transpiler rejects
+    const t = column.type.kind === "utclong" ? { datatype: "CHAR", length: 27, decimals: undefined } : ddicType(column.type);
     return [
       "    <DD03P>",
       `     <FIELDNAME>${escape(column.name.toUpperCase())}</FIELDNAME>`,

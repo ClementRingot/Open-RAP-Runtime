@@ -425,13 +425,14 @@ export class DevSession {
     }
     this.server = undefined;
     const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
-    // a graceful close (PGlite flushes its files), then a kill
+    // a graceful close (PGlite flushes its files; the runtime cuts the connections still open
+    // after 2 s), then a kill: SIGKILL, because the server answers SIGTERM with the same close
     try {
       child.send("close", () => undefined);
     } catch {
       child.kill();
     }
-    const timeout = setTimeout(() => child.kill(), 5000);
+    const timeout = setTimeout(() => child.kill("SIGKILL"), 10_000);
     await exited;
     clearTimeout(timeout);
   }

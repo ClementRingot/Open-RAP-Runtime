@@ -58,7 +58,7 @@ The sections below use the provisional numbers, unless they say "final".
 | D87 | D109 (part) | Late numbering (without draft) | 4 |
 | D88 | D110 (part) | Complete EML (`%is_draft` done) | 4 |
 | D89 | — | Business events, change documents, extensions, attachments | 4 |
-| D90 | — | Exact decimal numbers and `TIMESTAMPL` | 4 |
+| D90 | D117 (part) | Exact decimal numbers and `TIMESTAMPL` (`+`, `-`, `*`, `MOD` exact by the abaplint runtime) | 4 |
 | D91 | — | Catchable SQL errors in ABAP | 3 |
 | D92 | — | Conversion exits, currency decimals and currency conversion | 4 |
 | D93 | — | Real-time collaborative draft | 7 |
@@ -121,7 +121,8 @@ The sections below use the provisional numbers, unless they say "final".
   checked again on the latest versions (2.14.33) and fixed in our layers when possible: exact
   classic SQL writes and `DELETE dbtab FROM @wa` by the kernel, typed aggregates, `SELECT …
   ENDSELECT` with a field list, `int8` loop bounds, enumerated objects as text. No upstream issue
-  (decision of the maintainer); the packed arithmetic of the runtime stays a known gap.
+  (decision of the maintainer). The packed arithmetic of the runtime is exact for `+`, `-`, `*`
+  and `MOD` since `@abaplint/runtime` 2.14.41 (final D117); the division stays a known gap.
 
 ## Phase 1: transactional Fiori elements
 
@@ -181,9 +182,10 @@ The sections below use the provisional numbers, unless they say "final".
   after the commit, local event handlers; change documents written by the managed runtime;
   `extensible` and extensions merged in the IR; `Edm.Stream` attachments with `$value`.
 - **Exact decimals (D90).** The classic SQL writes from a work area or a table are exact (final D80);
-  `UPDATE … SET` and the packed arithmetic of the abaplint runtime (JavaScript numbers) are left:
-  an exact arithmetic would need a decimal operand rewriting of every expression, to weigh. The
-  seventh decimal of `TIMESTAMPL` stays lost.
+  the abaplint runtime computes `+`, `-`, `*` and `MOD` of packed numbers exactly since 2.14.41
+  (final D117). `UPDATE … SET` and the packed division (JavaScript numbers) are left: an exact
+  division would need a decimal operand rewriting of every expression, to weigh. The seventh
+  decimal of `TIMESTAMPL` stays lost.
 
 ## Phase 5: standard layer
 

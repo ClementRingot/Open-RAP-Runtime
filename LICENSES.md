@@ -13,10 +13,10 @@ Check command: `pnpm licenses list --prod` (and `--dev`).
 
 | Package | Version | License | Use | Checked on |
 |---|---|---|---|---|
-| `@abaplint/core` | 2.120.107 | MIT | ABAP and CDS parsing, syntax check | 2026-11-14 |
-| `@abaplint/transpiler` | 2.14.33 | MIT | Transpilation of the behavior pool to JavaScript | 2026-11-14 |
+| `@abaplint/core` | 2.120.126 | MIT | ABAP and CDS parsing, syntax check | 2026-11-30 |
+| `@abaplint/transpiler` | 2.14.41 | MIT | Transpilation of the behavior pool to JavaScript | 2026-11-30 |
 | `chevrotain` | 13.2.0 | Apache-2.0 | BDEF and SRVD grammars | 2026-11-09 |
-| `fast-xml-parser` | 5.12.0 | MIT | Reading of the abapGit XML files (TABL, DTEL, DOMA, MSAG, SRVB) | 2026-11-09 |
+| `fast-xml-parser` | 5.12.1 | MIT | Reading of the abapGit XML files (TABL, DTEL, DOMA, MSAG, SRVB) | 2026-11-30 |
 
 Transitive dependencies (production): `@chevrotain/*` (Apache-2.0), `source-map`
 (BSD-3-Clause), `json5`, `vscode-languageserver-types`, `fast-xml-builder`, `strnum`, `anynum`,
@@ -31,13 +31,13 @@ No external dependency.
 | Package | Version | License | Use | Checked on |
 |---|---|---|---|---|
 | `fastify` | 5.12.8 | MIT | HTTP server | 2026-11-09 |
-| `kysely` | 0.29.8 | MIT | Building parameterized SQL queries; built-in PGlite dialect | 2026-11-09 |
+| `kysely` | 0.29.9 | MIT | Building parameterized SQL queries; built-in PGlite dialect | 2026-11-30 |
 | `pg` | 8.23.1 | MIT | PostgreSQL driver | 2026-11-09 |
 | `chevrotain` | 13.2.0 | Apache-2.0 | Grammar of the OData URLs (`$filter`, `$orderby`, `$select`, `$expand`) | 2026-11-09 |
-| `jose` | 6.2.16 | MIT | Verification of JWTs and JWKS (OIDC) | 2026-11-09 |
-| `nodemailer` | 10.5.0 | MIT-0 | MIME composition and SMTP sending of the mails of `cl_bcs_mail_message` (D41) | 2026-11-11 |
-| `@abaplint/runtime` | 2.14.33 | MIT | Execution of the transpiled JavaScript of the ABP (ABAP types and statements) | 2026-11-14 |
-| `fast-xml-parser` | 5.12.0 | MIT | Reading of the `$metadata` of the remote OData services (client proxy, D31) | 2026-11-10 |
+| `jose` | 6.2.18 | MIT | Verification of JWTs and JWKS (OIDC) | 2026-11-30 |
+| `nodemailer` | 10.6.1 | MIT-0 | MIME composition and SMTP sending of the mails of `cl_bcs_mail_message` (D41) | 2026-11-30 |
+| `@abaplint/runtime` | 2.14.41 | MIT | Execution of the transpiled JavaScript of the ABP (ABAP types and statements) | 2026-11-30 |
+| `fast-xml-parser` | 5.12.1 | MIT | Reading of the `$metadata` of the remote OData services (client proxy, D31) | 2026-11-30 |
 
 Transitive dependencies (production): MIT for most of them (`avvio`, `find-my-way`,
 `fast-json-stringify`, `pino`, `ajv`…), plus `fast-uri`, `light-my-request`,
@@ -59,9 +59,9 @@ for its tests.
 
 | Package | Version | License | Use | Checked on |
 |---|---|---|---|---|
-| `@openui5/sap.ui.core`, `sap.m`, `sap.f`, `sap.uxap`, `sap.ui.layout`, `sap.ui.unified` | 1.136.22 | Apache-2.0 | OpenUI5 libraries of the UI | 2026-11-09 |
-| `@openui5/themelib_sap_horizon` | 1.136.22 | Apache-2.0 | SAP Horizon theme | 2026-11-09 |
-| `less-openui5` | 0.12.0 | Apache-2.0 | Compilation of the themes on the first request (D27) | 2026-11-09 |
+| `@openui5/sap.ui.core`, `sap.m`, `sap.f`, `sap.uxap`, `sap.ui.layout`, `sap.ui.unified` | 1.154.0 | Apache-2.0 | OpenUI5 libraries of the UI | 2026-11-30 |
+| `@openui5/themelib_sap_horizon` | 1.154.0 | Apache-2.0 | SAP Horizon theme | 2026-11-30 |
+| `less-openui5` | 0.12.0 | Apache-2.0 | Compilation of the themes on the first request (D27) | 2026-11-30 |
 
 Transitive dependencies: `@adobe/css-tools` and `mime` (MIT).
 
@@ -70,12 +70,12 @@ Transitive dependencies: `@adobe/css-tools` and `mime` (MIT).
 | Package | Version | License | Use |
 |---|---|---|---|
 | `typescript` | 7.0.2 | Apache-2.0 | Compilation and typecheck |
-| `vitest` | 5.1.0 | MIT | Tests (required by the specification) |
-| `@types/node` | 22.20.5 | MIT | Node.js types |
-| `@electric-sql/pglite` | 0.5.16 | Apache-2.0 | In-process PostgreSQL (WASM) for the tests (D18) |
+| `vitest` | 5.1.2 | MIT | Tests (required by the specification) |
+| `@types/node` | 22.20.7 | MIT | Node.js types |
+| `@electric-sql/pglite` | 0.6.1 | Apache-2.0 | In-process PostgreSQL (WASM) for the tests (D18) |
 | `@types/pg` | 8.x | MIT | Types of `pg` |
 | `playwright` | 1.63 | Apache-2.0 | Tests of the UI in Chromium (pre-installed in the development environment; added in M6 for the CI) |
-| `@changesets/cli` | 3.0.3 | MIT | Versions and changelogs of the packages (D77) |
+| `@changesets/cli` | 3.1.0 | MIT | Versions and changelogs of the packages (D77) |
 
 Transitive development dependencies: MIT for most of them, plus `picocolors` and `yaml` (ISC),
 `source-map-js` (BSD-3-Clause), `detect-libc` and `expect-type` (Apache-2.0).
@@ -104,7 +104,8 @@ redistributed:
 | Component | Version | License | Use |
 |---|---|---|---|
 | `esbuild` | 0.28.2 | MIT | Single CommonJS file of the extension |
-| `@vscode/vsce` | 4.1.0 | MIT | Building of the `.vsix`, publication to the Marketplace by trusted publishing (D78) |
+| `@vscode/vsce` | 4.1.1 | MIT | Building of the `.vsix`, publication to the Marketplace by trusted publishing (D78) |
+| `minimatch` (dependency of `@vscode/vsce`) | 11.0.9 | BlueOak-1.0.0 | Forced by an override in `pnpm-workspace.yaml`: `@vscode/vsce` 4.1.1 asks for `^10.2.6`, affected by GHSA-g3hv-75wg-m249 (fixed in 11.0.1); the `.vsix` built is identical |
 | `@types/vscode` | 1.101.0 | MIT | Types of the VS Code API |
 | `vscode-textmate`, `vscode-oniguruma` | 9.3.2, 2.0.1 | MIT | Tests of the grammars (the highlighting engine of VS Code) |
 

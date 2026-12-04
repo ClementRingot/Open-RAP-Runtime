@@ -51,6 +51,7 @@ interface LessBuilder {
 
 export class Ui5Resources {
   private readonly roots: string[];
+  private readonly packages: { name: string; version: string }[];
   private readonly themes = new Map<string, Promise<ThemeBuild>>();
   private builder: LessBuilder | undefined;
   private readonly require: NodeJS.Require;
@@ -58,7 +59,12 @@ export class Ui5Resources {
   /** `from`: a directory whose node_modules hold the OpenUI5 packages (the application). */
   public constructor(from: string, libraries = OPENUI5_LIBRARIES) {
     this.require = createRequire(path.join(path.resolve(from), "package.json"));
-    this.roots = libraries.map((name) => path.join(path.dirname(this.require.resolve(`${name}/package.json`)), "src"));
+    const manifests = libraries.map((name) => this.require.resolve(`${name}/package.json`));
+    this.roots = manifests.map((manifest) => path.join(path.dirname(manifest), "src"));
+    this.packages = manifests.map((manifest) => {
+      const json = this.require(manifest) as { name: string; version: string };
+      return { name: json.name.replace(/^@openui5\//, ""), version: json.version };
+    });
   }
 
   /** A resource by its path below `resources/` (`sap/m/Button.js`). */
@@ -66,6 +72,9 @@ export class Ui5Resources {
     const clean = path.posix.normalize(resource).replace(/^(\.\.(\/|$))+/, "");
     if (clean.startsWith("/") || clean.includes("\0")) {
       return undefined;
+    }
+    if (clean === "sap-ui-version.json") {
+      return { body: this.versionInfo(), type: TYPES[".json"] as string };
     }
     const theme = /^(.+\/themes\/[^/]+)\/(library\.css|library-RTL\.css|library-parameters\.json)$/.exec(clean);
     if (theme !== null) {
@@ -84,6 +93,15 @@ export class Ui5Resources {
       }
     }
     return undefined;
+  }
+
+  /**
+   * The version info that a UI5 build writes (`sap/ui/VersionInfo`), from the npm packages: since
+   * OpenUI5 1.154 the theming of the core requests it on every start (D121).
+   */
+  private versionInfo(): string {
+    const core = this.packages.find((p) => p.name === "sap.ui.core");
+    return JSON.stringify({ name: "OpenUI5", version: core?.version ?? "", libraries: this.packages });
   }
 
   /** Compiles `<lib>/themes/<theme>/library.source.less` with all the packages as roots. */
