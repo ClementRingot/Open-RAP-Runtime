@@ -1,5 +1,33 @@
 # open-rap-runtime
 
+## 0.4.0
+
+### Minor Changes
+
+- b04f07c: OData: `dependsOn` of a JSON batch, with 424 Failed Dependency when a dependency failed (D120).
+- b65a0b6: Destinations of remote APIs with OAuth 2.0 client credentials (D122): `DESTINATION_<NAME>_TOKEN_URL`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_CLIENT_AUTH` (`basic` or `post`), `_SCOPE` and `_TOKEN_PARAMS`; the access token is kept until shortly before it expires and requested again after a `401`, for the HTTP client and the OData client proxy.
+- 4d5f7dd: Destinations of remote APIs with an OAuth 2.0 refresh token (D123): `DESTINATION_<NAME>_REFRESH_TOKEN`; the refresh token the provider gives in its place is used at once and kept encrypted (AES-256-GCM, a key derived from the refresh token of the environment) in the database of the application (`rapt_oauth_refresh_token`), so that it survives a restart and is shared by the instances.
+- 2101661: The outbound authentication methods of ABAP Cloud for the destinations of remote APIs (D124): an X.509 client certificate (`_CLIENT_CERT`, `_CLIENT_KEY`) and a certificate authority of the server (`_CA`), OAuth 2.0 client authentication `mtls`, `jwt` (`private_key_jwt`) and `none`, OAuth 1.0 (`_OAUTH1_*`).
+- 1ea351c: RAP change documents (D119): `changedocuments master`, `changedocuments dependent` and the logging options are checked as on SAP, written by the managed runtime at save and read with `cl_chdo_read_tools`, filtered by the database (period, object IDs, users, change numbers).
+- 051cfdc: The copy action of an instance hierarchy (`instance hierarchy … { copy action …; }`) is supported: an instance-bound factory action implemented in the behavior pool, also on drafts, named in `Hierarchy.RecursiveHierarchyActions` of the `$metadata` (D118).
+
+### Patch Changes
+
+- a01e640: The behavior pools run on `@abaplint/transpiler` and `@abaplint/runtime` 2.14.41
+  (`@abaplint/core` 2.120.126): the addition, subtraction, multiplication and `MOD` of packed numbers
+  are exact beyond 15 significant digits (D117), a `utclong` column of a table still transpiles; dependency updates (jose, nodemailer,
+  kysely, fast-xml-parser, PGlite 0.6.1, OpenUI5 1.154.0).
+- 0b976a8: Stopping the server no longer hangs when a client stops reading a response: the requests in
+  progress get 2 s to finish, then the remaining connections are cut; `rapt dev` kills a server
+  that still does not stop after 10 s instead of waiting forever before a rebuild.
+- Updated dependencies [a01e640]
+- Updated dependencies [b04f07c]
+- Updated dependencies [1ea351c]
+- Updated dependencies [051cfdc]
+- Updated dependencies [0b976a8]
+  - @open-rap/compiler@0.4.0
+  - @open-rap/runtime@0.4.0
+
 ## 0.3.0
 
 ### Minor Changes
