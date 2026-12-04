@@ -128,6 +128,8 @@ export function changeDocumentsVariant(): Record<string, string | ((content: str
   METHOD changeDocs.
     DATA objectids TYPE cl_chdo_read_tools=>tt_r_objectid.
     DATA documents TYPE cl_chdo_read_tools=>tt_cdredadd_tab.
+    DATA later TYPE cl_chdo_read_tools=>tt_cdredadd_tab.
+    DATA headers TYPE cl_chdo_read_tools=>tt_cdredadd_tab.
     LOOP AT keys INTO DATA(key).
       CLEAR objectids.
       APPEND VALUE #( sign = 'I' option = 'EQ' low = key-TravelUUID ) TO objectids.
@@ -135,6 +137,15 @@ export function changeDocumentsVariant(): Record<string, string | ((content: str
           cl_chdo_read_tools=>changedocument_read( EXPORTING i_objectclass = 'ZRT_TRAVEL_CD'
                                                              it_objectid   = objectids
                                                    IMPORTING et_cdredadd_tab = documents ).
+          " nothing changed after the end of the year 9999; the headers only, without their items
+          cl_chdo_read_tools=>changedocument_read( EXPORTING i_objectclass    = 'ZRT_TRAVEL_CD'
+                                                             it_objectid      = objectids
+                                                             i_date_of_change = '99991231'
+                                                   IMPORTING et_cdredadd_tab  = later ).
+          cl_chdo_read_tools=>changedocument_read( EXPORTING i_objectclass   = 'ZRT_TRAVEL_CD'
+                                                             it_objectid     = objectids
+                                                             is_read_options = VALUE #( only_headers = abap_true )
+                                                   IMPORTING et_cdredadd_tab = headers ).
         CATCH cx_chdo_read_error.
           CONTINUE.
       ENDTRY.
@@ -148,6 +159,13 @@ export function changeDocumentsVariant(): Record<string, string | ((content: str
                                           ChangeIndicator = document-chngind
                                           OldValue        = document-f_old
                                           NewValue        = document-f_new ) ) TO result.
+      ENDLOOP.
+      LOOP AT later INTO DATA(future).
+        APPEND VALUE #( %tky = key-%tky %param = VALUE #( ChangeNumber = future-changenr TableName = 'LATER' ) ) TO result.
+      ENDLOOP.
+      LOOP AT headers INTO DATA(header).
+        APPEND VALUE #( %tky   = key-%tky
+                        %param = VALUE #( ChangeNumber = header-changenr TableName = 'HEADER' FieldName = header-fname ) ) TO result.
       ENDLOOP.
     ENDLOOP.
   ENDMETHOD.
@@ -278,12 +296,17 @@ describe("RAP change documents (D119)", () => {
     const ns = "com.sap.gateway.srvd.zrt_ui_travel.v0001";
     const read = await call("GET", `Travel(${T1})/${ns}.changeDocs()`);
     expect(read.status, JSON.stringify(read.body)).toBe(200);
-    const rows = read.body["value"] as Array<Record<string, unknown>>;
+    const all = read.body["value"] as Array<Record<string, unknown>>;
+    const rows = all.filter((r) => r["TableName"] !== "HEADER");
     expect(rows.map((r) => [r["TableName"], r["FieldName"], r["ChangeIndicator"], r["OldValue"], r["NewValue"]])).toEqual([
       ["ZRT_R_TRAVEL", "DESCRIPTION", "U", "Paris and Rome", "Paris, Rome and Naples"],
       ["ZRT_R_TRAVEL", "OVERALLSTATUS", "U", "O", "A"],
     ]);
     expect(rows.every((r) => r["ObjectId"] === hex(T1) && r["UserName"] === "DEVELOPER")).toBe(true);
+    // the period and the headers only, filtered by the database: one header per change number
+    const headers = all.filter((r) => r["TableName"] === "HEADER");
+    expect(headers.map((r) => r["ChangeNumber"])).toEqual([...new Set(rows.map((r) => r["ChangeNumber"]))]);
+    expect(headers.every((r) => r["FieldName"] === "")).toBe(true);
     // B1 is a booking of T1: its key is not an object id of the change document object
     expect((await documents(hex(B1))).length).toBe(0);
   });

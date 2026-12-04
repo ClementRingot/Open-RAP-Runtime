@@ -2,6 +2,7 @@
  * The refresh tokens of the destinations that the provider replaced (D123), kept in the database
  * of the application (table `rapt_oauth_refresh_token`, created at the first use, not part of the
  * schema of the business objects) so that they survive a restart and are shared by the instances.
+ * The column `refresh_token` holds them encrypted (`sealRefreshToken` of http.ts).
  *
  * The provider invalidates the refresh token it replaced: the new one must be kept whatever
  * becomes of the LUW that asked for it. It is read in the transaction of the running LUW, and

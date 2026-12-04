@@ -162,8 +162,9 @@ DESTINATION_ENERGY_REFRESH_TOKEN=...      # from the consent of the owner of the
 - **Revoked**: the text of the exception says to set a new refresh token
   (`… 400 invalid_grant; the refresh token is no longer valid, set a new one in
   DESTINATION_ENERGY_REFRESH_TOKEN`).
-- The refresh tokens are kept in clear text in the database, like the other data of the
-  application: protect its access accordingly.
+- The refresh tokens are kept encrypted in the database (AES-256-GCM, with a key derived from
+  `_REFRESH_TOKEN`): the database or a backup alone does not give them. A value that cannot be
+  decrypted is ignored with a warning, and the refresh token of the environment is used.
 
 ### The other authentication methods of ABAP Cloud (D124)
 

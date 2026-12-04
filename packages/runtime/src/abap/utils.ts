@@ -10,6 +10,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { sql, type Kysely } from "kysely";
 import { abapGlobal, abapString, appendRow, rowsOf, type AbapData } from "./convert.js";
 import { raise } from "./http.js";
+import { rangeCondition, type RangeRow } from "./ranges.js";
 
 type Input = Record<string, AbapData> | undefined;
 
@@ -607,48 +608,11 @@ function utclongTicks(text: string): bigint | undefined {
   return tstmpTicks(`${m[1]}${m[2]}${m[3]}${m[4]}${m[5]}${m[6]}.${m[7] ?? ""}`);
 }
 
-/**
- * D119: whether a value meets a range table (SIGN, OPTION, LOW, HIGH): EQ, NE, CP, NP, BT, NB, GT,
- * GE, LT, LE; an empty table is met by every value, as in ABAP.
- */
-function inRanges(value: string, table: AbapData | undefined): boolean {
+/** D119: the rows of an ABAP range table (SIGN, OPTION, LOW, HIGH), filtered by the database. */
+function rangeRows(table: AbapData | undefined): RangeRow[] {
   const rows = table === undefined ? [] : rowsOf(deref(table));
-  if (rows.length === 0) return true;
-  const text = (row: AbapData, name: string): string => String(row.get()[name]?.get?.() ?? "").replace(/\s+$/, "");
-  const escape = (c: string): string => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const pattern = (mask: string): RegExp => {
-    let re = "";
-    for (let i = 0; i < mask.length; i++) {
-      const c = mask[i] ?? "";
-      if (c === "#" && i + 1 < mask.length) {
-        i++;
-        re += escape(mask[i] ?? "");
-      } else {
-        re += c === "*" ? ".*" : c === "+" ? "." : escape(c);
-      }
-    }
-    return new RegExp(`^${re}$`, "is");
-  };
-  const meets = (row: AbapData): boolean => {
-    const low = text(row, "low");
-    const high = text(row, "high");
-    const v = value.replace(/\s+$/, "");
-    switch (text(row, "option").toUpperCase() || "EQ") {
-      case "NE": return v !== low;
-      case "CP": return pattern(low).test(v);
-      case "NP": return !pattern(low).test(v);
-      case "BT": return v >= low && v <= high;
-      case "NB": return v < low || v > high;
-      case "GT": return v > low;
-      case "GE": return v >= low;
-      case "LT": return v < low;
-      case "LE": return v <= low;
-      default: return v === low;
-    }
-  };
-  const included = rows.filter((r) => text(r, "sign").toUpperCase() !== "E");
-  const excluded = rows.filter((r) => text(r, "sign").toUpperCase() === "E");
-  return (included.length === 0 || included.some(meets)) && !excluded.some(meets);
+  const text = (row: AbapData, name: string): string => String(row.get()[name]?.get?.() ?? "");
+  return rows.map((row) => ({ sign: text(row, "sign"), option: text(row, "option"), low: text(row, "low"), high: text(row, "high") }));
 }
 
 // ------------------------------------------------------------------------------ installation
@@ -1026,6 +990,19 @@ export function installUtilities(kernel: AbapData, services: UtilityServices): v
     const until = date("date_until");
     const fromTime = time("time_from");
     const untilTime = input?.["time_until"] === undefined || /^0*$/.test(String(deref(input["time_until"])?.get?.() ?? "")) ? "235959" : time("time_until");
+    // the headers only: the items are not read
+    const onlyHeaders = flag(input?.["only_headers"]);
+    // the period of the documents, date and time of change, as the index of the table orders them (D119)
+    const day = (d: string): string => `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`;
+    const clock = (c: string): string => `${c.slice(0, 2)}:${c.slice(2, 4)}:${c.slice(4, 6)}`;
+    const period = sql.join(
+      [
+        sql`TRUE`,
+        ...(from === "" ? [] : [sql`(h.udate, h.utime) >= (${day(from)}::date, ${clock(fromTime)}::time)`]),
+        ...(until === "" ? [] : [sql`(h.udate, h.utime) <= (${day(until)}::date, ${clock(untilTime)}::time)`]),
+      ],
+      sql` AND `,
+    );
     const { rows } = await sql<{
       objectclas: string;
       objectid: string;
@@ -1045,17 +1022,17 @@ export function installUtilities(kernel: AbapData, services: UtilityServices): v
     }>`SELECT h.objectclas, h.objectid, h.changenr, h.username, to_char(h.udate, 'YYYYMMDD') AS udate, to_char(h.utime, 'HH24MISS') AS utime, h.tcode, h.change_ind,
              i.tabname, i.tabkey, i.fname, i.ftext, i.chngind, i.value_old, i.value_new
       FROM rapt_change_document h LEFT JOIN rapt_change_document_item i
-        ON i.objectclas = h.objectclas AND i.objectid = h.objectid AND i.changenr = h.changenr
+        ON i.objectclas = h.objectclas AND i.objectid = h.objectid AND i.changenr = h.changenr AND ${!onlyHeaders}
       WHERE h.objectclas = ${abapString(input?.["objectclass"]).toUpperCase()}
+        AND ${period}
+        AND ${rangeCondition(sql`h.objectid`, rangeRows(input?.["objectid"]))}
+        AND ${rangeCondition(sql`h.username`, rangeRows(input?.["username"]))}
+        AND ${rangeCondition(sql`h.changenr`, rangeRows(input?.["changenr"]))}
       ORDER BY h.changenr, i.item_number`.execute(services.db());
-    const onlyHeaders = flag(input?.["only_headers"]);
     const result = input?.["result"];
     result?.clear();
     const seen = new Set<string>();
     for (const row of rows) {
-      const at = `${row.udate}${row.utime}`;
-      if ((from !== "" && at < `${from}${fromTime}`) || (until !== "" && at > `${until}${untilTime}`)) continue;
-      if (!inRanges(row.objectid, input?.["objectid"]) || !inRanges(row.username, input?.["username"]) || !inRanges(row.changenr, input?.["changenr"])) continue;
       if (onlyHeaders || row.fname === null) {
         if (seen.has(row.changenr)) continue;
         seen.add(row.changenr);

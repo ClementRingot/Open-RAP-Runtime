@@ -2998,7 +2998,11 @@ _The issues moved to the repository itself once public: see D74._
     field whose value changed; the header indicator is `I`, `D` or `U` after the master instance;
     no document without items. They are written in the same database transaction as the instances.
   - `cl_chdo_read_tools=>changedocument_read` (clean room, public signature, DDIC structure
-    `CDREDADD`, `cx_chdo_read_error`) reads them, with the kernel method `chdo_read`.
+    `CDREDADD`, `cx_chdo_read_error`) reads them, with the kernel method `chdo_read`; the
+    database filters them (the object class, the period of change on the index of the table, the
+    range tables of the object IDs, users and change numbers translated to SQL by
+    `runtime/src/abap/ranges.ts`, the items left out with `only_headers`), so that a read does
+    not load every document of the object class.
   - Assumptions where SAP is silent: object ID = key of the master instance, table key = key of the
     changed instance, in character form; TABNAME the CDS entity and FNAME the element, upper case;
     the items of `data` as the classic field documentation (`J`, `E`). `asynchronous` is written in
@@ -3012,7 +3016,8 @@ _The issues moved to the repository itself once public: see D74._
   relevance of a data element and of a CDS simple type, BDEF035, BDEF036, BDEF037, DDIC011);
   `rap-change-documents.test.ts` (variant of the Travel fixture: an update with old and new
   values, a field not relevant, `update : none`, an action, a deep create, a cascading delete, the
-  read through `cl_chdo_read_tools` in a function).
+  read through `cl_chdo_read_tools` in a function, with a period and the headers only);
+  `abap-ranges.test.ts` (every option of a range table, the signs, the patterns, on PostgreSQL).
 
 ## D120 — `dependsOn` of a JSON batch
 
@@ -3137,20 +3142,29 @@ _The issues moved to the repository itself once public: see D74._
     the variables of D122; without `_CLIENT_SECRET`, a public client (its ID in the body);
   - a new refresh token of the provider is used at once (the memory of the process is the
     reference) and kept in the table `rapt_oauth_refresh_token` (destination, SHA-256 of the
-    refresh token of the environment, refresh token), created at the first use; it is read in
+    refresh token of the environment, refresh token encrypted), created at the first use; it is read in
     the transaction of the running LUW and written when that LUW ends, committed or rolled back
     (`afterEnd` of the LUW context), on a connection of its own;
   - a new refresh token in the environment (a new consent) has another SHA-256: it starts again
     from it;
   - an `invalid_grant` answer: the table is read once more (another instance may have replaced
     the refresh token), else the text of the exception says to set a new refresh token.
+  - the refresh token of the table is encrypted (AES-256-GCM, `v1.<iv>.<cipher text>.<tag>`)
+    with a key derived (HKDF-SHA256) from the refresh token of the environment, the destination
+    and the SHA-256 of the row bound as additional data: the database alone, a backup or a copy of
+    it, does not give the refresh token, and no other variable is needed. A value that cannot be
+    decrypted (kept in clear text before, changed in the table) is ignored with a warning: the
+    refresh token of the environment is used.
 - **Why**: written in the transaction of the LUW, the new refresh token would be lost with a
   rollback although the provider has invalidated the previous one; written during the LUW on
   another connection, it would wait for the end of the LUW with PGlite (one connection). The
   authorization code grant itself needs a user in a browser: the first refresh token comes from a
-  consent done outside the application.
+  consent done outside the application. The key comes from the secret the row already belongs to:
+  whoever reads the environment holds the refresh token anyway, whoever reads only the database
+  does not.
 - **Tests**: `runtime/test/http-client.test.ts` (the grant, the store, a public client, the
-  refresh token of another instance, a new consent), `runtime/test/rap-variant-remote.test.ts`
+  refresh token of another instance, a new consent, the encryption and its binding, a value that
+  cannot be decrypted), `runtime/test/rap-variant-remote.test.ts`
   (a behavior pool behind a mock provider that replaces the refresh token at each use: the row of
   the table, a restart that reads it, a revoked refresh token),
   `compiler/test/app-scaffold.test.ts`.

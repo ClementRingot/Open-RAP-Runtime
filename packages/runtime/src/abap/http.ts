@@ -22,7 +22,7 @@
  * URL.
  */
 
-import { createHash } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from "node:crypto";
 import { destinationKeys } from "@open-rap/model";
 import { abapGlobal, abapString, appendRow, component, rowsOf, type AbapData } from "./convert.js";
 import { certificateOf, clientAssertion, exchangeTls, oauth1Authorization, pemOf, privateKeyOf, type OAuth1Config, type TlsMaterial } from "./destination-auth.js";
@@ -218,7 +218,8 @@ function tokenKey(oauth: OAuthClient): string {
 
 /**
  * Where the refresh tokens the provider gives in place of the one of the environment are kept, so
- * that they survive a restart (the kernel keeps them in the database of the application). A
+ * that they survive a restart (the kernel keeps them in the database of the application),
+ * encrypted with a key derived from the refresh token of the environment (`sealRefreshToken`). A
  * token is kept for its destination and the SHA-256 of the refresh token of the environment: a new
  * refresh token in the environment (a new consent) replaces what was kept.
  */
@@ -249,15 +250,56 @@ function warn(text: string, error: unknown): void {
   process.stderr.write(`open-rap-runtime: ${text}: ${(error as Error).message ?? String(error)}\n`);
 }
 
+/**
+ * The key that encrypts the refresh tokens kept for a destination: derived (HKDF-SHA256) from the
+ * refresh token of the environment, the secret the row belongs to, so that the database alone
+ * does not give the refresh token and no other variable is needed.
+ */
+function refreshTokenKey(environmentToken: string, destination: string): Buffer {
+  return Buffer.from(hkdfSync("sha256", environmentToken, "open-rap-runtime refresh token", destination, 32));
+}
+
+/** A refresh token as it is kept: `v1.<iv>.<cipher text>.<tag>`, AES-256-GCM, bound to its row. */
+export function sealRefreshToken(environmentToken: string, destination: string, initial: string, token: string): string {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", refreshTokenKey(environmentToken, destination), iv);
+  cipher.setAAD(Buffer.from(`${destination} ${initial}`, "utf8"));
+  const text = Buffer.concat([cipher.update(token, "utf8"), cipher.final()]);
+  return ["v1", iv, text, cipher.getAuthTag()].map((part) => (typeof part === "string" ? part : part.toString("base64url"))).join(".");
+}
+
+/** The refresh token of a kept value; an Error when it was not sealed for this row and this refresh token of the environment. */
+export function openRefreshToken(environmentToken: string, destination: string, initial: string, sealed: string): string {
+  const [version, iv, text, tag] = sealed.split(".");
+  if (version !== "v1" || iv === undefined || text === undefined || tag === undefined) {
+    throw new Error("not an encrypted refresh token");
+  }
+  const decipher = createDecipheriv("aes-256-gcm", refreshTokenKey(environmentToken, destination), Buffer.from(iv, "base64url"));
+  decipher.setAAD(Buffer.from(`${destination} ${initial}`, "utf8"));
+  decipher.setAuthTag(Buffer.from(tag, "base64url"));
+  return Buffer.concat([decipher.update(Buffer.from(text, "base64url")), decipher.final()]).toString("utf8");
+}
+
 async function storedRefreshToken(oauth: OAuthClient): Promise<string | undefined> {
   const refresh = refreshOf(oauth);
   if (refresh === undefined || store === undefined) {
     return undefined;
   }
+  let sealed: string | undefined;
   try {
-    return await store.load(refresh.destination, refresh.initial);
+    sealed = await store.load(refresh.destination, refresh.initial);
   } catch (error) {
     warn(`the refresh token of the destination ${refresh.destination} could not be read`, error);
+    return undefined;
+  }
+  if (sealed === undefined || oauth.refreshToken === undefined) {
+    return undefined;
+  }
+  try {
+    return openRefreshToken(oauth.refreshToken, refresh.destination, refresh.initial, sealed);
+  } catch (error) {
+    // kept in clear text by an earlier version, or changed in the database: the one of the environment
+    warn(`the refresh token kept for the destination ${refresh.destination} cannot be decrypted, the one of the environment is used`, error);
     return undefined;
   }
 }
@@ -285,7 +327,10 @@ async function replaceRefreshToken(oauth: OAuthClient, token: string): Promise<v
   }
   refreshTokens.set(refresh.key, token);
   try {
-    await store?.save(refresh.destination, refresh.initial, token);
+    if (store !== undefined && oauth.refreshToken !== undefined) {
+      // encrypted: the database alone does not give the refresh token
+      await store.save(refresh.destination, refresh.initial, sealRefreshToken(oauth.refreshToken, refresh.destination, refresh.initial, token));
+    }
   } catch (error) {
     warn(`the new refresh token of the destination ${refresh.destination} could not be kept, it is lost at the next restart`, error);
   }
