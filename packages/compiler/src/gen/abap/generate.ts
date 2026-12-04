@@ -300,7 +300,8 @@ export async function generateAbap(project: Project, model: Model, diagnostics: 
     modules.push({ path: "init.mjs", content: safeImports(output.initializationScript) });
     return { sources, modules, entry: "init.mjs" };
   } catch (error) {
-    diagnostics.error("ABP008", `transpiler: ${(error as Error).message}`);
+    // the transpiler also throws plain strings
+    diagnostics.error("ABP008", `transpiler: ${error instanceof Error ? error.message : String(error)}`);
     return undefined;
   }
 }

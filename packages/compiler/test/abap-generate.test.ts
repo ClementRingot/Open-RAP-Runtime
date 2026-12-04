@@ -226,6 +226,17 @@ describe("ABAP generation of the fixture", () => {
     expect(rewritten).toContain("LOOP AT rows INTO DATA(row) FROM CONV i( offset + 1 ) TO CONV i( lines( rows ) ).");
   });
 
+  it("transpiles a table with a UTCLONG column, typed CHAR 27 in its shadow table (D117)", async () => {
+    // @abaplint/core 2.120.126 types a UTCLONG field of a table as utclong, which the database
+    // schema of @abaplint/transpiler 2.14.41 rejects (the run of the transpiler throws)
+    const { diagnostics, output } = await generate({
+      "zrt_stamp.ddls.asddls": "@ClientHandling.type: #CLIENT_DEPENDENT\n@AbapCatalog.deliveryClass: #APPLICATION_DATA\n@AccessControl.authorizationCheck: #NOT_REQUIRED\n@EndUserText.label: 'Stamps'\ndefine table entity ZRT_STAMP\n{\n  key StampId : abap.char(4);\n      ChangedAt : abap.utcl;\n}\n",
+      [ABP]: (c) => c.replace("    DELETE travels WHERE OverallStatus IS NOT INITIAL.", "    SELECT SINGLE ChangedAt FROM zrt_stamp WHERE StampId = 'A' INTO @DATA(changed_at).\n    DELETE travels WHERE OverallStatus IS NOT INITIAL."),
+    });
+    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    expect(output?.modules.length).toBeGreaterThan(0);
+  });
+
   it("types the saver of an additional or unmanaged save and allows its ABAP SQL writes", async () => {
     const saver = [
       "CLASS lsc_zrt_r_travel DEFINITION INHERITING FROM cl_abap_behavior_saver.",

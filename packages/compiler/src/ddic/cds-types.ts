@@ -31,6 +31,8 @@ export interface CdsTypeSource {
   /** Text of the type after the colon, without blanks: `abap.char(1)`, `zrt_status`. */
   base: string;
   label?: string;
+  /** D119: `@AbapCatalog.typeSpec.changeDocumentRelevant: true`. */
+  changeDocumentRelevant?: true;
   /** Enumerated types: the constants in the order of the source. */
   enum?: Array<{ name: string; value: string | number | "initial"; literal: string; label?: string; line: number; column: number }>;
   line: number;
@@ -101,6 +103,9 @@ export function parseCdsTypeSource(source: string): { type?: CdsTypeSource; issu
   const label = labelOf(text.slice(0, define.index));
   if (label !== undefined) {
     type.label = label;
+  }
+  if (/@AbapCatalog\s*\.\s*typeSpec\s*\.\s*changeDocumentRelevant\s*:\s*true\b/i.test(text.slice(0, define.index))) {
+    type.changeDocumentRelevant = true;
   }
   const rest = text.slice(define.index + define[0].length);
   if (define[3] === undefined) {

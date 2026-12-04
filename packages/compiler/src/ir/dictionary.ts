@@ -3,7 +3,7 @@
 import { sqlName, type AbapType, type ColumnModel, type EnumTypeModel, type TableModel } from "@open-rap/model";
 import { catalogDataElement, ddicTypeKind, parseBuiltInType } from "../ddic/catalog.js";
 import { parseCdsTypeSource, type CdsTypeSource } from "../ddic/cds-types.js";
-import { readDomaXml, readDtelXml, readTablXml, type DomaXml, type DtelXml, type TablXml } from "../ddic/xml.js";
+import { readChdoXml, readDomaXml, readDtelXml, readTablXml, type ChdoXml, type DomaXml, type DtelXml, type TablXml } from "../ddic/xml.js";
 import type { Diagnostics } from "../diagnostics.js";
 import { filesOfType, type Project, type SourceFile } from "../input/project.js";
 
@@ -13,6 +13,11 @@ export interface DataElementInfo {
   label?: string;
   /** A CDS enumerated type (D55). */
   enum?: EnumTypeModel;
+  /**
+   * D119: relevant for change documents: a data element with the change document flag, a CDS
+   * simple type with `@AbapCatalog.typeSpec.changeDocumentRelevant: true`.
+   */
+  changeDocument?: true;
 }
 
 /** Base types of the CDS enumerated types (D55): INT1, INT2, INT4, CHAR(1..8), NUMC(1..8). */
@@ -28,6 +33,8 @@ export class Dictionary {
   private readonly dataElements = new Map<string, { xml: DtelXml; file: SourceFile }>();
   private readonly domains = new Map<string, { xml: DomaXml; file: SourceFile }>();
   private readonly built = new Map<string, TableModel | undefined>();
+  /** D119: the change document objects (CHDO) of the sources. */
+  private readonly changeDocumentObjects = new Map<string, { xml: ChdoXml; file: SourceFile }>();
 
   public constructor(
     project: Project,
@@ -53,6 +60,14 @@ export class Dictionary {
         this.domains.set(xml.name.toUpperCase(), { xml, file });
       }
     }
+    for (const file of filesOfType(project, "CHDO").filter((f) => f.extension === "xml")) {
+      const xml = readChdoXml(file.content);
+      if (xml === undefined) {
+        diagnostics.error("DDIC011", `${file.name}: the change document object (CHDO) could not be read`, { file: file.path, line: 1, column: 1 });
+      } else {
+        this.changeDocumentObjects.set(file.name, { xml, file });
+      }
+    }
     for (const file of filesOfType(project, "DRTY").filter((f) => f.extension === "acds" || f.extension === "asdrty")) {
       const parsed = parseCdsTypeSource(file.content);
       for (const issue of parsed.issues) {
@@ -66,6 +81,11 @@ export class Dictionary {
       }
       this.cdsTypes.set(file.name, { source: parsed.type, file });
     }
+  }
+
+  /** D119: whether the sources define the change document object. */
+  public hasChangeDocumentObject(name: string): boolean {
+    return this.changeDocumentObjects.has(name.toUpperCase());
   }
 
   public hasTable(name: string): boolean {
@@ -129,6 +149,9 @@ export class Dictionary {
     const type: AbapType = { ...baseType, dataElement: upper };
     delete type.enumType;
     const info: DataElementInfo = { type };
+    if (source.changeDocumentRelevant === true) {
+      info.changeDocument = true;
+    }
     const label = source.label ?? ("label" in base ? base.label : undefined);
     if (label !== undefined) {
       info.label = label;
@@ -343,7 +366,11 @@ export class Dictionary {
 
 function withLabel(type: AbapType, xml: DtelXml): DataElementInfo {
   const label = xml.labels.medium ?? xml.labels.long ?? xml.labels.short ?? xml.labels.description;
-  return label === undefined ? { type } : { type, label };
+  const info: DataElementInfo = label === undefined ? { type } : { type, label };
+  if (xml.changeDocument === true) {
+    info.changeDocument = true;
+  }
+  return info;
 }
 
 function lineOf(content: string, fieldName: string, fallbackIndex: number): number {

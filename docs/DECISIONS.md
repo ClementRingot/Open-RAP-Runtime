@@ -105,6 +105,7 @@ correspond to points 1 to 13 of §11 of PLAN.md. The milestones M1 to M6 are tho
 - **Decision**: `sap.m`, `sap.f`, `sap.uxap`, `sap.ui.layout` controls, `sap_horizon` theme,
   ODataModel V4 with `autoExpandSelect`. `sap.ui.mdc` is a possible evolution.
 - **Why**: Apache-2.0 libraries; the ODataModel V4 is the one of Fiori Elements V4.
+- **Version**: OpenUI5 1.154 since D121 (1.136 is out of maintenance).
 - **Implementation (M5)**: `rapt build` writes `ui/`: one List Report XML view per root entity
   set and one Object Page view per entity set, generated from the `@UI` annotations (same
   derivation as the CSDL), and generic controllers driven by `ui/model/layout.json` (filters,
@@ -313,9 +314,9 @@ correspond to points 1 to 13 of §11 of PLAN.md. The milestones M1 to M6 are tho
 ## D27 — OpenUI5 resources served from the npm packages
 
 - **Decision**: the runtime serves `/resources/` from the npm packages of OpenUI5 (`@openui5/*`
-  1.136, Apache-2.0): the sources of the libraries as they are, and the themes compiled on the
-  first request with `less-openui5` (Apache-2.0), then kept in memory. `/ui/` serves the
-  generated application.
+  1.136, 1.154 since D121, Apache-2.0): the sources of the libraries as they are, and the themes
+  compiled on the first request with `less-openui5` (Apache-2.0), then kept in memory. `/ui/`
+  serves the generated application.
 - **Why**: the OpenUI5 CDN is not always reachable (it is not from the development environment
   of this project) and a standalone application must not depend on it; npm is enough, without
   UI5 tooling on startup. The first load requests about 400 modules: a bundle built by the UI5
@@ -2846,6 +2847,173 @@ _The issues moved to the repository itself once public: see D74._
   its menu and the sign-out), `runtime/test/launchpad-ui.test.ts` (the shell bar behind a
   launchpad).
 
+## D117 — Exact packed arithmetic from `@abaplint/runtime` 2.14.41
+
+- **Context**: since M4 the arithmetic of the abaplint runtime on packed numbers (`p`) went
+  through JavaScript numbers (D8, KNOWN_GAPS.md): `12345678901234567.89 + '0.01'` lost its last
+  digits, and D90 of the roadmap considered rewriting every arithmetic expression of the behavior
+  pools to fix it. `@abaplint/runtime` 2.14.41 (with `@abaplint/transpiler` 2.14.41 and
+  `@abaplint/core` 2.120.126) computes `+`, `-`, `*` and `MOD` exactly when one operand is a `p`
+  and the other one a `p`, an `i` or an `int8`, on scaled `BigInt` values. Checked again on the new
+  versions: the division (`/`) still goes through a JavaScript number (with an `f` operand the
+  calculation type is `f`, as on SAP); the `int8` bounds of `LOOP AT … FROM … TO` still mix `BigInt` and numbers (the rewriting
+  pass keeps its `CONV i( … )`, D80); an enumerated object converted to text still gives its base
+  value (the kernel keeps its conversion, D80); abaplint now types the existence check
+  `SELECT SINGLE @abap_true … INTO @DATA(x)` (`c LENGTH 1`), the other inline `SELECT` targets
+  of D80 are still `void`. `@abaplint/core` 2.120.126 also types a field of a table whose
+  built-in type is `UTCLONG` as `utclong` (it was `c LENGTH 27`), and the database schema that
+  `@abaplint/transpiler` 2.14.41 builds in every run (not used here: D9) rejects that type, so a
+  project with a `utclong` column (`abap.utcl`, `abp_lastchange_utcl`) no longer transpiled.
+- **Decision**: the project moves to these versions and relies on the abaplint runtime for the
+  exact addition, subtraction, multiplication and `MOD` of packed numbers; nothing is rewritten in
+  our layers (rule 3 of AGENTS.md). The division and `UPDATE dbtab SET col = @value` stay known
+  gaps; the rest of D80 is unchanged (the declaration of the existence check by the
+  rewriting pass is kept: it gives the same type, `abap_boolean`). The shadow tables given to the
+  transpiler (D19, D26) declare a `utclong` column as `CHAR 27`, the type abaplint gave it so far:
+  the ABAP code sees the same type as before and the kernel converts it as before; the data
+  elements of type `UTCLONG` (`utclong` in ABAP) are unchanged.
+- **Why**: the most common calculations of a behavior pool on amounts and quantities (totals,
+  price × quantity, discounts as a difference) become exact without a rewriting pass of our own;
+  the remaining gap is smaller and documented precisely.
+- **Tests**: `runtime/test/rap-variant-sql-writes.test.ts` (`( x + 1 ) * 3 - x - x` and `MOD 7`
+  on a packed number of 29 digits, written by the kernel and read back exactly from PostgreSQL),
+  `compiler/test/abap-generate.test.ts` (a table entity with an `abap.utcl` column read by ABAP SQL
+  transpiles).
+
+## D118 — The copy action of an instance hierarchy
+
+- **Context**: SAP released the RAP copy action with ABAP 9.16 / SAP BTP ABAP environment 2508
+  ([feature table](https://help.sap.com/docs/ABAP_Cloud/abap-cloud-docs_abap-keyword-documentation_abap-for-cloud-development/abenrap_feature_table.html)).
+  `rapt check` answered `BDEF003 unknown statement ignored: copy action …`, and the BO had no such
+  action. What SAP documents:
+  - [`copy action`](https://help.sap.com/doc/abapdocu_cp_index_htm/CLOUD/en-US/ABENBDL_COPY_ACTION.html):
+    `copy action [( features : instance | global, precheck, authorization : none | update |
+    global | instance, lock : none )] Name [external 'Name'];`, a RAP hierarchy action that
+    duplicates a node of an editable treeview; it is written only in the curly brackets of
+    `instance hierarchy`; it is an instance-bound factory action (`%cid` of the result instance),
+    implemented by the application in a handler `FOR MODIFY` of the behavior pool; managed and
+    unmanaged BOs; a projection or interface BDEF reuses it with `use action`
+    ([glossary](https://help.sap.com/doc/abapdocu_cp_index_htm/CLOUD/en-US/ABENRAP_COPY_ACTION_GLOSRY.html)).
+  - [`instance hierarchy CDSHierarchy { … }`](https://help.sap.com/doc/abapdocu_cp_index_htm/CLOUD/en-US/ABENBDL_INSTANCE_HIERARCHY.html):
+    the CDS hierarchy of the entity, and in brackets the optional copy action and reorder action
+    ([`reorder action`](https://help.sap.com/doc/abapdocu_cp_index_htm/CLOUD/en-US/ABENBDL_REORDER_ACTION.html),
+    with `field ( hierarchy-index )`, `ascending association`, `descending association … { with
+    cascading delete; }`); not allowed in a projection or interface BDEF, whose hierarchy actions
+    are reused with `use action`.
+  - The [factory actions](https://help.sap.com/doc/abapdocu_cp_index_htm/CLOUD/en-US/ABENBDL_ACTION_FACTORY.html):
+    for each `%key` of an instance-bound factory action, the created instances are in `mapped`.
+  - OData: the vocabulary Hierarchy of SAP names the copy action of a recursive hierarchy in
+    [`Hierarchy.RecursiveHierarchyActions/CopyAction`](https://github.com/SAP/odata-vocabularies/blob/main/vocabularies/Hierarchy.md#RecursiveHierarchyActionsType):
+    a bound action without parameter returning the copy of the node (`Template_CopyAction`); the
+    parent of the copy is then set by a PATCH of the parent navigation property.
+- **Decision**:
+  - The BDEF parser reads `instance hierarchy Name { … }` and its `copy action` with the
+    additions and `external`; the other statements of the block are kept as text (`instance`,
+    `hierarchy` and `copy` stay usable as names).
+  - The IR makes the copy action an instance-bound factory action of one instance (`factory`,
+    cardinality `[1]`, `copy: true`) of the entity, so that everything a factory action has
+    applies: derived types with `%cid` and `%tky`, the handler `FOR MODIFY … FOR ACTION`
+    (ABP002 when it is missing), feature control, precheck, authorization, the run in the
+    transaction of a draft (D81, D110), `use action` in a projection, EML `EXECUTE`. The entity
+    behavior keeps `instanceHierarchy` (the CDS hierarchy, the copy action).
+  - Checks as SAP: BDEF034 for a copy action outside `instance hierarchy`, a second copy action,
+    or a name taken by another action; BDEF033 when `instance hierarchy` names something that is
+    not a CDS hierarchy (D108) whose source is the entity, or appears twice; BDEF012 in a
+    projection BDEF. The other statements of the block (reorder action, hierarchy index field,
+    ascending and descending associations), `lock : none`, `authorization : …` and `external` are
+    BDEF003 warnings: not supported yet.
+  - OData: the copy action is a bound action returning the entity type, like a factory action;
+    an exposed entity with a recursive hierarchy (D108) whose behavior exposes a copy action gets
+    `Hierarchy.RecursiveHierarchyActions` with the qualifier of its hierarchy and `CopyAction`, the
+    action qualified by the namespace of the service.
+  - The generated UI: no button of its own; annotated `@UI.lineItem` or `@UI.identification`
+    `#FOR_ACTION`, it is a button like a factory action: the copy opens. The UI has no tree
+    table (D108).
+- **Why**: SAP defines the copy action as an instance-bound factory action implemented by the
+  application, so the runtime of the factory actions is its exact semantics; nothing of it is
+  managed by the framework. The checks are those the documentation states.
+- **Assumptions** (SAP is silent, to confirm on SAP BTP 2508+): the cardinality of the result is
+  one instance (the Template_CopyAction of the vocabulary returns the copy of the node); the source
+  of the CDS hierarchy is the entity of the behavior; the `$metadata` of SAP carries the copy
+  action in `Hierarchy.RecursiveHierarchyActions` with the namespace of the service (not the alias);
+  whether the descendants are copied is the choice of the handler (the vocabulary says the
+  descendants are copied, the BDEF leaves the implementation to the application).
+- **Tests**: `compiler/test/bdef-parser.test.ts` (the example of the keyword documentation with
+  every statement of the block and the additions, a copy action outside the block, the names
+  `instance`, `hierarchy`, `copy`); `compiler/test/ir.test.ts` (the model of the action and its
+  handler, ABP002, BDEF033, BDEF034, BDEF003, BDEF012); `runtime/test/rap-copy-action.test.ts`
+  (a BO of nodes: `$metadata`, the copy by the behavior pool and the recursive hierarchy that
+  shows it, its feature control; a draft BO of folders through projections: the copy of a folder
+  of the draft is a draft, kept by the activation).
+
+## D119 — RAP change documents
+
+- **Context**: `changedocuments` was ignored (BDEF003) and listed ❌: a managed BO of SAP that logs
+  its changes (ABAP 9.16, SAP BTP ABAP environment 2508) built, but recorded nothing. The roadmap
+  planned "change documents written by the managed runtime" in phase 4 (provisional D89).
+- **SAP semantics** (read in full):
+  [RAP - `changedocuments`](https://help.sap.com/doc/abapdocu_cp_index_htm/CLOUD/en-US/ABENBDL_CHANGE_DOCUMENTS.html),
+  [RAP - `changedocuments`, Options](https://help.sap.com/doc/abapdocu_cp_index_htm/CLOUD/en-US/ABENBDL_CHANGEDOCS_OPTIONS.html),
+  the [feature table](https://help.sap.com/docs/ABAP_Cloud/abap-cloud-docs_abap-keyword-documentation_abap-for-cloud-development/abenrap_feature_table.html),
+  the RAP guide [Integrating Change Documents](https://help.sap.com/docs/ABAP_PLATFORM_NEW/fc4c71aa50014fd1b43721701471913d/0dd9323b464244538295fc7457c39d8f.html)
+  and [Evaluating Change Document Data](https://help.sap.com/docs/ABAP_Cloud/f055b8bf582d4f34b91da667bc1fcce6/f076e967e58f40008d2f396feff44926.html),
+  [Reading Change Documents](https://help.sap.com/docs/BTP/65de2977205c403bbc107264b8eccf4b/c34f02daa1824f96a9a9e2cb2017d80f.html)
+  and [Writing Change Documents](https://help.sap.com/docs/BTP/65de2977205c403bbc107264b8eccf4b/bf7a980559e44ddf91cbf6a0f6696387.html),
+  the sample of `SAP-samples/abap-platform-reuse-services` (a change document object, data
+  elements with *Change Document Logging*, a custom entity reading through `cl_chdo_read_tools`).
+  In short: managed BOs only, strict mode and a persistent table required; one change documents
+  master per BO with its change document object (only its name matters: the options of the object
+  are not evaluated), dependents below it forming a tree, `by _Assoc` to the master or the ancestor
+  association; options `create`/`delete` `none|key|data`, `update` `none|data`, each once, at
+  least one, defaults `create : key, update : data, delete : key`; relevant fields typed with a
+  data element with the change document flag or a CDS simple type with
+  `@AbapCatalog.typeSpec.changeDocumentRelevant: true`; no code in the behavior pool; the active
+  persistence is logged (an instance created and changed in a LUW is a creation with its last
+  values); actions are logged by the standard operations they run; a projection or an interface
+  reuses the documents of its base; `asynchronous` writes with the background processing framework
+  the data determined at save; `utc` records the time in UTC rather than the system time zone; `for
+  persistent tables` is not available in ABAP Cloud. Released on SAP BTP (Cloudification
+  Repository): `CL_CHDO_READ_TOOLS`, `CL_CHDO_WRITE_TOOLS`, `CL_CHDO_DELETE_TOOLS`,
+  `CL_CHDO_OBJECT_TOOLS_REL` and their exceptions; `I_ChangeDocument_2` and `C_ChangeDocument_2`,
+  named by the RAP guide for a Fiori display, are not in the SAP BTP set.
+- **Decision**:
+  - The BDEF parser reads `changedocuments master [asynchronous] [utc] ( Object )`, `changedocuments
+    dependent [by _Assoc]` and the body statement `changedocuments ( … );`; the IR checks them as SAP:
+    BDEF035 (strict mode, persistent table, one master, dependents below it and forming a tree, `by`
+    leading to the master, `for persistent tables`, unknown additions), BDEF036 (logging options),
+    BDEF037 (change document object not in the sources), DDIC011 (unreadable `.chdo.xml`). A
+    projection BDEF that writes them gets BDEF012, as SAP reuses the base.
+  - The change document object is read from its abapGit file (`<CHDO>`; tables and text kept);
+    `LOGFLAG` of a DTEL and the annotation of a DRTY make a field relevant. The model has
+    `EntityBehaviorModel.changeDocuments` (kind, object, `by`, `asynchronous`, `utc`, logging
+    options, relevant elements) and `services.changeDocuments`.
+  - The generated database has `rapt_change_document` (as CDHDR: object class, object ID, change
+    number from `rapt_change_number_seq` on 10 digits, user, date, time, change indicator, `utc`)
+    and `rapt_change_document_item` (as CDPOS: CDS entity, key, element, label, indicator, old and
+    new value).
+  - The managed save, after the late numbering and before the write, gathers per instance of the
+    master the items of each created, changed or deleted instance it writes (not those of an
+    unmanaged save, nor drafts): `key` → a `KEY` item `I` or `D`; `data` → the `KEY` item and one
+    `J` or `E` item per relevant field with a value; `update : data` → one `U` item per relevant
+    field whose value changed; the header indicator is `I`, `D` or `U` after the master instance;
+    no document without items. They are written in the same database transaction as the instances.
+  - `cl_chdo_read_tools=>changedocument_read` (clean room, public signature, DDIC structure
+    `CDREDADD`, `cx_chdo_read_error`) reads them, with the kernel method `chdo_read`.
+  - Assumptions where SAP is silent: object ID = key of the master instance, table key = key of the
+    changed instance, in character form; TABNAME the CDS entity and FNAME the element, upper case;
+    the items of `data` as the classic field documentation (`J`, `E`). `asynchronous` is written in
+    the commit (same result after the commit); `utc` changes nothing (UTC is the system time zone,
+    D40). See KNOWN_GAPS.md.
+- **Why**: change logging is declarative in RAP: the BO of SAP must log the same changes here
+  without code, and the read API released on SAP BTP keeps the behavior pools portable. Writing in
+  the save transaction keeps the documents consistent with the data (a rolled back save writes
+  none).
+- **Tests**: `bdef-parser.test.ts` (the syntax and its positions); `ir.test.ts` (the model, the
+  relevance of a data element and of a CDS simple type, BDEF035, BDEF036, BDEF037, DDIC011);
+  `rap-change-documents.test.ts` (variant of the Travel fixture: an update with old and new
+  values, a field not relevant, `update : none`, an action, a deep create, a cascading delete, the
+  read through `cl_chdo_read_tools` in a function).
+
 ## D120 — `dependsOn` of a JSON batch
 
 - **Context**: D95 read the JSON batch of OData 4.01 but not `dependsOn` nor `if`: the requests
@@ -2896,3 +3064,27 @@ _The issues moved to the repository itself once public: see D74._
   without `dependsOn`; `if`; `$<id>` of a `PATCH`; the 400 of an unknown name, a forward
   reference, a cycle, the own group, a later `$<id>`, a wrong `dependsOn`, a duplicate id, an id
   that is a group).
+
+## D121 — OpenUI5 1.154
+
+- **Context**: the UI, the launchpad and the documentation (D10, D27, D37) ran on OpenUI5 1.136,
+  a long-term maintenance line whose maintenance ended in Q3/2026 (version overview of
+  OpenUI5, `versionoverview.json`, 2026-11-30). 1.154 is the latest version on npm, in
+  maintenance (mid-term support until Q3/2027, cumulative patches until Q3/2028); the current
+  long-term line is 1.148, maintained until the same quarter. The deprecations from 1.136.22 to
+  1.154.0 (`sap.m.ActionSheet`, `JSONModel#getObject`, `sap.m.NotificationList*`,
+  `sap.m.PDFViewer` events, `IAccessKeySupport`, analytical and V2 tree bindings…) touch no API
+  of the generated UI; the bootstrap (async, `compat-version="edge"`, `sap_horizon`) and
+  `less-openui5` 0.12.0 compile and run as before.
+- **Decision**:
+  - the runtime and `@open-rap/cli` pin the `@openui5/*` packages at 1.154.0 (Apache-2.0, no new
+    transitive dependency);
+  - `/resources/sap-ui-version.json` is served from the `package.json` of the packages (name and
+    version of each library), as a UI5 build would write it: the theming of the 1.154 core
+    requests it on every start, and its absence logged an error and a 404;
+  - the generated code keeps `minUI5Version` 1.136.0: it uses no newer API.
+- **Why**: a maintained version, the latest one, with the same end of maintenance as the
+  long-term line; nothing to rewrite in the generated UI.
+- **Tests**: `runtime/test/ui-resources.test.ts` (version info, sources, Horizon theme compiled
+  with less-openui5), `runtime/test/ui.test.ts` (`sap/ui/VersionInfo` loads in the browser), and
+  the browser tests of the UI, the launchpad and the floorplans unchanged on 1.154.

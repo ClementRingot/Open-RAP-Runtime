@@ -95,6 +95,8 @@ export interface ODataRecursiveHierarchy {
   view: string;
   nodeProperty: string;
   parentNavigation: string;
+  /** D118: the copy action of the `instance hierarchy` of the behavior (Hierarchy.RecursiveHierarchyActions/CopyAction). */
+  copyAction?: string;
 }
 
 /** D108: the properties of Hierarchy.RecursiveHierarchy that OpenUI5 needs, computed per request. */
@@ -496,6 +498,11 @@ export function buildODataService(model: Model): ODataService {
     if (recursive !== undefined && "hierarchy" in recursive && entityType.navigations.some((n) => n.name === recursive.hierarchy.parentAssociation)) {
       const { parentAssociation, ...rest } = recursive.hierarchy;
       entityType.recursiveHierarchy = { ...rest, parentNavigation: parentAssociation };
+      // D118: the copy action of the instance hierarchy, when the service exposes it
+      const copy = exposedActions(behavior).find((a) => a.copy === true);
+      if (copy !== undefined) {
+        entityType.recursiveHierarchy.copyAction = copy.name;
+      }
     }
     for (const action of exposedActions(behavior)) {
       const operation: ODataOperation = {
