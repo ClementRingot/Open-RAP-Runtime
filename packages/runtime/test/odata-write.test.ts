@@ -258,6 +258,85 @@ describe("OData writes on the managed runtime", () => {
     expect((await t.app.inject({ method: "POST", url: `${SERVICE}$batch`, headers: { "content-type": "application/json" }, payload: JSON.stringify(split) })).statusCode).toBe(400);
   });
 
+  type JsonBatchResponse = { id: string; status: number; atomicityGroup?: string; body?: Record<string, unknown> };
+  async function jsonBatch(requests: unknown[]): Promise<{ status: number; responses: JsonBatchResponse[]; body: Record<string, unknown> }> {
+    const response = await t.app.inject({ method: "POST", url: `${SERVICE}$batch`, headers: { "content-type": "application/json", accept: "application/json" }, payload: JSON.stringify({ requests }) });
+    const body = JSON.parse(response.body) as Record<string, unknown>;
+    return { status: response.statusCode, responses: (body["responses"] ?? []) as JsonBatchResponse[], body };
+  }
+
+  it("honors dependsOn of a JSON batch: a chain runs, a failed dependency answers 424 (D120)", async () => {
+    const booking = { BookingID: "0001", CarrierID: "LH", ConnectionID: "0400", FlightDate: "2027-03-02", FlightPrice: "50.00", CurrencyCode: "EUR" };
+    const { status, responses } = await jsonBatch([
+      { id: "t", atomicityGroup: "create", method: "post", url: "Travel", body: travel },
+      { id: "b", atomicityGroup: "create", dependsOn: ["t"], method: "post", url: "$t/_Booking", body: booking },
+      { id: "r", dependsOn: ["create"], method: "get", url: "$t?$select=TravelID,TotalPrice" },
+      { id: "bad", method: "patch", url: `Travel(${T3})`, headers: { "if-match": "*" }, body: { EndDate: "2026-01-01" } },
+      { id: "after", dependsOn: ["bad"], method: "get", url: `Travel(${T1})` },
+      { id: "chained", dependsOn: ["after"], method: "delete", url: `Travel(${T2})` },
+      { id: "free", method: "get", url: `Travel(${T1})?$select=TravelID` },
+      { id: "u1", atomicityGroup: "update", method: "patch", url: `Travel(${T1})`, headers: { "if-match": "*" }, body: { Description: "changed in a blocked group" } },
+      { id: "u2", atomicityGroup: "update", dependsOn: ["u1", "bad"], method: "patch", url: `Travel(${T2})`, headers: { "if-match": "*" }, body: { Description: "changed in a blocked group" } },
+    ]);
+    expect(status).toBe(200);
+    expect(responses.map((r) => [r.id, r.status])).toEqual([["t", 201], ["b", 201], ["r", 200], ["bad", 400], ["after", 424], ["chained", 424], ["free", 200], ["u1", 424], ["u2", 424]]);
+    // the atomicity group of the request, not a generated one
+    expect(responses.map((r) => r.atomicityGroup)).toEqual(["create", "create", undefined, undefined, undefined, undefined, undefined, "update", "update"]);
+    expect(responses[2]?.body).toMatchObject({ TravelID: "00000100", TotalPrice: 75 });
+    expect(responses[4]?.body).toMatchObject({ error: { code: "FAILED_DEPENDENCY", message: "The request after depends on bad, which failed" } });
+    expect(responses[5]?.body).toMatchObject({ error: { code: "FAILED_DEPENDENCY", message: "The request chained depends on after, which failed" } });
+    expect(responses[7]?.body).toMatchObject({ error: { code: "FAILED_DEPENDENCY", message: "The request u2 depends on bad, which failed" } });
+    // not executed: nothing deleted, nothing changed
+    expect((await get(`Travel(${T2})`)).status).toBe(200);
+    expect((await get(`Travel(${T1})`)).body["Description"]).toBe("Paris and Rome");
+  });
+
+  it("answers 424 for what depends on a failed atomicity group, a failed $<id> and an if condition (D120)", async () => {
+    const { responses } = await jsonBatch([
+      { id: "p", method: "patch", url: `Travel(${T1})`, headers: { "if-match": "*" }, body: { Description: "patched first" } },
+      { id: "q", dependsOn: ["p"], method: "get", url: "$p?$select=Description" },
+      { id: "x1", atomicityGroup: "fails", method: "patch", url: `Travel(${T2})`, headers: { "if-match": "*" }, body: { Description: "rolled back" } },
+      { id: "x2", atomicityGroup: "fails", method: "patch", url: `Travel(${T3})`, headers: { "if-match": "*" }, body: { EndDate: "2026-01-01" } },
+      { id: "onGroup", dependsOn: ["fails"], method: "get", url: `Travel(${T1})` },
+      { id: "onMember", dependsOn: ["x1"], method: "get", url: `Travel(${T1})` },
+      { id: "c", method: "post", url: "Travel", body: { ...travel, EndDate: "2027-02-01" } },
+      // $c without dependsOn: the reference is a dependency, 424 rather than an unknown reference
+      { id: "viaRef", method: "post", url: "$c/_Booking", body: { BookingID: "0001" } },
+      { id: "cond", dependsOn: ["p"], if: "$p/$succeeded", method: "delete", url: `Travel(${T2})` },
+    ]);
+    expect(responses.map((r) => [r.id, r.status])).toEqual([["p", 200], ["q", 200], ["x1", 400], ["x2", 400], ["onGroup", 424], ["onMember", 424], ["c", 400], ["viaRef", 424], ["cond", 424]]);
+    // the $<id> of an update is the updated entity
+    expect(responses[1]?.body).toMatchObject({ Description: "patched first" });
+    expect(responses[4]?.body).toMatchObject({ error: { message: "The request onGroup depends on fails, which failed" } });
+    expect(responses[7]?.body).toMatchObject({ error: { message: "The request viaRef depends on c, which failed" } });
+    expect(responses[8]?.body).toMatchObject({ error: { code: "FAILED_DEPENDENCY", message: "The request cond has an if condition: request dependency conditions are not supported" } });
+    expect((await get(`Travel(${T2})`)).body["Description"]).not.toBe("rolled back");
+    expect((await get(`Travel(${T2})`)).status).toBe(200);
+  });
+
+  it("rejects a JSON batch with invalid dependencies: 400, nothing executed (D120)", async () => {
+    const del = { id: "d", method: "delete", url: `Travel(${T2})` };
+    const cases: Array<[unknown[], string]> = [
+      [[del, { id: "1", dependsOn: ["nope"], method: "get", url: "Travel" }], "JSON $batch: the request 1 depends on nope, which is neither a request id nor an atomicity group"],
+      [[del, { id: "1", dependsOn: ["2"], method: "get", url: "Travel" }, { id: "2", method: "get", url: "Travel" }], "JSON $batch: the request 1 depends on 2, which does not precede it"],
+      [[del, { id: "1", dependsOn: ["1"], method: "get", url: "Travel" }], "JSON $batch: the request 1 depends on 1, which does not precede it"],
+      // a cycle needs a forward reference
+      [[del, { id: "1", dependsOn: ["2"], method: "get", url: "Travel" }, { id: "2", dependsOn: ["1"], method: "get", url: "Travel" }], "JSON $batch: the request 1 depends on 2, which does not precede it"],
+      [[del, { id: "1", atomicityGroup: "g", dependsOn: ["g"], method: "delete", url: `Travel(${T3})` }], "JSON $batch: the request 1 depends on its own atomicity group g"],
+      [[del, { id: "1", dependsOn: ["g"], method: "get", url: "Travel" }, { id: "2", atomicityGroup: "g", method: "delete", url: `Travel(${T3})` }], "JSON $batch: the request 1 depends on g, which does not precede it"],
+      [[del, { id: "1", method: "get", url: "$2" }, { id: "2", method: "get", url: "Travel" }], "JSON $batch: the request 1 references $2, which does not precede it"],
+      [[del, { id: "1", dependsOn: "d", method: "get", url: "Travel" }], "JSON $batch: dependsOn of the request 1 is not an array of request ids or atomicity groups"],
+      [[del, { id: "d", method: "get", url: "Travel" }], "JSON $batch: the id d is used by several requests"],
+      [[del, { id: "1", atomicityGroup: "d", method: "delete", url: `Travel(${T3})` }], "JSON $batch: d is both a request id and an atomicity group"],
+    ];
+    for (const [requests, message] of cases) {
+      const { status, body } = await jsonBatch(requests);
+      expect(status).toBe(400);
+      expect(body).toMatchObject({ error: { code: "BAD_REQUEST", message } });
+    }
+    expect((await get(`Travel(${T2})`)).status).toBe(200);
+  });
+
   it("reads a property and its raw value (D95)", async () => {
     expect((await get(`Travel(${T1})/Description`)).body).toEqual({ "@odata.context": `$metadata#Travel(${T1.replace(/^TravelUUID=/, "")})/Description`, value: "Paris and Rome" });
     const raw = await t.app.inject({ method: "GET", url: `${SERVICE}Travel(${T1})/Description/$value` });

@@ -841,7 +841,8 @@ function frameworkTables(model: Model): string {
   const applicationLog = model.services?.applicationLog === true;
   const background = model.services?.background === true;
   const mail = model.services?.mail === true;
-  if (!numberRanges && !applicationLog && !background && !mail) {
+  const changeDocuments = model.services?.changeDocuments === true;
+  if (!numberRanges && !applicationLog && !background && !mail && !changeDocuments) {
     return "";
   }
   const literal = (value: string): string => `'${value.replace(/'/g, "''")}'`;
@@ -849,7 +850,7 @@ function frameworkTables(model: Model): string {
     (i) =>
       `INSERT INTO rapt_number_range (nr_object, nr_subobject, nr_interval, nr_toyear, from_number, to_number) VALUES (${literal(i.object)}, ${literal(i.subobject ?? "")}, ${literal(i.interval)}, ${literal(i.toyear ?? "")}, ${i.from}, ${i.to})\n  ON CONFLICT (nr_object, nr_subobject, nr_interval, nr_toyear) DO UPDATE SET from_number = excluded.from_number, to_number = excluded.to_number;`,
   );
-  const parts = ["-- number ranges, application log, background processes and mails of the behavior pools (D40, D41)"];
+  const parts = ["-- number ranges, application log, background processes and mails of the behavior pools (D40, D41), change documents (D119)"];
   if (numberRanges) {
     parts.push(`CREATE TABLE IF NOT EXISTS "rapt_number_range" (
   "nr_object" text NOT NULL,
@@ -912,6 +913,38 @@ CREATE TABLE IF NOT EXISTS "rapt_application_log_item" (
   "mail_user" text NOT NULL DEFAULT '',
   "created_at" timestamptz NOT NULL DEFAULT now(),
   "sent_at" timestamptz
+);`);
+  }
+  if (changeDocuments) {
+    // D119: the change documents of the managed runtime, as CDHDR (header) and CDPOS (items)
+    parts.push(`CREATE SEQUENCE IF NOT EXISTS "rapt_change_number_seq";
+CREATE TABLE IF NOT EXISTS "rapt_change_document" (
+  "objectclas" text NOT NULL,
+  "objectid" text NOT NULL,
+  "changenr" text NOT NULL,
+  "username" text NOT NULL DEFAULT '',
+  "udate" date NOT NULL,
+  "utime" time(0) NOT NULL,
+  "tcode" text NOT NULL DEFAULT '',
+  "change_ind" text NOT NULL DEFAULT '',
+  "utc" boolean NOT NULL DEFAULT false,
+  PRIMARY KEY ("objectclas", "objectid", "changenr")
+);
+CREATE INDEX IF NOT EXISTS "rapt_change_document_date_idx" ON "rapt_change_document" ("objectclas", "udate", "utime");
+CREATE TABLE IF NOT EXISTS "rapt_change_document_item" (
+  "objectclas" text NOT NULL,
+  "objectid" text NOT NULL,
+  "changenr" text NOT NULL,
+  "item_number" integer NOT NULL,
+  "tabname" text NOT NULL,
+  "tabkey" text NOT NULL,
+  "fname" text NOT NULL,
+  "ftext" text NOT NULL DEFAULT '',
+  "chngind" text NOT NULL,
+  "value_old" text NOT NULL DEFAULT '',
+  "value_new" text NOT NULL DEFAULT '',
+  PRIMARY KEY ("objectclas", "objectid", "changenr", "item_number"),
+  FOREIGN KEY ("objectclas", "objectid", "changenr") REFERENCES "rapt_change_document" ON DELETE CASCADE
 );`);
   }
   return `${parts.join("\n")}\n`;

@@ -91,7 +91,7 @@ export interface Model {
   /** Intervals of the number ranges (D40): `rapt/number-ranges.json` next to the sources. */
   numberRanges?: NumberRangeIntervalModel[];
   /** Services of the clean-room framework the behavior pools use, with tables of their own (D40). */
-  services?: { numberRanges?: boolean; applicationLog?: boolean; background?: boolean; mail?: boolean };
+  services?: { numberRanges?: boolean; applicationLog?: boolean; background?: boolean; mail?: boolean; changeDocuments?: boolean };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -561,6 +561,11 @@ export interface ActionModel {
   };
   /** Factory actions: the cardinality written after the name (`factory action copy [1];`). */
   factoryCardinality?: CardinalityModel;
+  /**
+   * D118: the copy action of an `instance hierarchy` (editable treeview): an instance-bound factory
+   * action creating one instance, the copy of the node (implemented in the behavior pool).
+   */
+  copy?: true;
   /** Projection BDEF: `use action`. */
   use?: boolean;
   handler?: HandlerRef;
@@ -577,6 +582,32 @@ export interface MappingModel {
 export interface SideEffectModel {
   trigger: { kind: "field" | "action"; name: string };
   targets: Array<{ kind: "field" | "entity" | "messages" | "permissions"; path: string }>;
+}
+
+/** D119: what a standard operation logs in the change documents. */
+export type ChangeDocumentLogging = "none" | "key" | "data";
+
+/**
+ * D119: RAP change documents (`changedocuments master ( Object )`, `changedocuments dependent`),
+ * written by the managed runtime when it saves the instances of the entity.
+ */
+export interface ChangeDocumentsModel {
+  kind: "master" | "dependent";
+  /** The change document object of a master, upper case: the OBJECTCLAS of its documents. */
+  object?: string;
+  /** A dependent: the association to its master (`by _Assoc`), else the to-parent association. */
+  by?: string;
+  /** `asynchronous`: the documents are written after the save (here in the same commit, D119). */
+  asynchronous?: true;
+  /** `utc`: the date and time of the documents in UTC (the system time zone is UTC here). */
+  utc?: true;
+  /** `changedocuments ( create : …, update : …, delete : … )`, with the defaults of SAP. */
+  logging: { create: ChangeDocumentLogging; update: "none" | "data"; delete: ChangeDocumentLogging };
+  /**
+   * The elements relevant for change documents: typed with a data element with the change
+   * document flag, or a CDS simple type with `@AbapCatalog.typeSpec.changeDocumentRelevant: true`.
+   */
+  fields: string[];
 }
 
 export interface EntityBehaviorModel {
@@ -619,6 +650,8 @@ export interface EntityBehaviorModel {
    * names as written (`validateDates`, `Booking~validateFlight`).
    */
   draftPrepare?: { validations: string[]; determinations: string[] };
+  /** D118: `instance hierarchy` (editable treeview): the CDS hierarchy of the entity, its copy action. */
+  instanceHierarchy?: { hierarchy: string; copyAction?: string };
   /** Handlers of the authorization and feature control methods. */
   globalAuthorizationHandler?: HandlerRef;
   instanceAuthorizationHandler?: HandlerRef;
@@ -626,6 +659,8 @@ export interface EntityBehaviorModel {
   instanceFeaturesHandler?: HandlerRef;
   /** Precheck handlers, by operation (`create`, `update`, `delete`, `action:<name>`, `create:<assoc>`). */
   precheckHandlers: Record<string, HandlerRef>;
+  /** D119: RAP change documents of the entity. */
+  changeDocuments?: ChangeDocumentsModel;
   src?: SourceRef;
 }
 

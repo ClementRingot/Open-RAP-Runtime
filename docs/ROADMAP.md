@@ -55,10 +55,11 @@ The sections below use the provisional numbers, unless they say "final".
 | D84 | — | ALP and OVP driven by CDS annotations | 2 |
 | D85 | — | OData V2 at the Gateway URL | 7 |
 | D86 | — | CDS: joins, WHERE, paths, parameters, unions, hierarchies, `$session`, aggregates | 4 |
+| D89 | D119 (part) | RAP change documents written by the managed runtime, read with `cl_chdo_read_tools` | 4 |
 | D87 | D109 (part) | Late numbering (without draft) | 4 |
 | D88 | D110 (part) | Complete EML (`%is_draft` done) | 4 |
 | D89 | — | Business events, change documents, extensions, attachments | 4 |
-| D90 | — | Exact decimal numbers and `TIMESTAMPL` | 4 |
+| D90 | D117 (part) | Exact decimal numbers and `TIMESTAMPL` (`+`, `-`, `*`, `MOD` exact by the abaplint runtime) | 4 |
 | D91 | — | Catchable SQL errors in ABAP | 3 |
 | D92 | — | Conversion exits, currency decimals and currency conversion | 4 |
 | D93 | — | Real-time collaborative draft | 7 |
@@ -71,6 +72,7 @@ The sections below use the provisional numbers, unless they say "final".
 | — | D85 | First pull and activation on the SAP BTP trial: abapGit XML of DDLX and SRVB, `total etag`, authorizations | 0 |
 | — | D86 | `use side effects`, value help and side effects of the draft fixture | 0 |
 | — | D111 | Round 2 on the trial: the CDS of D100 to D108 (variant `cds`, reads of the views, negative CDS cases) | 0 |
+| — | D118 | RAP copy action of an instance hierarchy (editable treeview; reorder action not yet) | 4 |
 | D86 | D108 (part) | CDS: hierarchies and the OData recursive hierarchy | 4 |
 | D86 | D107 (part) | CDS: parameters of view entities | 4 |
 | D86 | D106 (part) | CDS: UNION and UNION ALL | 4 |
@@ -121,7 +123,8 @@ The sections below use the provisional numbers, unless they say "final".
   checked again on the latest versions (2.14.33) and fixed in our layers when possible: exact
   classic SQL writes and `DELETE dbtab FROM @wa` by the kernel, typed aggregates, `SELECT …
   ENDSELECT` with a field list, `int8` loop bounds, enumerated objects as text. No upstream issue
-  (decision of the maintainer); the packed arithmetic of the runtime stays a known gap.
+  (decision of the maintainer). The packed arithmetic of the runtime is exact for `+`, `-`, `*`
+  and `MOD` since `@abaplint/runtime` 2.14.41 (final D117); the division stays a known gap.
 
 ## Phase 1: transactional Fiori elements
 
@@ -178,12 +181,15 @@ The sections below use the provisional numbers, unless they say "final".
 - **Complete EML (D88).** `MODIFY ENTITIES OPERATIONS`, `GET PERMISSIONS`, `SET LOCKS`, EML on a
   projection BDEF, `AUGMENTING` and `RELATING TO`.
 - **Events, change documents, extensions, attachments (D89).** `RAISE ENTITY EVENT` published
-  after the commit, local event handlers; change documents written by the managed runtime;
+  after the commit, local event handlers; change documents written by the managed runtime (final
+  D119: written at save, read with `cl_chdo_read_tools`; left: `I_ChangeDocument_2`, a real
+  asynchronous write);
   `extensible` and extensions merged in the IR; `Edm.Stream` attachments with `$value`.
 - **Exact decimals (D90).** The classic SQL writes from a work area or a table are exact (final D80);
-  `UPDATE … SET` and the packed arithmetic of the abaplint runtime (JavaScript numbers) are left:
-  an exact arithmetic would need a decimal operand rewriting of every expression, to weigh. The
-  seventh decimal of `TIMESTAMPL` stays lost.
+  the abaplint runtime computes `+`, `-`, `*` and `MOD` of packed numbers exactly since 2.14.41
+  (final D117). `UPDATE … SET` and the packed division (JavaScript numbers) are left: an exact
+  division would need a decimal operand rewriting of every expression, to weigh. The seventh
+  decimal of `TIMESTAMPL` stays lost.
 
 ## Phase 5: standard layer
 

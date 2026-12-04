@@ -607,6 +607,50 @@ function utclongTicks(text: string): bigint | undefined {
   return tstmpTicks(`${m[1]}${m[2]}${m[3]}${m[4]}${m[5]}${m[6]}.${m[7] ?? ""}`);
 }
 
+/**
+ * D119: whether a value meets a range table (SIGN, OPTION, LOW, HIGH): EQ, NE, CP, NP, BT, NB, GT,
+ * GE, LT, LE; an empty table is met by every value, as in ABAP.
+ */
+function inRanges(value: string, table: AbapData | undefined): boolean {
+  const rows = table === undefined ? [] : rowsOf(deref(table));
+  if (rows.length === 0) return true;
+  const text = (row: AbapData, name: string): string => String(row.get()[name]?.get?.() ?? "").replace(/\s+$/, "");
+  const escape = (c: string): string => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const pattern = (mask: string): RegExp => {
+    let re = "";
+    for (let i = 0; i < mask.length; i++) {
+      const c = mask[i] ?? "";
+      if (c === "#" && i + 1 < mask.length) {
+        i++;
+        re += escape(mask[i] ?? "");
+      } else {
+        re += c === "*" ? ".*" : c === "+" ? "." : escape(c);
+      }
+    }
+    return new RegExp(`^${re}$`, "is");
+  };
+  const meets = (row: AbapData): boolean => {
+    const low = text(row, "low");
+    const high = text(row, "high");
+    const v = value.replace(/\s+$/, "");
+    switch (text(row, "option").toUpperCase() || "EQ") {
+      case "NE": return v !== low;
+      case "CP": return pattern(low).test(v);
+      case "NP": return !pattern(low).test(v);
+      case "BT": return v >= low && v <= high;
+      case "NB": return v < low || v > high;
+      case "GT": return v > low;
+      case "GE": return v >= low;
+      case "LT": return v < low;
+      case "LE": return v <= low;
+      default: return v === low;
+    }
+  };
+  const included = rows.filter((r) => text(r, "sign").toUpperCase() !== "E");
+  const excluded = rows.filter((r) => text(r, "sign").toUpperCase() === "E");
+  return (included.length === 0 || included.some(meets)) && !excluded.some(meets);
+}
+
 // ------------------------------------------------------------------------------ installation
 
 const intOf = (value: AbapData | undefined): number => (value === undefined ? 0 : Number(deref(value).get()));
@@ -966,6 +1010,83 @@ export function installUtilities(kernel: AbapData, services: UtilityServices): v
     const handle = abapString(input?.["handle"]);
     await sql`DELETE FROM rapt_application_log_item WHERE log_handle = ${handle}`.execute(services.db());
     await sql`DELETE FROM rapt_application_log WHERE log_handle = ${handle}`.execute(services.db());
+  };
+
+  // ---------------------------------------------------------------- change documents (D119)
+  kernel.chdo_read = async (input: Input): Promise<void> => {
+    const date = (name: string): string => {
+      const value = String(deref(input?.[name])?.get?.() ?? "");
+      return /^\d{8}$/.test(value) && !/^0+$/.test(value) ? value : "";
+    };
+    const time = (name: string): string => {
+      const value = String(deref(input?.[name])?.get?.() ?? "");
+      return /^\d{6}$/.test(value) ? value : "000000";
+    };
+    const from = date("date_from");
+    const until = date("date_until");
+    const fromTime = time("time_from");
+    const untilTime = input?.["time_until"] === undefined || /^0*$/.test(String(deref(input["time_until"])?.get?.() ?? "")) ? "235959" : time("time_until");
+    const { rows } = await sql<{
+      objectclas: string;
+      objectid: string;
+      changenr: string;
+      username: string;
+      udate: string;
+      utime: string;
+      tcode: string;
+      change_ind: string;
+      tabname: string | null;
+      tabkey: string | null;
+      fname: string | null;
+      ftext: string | null;
+      chngind: string | null;
+      value_old: string | null;
+      value_new: string | null;
+    }>`SELECT h.objectclas, h.objectid, h.changenr, h.username, to_char(h.udate, 'YYYYMMDD') AS udate, to_char(h.utime, 'HH24MISS') AS utime, h.tcode, h.change_ind,
+             i.tabname, i.tabkey, i.fname, i.ftext, i.chngind, i.value_old, i.value_new
+      FROM rapt_change_document h LEFT JOIN rapt_change_document_item i
+        ON i.objectclas = h.objectclas AND i.objectid = h.objectid AND i.changenr = h.changenr
+      WHERE h.objectclas = ${abapString(input?.["objectclass"]).toUpperCase()}
+      ORDER BY h.changenr, i.item_number`.execute(services.db());
+    const onlyHeaders = flag(input?.["only_headers"]);
+    const result = input?.["result"];
+    result?.clear();
+    const seen = new Set<string>();
+    for (const row of rows) {
+      const at = `${row.udate}${row.utime}`;
+      if ((from !== "" && at < `${from}${fromTime}`) || (until !== "" && at > `${until}${untilTime}`)) continue;
+      if (!inRanges(row.objectid, input?.["objectid"]) || !inRanges(row.username, input?.["username"]) || !inRanges(row.changenr, input?.["changenr"])) continue;
+      if (onlyHeaders || row.fname === null) {
+        if (seen.has(row.changenr)) continue;
+        seen.add(row.changenr);
+      }
+      appendRow(result, (target) => {
+        const c = target.get();
+        c["objectclas"]?.set(row.objectclas);
+        c["objectid"]?.set(row.objectid);
+        c["changenr"]?.set(row.changenr);
+        c["username"]?.set(row.username);
+        c["udate"]?.set(row.udate);
+        c["utime"]?.set(row.utime);
+        c["tcode"]?.set(row.tcode);
+        c["change_ind"]?.set(row.change_ind);
+        if (!onlyHeaders && row.fname !== null) {
+          const old = row.value_old ?? "";
+          const value = row.value_new ?? "";
+          c["tabname"]?.set(row.tabname ?? "");
+          c["tabkey"]?.set(row.tabkey ?? "");
+          c["tabkey254"]?.set(row.tabkey ?? "");
+          c["chngind"]?.set(row.chngind ?? "");
+          c["fname"]?.set(row.fname);
+          c["ftext"]?.set(row.ftext ?? "");
+          c["outlen"]?.set(Math.max(old.length, value.length));
+          c["f_old"]?.set(old);
+          c["f_new"]?.set(value);
+          c["value_old"]?.set(old);
+          c["value_new"]?.set(value);
+        }
+      });
+    }
   };
 
   // ---------------------------------------------------------------- RTTS

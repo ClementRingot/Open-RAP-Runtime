@@ -62,7 +62,7 @@ export function loadNumberRanges(project: Project, diagnostics: Diagnostics): Nu
 }
 
 /** The services with tables of their own the ABAP of the project uses (D40, D41). */
-export function usedServices(project: Project): { numberRanges?: boolean; applicationLog?: boolean; background?: boolean; mail?: boolean } | undefined {
+export function usedServices(project: Project): { numberRanges?: boolean; applicationLog?: boolean; background?: boolean; mail?: boolean; changeDocuments?: boolean } | undefined {
   const code = project.files
     .filter((f) => (f.type === "CLAS" || f.type === "INTF") && f.extension.endsWith("abap"))
     .map((f) => f.content.toLowerCase())
@@ -72,6 +72,8 @@ export function usedServices(project: Project): { numberRanges?: boolean; applic
     applicationLog: /\bcl_bali_/.test(code),
     background: code.includes("cl_bgmc_process_factory"),
     mail: code.includes("cl_bcs_mail_message"),
+    // D119: the change documents read by cl_chdo_read_tools
+    changeDocuments: code.includes("cl_chdo_read_tools"),
   };
   const used = Object.fromEntries(Object.entries(services).filter(([, value]) => value));
   return Object.keys(used).length === 0 ? undefined : used;

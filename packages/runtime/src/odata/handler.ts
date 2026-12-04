@@ -415,16 +415,31 @@ export class ODataHandler {
     // D95: the ids of a JSON batch are Content-IDs for every later request, not only in a change set
     if (json) ctx = { ...ctx, contentIds: ctx.contentIds ?? new Map() };
     const responses: BatchResponseItem[] = [];
+    // D120: the ids and atomicity groups of the JSON batch that failed (a status other than 2xx)
+    const failed = new Set<string>();
+    const fail = (item: BatchItem): void => {
+      for (const r of item.kind === "request" ? [item.request] : item.requests) if (r.contentId !== undefined) failed.add(r.contentId);
+      if (item.kind === "changeset" && item.group !== undefined) failed.add(item.group);
+    };
     for (const item of items) {
+      const blocked = json ? failedDependency(item, failed) : undefined;
+      if (blocked !== undefined) {
+        // not executed: 424 for the request, or for each request of the atomicity group
+        responses.push({ kind: "response", response: toPart(errorResponse(blocked, ctx.ieee754), item.kind === "request" ? item.request.contentId : undefined) });
+        fail(item);
+        continue;
+      }
       if (item.kind === "request") {
         const part = this.toRequest(item.request, this.servicePath);
         const partCtx: HandlerContext = { ...ctx, ieee754: isIeee754(part.headers) };
         const response = await this.handle(part, partCtx);
         responses.push({ kind: "response", response: toPart(response, item.request.contentId) });
+        if (response.status < 200 || response.status >= 300) fail(item);
         continue;
       }
       if (this.writes === undefined) {
         responses.push({ kind: "response", response: toPart(errorResponse(notImplemented("Change sets"), ctx.ieee754), undefined) });
+        fail(item);
         continue;
       }
       const result = await this.writes.changeset(async (changesetCtx) => {
@@ -446,11 +461,32 @@ export class ODataHandler {
         responses.push({ kind: "changeset", responses: result });
       } else {
         responses.push({ kind: "response", response: toPart(result, undefined) });
+        fail(item);
       }
     }
     const { contentType, body } = json ? serializeJsonBatch(items.map((item, i) => ({ item, result: responses[i] as BatchResponseItem }))) : serializeBatch(responses);
     return { status: 200, headers: { "Content-Type": contentType, "OData-Version": json ? "4.01" : "4.0" }, body };
   }
+}
+
+/**
+ * Why a request or an atomicity group of a JSON batch is not executed (D120): a request it
+ * depends on failed, or it has an `if` condition, which is not supported (OData 4.01: 424 Failed
+ * Dependency). A dependency inside the atomicity group is left to the group, which fails as one.
+ */
+function failedDependency(item: BatchItem, failed: Set<string>): ODataError | undefined {
+  const requests = item.kind === "request" ? [item.request] : item.requests;
+  const inside = new Set(requests.map((r) => r.contentId));
+  for (const r of requests) {
+    if (r.condition !== undefined) {
+      return new ODataError(424, "FAILED_DEPENDENCY", `The request ${r.contentId ?? ""} has an if condition: request dependency conditions are not supported`);
+    }
+    const dependency = r.dependsOn?.find((name) => !(item.kind === "changeset" && inside.has(name)) && failed.has(name));
+    if (dependency !== undefined) {
+      return new ODataError(424, "FAILED_DEPENDENCY", `The request ${r.contentId ?? ""} depends on ${dependency}, which failed`);
+    }
+  }
+  return undefined;
 }
 
 /** A request of a change set failed: the whole change set is answered by its error. */

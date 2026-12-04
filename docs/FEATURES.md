@@ -36,7 +36,8 @@ dependent ETag, remote APIs.
 | `with draft`, `draft table`, `total etag`, `draft action Edit / Activate optimized / Discard / Resume`, `draft determine action Prepare` | ✅ | Draft tables, `IsActiveEntity`, exclusive lock, activation by the managed runtime (D54); `SiblingEntity` in paths, `$filter` and `$expand`, the draft of the user only; the determinations on modify run on each change of the draft, `Prepare` runs what it names and returns the messages (`204`, the messages in `sap-messages`; `Edit` and `Activate` answer `201` and the `Location` of the result, D88), instance actions run on a draft (D81); the administrative data as on SAP BTP, entity set `I_DraftAdministrativeData` with `DraftEntityType` and the `…ByMe` booleans for the user of the request, `DraftEntityCreationDateTime` and `DraftEntityLastChangeDateTime` on the draft entities (D87). See the gaps in [KNOWN_GAPS.md](../KNOWN_GAPS.md). |
 | `unmanaged` implementation | ❌ | Out of the target (managed BO). |
 | `with privileged mode` | ✅ | `PRIVILEGED` skips the authorization checks. |
-| `changedocuments`, `event`, `extensible` | ❌ | No equivalent infrastructure. |
+| `changedocuments master [asynchronous] [utc] ( Object )`, `changedocuments dependent [by _Assoc]`, `changedocuments ( create : …, update : …, delete : … )` | 🟡 | Written by the managed runtime when it saves the active instances: one document per instance of the master (header and items, old and new values of the fields typed with a data element with the change document flag or a CDS simple type `changeDocumentRelevant`), as the logging options say; read with `cl_chdo_read_tools` (D119). The change document object (`.chdo.xml`) is required (BDEF037). `asynchronous` written in the same commit; `I_ChangeDocument_2` not provided. See [KNOWN_GAPS.md](../KNOWN_GAPS.md). |
+| `event`, `extensible` | ❌ | No equivalent infrastructure. |
 
 ## Operations
 
@@ -71,6 +72,7 @@ dependent ETag, remote APIs.
 | `internal action` | ✅ | Available in EML, not exposed in OData. |
 | `static action` | ✅ | Bound to the collection; result `$self` = the created instance. |
 | `factory action` | ✅ | The result is the instance of `mapped` for the `%cid` of the call. |
+| `copy action` in `instance hierarchy` (D118) | 🟡 | An instance-bound factory action of one instance implemented in the behavior pool, also on a draft; `Hierarchy.RecursiveHierarchyActions/CopyAction` in the `$metadata`. Not yet: the reorder action, the hierarchy index field, the ascending and descending associations (BDEF003). |
 | Action parameter (`parameter` to an abstract entity) | ✅ | |
 | `( features : instance )` on an action | ✅ | `Core.OperationAvailable` through `__OperationControl`. |
 | `( features : global )` on an action | ✅ | Instance action: `Core.OperationAvailable` through `__OperationControl` (one value for all the instances); static action: check at runtime only. |
@@ -121,6 +123,7 @@ dependent ETag, remote APIs.
 | Existence check `SELECT SINGLE @abap_true … INTO @DATA(x)`, `MAX`/`MIN`/`SUM`/`AVG`/`COUNT` in an inline declaration | ✅ | Declared by the rewriting pass (abaplint does not type them, D80). |
 | Other literals, aggregates or expressions in an inline declaration | ❌ | Diagnostic ABP009: declare the target. |
 | `SELECT … ENDSELECT` | ✅ | With a field list: read into a table, then `LOOP AT` (D80); ABP007 for an inline target, a list of targets, `PACKAGE SIZE`. |
+| Arithmetic of packed numbers (`p`) beyond 15 significant digits | 🟡 | `+`, `-`, `*`, `MOD` between `p`, `i` and `int8` exact (abaplint runtime 2.14.41, D117); the division goes through JavaScript numbers (KNOWN_GAPS.md). Test `rap-variant-sql-writes.test.ts`. |
 | `OPEN CURSOR`, `FETCH NEXT CURSOR` | 🟡 | Not ABAP Cloud (refused by the check, as on SAP); supported by the runtime. |
 | Types of the CDS entities in the ABP (`DATA ls TYPE zr_travel`) | ✅ | "Shadow" tables (D19, D26). |
 | `MESSAGE … INTO` | ✅ | Texts of the message classes of the project. |
@@ -228,6 +231,7 @@ dependent ETag, remote APIs.
 | `$apply`: `filter`, `groupby`, `aggregate` (`sum`, `min`, `max`, `average`, `countdistinct`, `$count`) | ✅ | With the DCL of the user; other transformations: 501 (D52). |
 | Enumeration types (`EnumType`): JSON by member name, literals `Ns.Type'M'` | ✅ | `enhanced` mode, CDS enumerated types (D55). |
 | JSON batch, `$value`, single properties | ✅ | JSON batch of OData 4.01: an atomicity group is one LUW, the ids are `$<id>` references for the later requests; a property (`Travel(…)/Description`) and its raw value (`…/$value`, `text/plain`); `204` for a null value (D95). |
+| `dependsOn` of a JSON batch | ✅ | Ids of preceding requests or atomicity groups (unknown name, forward reference: 400); a request or an atomicity group whose dependency failed is not executed and answers `424 Failed Dependency`; a `$<id>` reference is a dependency, and references a created or updated entity; the response carries the atomicity group of its request. `if`: 424 (D120). |
 | Sources SAP BTP must refuse (`fixtures/negative/cases.json`, `scripts/btp-roundtrip.mjs --negative`) | 🟡 | Each case refused by `rapt check` in standard mode with its diagnostic; the outcome of SAP BTP recorded per case, one known so far (D91). |
 | `$metadata` compared with SAP BTP (`rapt conformance compare <src> --sap <metadata.xml> [--suffix XYZ] [--out report.md]`) | ✅ | Both documents as facts on normalized names (aliases of the vocabularies, namespace of the service, suffix of a renamed copy); the report of the trial 2611 is kept up to date by `conformance.test.ts` (D90). |
 | SAP Fiori elements protocol cases (draft List Report and Object Page) | 🟡 | Requests of Fiori elements replayed without SAPUI5 (`fe-protocol.test.ts`): the 13 cases pass (D81); the 9 scenarios recorded on the SAP BTP trial 2611 pass (D87 to D89); cases recorded on an SAP BTP trial by `scripts/fe-record-trial.mjs`, on a copy renamed by `rapt abapgit --suffix` (D83), or from a HAR with `scripts/fe-har-to-cases.mjs`; `rapt dev --fe-check` (D79). |
@@ -236,6 +240,7 @@ dependent ETag, remote APIs.
 
 | Feature | Status | Note |
 |---|---|---|
+| OpenUI5 1.154 served from the npm packages, Horizon theme compiled on the first request, version info (`sap-ui-version.json`) | ✅ | D27, D121; `ui-resources.test.ts`. |
 | List Report: columns (`UI.lineItem`), sorting (`UI.presentationVariant`), growing | ✅ | `sap.f.DynamicPage`, `sap.m.Table`. |
 | Filter fields (`UI.selectionField`), search (`@Search.searchable`) | ✅ | Conditions as in SAP Fiori (`=`, `!=`, `>`, `>=`, `<`, `<=`, `a...b`, `*x*`, `<empty>`, exclusions `!(…)`), several values per field, NUMC without leading zeros, dates in the format of the language; *Search and Select* / *Define Conditions* dialog as in Fiori elements, operators according to the type and `selectionType` (D68); *Clear*, *Adapt Filters* (columns added as filters), "Filtered By" summary (D51). |
 | User variants (`sap.m.VariantManagement`) | ✅ | Filters, filters and visible columns, sorting; saved per user by the service (`$variants`); default variant, favorites (D51). |

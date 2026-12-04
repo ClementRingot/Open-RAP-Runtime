@@ -2,3 +2,6 @@ packages:
   - "packages/*"
 onlyBuiltDependencies:
   - esbuild
+# GHSA-g3hv-75wg-m249: @vscode/vsce 4.1.1 asks for minimatch ^10.2.6, fixed in 11.0.1 (build tool only)
+overrides:
+  minimatch@>=7.0.0 <11.0.1: 11.0.9

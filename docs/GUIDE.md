@@ -246,6 +246,14 @@ determinations, validations, actions (instance, static, factory, internal, with 
 results), functions, `with additional save`, `with unmanaged save`, `with privileged mode`,
 projections (`use …`), side effects. Details and exceptions: [FEATURES.md](FEATURES.md).
 
+**Copy action** ([D118](DECISIONS.md)): in an editable treeview, `instance hierarchy
+ZI_NodeHier { copy action copyNode; }` names the CDS hierarchy of the entity (its source) and its
+copy action, an instance-bound factory action you implement like any factory action
+(`METHODS copyNode FOR MODIFY IMPORTING keys FOR ACTION Node~copyNode.`: create the copy with
+the `%cid` of each key, return it in `mapped`); a projection reuses it with `use action`. The
+`$metadata` names it in `Hierarchy.RecursiveHierarchyActions`. The reorder action and the other
+statements of the block are not supported yet (BDEF003).
+
 **Draft** ([D54](DECISIONS.md)): `with draft;`, one `draft table` per entity (BDEF028
 otherwise), `total etag`, `draft action Edit; draft action Activate optimized; draft action
 Discard; draft action Resume; draft determine action Prepare;`. The draft table does not have to
@@ -257,6 +265,18 @@ activation. The UI follows Fiori Elements: *Editing Status* filter, *Locked by X
 **Collaborative draft** ([D59](DECISIONS.md)): `with collaborative draft;` and `draft action
 Share;`; several users edit the same draft (*Invite* button, or *Edit* on an instance already in
 draft).
+
+**Change documents** ([D119](DECISIONS.md)): as on SAP (ABAP 9.16, SAP BTP 2508), in strict mode,
+`changedocuments master ( ZMY_CHDO )` on one entity (usually the root), `changedocuments dependent
+[by _Assoc]` on the entities below it, and optionally `changedocuments ( create : key, update :
+data, delete : none );` in the body (the defaults: `create : key, update : data, delete : key`).
+The change document object must be in the sources (`zmy_chdo.chdo.xml`, as abapGit writes it;
+only its name is used). The relevant fields are those typed with a data element whose *Change
+Document Logging* flag is set (`<LOGFLAG>X</LOGFLAG>` in the `.dtel.xml`) or a CDS simple type with
+`@AbapCatalog.typeSpec.changeDocumentRelevant: true`. The managed runtime writes the documents when
+it saves the active instances (OData, EML, actions, draft activation) into `rapt_change_document`
+and `rapt_change_document_item`; the behavior pool reads them with
+`cl_chdo_read_tools=>changedocument_read`.
 
 ### Behavior pool (ABAP)
 

@@ -88,6 +88,8 @@ export interface DtelXml {
   length?: number;
   decimals?: number;
   labels: { short?: string; medium?: string; long?: string; heading?: string; description?: string };
+  /** D119: the change document flag (DD04V-LOGFLAG, "Change Document Logging" in ADT). */
+  changeDocument?: true;
 }
 
 export function readDtelXml(xml: string): DtelXml | undefined {
@@ -112,6 +114,9 @@ export function readDtelXml(xml: string): DtelXml | undefined {
   if (decimals !== undefined) {
     result.decimals = decimals;
   }
+  if (str(dd04v["LOGFLAG"]) === "X") {
+    result.changeDocument = true;
+  }
   const label = (k: string): string | undefined => str(dd04v[k]);
   const labels: DtelXml["labels"] = {};
   const short = label("SCRTEXT_S");
@@ -125,6 +130,34 @@ export function readDtelXml(xml: string): DtelXml | undefined {
   if (heading !== undefined) labels.heading = heading;
   if (description !== undefined) labels.description = description;
   result.labels = labels;
+  return result;
+}
+
+/**
+ * D119: a change document object (CHDO) as abapGit serializes it: `<CHDO>` with its tables
+ * (`TCDOBS`) and texts (`TCDOBTS`). RAP only uses its name; the tables are kept for the record.
+ */
+export interface ChdoXml {
+  tables: string[];
+  description?: string;
+}
+
+export function readChdoXml(xml: string): ChdoXml | undefined {
+  let chdo: XmlObject | undefined;
+  try {
+    chdo = values(xml)?.["CHDO"] as XmlObject | undefined;
+  } catch {
+    return undefined;
+  }
+  if (chdo === undefined || typeof chdo !== "object") {
+    return undefined;
+  }
+  const tables = [...JSON.stringify(chdo).matchAll(/"TABNAME":"([^"]+)"/g)].map((m) => (m[1] ?? "").toUpperCase());
+  const description = /"OBTEXT":"([^"]*)"/.exec(JSON.stringify(chdo))?.[1];
+  const result: ChdoXml = { tables: [...new Set(tables)] };
+  if (description !== undefined && description !== "") {
+    result.description = description;
+  }
   return result;
 }
 

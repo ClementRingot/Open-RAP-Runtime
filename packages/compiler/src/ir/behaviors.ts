@@ -3,9 +3,12 @@
 import {
   findAssociation,
   findField,
+  same,
   type ActionModel,
   type BehaviorAssociationModel,
   type BehaviorModel,
+  type ChangeDocumentLogging,
+  type ChangeDocumentsModel,
   type DeterminationModel,
   type EntityBehaviorModel,
   type EntityModel,
@@ -116,6 +119,7 @@ export function buildBehavior(name: string, ast: BdefAst, file: SourceFile, ctx:
       behavior.entities.push(entityBehavior);
     }
   }
+  checkChangeDocuments(behavior, ctx);
   if (behavior.implementationType === "managed" && behavior.implementationClass === undefined && behavior.entities.every((e) => e.implementationClass === undefined)) {
     const needsCode = behavior.entities.some((e) => e.determinations.length + e.validations.length + e.actions.length > 0);
     if (needsCode) {
@@ -266,6 +270,54 @@ function buildEntityBehavior(
         }
         model.useEtag = true;
         break;
+      case "changeDocumentsMaster":
+      case "changeDocumentsDependent": {
+        // D119: RAP change documents, written by the managed runtime
+        if (isProjection) {
+          diagnostics.error("BDEF012", "change documents are defined in the base BDEF: a projection reuses them without a statement", at(option.loc));
+          break;
+        }
+        if (model.changeDocuments !== undefined) {
+          diagnostics.error("BDEF035", `${entity.name}: changedocuments is specified twice`, at(option.loc));
+          break;
+        }
+        const changeDocuments: ChangeDocumentsModel = { kind: option.kind === "changeDocumentsMaster" ? "master" : "dependent", logging: { create: "key", update: "data", delete: "key" }, fields: [] };
+        if (option.kind === "changeDocumentsMaster") {
+          changeDocuments.object = option.object.text.toUpperCase();
+          if (!ctx.dictionary.hasChangeDocumentObject(option.object.text)) {
+            diagnostics.error("BDEF037", `unknown change document object ${option.object.text} (add its abapGit file ${option.object.text.toLowerCase()}.chdo.xml to the sources)`, at(option.object.loc));
+          }
+          const seen = new Set<string>();
+          const words = option.additions.map((a) => a.text.toLowerCase());
+          for (const [index, addition] of option.additions.entries()) {
+            const word = addition.text.toLowerCase();
+            if ((word === "asynchronous" || word === "utc") && !seen.has(word)) {
+              seen.add(word);
+              changeDocuments[word] = true;
+            } else if (word === "for" && words.slice(index, index + 3).join(" ") === "for persistent tables") {
+              diagnostics.error("BDEF035", `${entity.name}: changedocuments master for persistent tables is not available in ABAP Cloud`, at(addition.loc));
+              break;
+            } else {
+              diagnostics.error("BDEF035", `${entity.name}: unexpected ${addition.text} in changedocuments master (asynchronous, utc, then the change document object in parentheses)`, at(addition.loc));
+              break;
+            }
+          }
+        } else if (option.by !== undefined) {
+          const by = checkAssociation(option.by.text, option.by.loc, "changedocuments dependent");
+          if (by !== undefined) {
+            changeDocuments.by = by;
+          }
+        } else {
+          // the ancestor association: here the to-parent association, up to the master
+          const parent = parentAssociation(entity);
+          if (parent !== undefined) {
+            changeDocuments.by = parent;
+          }
+        }
+        model.changeDocuments = changeDocuments;
+        changeDocumentLocs.set(model, at(option.loc));
+        break;
+      }
       case "unknown":
         diagnostics.warning("BDEF003", `entity option ignored: ${option.text}`, at(option.loc));
         break;
@@ -275,6 +327,7 @@ function buildEntityBehavior(
   for (const item of ast.items) {
     buildItem(model, item, entity, behavior, at, ctx, checkField, checkAssociation);
   }
+  applyChangeDocumentOptions(model, entity, ctx);
   // draft determine action Prepare (D81): the validations and determinations of the entity it names
   if (model.draftPrepare !== undefined) {
     for (const [kind, names, known] of [
@@ -363,6 +416,10 @@ function features(options: OperationOptionAst[], at: (loc: Loc) => object, ctx: 
 
 /** Where `draft determine action Prepare` is written, for its diagnostics. */
 const prepareLocs = new WeakMap<EntityBehaviorModel, object>();
+/** D119: where `changedocuments master|dependent` is written, for the checks of the BDEF. */
+const changeDocumentLocs = new WeakMap<EntityBehaviorModel, { file: string; line: number; column: number }>();
+/** D119: the logging options `changedocuments ( … );` of the body, applied once the entity is read. */
+const changeDocumentOptions = new WeakMap<EntityBehaviorModel, { options: OperationOptionAst[]; loc: { file: string; line: number; column: number } }>();
 
 function buildItem(
   model: EntityBehaviorModel,
@@ -542,6 +599,65 @@ function buildItem(
       }
       return;
     }
+    case "copyAction":
+      // D118: SAP accepts a copy action only in the curly brackets of instance hierarchy
+      diagnostics.error("BDEF034", `copy action ${item.name.text}: a copy action is defined in an instance hierarchy (instance hierarchy CDSHierarchy { copy action ${item.name.text}; })`, at(item.loc));
+      return;
+    case "instanceHierarchy": {
+      if (isProjection) {
+        diagnostics.error("BDEF012", "instance hierarchy belongs to the base BDEF: a projection BDEF reuses its hierarchy actions with use action", at(item.loc));
+        return;
+      }
+      if (model.instanceHierarchy !== undefined) {
+        diagnostics.error("BDEF033", `${entity.name}: instance hierarchy is defined once per entity`, at(item.loc));
+        return;
+      }
+      // the CDS hierarchy of the entity: a define hierarchy whose source is the entity (D108)
+      const target = ctx.entity(item.hierarchy.text);
+      if (target?.hierarchy === undefined) {
+        diagnostics.error("BDEF033", `instance hierarchy ${item.hierarchy.text}: ${target === undefined ? "unknown CDS entity" : `${target.name} is not a CDS hierarchy`}`, at(item.hierarchy.loc));
+      } else if (!same(target.source ?? "", entity.name)) {
+        diagnostics.error("BDEF033", `instance hierarchy ${target.name}: the source of the hierarchy is ${target.source ?? "unknown"}, not ${entity.name}`, at(item.hierarchy.loc));
+      }
+      const hierarchy: NonNullable<EntityBehaviorModel["instanceHierarchy"]> = { hierarchy: target?.name ?? item.hierarchy.text };
+      for (const statement of item.items) {
+        if (statement.kind === "unknown") {
+          diagnostics.warning("BDEF003", `instance hierarchy: not supported yet and ignored: ${statement.text}`, at(statement.loc));
+          continue;
+        }
+        if (hierarchy.copyAction !== undefined) {
+          diagnostics.error("BDEF034", `copy action ${statement.name.text}: an instance hierarchy has one copy action (${hierarchy.copyAction})`, at(statement.loc));
+          continue;
+        }
+        const { features: f, precheck } = features(statement.options, at, ctx, `copy action ${statement.name.text}`);
+        // an instance-bound factory action creating one instance, implemented in the behavior pool
+        const action: ActionModel = {
+          name: statement.name.text,
+          kind: "action",
+          static: false,
+          factory: true,
+          internal: false,
+          precheck,
+          factoryCardinality: { min: 1, max: 1 },
+          copy: true,
+          src: at(statement.loc),
+        };
+        if (f !== undefined) {
+          action.features = f;
+        }
+        if (statement.external !== undefined) {
+          diagnostics.warning("BDEF003", `copy action ${action.name}: external '${statement.external}' is ignored (the OData name is ${action.name})`, at(statement.loc));
+        }
+        if (model.actions.some((a) => same(a.name, action.name))) {
+          diagnostics.error("BDEF034", `copy action ${action.name}: ${entity.name} already has an action ${action.name}`, at(statement.loc));
+          continue;
+        }
+        hierarchy.copyAction = action.name;
+        model.actions.push(action);
+      }
+      model.instanceHierarchy = hierarchy;
+      return;
+    }
     case "mapping": {
       if (isProjection) {
         diagnostics.error("BDEF012", "mappings belong to the base BDEF", at(item.loc));
@@ -574,6 +690,15 @@ function buildItem(
       }
       return;
     }
+    case "changeDocumentsOptions":
+      if (isProjection) {
+        diagnostics.error("BDEF012", "change documents are defined in the base BDEF", at(item.loc));
+      } else if (changeDocumentOptions.has(model)) {
+        diagnostics.error("BDEF036", `${entity.name}: the logging options of the change documents are specified twice`, at(item.loc));
+      } else {
+        changeDocumentOptions.set(model, { options: item.options, loc: at(item.loc) });
+      }
+      return;
     case "unsupported":
       if (item.what === "draft") {
         // draft action Edit, Activate, Discard, Resume; draft determine action Prepare (D54)
@@ -596,6 +721,114 @@ function buildItem(
     case "unknown":
       diagnostics.warning("BDEF003", `unknown statement ignored: ${item.text}`, at(item.loc));
       return;
+  }
+}
+
+/**
+ * D119: the logging options of the body (`changedocuments ( create : key, update : data, delete :
+ * none );`, BDEF036 as SAP refuses them), and the elements relevant for change documents.
+ */
+function applyChangeDocumentOptions(model: EntityBehaviorModel, entity: EntityModel, ctx: BehaviorContext): void {
+  const options = changeDocumentOptions.get(model);
+  const changeDocuments = model.changeDocuments;
+  if (options !== undefined && changeDocuments === undefined) {
+    ctx.diagnostics.error("BDEF036", `${entity.name}: logging options need changedocuments master or changedocuments dependent in the entity behavior characteristics`, options.loc);
+  }
+  if (changeDocuments === undefined) {
+    return;
+  }
+  if (options !== undefined) {
+    if (options.options.length === 0) {
+      ctx.diagnostics.error("BDEF036", `${entity.name}: changedocuments ( … ) needs at least one option (create, update, delete)`, options.loc);
+    }
+    const seen = new Set<string>();
+    for (const option of options.options) {
+      const where = { file: options.loc.file, line: option.loc.line, column: option.loc.column };
+      const operation = option.name;
+      const value = option.value;
+      if (operation !== "create" && operation !== "update" && operation !== "delete") {
+        ctx.diagnostics.error("BDEF036", `${entity.name}: unknown logging option ${operation} (create, update, delete)`, where);
+      } else if (seen.has(operation)) {
+        ctx.diagnostics.error("BDEF036", `${entity.name}: the logging option of ${operation} is specified twice`, where);
+      } else if (value !== "none" && value !== "key" && value !== "data") {
+        ctx.diagnostics.error("BDEF036", `${entity.name}: ${operation} : ${value ?? ""} is not a logging option (none, key, data)`, where);
+      } else if (operation === "update" && value === "key") {
+        ctx.diagnostics.error("BDEF036", `${entity.name}: update : key is not possible, update logs none or data`, where);
+      } else {
+        seen.add(operation);
+        if (operation === "update") {
+          changeDocuments.logging.update = value as "none" | "data";
+        } else {
+          changeDocuments.logging[operation] = value as ChangeDocumentLogging;
+        }
+      }
+    }
+  }
+  changeDocuments.fields = entity.fields
+    .filter((f) => f.expression === undefined && f.draft !== true && f.type.dataElement !== undefined && ctx.dictionary.dataElement(f.type.dataElement)?.changeDocument === true)
+    .map((f) => f.name);
+}
+
+/**
+ * D119: the rules of SAP on change documents in a BDEF (BDEF035): strict mode, a persistent table,
+ * one change documents master, the dependent entities under it and forming a tree with it.
+ */
+function checkChangeDocuments(behavior: BehaviorModel, ctx: BehaviorContext): void {
+  const enabled = behavior.entities.filter((e) => e.changeDocuments !== undefined);
+  if (enabled.length === 0 || behavior.implementationType !== "managed") {
+    return;
+  }
+  const where = (e: EntityBehaviorModel): { file: string; line: number; column: number } | undefined => changeDocumentLocs.get(e) ?? e.src;
+  const error = (e: EntityBehaviorModel, message: string): void => {
+    ctx.diagnostics.error("BDEF035", message, where(e));
+  };
+  if (behavior.strict === undefined) {
+    error(enabled[0] as EntityBehaviorModel, "change documents need BDEF strict mode (strict or strict ( 2 ))");
+  }
+  for (const e of enabled) {
+    if (e.persistentTable === undefined) {
+      error(e, `${e.entity}: change documents need a persistent table`);
+    }
+  }
+  const masters = enabled.filter((e) => e.changeDocuments?.kind === "master");
+  for (const extra of masters.slice(1)) {
+    error(extra, `${extra.entity}: a RAP BO has at most one change documents master entity (${masters[0]?.entity ?? ""} is one)`);
+  }
+  const master = masters[0];
+  const parentOf = (e: EntityBehaviorModel): EntityBehaviorModel | undefined => {
+    const parent = ctx.entity(e.entity)?.associations.find((a) => a.kind === "toParent");
+    return parent === undefined ? undefined : behavior.entities.find((b) => same(b.entity, parent.target));
+  };
+  for (const e of enabled.filter((x) => x.changeDocuments?.kind === "dependent")) {
+    if (master === undefined) {
+      error(e, `${e.entity}: changedocuments dependent needs a change documents master entity in the BO`);
+      continue;
+    }
+    // below the master in the composition tree
+    let ancestor = parentOf(e);
+    const seen = new Set<EntityBehaviorModel>();
+    while (ancestor !== undefined && ancestor !== master && !seen.has(ancestor)) {
+      seen.add(ancestor);
+      ancestor = parentOf(ancestor);
+    }
+    if (ancestor !== master) {
+      error(e, `${e.entity}: a change documents dependent entity is below its master ${master.entity} in the composition tree`);
+      continue;
+    }
+    // the enabled entities form a tree: the parent of a dependent is enabled too
+    const parent = parentOf(e);
+    if (parent !== undefined && parent.changeDocuments === undefined) {
+      error(e, `${e.entity}: the change documents-enabled entities form a tree: its parent ${parent.entity} is not enabled for change documents`);
+      continue;
+    }
+    // by _Assoc: an association to the master (or the to-parent association, up to it)
+    const by = e.changeDocuments?.by;
+    const association = by === undefined ? undefined : ctx.entity(e.entity)?.associations.find((a) => same(a.name, by));
+    if (association === undefined) {
+      error(e, `${e.entity}: no association to the change documents master entity ${master.entity}`);
+    } else if (association.kind !== "toParent" && !same(association.target, master.entity)) {
+      error(e, `${e.entity}: changedocuments dependent by ${association.name}: the association must lead to the change documents master entity ${master.entity}, not ${association.target}`);
+    }
   }
 }
 
