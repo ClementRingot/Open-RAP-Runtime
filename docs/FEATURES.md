@@ -122,6 +122,7 @@ dependent ETag, remote APIs.
 | Existence check `SELECT SINGLE @abap_true … INTO @DATA(x)`, `MAX`/`MIN`/`SUM`/`AVG`/`COUNT` in an inline declaration | ✅ | Declared by the rewriting pass (abaplint does not type them, D80). |
 | Other literals, aggregates or expressions in an inline declaration | ❌ | Diagnostic ABP009: declare the target. |
 | `SELECT … ENDSELECT` | ✅ | With a field list: read into a table, then `LOOP AT` (D80); ABP007 for an inline target, a list of targets, `PACKAGE SIZE`. |
+| Arithmetic of packed numbers (`p`) beyond 15 significant digits | 🟡 | `+`, `-`, `*`, `MOD` between `p`, `i` and `int8` exact (abaplint runtime 2.14.41, D117); the division goes through JavaScript numbers (KNOWN_GAPS.md). Test `rap-variant-sql-writes.test.ts`. |
 | `OPEN CURSOR`, `FETCH NEXT CURSOR` | 🟡 | Not ABAP Cloud (refused by the check, as on SAP); supported by the runtime. |
 | Types of the CDS entities in the ABP (`DATA ls TYPE zr_travel`) | ✅ | "Shadow" tables (D19, D26). |
 | `MESSAGE … INTO` | ✅ | Texts of the message classes of the project. |
@@ -232,6 +233,7 @@ dependent ETag, remote APIs.
 
 | Feature | Status | Note |
 |---|---|---|
+| OpenUI5 1.154 served from the npm packages, Horizon theme compiled on the first request, version info (`sap-ui-version.json`) | ✅ | D27, D121; `ui-resources.test.ts`. |
 | List Report: columns (`UI.lineItem`), sorting (`UI.presentationVariant`), growing | ✅ | `sap.f.DynamicPage`, `sap.m.Table`. |
 | Filter fields (`UI.selectionField`), search (`@Search.searchable`) | ✅ | Conditions as in SAP Fiori (`=`, `!=`, `>`, `>=`, `<`, `<=`, `a...b`, `*x*`, `<empty>`, exclusions `!(…)`), several values per field, NUMC without leading zeros, dates in the format of the language; *Search and Select* / *Define Conditions* dialog as in Fiori elements, operators according to the type and `selectionType` (D68); *Clear*, *Adapt Filters* (columns added as filters), "Filtered By" summary (D51). |
 | User variants (`sap.m.VariantManagement`) | ✅ | Filters, filters and visible columns, sorting; saved per user by the service (`$variants`); default variant, favorites (D51). |

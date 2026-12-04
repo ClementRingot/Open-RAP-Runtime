@@ -128,10 +128,29 @@ export async function start(options: StartOptions): Promise<RunningServer> {
     app,
     url,
     close: async () => {
-      await app.close();
+      await closeApp(app);
       if (options.db === undefined) {
         await db.destroy();
       }
     },
   };
+}
+
+/**
+ * Closes the HTTP server: the requests in progress may finish during `graceMs`, then the
+ * connections still open are cut. Without the limit, a client that stops reading a large response
+ * (a browser tab, a test that only looks at the status) keeps its request in progress and
+ * `app.close()` never returns, so a restart of `rapt dev` or a stop of the application hangs.
+ */
+export async function closeApp(app: FastifyInstance, graceMs = 2000): Promise<void> {
+  const closed = app.close();
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<"late">((resolve) => {
+    timer = setTimeout(() => resolve("late"), graceMs);
+  });
+  if ((await Promise.race([closed, late])) === "late") {
+    app.server.closeAllConnections();
+  }
+  clearTimeout(timer);
+  await closed;
 }
