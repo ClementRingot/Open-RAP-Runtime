@@ -14,7 +14,7 @@
 import { randomUUID } from "node:crypto";
 import { XMLParser } from "fast-xml-parser";
 import { abapGlobal, abapString, appendRow, component, rowsOf, type AbapData } from "./convert.js";
-import { exchange, raise, resolveDestination, type Exchange } from "./http.js";
+import { exchangeWith, raise, resolveDestination, type Destination, type Exchange } from "./http.js";
 
 type Input = Record<string, AbapData> | undefined;
 
@@ -40,7 +40,8 @@ interface Metadata {
 interface Proxy {
   version: 2 | 4;
   service: string;
-  headers: Record<string, string>;
+  /** The destination: its headers and its OAuth client (D122). */
+  destination?: Destination;
   metadata?: Promise<Metadata>;
   /** Whether modifying requests fetch a CSRF token first (iv_do_fetch_csrf_token). */
   fetchCsrf: boolean;
@@ -283,7 +284,7 @@ function acceptOf(proxy: Proxy): string {
 }
 
 async function send(proxy: Proxy, method: string, path: string, body?: string, extra: Record<string, string> = {}): Promise<Exchange> {
-  const headers: Record<string, string> = { ...proxy.headers, accept: path.endsWith("$metadata") ? "application/xml" : acceptOf(proxy), ...extra };
+  const headers: Record<string, string> = { accept: path.endsWith("$metadata") ? "application/xml" : acceptOf(proxy), ...extra };
   if (proxy.cookies.size > 0) {
     headers["cookie"] = [...proxy.cookies].map(([n, v]) => `${n}=${v}`).join("; ");
   }
@@ -292,7 +293,7 @@ async function send(proxy: Proxy, method: string, path: string, body?: string, e
   }
   let response: Exchange;
   try {
-    response = await exchange(method, `${proxy.service}${path}`, headers, body);
+    response = await exchangeWith(proxy.destination, method, `${proxy.service}${path}`, headers, body);
   } catch (error) {
     const cause = (error as { cause?: { message?: string } }).cause?.message;
     return raise("/IWBEP/CX_CP_REMOTE", `${method} ${proxy.service}${path}: ${cause ?? (error as Error).message}`);
@@ -389,11 +390,17 @@ export function installODataClient(kernel: AbapData): void {
     let root = abapString(input?.["root"]);
     root = `${root.startsWith("/") || root === "" ? "" : "/"}${root}${root.endsWith("/") ? "" : "/"}`;
     const name = abapString(input?.["destination"]);
+    let destination: Destination | undefined;
+    try {
+      destination = name === "" ? undefined : resolveDestination(name);
+    } catch (error) {
+      return raise("/IWBEP/CX_CP_REMOTE", `the destination ${name} is not configured correctly: ${(error as Error).message}`);
+    }
     const handle = randomUUID();
     proxies.set(handle, {
       version: abapString(input?.["version"]) === "2" ? 2 : 4,
       service: `${base}${root}`,
-      headers: name === "" ? {} : (resolveDestination(name)?.headers ?? {}),
+      ...(destination === undefined ? {} : { destination }),
       fetchCsrf: input?.["csrf"] === undefined || abapString(input["csrf"]) !== "",
       cookies: new Map(),
     });

@@ -3088,3 +3088,102 @@ _The issues moved to the repository itself once public: see D74._
 - **Tests**: `runtime/test/ui-resources.test.ts` (version info, sources, Horizon theme compiled
   with less-openui5), `runtime/test/ui.test.ts` (`sap/ui/VersionInfo` loads in the browser), and
   the browser tests of the UI, the launchpad and the floorplans unchanged on 1.154.
+
+## D122 — OAuth 2.0 client credentials for the destinations
+
+- **Context**: a destination (D31) authenticated with basic, a fixed bearer token or headers.
+  Many APIs, those of SAP BTP (XSUAA, IAS) and most cloud APIs, want an OAuth 2.0 access token of
+  a short lifetime: a fixed `_TOKEN` stops working after a few minutes. On SAP, an outbound
+  communication user or a destination of SAP BTP (`OAuth2ClientCredentials`) gets the token
+  itself.
+- **Decision**:
+  - variables `DESTINATION_<NAME>_TOKEN_URL`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_CLIENT_AUTH`
+    (`basic`, the default: HTTP basic with the form-encoded ID and secret of RFC 6749 section
+    2.3.1; `post`: in the body), `_SCOPE` and `_TOKEN_PARAMS` (a JSON object of further
+    parameters, `audience` or `resource`); with `_TOKEN_URL` the kernel asks for a token
+    (`grant_type=client_credentials`) and sends it as `Authorization: Bearer`, over the
+    authorization of `_USER` and `_TOKEN`;
+  - the token is kept in memory per client, one token request at a time, until 30 seconds before
+    the end of its lifetime (a tenth of a short one; without `expires_in`, until refused); a
+    `401` answer to a kept token forgets it and tries once more with a new one;
+  - the HTTP client and the OData client proxy both go through `exchangeWith`; a request whose
+    ABAP code sets its own `Authorization` header is sent as is;
+  - a wrong variable (`_TOKEN_URL` without `_CLIENT_ID`, an unknown `_CLIENT_AUTH`, a
+    `_TOKEN_PARAMS` or `_HEADERS` that is not a JSON object) raises
+    `cx_http_dest_provider_error` (`/iwbep/cx_cp_remote` for the client proxy) when the
+    destination is created; an error of the authorization server is the text of the exception
+    of the call.
+- **Why**: the client credentials grant is the one of a server calling an API without a user,
+  the only authentication of SAP outbound communication users besides basic and certificates.
+  The authorization code grant (and PKCE) needs a user in a browser, the password grant is
+  deprecated by the OAuth 2.0 Security BCP; user propagation (SAML bearer, token exchange) and
+  client authentication by certificate or `private_key_jwt` stay in KNOWN_GAPS.md.
+- **Tests**: `runtime/test/http-client.test.ts` (the variables and their errors, basic and post
+  client authentication, further parameters, lifetime of the token with a fake clock, concurrent
+  calls, errors of the authorization server, the 401 retry, an own `Authorization`),
+  `runtime/test/rap-variant-remote.test.ts` (the OData V2 client proxy of a behavior pool behind
+  a mock authorization server: the token request, its reuse, a revoked token, a wrong secret),
+  `compiler/test/app-scaffold.test.ts` (the `.env.example` and the README of the application).
+
+## D123 — OAuth 2.0 refresh tokens for the destinations
+
+- **Context**: many APIs (energy, home automation, the consumer APIs of the cloud) give no client
+  credentials (D122): the owner of the account consents once in a browser (authorization code
+  grant) and the application holds a refresh token. Many providers replace the refresh token at
+  each use and invalidate the previous one: a refresh token kept only in memory, or only in the
+  environment, is lost at the next restart.
+- **Decision**:
+  - `DESTINATION_<NAME>_REFRESH_TOKEN`: the refresh token grant (`grant_type=refresh_token`) with
+    the variables of D122; without `_CLIENT_SECRET`, a public client (its ID in the body);
+  - a new refresh token of the provider is used at once (the memory of the process is the
+    reference) and kept in the table `rapt_oauth_refresh_token` (destination, SHA-256 of the
+    refresh token of the environment, refresh token), created at the first use; it is read in
+    the transaction of the running LUW and written when that LUW ends, committed or rolled back
+    (`afterEnd` of the LUW context), on a connection of its own;
+  - a new refresh token in the environment (a new consent) has another SHA-256: it starts again
+    from it;
+  - an `invalid_grant` answer: the table is read once more (another instance may have replaced
+    the refresh token), else the text of the exception says to set a new refresh token.
+- **Why**: written in the transaction of the LUW, the new refresh token would be lost with a
+  rollback although the provider has invalidated the previous one; written during the LUW on
+  another connection, it would wait for the end of the LUW with PGlite (one connection). The
+  authorization code grant itself needs a user in a browser: the first refresh token comes from a
+  consent done outside the application.
+- **Tests**: `runtime/test/http-client.test.ts` (the grant, the store, a public client, the
+  refresh token of another instance, a new consent), `runtime/test/rap-variant-remote.test.ts`
+  (a behavior pool behind a mock provider that replaces the refresh token at each use: the row of
+  the table, a restart that reads it, a revoked refresh token),
+  `compiler/test/app-scaffold.test.ts`.
+
+## D124 — The outbound authentication methods of ABAP Cloud for the destinations
+
+- **Context**: a user of outbound communication of a communication system of ABAP Cloud
+  authenticates with a user and a password, an X.509 client certificate, OAuth 1.0 or OAuth 2.0
+  (client credentials), whose client authenticates with a secret (*Basic*), mTLS, a JWT or
+  nothing (*None*). D31, D122 and D123 covered basic, a bearer token, headers and OAuth 2.0 with
+  a secret.
+- **Decision**:
+  - `_CLIENT_CERT`, `_CLIENT_KEY`, `_CLIENT_KEY_PASSPHRASE` (PEM, the PEM itself with `\n`
+    allowed, or the path of a file) and `_CA` (authorities trusted for the server, added to the
+    ones of Node.js); checked when the destination is created (`cx_http_dest_provider_error`);
+  - the certificate is shown to the API, unless the OAuth client authenticates with it:
+    `_CLIENT_AUTH=mtls` (RFC 8705, the client ID in the body) or `_CLIENT_AUTH=jwt` (RFC 7523
+    `private_key_jwt`: a JWT signed with the key, RS256, ES256 to ES512 or EdDSA by the type of the
+    key, 5 minutes, audience the token endpoint, `x5t` and `x5t#S256` of the certificate or
+    `_CLIENT_KEY_ID` as `kid`, signed by `jose`); `_CLIENT_AUTH=none`: the client ID only;
+  - OAuth 1.0 (RFC 5849): `_OAUTH1_CONSUMER_KEY`, `_OAUTH1_CONSUMER_SECRET`, `_OAUTH1_TOKEN`,
+    `_OAUTH1_TOKEN_SECRET`, `_OAUTH1_SIGNATURE_METHOD` (`HMAC-SHA1`, `HMAC-SHA256`),
+    `_OAUTH1_REALM`; each request signed with a new nonce, the query and a form body in the
+    signature; it excludes OAuth 2.0;
+  - a request with a certificate or `_CA` goes through `node:https` (the `fetch` of Node.js takes
+    no client certificate without the `undici` package): redirects on the same origin only, the
+    certificate is not shown to another server; the outgoing proxy is not used (KNOWN_GAPS.md).
+- **Why**: the same configurations as the communication systems of SAP, without a new
+  dependency. User propagation (SAML bearer assertion) needs a signed SAML assertion and the trust
+  of the target: a decision of its own.
+- **Tests**: `runtime/test/destination-auth.test.ts` (certificates made by openssl: a client
+  certificate shown to a TLS server, the authority of a destination and the refusal without it,
+  redirects, mtls and jwt client authentication checked by the server, an EC key with `kid`,
+  none, the OAuth 1.0 reference request of the Twitter documentation, a signed request with its
+  query), `runtime/test/http-client.test.ts` (the values of `_CLIENT_AUTH`),
+  `compiler/test/app-scaffold.test.ts`.
