@@ -81,6 +81,8 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | BDEF030 | error | `draft determine action Prepare` names a validation or a determination the entity does not define (D81) |
 | BDEF031 | error | `total etag` anywhere but right after `lock master` (`lock master total etag Field`), refused by SAP (D85) |
 | BDEF032 | error | Late numbering refused by SAP: on a child of an entity with late numbering but not on the child, or with early numbering (D109) |
+| BDEF033 | error | `instance hierarchy` that does not name a CDS hierarchy whose source is the entity, or written twice in an entity (D118) |
+| BDEF034 | error | Copy action outside `instance hierarchy`, a second copy action, or a copy action with the name of another action (D118) |
 | BDEF035 | error | Change documents refused by SAP (D119): without strict mode or persistent table, `changedocuments` twice, more than one change documents master, a dependent without master, not below it or whose parent is not enabled, `by` an association that does not lead to the master, `for persistent tables` (not in ABAP Cloud) or an unknown addition |
 | BDEF036 | error | Logging options of change documents refused by SAP (D119): without `changedocuments master` or `dependent`, empty, an operation twice, an unknown operation or option, `update : key` |
 | BDEF037 | error | Unknown change document object in `changedocuments master ( … )`: its abapGit file `<name>.chdo.xml` is missing (D119) |

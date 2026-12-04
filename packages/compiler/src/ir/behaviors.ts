@@ -3,6 +3,7 @@
 import {
   findAssociation,
   findField,
+  same,
   type ActionModel,
   type BehaviorAssociationModel,
   type BehaviorModel,
@@ -18,7 +19,6 @@ import {
   type SideEffectModel,
   type TriggerModel,
   type ValidationModel,
-  same,
 } from "@open-rap/model";
 import type { BdefAst, BehaviorAst, BodyItemAst, Loc, OperationOptionAst, TriggerAst } from "../bdef/ast.js";
 import type { Diagnostics } from "../diagnostics.js";
@@ -597,6 +597,65 @@ function buildItem(
       if (item.alias !== undefined) {
         diagnostics.warning("BDEF003", `use ${item.actionKind} ${item.name.text} as ${item.alias.text}: the alias is ignored`, at(item.loc));
       }
+      return;
+    }
+    case "copyAction":
+      // D118: SAP accepts a copy action only in the curly brackets of instance hierarchy
+      diagnostics.error("BDEF034", `copy action ${item.name.text}: a copy action is defined in an instance hierarchy (instance hierarchy CDSHierarchy { copy action ${item.name.text}; })`, at(item.loc));
+      return;
+    case "instanceHierarchy": {
+      if (isProjection) {
+        diagnostics.error("BDEF012", "instance hierarchy belongs to the base BDEF: a projection BDEF reuses its hierarchy actions with use action", at(item.loc));
+        return;
+      }
+      if (model.instanceHierarchy !== undefined) {
+        diagnostics.error("BDEF033", `${entity.name}: instance hierarchy is defined once per entity`, at(item.loc));
+        return;
+      }
+      // the CDS hierarchy of the entity: a define hierarchy whose source is the entity (D108)
+      const target = ctx.entity(item.hierarchy.text);
+      if (target?.hierarchy === undefined) {
+        diagnostics.error("BDEF033", `instance hierarchy ${item.hierarchy.text}: ${target === undefined ? "unknown CDS entity" : `${target.name} is not a CDS hierarchy`}`, at(item.hierarchy.loc));
+      } else if (!same(target.source ?? "", entity.name)) {
+        diagnostics.error("BDEF033", `instance hierarchy ${target.name}: the source of the hierarchy is ${target.source ?? "unknown"}, not ${entity.name}`, at(item.hierarchy.loc));
+      }
+      const hierarchy: NonNullable<EntityBehaviorModel["instanceHierarchy"]> = { hierarchy: target?.name ?? item.hierarchy.text };
+      for (const statement of item.items) {
+        if (statement.kind === "unknown") {
+          diagnostics.warning("BDEF003", `instance hierarchy: not supported yet and ignored: ${statement.text}`, at(statement.loc));
+          continue;
+        }
+        if (hierarchy.copyAction !== undefined) {
+          diagnostics.error("BDEF034", `copy action ${statement.name.text}: an instance hierarchy has one copy action (${hierarchy.copyAction})`, at(statement.loc));
+          continue;
+        }
+        const { features: f, precheck } = features(statement.options, at, ctx, `copy action ${statement.name.text}`);
+        // an instance-bound factory action creating one instance, implemented in the behavior pool
+        const action: ActionModel = {
+          name: statement.name.text,
+          kind: "action",
+          static: false,
+          factory: true,
+          internal: false,
+          precheck,
+          factoryCardinality: { min: 1, max: 1 },
+          copy: true,
+          src: at(statement.loc),
+        };
+        if (f !== undefined) {
+          action.features = f;
+        }
+        if (statement.external !== undefined) {
+          diagnostics.warning("BDEF003", `copy action ${action.name}: external '${statement.external}' is ignored (the OData name is ${action.name})`, at(statement.loc));
+        }
+        if (model.actions.some((a) => same(a.name, action.name))) {
+          diagnostics.error("BDEF034", `copy action ${action.name}: ${entity.name} already has an action ${action.name}`, at(statement.loc));
+          continue;
+        }
+        hierarchy.copyAction = action.name;
+        model.actions.push(action);
+      }
+      model.instanceHierarchy = hierarchy;
       return;
     }
     case "mapping": {

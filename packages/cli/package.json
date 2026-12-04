@@ -40,14 +40,14 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@electric-sql/pglite": "0.5.16",
-    "@openui5/sap.f": "1.136.22",
-    "@openui5/sap.m": "1.136.22",
-    "@openui5/sap.ui.core": "1.136.22",
-    "@openui5/sap.ui.layout": "1.136.22",
-    "@openui5/sap.ui.unified": "1.136.22",
-    "@openui5/sap.uxap": "1.136.22",
-    "@openui5/themelib_sap_horizon": "1.136.22",
+    "@electric-sql/pglite": "0.6.1",
+    "@openui5/sap.f": "1.154.0",
+    "@openui5/sap.m": "1.154.0",
+    "@openui5/sap.ui.core": "1.154.0",
+    "@openui5/sap.ui.layout": "1.154.0",
+    "@openui5/sap.ui.unified": "1.154.0",
+    "@openui5/sap.uxap": "1.154.0",
+    "@openui5/themelib_sap_horizon": "1.154.0",
     "@open-rap/compiler": "workspace:*",
     "@open-rap/runtime": "workspace:*",
     "less-openui5": "0.12.0"

@@ -518,3 +518,105 @@ ENDCLASS.
     expect(key.diagnostics.filter((d) => d.severity === "error").map((d) => `${d.code} ${d.message}`)).toEqual(["CDS022 ZRT_R_Travel.CalcKey: a calculated element cannot be a key element"]);
   });
 });
+
+describe("copy action of an instance hierarchy (D118)", () => {
+  let cleanup: (() => void) | undefined;
+  afterEach(() => cleanup?.());
+
+  const NODE_FILES = {
+    "zrt_node.ddls.asddls":
+      "@ClientHandling.type: #CLIENT_DEPENDENT\n@AbapCatalog.deliveryClass: #APPLICATION_DATA\ndefine table entity ZRT_NODE {\n  key NodeId : abap.char(4);\n  ParentId : abap.char(4);\n  Seq : abap.int4;\n}\n",
+    "zrt_i_node.ddls.asddls":
+      "@OData.hierarchy.recursiveHierarchy: [{ entity.name: 'ZRT_I_NodeHier' }]\ndefine root view entity ZRT_I_Node as select from ZRT_NODE\n  association of many to one ZRT_I_Node as _Parent on $projection.ParentId = _Parent.NodeId\n{\n  key NodeId,\n  ParentId,\n  Seq,\n  _Parent\n}\n",
+    "zrt_i_nodehier.ddls.asddls":
+      "define hierarchy ZRT_I_NodeHier as parent child hierarchy(\n  source ZRT_I_Node\n  child to parent association _Parent\n  start where ParentId is initial\n  siblings order by Seq\n)\n{\n  key NodeId,\n  ParentId\n}\n",
+    "zbp_rt_i_node.clas.abap": "CLASS zbp_rt_i_node DEFINITION PUBLIC ABSTRACT FINAL FOR BEHAVIOR OF zrt_i_node.\nENDCLASS.\n\nCLASS zbp_rt_i_node IMPLEMENTATION.\nENDCLASS.\n",
+    "zbp_rt_i_node.clas.xml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<abapGit version=\"v1.0.0\" serializer=\"LCL_OBJECT_CLAS\" serializer_version=\"v1.0.0\">\n <asx:abap xmlns:asx=\"http://www.sap.com/abapxml\" version=\"1.0\">\n  <asx:values>\n   <VSEOCLASS>\n    <CLSNAME>ZBP_RT_I_NODE</CLSNAME>\n    <LANGU>E</LANGU>\n    <DESCRIPT>Nodes</DESCRIPT>\n    <STATE>1</STATE>\n    <CLSCCINCL>X</CLSCCINCL>\n    <FIXPT>X</FIXPT>\n    <UNICODE>X</UNICODE>\n    <ABSTRACT>X</ABSTRACT>\n   </VSEOCLASS>\n  </asx:values>\n </asx:abap>\n</abapGit>\n",
+    "zrt_ui_travel.srvd.srvdsrv": (c: string) => lf(c).replace("  expose ZRT_C_Booking as Booking;", "  expose ZRT_C_Booking as Booking;\n  expose ZRT_I_Node as Node;"),
+  };
+  const HANDLER = `CLASS lhc_node DEFINITION INHERITING FROM cl_abap_behavior_handler.
+  PRIVATE SECTION.
+    METHODS get_instance_features FOR INSTANCE FEATURES
+      IMPORTING keys REQUEST requested_features FOR Node RESULT result.
+    METHODS copyNode FOR MODIFY
+      IMPORTING keys FOR ACTION Node~copyNode.
+ENDCLASS.
+
+CLASS lhc_node IMPLEMENTATION.
+  METHOD get_instance_features.
+  ENDMETHOD.
+  METHOD copyNode.
+    MODIFY ENTITIES OF zrt_i_node IN LOCAL MODE
+      ENTITY Node
+        CREATE FIELDS ( NodeId ParentId ) WITH VALUE #( FOR key IN keys ( %cid = key-%cid NodeId = |{ key-NodeId }C| ) )
+      MAPPED DATA(created).
+    mapped-node = created-node.
+  ENDMETHOD.
+ENDCLASS.
+`;
+  const bdef = (body: string): string =>
+    `managed implementation in class zbp_rt_i_node unique;\nstrict ( 2 );\n\ndefine behavior for ZRT_I_Node alias Node\npersistent table zrt_node\nlock master\nauthorization master ( none )\n{\n  create;\n  update;\n  delete;\n${body}}\n`;
+  const HIERARCHY = "  instance hierarchy ZRT_I_NodeHier\n  {\n    copy action ( features : instance ) copyNode;\n  }\n";
+
+  function build(body: string, handler = HANDLER, more: Parameters<typeof fixtureVariant>[0] = {}): { model: Model | undefined; diagnostics: Diagnostic[] } {
+    const variant = fixtureVariant({ ...NODE_FILES, "zrt_i_node.bdef.asbdef": bdef(body), "zbp_rt_i_node.clas.locals_imp.abap": handler, ...more });
+    cleanup = variant.cleanup;
+    const { model, diagnostics } = buildModel(loadProject(variant.dir));
+    return { model, diagnostics: diagnostics.items };
+  }
+  const messages = (r: { diagnostics: Diagnostic[] }, severity = "error") => r.diagnostics.filter((d) => d.severity === severity).map((d) => `${d.code} ${d.message}`);
+
+  it("is an instance-bound factory action of one instance, with its handler FOR MODIFY", () => {
+    const ok = build(HIERARCHY);
+    expect(messages(ok)).toEqual([]);
+    const node = ok.model === undefined ? undefined : findEntityBehavior(ok.model, "ZRT_I_Node")?.entity;
+    expect(node?.instanceHierarchy).toEqual({ hierarchy: "ZRT_I_NodeHier", copyAction: "copyNode" });
+    expect(node?.actions).toEqual([
+      expect.objectContaining({ name: "copyNode", kind: "action", static: false, factory: true, copy: true, features: "instance", factoryCardinality: { min: 1, max: 1 }, handler: expect.objectContaining({ method: "copynode" }) }),
+    ]);
+  });
+
+  it("needs its handler in the behavior pool", () => {
+    const missing = build(HIERARCHY, HANDLER.replace("    METHODS copyNode FOR MODIFY\n      IMPORTING keys FOR ACTION Node~copyNode.\n", "").replace(/  METHOD copyNode\.[\s\S]*?ENDMETHOD\.\n/, ""));
+    expect(messages(missing)).toEqual(["ABP002 no handler method for action Node~copyNode"]);
+  });
+
+  it("is defined in an instance hierarchy only, once, and names a CDS hierarchy of the entity (BDEF033, BDEF034)", () => {
+    const outside = build("  copy action copyNode;\n");
+    expect(outside.diagnostics.filter((d) => d.code === "BDEF034")).toEqual([
+      {
+        severity: "error",
+        code: "BDEF034",
+        message: "copy action copyNode: a copy action is defined in an instance hierarchy (instance hierarchy CDSHierarchy { copy action copyNode; })",
+        file: "src/zrt_i_node.bdef.asbdef",
+        line: 12,
+        column: 3,
+      },
+    ]);
+    expect(messages(build("  instance hierarchy ZRT_I_NodeHier\n  {\n    copy action copyNode;\n    copy action copyAgain;\n  }\n"))).toEqual([
+      "BDEF034 copy action copyAgain: an instance hierarchy has one copy action (copyNode)",
+    ]);
+    expect(messages(build("  instance hierarchy ZRT_I_Unknown\n  {\n    copy action copyNode;\n  }\n"))).toEqual(["BDEF033 instance hierarchy ZRT_I_Unknown: unknown CDS entity"]);
+    expect(messages(build("  instance hierarchy ZRT_I_Node\n  {\n    copy action copyNode;\n  }\n"))).toEqual(["BDEF033 instance hierarchy ZRT_I_Node: ZRT_I_Node is not a CDS hierarchy"]);
+    const other = build(HIERARCHY.replace("ZRT_I_NodeHier", "ZRT_I_OtherHier"), HANDLER, {
+      "zrt_i_other.ddls.asddls": "define view entity ZRT_I_Other as select from ZRT_NODE\n  association of many to one ZRT_I_Other as _Parent on $projection.ParentId = _Parent.NodeId\n{\n  key NodeId,\n  ParentId,\n  Seq,\n  _Parent\n}\n",
+      "zrt_i_otherhier.ddls.asddls": "define hierarchy ZRT_I_OtherHier as parent child hierarchy(\n  source ZRT_I_Other\n  child to parent association _Parent\n  start where ParentId is initial\n  siblings order by Seq\n)\n{\n  key NodeId\n}\n",
+    });
+    expect(other.diagnostics.filter((d) => d.code === "BDEF033")).toEqual([
+      expect.objectContaining({ message: "instance hierarchy ZRT_I_OtherHier: the source of the hierarchy is ZRT_I_Other, not ZRT_I_Node", line: 12, column: 22 }),
+    ]);
+  });
+
+  it("ignores the other statements of the instance hierarchy with a warning, and refuses it in a projection BDEF", () => {
+    const reorder = build("  instance hierarchy ZRT_I_NodeHier\n  {\n    managed reorder action changeNextSibling;\n    field ( hierarchy-index ) Seq;\n    copy action ( lock : none ) copyNode external 'CopyNode';\n  }\n");
+    expect(messages(reorder)).toEqual([]);
+    expect(messages(reorder, "warning").filter((m) => m.startsWith("BDEF003"))).toEqual([
+      "BDEF003 instance hierarchy: not supported yet and ignored: managed reorder action changeNextSibling;",
+      "BDEF003 instance hierarchy: not supported yet and ignored: field ( hierarchy-index ) Seq;",
+      "BDEF003 copy action copyNode: option lock : none is ignored",
+      "BDEF003 copy action copyNode: external 'CopyNode' is ignored (the OData name is copyNode)",
+    ]);
+    const projection = build(HIERARCHY, HANDLER, { "zrt_c_travel.bdef.asbdef": (c: string) => c.replace("  use action copyTravel;", "  use action copyTravel;\n  instance hierarchy ZRT_I_NodeHier { }") });
+    expect(messages(projection)).toEqual(["BDEF012 instance hierarchy belongs to the base BDEF: a projection BDEF reuses its hierarchy actions with use action"]);
+  });
+});

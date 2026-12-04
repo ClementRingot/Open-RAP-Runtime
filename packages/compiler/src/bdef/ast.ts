@@ -76,6 +76,15 @@ export interface SideEffectAst {
   loc: Loc;
 }
 
+/** D118: `copy action [( … )] Name [external '…'];`, valid only in `instance hierarchy { … }`. */
+export interface CopyActionAst {
+  kind: "copyAction";
+  name: Name;
+  options: OperationOptionAst[];
+  external?: string;
+  loc: Loc;
+}
+
 export type BodyItemAst =
   | { kind: "operation"; op: "create" | "update" | "delete"; internal: boolean; options: OperationOptionAst[]; loc: Loc }
   | { kind: "useOperation"; op: "create" | "update" | "delete"; options: OperationOptionAst[]; loc: Loc }
@@ -107,6 +116,12 @@ export type BodyItemAst =
       loc: Loc;
     }
   | { kind: "useAction"; actionKind: "action" | "function"; name: Name; alias?: Name; loc: Loc }
+  | CopyActionAst
+  /**
+   * D118: `instance hierarchy CDSHierarchy { … }` (editable treeview): its copy action; the other
+   * statements (reorder action, hierarchy index field, ascending and descending associations) as text.
+   */
+  | { kind: "instanceHierarchy"; hierarchy: Name; items: Array<CopyActionAst | { kind: "unknown"; text: string; loc: Loc }>; loc: Loc }
   | { kind: "mapping"; table: Name; corresponding: boolean; pairs: Array<{ field: Name; column: Name }>; loc: Loc }
   | { kind: "sideEffects"; items: SideEffectAst[]; loc: Loc }
   /** D119: `changedocuments ( create : key, update : data, delete : none );` */

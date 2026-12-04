@@ -318,3 +318,64 @@ changedocuments dependent
     expect(items(ast.behaviors[0], "field")[0]?.fields.map((f) => f.text)).toEqual(["Mode", "Control", "Table"]);
   });
 });
+
+describe("BDEF parser: instance hierarchy and copy action (D118)", () => {
+  // the example of the ABAP keyword documentation (instance hierarchy), with the additions of copy action
+  const SOURCE = `managed implementation in class bp_demo_rap_inst_hier_p unique;
+strict ( 2 );
+
+define behavior for DEMO_RAP_INST_HIER_C
+persistent table demo_tab_hier_c
+lock dependent by _Parent
+authorization dependent by _Parent
+{
+  update;
+  delete;
+  association _Parent;
+
+  instance hierarchy demo_rap_inst_hier_hn
+  {
+    managed reorder action changeNextSibling;
+    field ( hierarchy-index ) sibling_order_number;
+    copy action ( features : instance, precheck ) copyAction external 'CopyNode';
+    ascending association _AscendingAssociation;
+    descending association _DecendingAssociation { with cascading delete; }
+  }
+}
+`;
+
+  it("reads the copy action of an instance hierarchy and keeps the other statements as text", () => {
+    const ast = parseOk(SOURCE);
+    const [hierarchy] = items(ast.behaviors[0], "instanceHierarchy");
+    expect(hierarchy).toMatchObject({ hierarchy: { text: "demo_rap_inst_hier_hn", loc: { line: 13, column: 22 } }, loc: { line: 13, column: 3 } });
+    expect(hierarchy?.items).toEqual([
+      { kind: "unknown", text: "managed reorder action changeNextSibling;", loc: { line: 15, column: 5 } },
+      { kind: "unknown", text: "field ( hierarchy-index ) sibling_order_number;", loc: { line: 16, column: 5 } },
+      {
+        kind: "copyAction",
+        name: { text: "copyAction", loc: { line: 17, column: 51 } },
+        options: [
+          { name: "features", value: "instance", loc: { line: 17, column: 19 } },
+          { name: "precheck", loc: { line: 17, column: 40 } },
+        ],
+        external: "CopyNode",
+        loc: { line: 17, column: 5 },
+      },
+      { kind: "unknown", text: "ascending association _AscendingAssociation;", loc: { line: 18, column: 5 } },
+      { kind: "unknown", text: "descending association _DecendingAssociation { with cascading delete; }", loc: { line: 19, column: 5 } },
+    ]);
+    expect(items(ast.behaviors[0], "unknown")).toEqual([]);
+  });
+
+  it("reads a copy action outside an instance hierarchy, for its diagnostic, and an empty instance hierarchy", () => {
+    const ast = parseOk("managed;\ndefine behavior for ZR_Node alias Node\n{\n  copy action copyNode;\n  instance hierarchy ZR_NodeHier { }\n}\n");
+    expect(items(ast.behaviors[0], "copyAction")).toEqual([{ kind: "copyAction", name: { text: "copyNode", loc: { line: 4, column: 15 } }, options: [], loc: { line: 4, column: 3 } }]);
+    expect(items(ast.behaviors[0], "instanceHierarchy")[0]?.items).toEqual([]);
+  });
+
+  it("keeps instance, hierarchy and copy usable as names", () => {
+    const ast = parseOk("managed;\ndefine behavior for ZR_Node alias Node\n{\n  field ( readonly ) Instance, Hierarchy, Copy;\n  action copy result [1] $self;\n}\n");
+    expect(items(ast.behaviors[0], "field")[0]?.fields.map((f) => f.text)).toEqual(["Instance", "Hierarchy", "Copy"]);
+    expect(items(ast.behaviors[0], "action")[0]?.name.text).toBe("copy");
+  });
+});

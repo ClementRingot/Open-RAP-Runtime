@@ -5,8 +5,8 @@ This file lists what is not (yet) supported, in particular the ABAP features
 than to work around the transpiler. The overall feature coverage is tracked in
 [docs/FEATURES.md](docs/FEATURES.md).
 
-Reference versions: `@abaplint/core` 2.120.107, `@abaplint/transpiler` 2.14.33,
-`@abaplint/runtime` 2.14.33.
+Reference versions: `@abaplint/core` 2.120.126, `@abaplint/transpiler` 2.14.41,
+`@abaplint/runtime` 2.14.41.
 
 ## Not planned
 
@@ -27,7 +27,7 @@ What the project deliberately leaves out; the planned work is in
 |---|---|---|---|
 | The RAP derived types (`TYPE TABLE FOR …`, `keys`, `failed`, `reported`, `result`) are typed `void` by abaplint. | The transpiler refuses the ABP (`TypeNameOrInfer, type not found: #`). | The compiler generates the types and rewrites the ABP before transpilation (D2). | Solved (M4) |
 | abaplint does not parse all the EML forms (`CREATE AUTO FILL CID SET FIELDS WITH`, `CREATE BY \_assoc SET FIELDS WITH` are unknown statements for it), and the EML lowering of the transpiler handles neither `BY \_assoc`, nor `LINK`, nor `CREATE BY`, nor `IN LOCAL MODE`. | Syntax error or "not supported" at runtime. | Our own EML parser and lowering to `ZRAP_EML` by the rewriting pass (D2). | Solved (M4) |
-| The arithmetic operations of the runtime on packed numbers (`p`) go through JavaScript numbers (the storage itself is exact). | A calculation beyond about 15 significant digits can lose decimals. | The values travel as exact text between the buffer and the ABP (D8); usual amounts are not affected. | — |
+| The division (`/`) of packed numbers (`p`) goes through JavaScript numbers (the storage itself is exact); `+`, `-`, `*` and `MOD` between `p`, `i` and `int8` are exact since `@abaplint/runtime` 2.14.41 (D117). | A division beyond about 15 significant digits can lose decimals. | The values travel as exact text between the buffer and the ABP (D8); usual amounts are not affected. | — |
 | The SQL layer of the transpiler fails on CDS associations. | Transpilation impossible with the original DDLS. | "Shadow" DDIC without CDS views (D19). | Solved (M4) |
 | The private methods of the local classes are only reachable through `FRIENDS_ACCESS_INSTANCE`, an internal detail of the generated code. | May change with a version of the transpiler. | Pinned versions; the tests of M4 call all the handlers through this path. | — |
 | Namespaced objects (`/DMO/…`) give modules named with `#`, imported as `%23`. | The module loader of Vitest does not find them. | The modules are renamed (`#` → `_`) on generation. | Solved (M4) |
@@ -59,6 +59,7 @@ What the project deliberately leaves out; the planned work is in
 | `COMMIT ENTITIES` and `ROLLBACK ENTITIES` in a handler | Runtime error, as in RAP. |
 | Responses of an EML statement | Replace the content of the given `FAILED`/`REPORTED`/`MAPPED` targets; `sy-subrc` is 4 when `failed` is not empty (convention, not documented by SAP). |
 | Seventh decimal of the generated `TIMESTAMPL`s | The runtime generates them to the microsecond (D8). |
+| Copy action of an instance hierarchy (D118) | An instance-bound factory action of one instance, as SAP describes it; to confirm on SAP BTP 2508+: the cardinality, `Hierarchy.RecursiveHierarchyActions` in the `$metadata` (namespace of the service). `external`, `lock : none` and `authorization : …` are ignored (BDEF003); the source of the CDS hierarchy must be the entity (BDEF033). Whether the descendants are copied is up to the handler. No tree table in the generated UI: the action is a button only when annotated `#FOR_ACTION`. |
 
 ## Remote APIs (D31)
 
@@ -84,7 +85,7 @@ What the project deliberately leaves out; the planned work is in
 | Aggregates (D105) | `MAX`, `MIN`, `SUM`, `AVG( … AS type )`, `COUNT( DISTINCT … )`, `COUNT(*)` with `GROUP BY` and `HAVING` in view entities; the reference annotations of the aggregated amounts and quantities are not checked; the analytical annotations (`@Aggregation.default`, D52) are separate. |
 | Joins (D104) | Inner and left outer joins of tables and CDS entities, in view entities: the columns of a joined source are read-only (also a key); a left outer join without match gives the initial value, as ABAP reads it. Right outer and cross joins: CDS002. In the draft part of a view with joins, a joined column is read from the first match (an inner join does not remove a draft instance). |
 | WHERE clause (D101, D102) | View entities and projections: comparisons, `[NOT] BETWEEN`, `LIKE`, `IS [NOT] NULL`, `IS [NOT] INITIAL`, `AND`/`OR`/`NOT` on the columns, the elements and to-one association paths; also applied to the draft instances. As on SAP, no `IN` list (CDS001). |
-| Hierarchies (D108) | `define hierarchy` with START WHERE, SIBLINGS ORDER BY, DEPTH, DIRECTORY … FILTER BY, MULTIPLE PARENTS, ORPHANS, CYCLES and the `$node` attributes; the OData recursive hierarchy (`@OData.hierarchy.recursiveHierarchy`) read by `ancestors`, `descendants`, `orderby` and `Hierarchy.TopLevels`. Not yet: PERIOD (temporal hierarchies) and GENERATE SPANTREE (CDS002), island orphans with ORPHANS ROOT, an OData hierarchy with parameters or on several node elements, the editable treeview (`instance hierarchy` in the BDEF, hierarchy actions), the tree table in the generated UI (the list report shows the rows as a table). The qualifier and the four hierarchy properties of the `$metadata`, and the distance of the nodes read by `descendants`, are to confirm on SAP BTP. |
+| Hierarchies (D108) | `define hierarchy` with START WHERE, SIBLINGS ORDER BY, DEPTH, DIRECTORY … FILTER BY, MULTIPLE PARENTS, ORPHANS, CYCLES and the `$node` attributes; the OData recursive hierarchy (`@OData.hierarchy.recursiveHierarchy`) read by `ancestors`, `descendants`, `orderby` and `Hierarchy.TopLevels`. Not yet: PERIOD (temporal hierarchies) and GENERATE SPANTREE (CDS002), island orphans with ORPHANS ROOT, an OData hierarchy with parameters or on several node elements, the editable treeview beyond the copy action (D118: the reorder action, the hierarchy index field, the ascending and descending associations, the PATCH binding the parent of a node), the tree table in the generated UI (the list report shows the rows as a table). The qualifier and the four hierarchy properties of the `$metadata`, and the distance of the nodes read by `descendants`, are to confirm on SAP BTP. |
 | Parameters (D107) | View entities `with parameters`, `$parameters`, `@Environment.systemField` (SYSTEM_DATE, SYSTEM_LANGUAGE, USER, CLIENT), actual parameters of the data source (literals, parameters, session variables); read in OData as `View(p=…)/Set`. Not yet: a projection of a parameterized view, a join or an association to one, parameters in the ABAP SQL of the behavior pools (`SELECT FROM view( p = … )`), two uses of one parameterized view with different values in one query; the form of the `$metadata` (parameter type, `Set` contained) is to confirm on SAP BTP. |
 | UNION (D106) | `UNION` and `UNION ALL` of view entities, nested as a chain; associations in a union view: CDS002; the type matrix of SAP is simplified to families (numbers, characters, the same type otherwise; CURR with the same decimals), its warnings are not reported. |
 | Custom entities (D43): parameters, aggregation (`get_aggregation`), nested `$expand`; DCL not applied (the query class filters itself) | Not handled |
