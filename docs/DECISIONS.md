@@ -2860,17 +2860,25 @@ _The issues moved to the repository itself once public: see D74._
   pass keeps its `CONV i( … )`, D80); an enumerated object converted to text still gives its base
   value (the kernel keeps its conversion, D80); abaplint now types the existence check
   `SELECT SINGLE @abap_true … INTO @DATA(x)` (`c LENGTH 1`), the other inline `SELECT` targets
-  of D80 are still `void`.
+  of D80 are still `void`. `@abaplint/core` 2.120.126 also types a field of a table whose
+  built-in type is `UTCLONG` as `utclong` (it was `c LENGTH 27`), and the database schema that
+  `@abaplint/transpiler` 2.14.41 builds in every run (not used here: D9) rejects that type, so a
+  project with a `utclong` column (`abap.utcl`, `abp_lastchange_utcl`) no longer transpiled.
 - **Decision**: the project moves to these versions and relies on the abaplint runtime for the
   exact addition, subtraction, multiplication and `MOD` of packed numbers; nothing is rewritten in
   our layers (rule 3 of AGENTS.md). The division and `UPDATE dbtab SET col = @value` stay known
   gaps; the rest of D80 is unchanged (the declaration of the existence check by the
-  rewriting pass is kept: it gives the same type, `abap_boolean`).
+  rewriting pass is kept: it gives the same type, `abap_boolean`). The shadow tables given to the
+  transpiler (D19, D26) declare a `utclong` column as `CHAR 27`, the type abaplint gave it so far:
+  the ABAP code sees the same type as before and the kernel converts it as before; the data
+  elements of type `UTCLONG` (`utclong` in ABAP) are unchanged.
 - **Why**: the most common calculations of a behavior pool on amounts and quantities (totals,
   price × quantity, discounts as a difference) become exact without a rewriting pass of our own;
   the remaining gap is smaller and documented precisely.
 - **Tests**: `runtime/test/rap-variant-sql-writes.test.ts` (`( x + 1 ) * 3 - x - x` and `MOD 7`
-  on a packed number of 29 digits, written by the kernel and read back exactly from PostgreSQL).
+  on a packed number of 29 digits, written by the kernel and read back exactly from PostgreSQL),
+  `compiler/test/abap-generate.test.ts` (a table entity with an `abap.utcl` column read by ABAP SQL
+  transpiles).
 
 ## D121 — OpenUI5 1.154
 
