@@ -2880,6 +2880,72 @@ _The issues moved to the repository itself once public: see D74._
   `compiler/test/abap-generate.test.ts` (a table entity with an `abap.utcl` column read by ABAP SQL
   transpiles).
 
+## D118 — The copy action of an instance hierarchy
+
+- **Context**: SAP released the RAP copy action with ABAP 9.16 / SAP BTP ABAP environment 2508
+  ([feature table](https://help.sap.com/docs/ABAP_Cloud/abap-cloud-docs_abap-keyword-documentation_abap-for-cloud-development/abenrap_feature_table.html)).
+  `rapt check` answered `BDEF003 unknown statement ignored: copy action …`, and the BO had no such
+  action. What SAP documents:
+  - [`copy action`](https://help.sap.com/doc/abapdocu_cp_index_htm/CLOUD/en-US/ABENBDL_COPY_ACTION.html):
+    `copy action [( features : instance | global, precheck, authorization : none | update |
+    global | instance, lock : none )] Name [external 'Name'];`, a RAP hierarchy action that
+    duplicates a node of an editable treeview; it is written only in the curly brackets of
+    `instance hierarchy`; it is an instance-bound factory action (`%cid` of the result instance),
+    implemented by the application in a handler `FOR MODIFY` of the behavior pool; managed and
+    unmanaged BOs; a projection or interface BDEF reuses it with `use action`
+    ([glossary](https://help.sap.com/doc/abapdocu_cp_index_htm/CLOUD/en-US/ABENRAP_COPY_ACTION_GLOSRY.html)).
+  - [`instance hierarchy CDSHierarchy { … }`](https://help.sap.com/doc/abapdocu_cp_index_htm/CLOUD/en-US/ABENBDL_INSTANCE_HIERARCHY.html):
+    the CDS hierarchy of the entity, and in brackets the optional copy action and reorder action
+    ([`reorder action`](https://help.sap.com/doc/abapdocu_cp_index_htm/CLOUD/en-US/ABENBDL_REORDER_ACTION.html),
+    with `field ( hierarchy-index )`, `ascending association`, `descending association … { with
+    cascading delete; }`); not allowed in a projection or interface BDEF, whose hierarchy actions
+    are reused with `use action`.
+  - The [factory actions](https://help.sap.com/doc/abapdocu_cp_index_htm/CLOUD/en-US/ABENBDL_ACTION_FACTORY.html):
+    for each `%key` of an instance-bound factory action, the created instances are in `mapped`.
+  - OData: the vocabulary Hierarchy of SAP names the copy action of a recursive hierarchy in
+    [`Hierarchy.RecursiveHierarchyActions/CopyAction`](https://github.com/SAP/odata-vocabularies/blob/main/vocabularies/Hierarchy.md#RecursiveHierarchyActionsType):
+    a bound action without parameter returning the copy of the node (`Template_CopyAction`); the
+    parent of the copy is then set by a PATCH of the parent navigation property.
+- **Decision**:
+  - The BDEF parser reads `instance hierarchy Name { … }` and its `copy action` with the
+    additions and `external`; the other statements of the block are kept as text (`instance`,
+    `hierarchy` and `copy` stay usable as names).
+  - The IR makes the copy action an instance-bound factory action of one instance (`factory`,
+    cardinality `[1]`, `copy: true`) of the entity, so that everything a factory action has
+    applies: derived types with `%cid` and `%tky`, the handler `FOR MODIFY … FOR ACTION`
+    (ABP002 when it is missing), feature control, precheck, authorization, the run in the
+    transaction of a draft (D81, D110), `use action` in a projection, EML `EXECUTE`. The entity
+    behavior keeps `instanceHierarchy` (the CDS hierarchy, the copy action).
+  - Checks as SAP: BDEF034 for a copy action outside `instance hierarchy`, a second copy action,
+    or a name taken by another action; BDEF033 when `instance hierarchy` names something that is
+    not a CDS hierarchy (D108) whose source is the entity, or appears twice; BDEF012 in a
+    projection BDEF. The other statements of the block (reorder action, hierarchy index field,
+    ascending and descending associations), `lock : none`, `authorization : …` and `external` are
+    BDEF003 warnings: not supported yet.
+  - OData: the copy action is a bound action returning the entity type, like a factory action;
+    an exposed entity with a recursive hierarchy (D108) whose behavior exposes a copy action gets
+    `Hierarchy.RecursiveHierarchyActions` with the qualifier of its hierarchy and `CopyAction`, the
+    action qualified by the namespace of the service.
+  - The generated UI: no button of its own; annotated `@UI.lineItem` or `@UI.identification`
+    `#FOR_ACTION`, it is a button like a factory action: the copy opens. The UI has no tree
+    table (D108).
+- **Why**: SAP defines the copy action as an instance-bound factory action implemented by the
+  application, so the runtime of the factory actions is its exact semantics; nothing of it is
+  managed by the framework. The checks are those the documentation states.
+- **Assumptions** (SAP is silent, to confirm on SAP BTP 2508+): the cardinality of the result is
+  one instance (the Template_CopyAction of the vocabulary returns the copy of the node); the source
+  of the CDS hierarchy is the entity of the behavior; the `$metadata` of SAP carries the copy
+  action in `Hierarchy.RecursiveHierarchyActions` with the namespace of the service (not the alias);
+  whether the descendants are copied is the choice of the handler (the vocabulary says the
+  descendants are copied, the BDEF leaves the implementation to the application).
+- **Tests**: `compiler/test/bdef-parser.test.ts` (the example of the keyword documentation with
+  every statement of the block and the additions, a copy action outside the block, the names
+  `instance`, `hierarchy`, `copy`); `compiler/test/ir.test.ts` (the model of the action and its
+  handler, ABP002, BDEF033, BDEF034, BDEF003, BDEF012); `runtime/test/rap-copy-action.test.ts`
+  (a BO of nodes: `$metadata`, the copy by the behavior pool and the recursive hierarchy that
+  shows it, its feature control; a draft BO of folders through projections: the copy of a folder
+  of the draft is a draft, kept by the activation).
+
 ## D121 — OpenUI5 1.154
 
 - **Context**: the UI, the launchpad and the documentation (D10, D27, D37) ran on OpenUI5 1.136,

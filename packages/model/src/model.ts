@@ -561,6 +561,11 @@ export interface ActionModel {
   };
   /** Factory actions: the cardinality written after the name (`factory action copy [1];`). */
   factoryCardinality?: CardinalityModel;
+  /**
+   * D118: the copy action of an `instance hierarchy` (editable treeview): an instance-bound factory
+   * action creating one instance, the copy of the node (implemented in the behavior pool).
+   */
+  copy?: true;
   /** Projection BDEF: `use action`. */
   use?: boolean;
   handler?: HandlerRef;
@@ -619,6 +624,8 @@ export interface EntityBehaviorModel {
    * names as written (`validateDates`, `Booking~validateFlight`).
    */
   draftPrepare?: { validations: string[]; determinations: string[] };
+  /** D118: `instance hierarchy` (editable treeview): the CDS hierarchy of the entity, its copy action. */
+  instanceHierarchy?: { hierarchy: string; copyAction?: string };
   /** Handlers of the authorization and feature control methods. */
   globalAuthorizationHandler?: HandlerRef;
   instanceAuthorizationHandler?: HandlerRef;
