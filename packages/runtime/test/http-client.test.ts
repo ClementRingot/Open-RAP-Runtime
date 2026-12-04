@@ -6,7 +6,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { accessToken, clearTokens, destinationKeys, exchangeWith, requestUrl, resolveDestination, setRefreshTokenStore, type OAuthClient } from "../src/abap/http.js";
+import { accessToken, clearTokens, destinationKeys, exchangeWith, openRefreshToken, requestUrl, resolveDestination, sealRefreshToken, setRefreshTokenStore, type OAuthClient } from "../src/abap/http.js";
 import { parseMetadata } from "../src/abap/odata-client.js";
 
 describe("destinations", () => {
@@ -211,6 +211,13 @@ describe("OAuth 2.0 refresh tokens (D123)", () => {
     issued = 0;
   });
 
+  /** The refresh tokens of the store, decrypted with the refresh token of the environment rt-1. */
+  const plain = (): string[] =>
+    [...kept.entries()].map(([row, sealed]) => {
+      const [destination = "", initial = ""] = row.split(" ");
+      return openRefreshToken("rt-1", destination, initial, sealed);
+    });
+
   const client = (extra: Partial<OAuthClient> = {}): OAuthClient => ({ tokenUrl: `${base}/token`, clientId: "app", clientSecret: "s3cret", clientAuth: "basic", params: {}, refreshToken: "rt-1", destination: "ENERGY", ...extra });
 
   it("reads the refresh token of a destination", () => {
@@ -222,11 +229,11 @@ describe("OAuth 2.0 refresh tokens (D123)", () => {
     expect((await accessToken(client({ scope: "meter.read" }))).token).toBe("at-1");
     expect(Object.fromEntries(forms[0] ?? [])).toEqual({ grant_type: "refresh_token", refresh_token: "rt-1", scope: "meter.read" });
     expect(authorizations[0]).toBe(`Basic ${Buffer.from("app:s3cret").toString("base64")}`);
-    expect([...kept.values()]).toEqual(["rt-2"]);
+    expect(plain()).toEqual(["rt-2"]);
     clearTokens(); // a restart: the store gives rt-2
     expect((await accessToken(client({ scope: "meter.read" }))).token).toBe("at-2");
     expect(forms[1]?.get("refresh_token")).toBe("rt-2");
-    expect([...kept.values()]).toEqual(["rt-3"]);
+    expect(plain()).toEqual(["rt-3"]);
   });
 
   it("sends only the client ID of a public client (no secret)", async () => {
@@ -241,17 +248,44 @@ describe("OAuth 2.0 refresh tokens (D123)", () => {
     await accessToken(client());
     // another instance used rt-2: the provider gave rt-3, that instance kept it
     valid = "rt-3";
-    kept.set([...kept.keys()][0] ?? "", "rt-3");
+    const [row = ""] = [...kept.keys()];
+    kept.set(row, sealRefreshToken("rt-1", "ENERGY", row.split(" ")[1] ?? "", "rt-3"));
     issued = 2;
     const other = client({ scope: "x" }); // another access token, the same refresh token
     expect((await accessToken(other)).token).toBe("at-3");
     expect(forms.map((f) => f.get("refresh_token"))).toEqual(["rt-1", "rt-2", "rt-3"]);
-    expect([...kept.values()]).toEqual(["rt-4"]);
+    expect(plain()).toEqual(["rt-4"]);
+  });
+
+  it("keeps the refresh tokens encrypted, bound to their destination and the refresh token of the environment", async () => {
+    await accessToken(client());
+    const [[row = "", sealed = ""] = []] = [...kept.entries()];
+    expect(sealed).toMatch(/^v1\.[\w-]+\.[\w-]+\.[\w-]+$/);
+    expect(sealed).not.toContain("rt-2");
+    const [destination = "", initial = ""] = row.split(" ");
+    expect(openRefreshToken("rt-1", destination, initial, sealed)).toBe("rt-2");
+    // a random IV: two seals of one token differ
+    expect(sealRefreshToken("rt-1", destination, initial, "rt-2")).not.toBe(sealRefreshToken("rt-1", destination, initial, "rt-2"));
+    // another refresh token of the environment, another destination or a changed value: refused
+    expect(() => openRefreshToken("rt-other", destination, initial, sealed)).toThrow();
+    expect(() => openRefreshToken("rt-1", "OTHER", initial, sealed)).toThrow();
+    expect(() => openRefreshToken("rt-1", destination, initial, `${sealed.slice(0, -2)}AA`)).toThrow();
+    expect(() => openRefreshToken("rt-1", destination, initial, "rt-2")).toThrow("not an encrypted refresh token");
+  });
+
+  it("uses the refresh token of the environment when the one kept cannot be decrypted", async () => {
+    rotate = false;
+    await accessToken(client());
+    // kept in clear text (an earlier version), then a restart
+    kept.set(`ENERGY ${[...kept.keys()][0]?.split(" ")[1] ?? ""}`, "rt-2");
+    clearTokens();
+    expect((await accessToken(client())).token).toBe("at-2");
+    expect(forms.map((f) => f.get("refresh_token"))).toEqual(["rt-1", "rt-1"]);
   });
 
   it("starts again from a new refresh token of the environment (a new consent)", async () => {
     await accessToken(client());
-    expect([...kept.values()]).toEqual(["rt-2"]);
+    expect(plain()).toEqual(["rt-2"]);
     valid = "rt-new";
     expect((await accessToken(client({ refreshToken: "rt-new" }))).token).toBe("at-2");
     expect(forms[1]?.get("refresh_token")).toBe("rt-new");

@@ -11,7 +11,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { sql } from "kysely";
-import { clearTokens } from "../src/abap/http.js";
+import { clearTokens, openRefreshToken } from "../src/abap/http.js";
 import { fixtureApp, generatedVariant, SERVICE, T1, T2, T3, writableApp, type TestApp } from "./helpers.js";
 import { remoteVariant } from "./variants.js";
 
@@ -451,8 +451,13 @@ describe("an OData V2 service through the client proxy (SCM, abstract entity)", 
 });
 
 describe("a refresh token the provider replaces at each use (D123)", () => {
-  const keptRefreshToken = async (): Promise<string | undefined> =>
-    (await sql<{ refresh_token: string }>`SELECT refresh_token FROM rapt_oauth_refresh_token WHERE destination = 'ZRT_LEGACY'`.execute(local.db)).rows[0]?.refresh_token;
+  // the row of the table: the refresh token encrypted with a key derived from rt-1
+  const keptRefreshToken = async (): Promise<string | undefined> => {
+    const row = (await sql<{ initial_sha256: string; refresh_token: string }>`SELECT initial_sha256, refresh_token FROM rapt_oauth_refresh_token WHERE destination = 'ZRT_LEGACY'`.execute(local.db)).rows[0];
+    if (row === undefined) return undefined;
+    expect(row.refresh_token).toMatch(/^v1\./);
+    return openRefreshToken("rt-1", "ZRT_LEGACY", row.initial_sha256, row.refresh_token);
+  };
 
   it("asks for the access token with the refresh token, keeps the new one in the database, uses it after a restart", async () => {
     process.env["DESTINATION_ZRT_LEGACY_REFRESH_TOKEN"] = "rt-1";
