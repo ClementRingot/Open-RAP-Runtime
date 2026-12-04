@@ -10,9 +10,14 @@ export interface BatchRequestPart {
   headers: Record<string, string>;
   body: string;
   contentId?: string;
+  /** JSON batch (D120): the ids and atomicity groups this request depends on, `$<id>` of its URL included. */
+  dependsOn?: string[];
+  /** JSON batch (D120): the `if` condition of the request (not supported: answered with 424). */
+  condition?: string;
 }
 
-export type BatchItem = { kind: "request"; request: BatchRequestPart } | { kind: "changeset"; requests: BatchRequestPart[] };
+/** A request, or a change set (in a JSON batch, an atomicity group with its name). */
+export type BatchItem = { kind: "request"; request: BatchRequestPart } | { kind: "changeset"; requests: BatchRequestPart[]; group?: string };
 
 export interface BatchResponsePart {
   status: number;
@@ -135,6 +140,7 @@ const STATUS_TEXT: Record<number, string> = {
   412: "Precondition Failed",
   415: "Unsupported Media Type",
   423: "Locked",
+  424: "Failed Dependency",
   428: "Precondition Required",
   500: "Internal Server Error",
   501: "Not Implemented",
@@ -188,9 +194,14 @@ export function isJsonBatch(contentType: string | undefined): boolean {
   return /^application\/json/i.test(contentType ?? "");
 }
 
+/** A `$<id>` reference at the start of the URL of a JSON batch request (D95). */
+const REFERENCE = /^\$([A-Za-z0-9_.~-]+)(?=[/?(]|$)/;
+
 /**
  * Parses a JSON batch: the requests of an atomicity group become a change set (they must be next
  * to each other); the id of a request is its Content-ID, referenced as `$<id>` in a later URL.
+ * `dependsOn` (D120) names preceding requests or atomicity groups: an unknown name, a forward
+ * reference or the own group of the request is a 400; a `$<id>` reference is a dependency too.
  */
 export function parseJsonBatch(body: string): BatchItem[] {
   let parsed: unknown;
@@ -219,17 +230,47 @@ export function parseJsonBatch(body: string): BatchItem[] {
     const bodyValue = r["body"];
     if (bodyValue !== undefined && headers["content-type"] === undefined) headers["content-type"] = "application/json";
     const request: BatchRequestPart = { method: method.toUpperCase(), url, headers, body: bodyValue === undefined ? "" : typeof bodyValue === "string" && !/json/i.test(headers["content-type"] ?? "") ? bodyValue : JSON.stringify(bodyValue), contentId: id };
+    const dependsOn = r["dependsOn"];
+    if (dependsOn !== undefined) {
+      if (!Array.isArray(dependsOn) || dependsOn.some((d) => typeof d !== "string" || d === "")) {
+        throw badRequest(`JSON $batch: dependsOn of the request ${id} is not an array of request ids or atomicity groups`);
+      }
+      request.dependsOn = [...new Set(dependsOn as string[])];
+    }
+    const condition = r["if"];
+    if (condition !== undefined) {
+      if (typeof condition !== "string") {
+        throw badRequest(`JSON $batch: if of the request ${id} is not a URL expression`);
+      }
+      request.condition = condition;
+    }
     return typeof r["atomicityGroup"] === "string" ? { id, atomicityGroup: r["atomicityGroup"], request } : { id, request };
   });
+  const ids = new Set<string>();
+  for (const r of requests) {
+    if (ids.has(r.id)) {
+      throw badRequest(`JSON $batch: the id ${r.id} is used by several requests`);
+    }
+    ids.add(r.id);
+  }
+  const groups = new Set(requests.flatMap((r) => (r.atomicityGroup === undefined ? [] : [r.atomicityGroup])));
+  for (const group of groups) {
+    if (ids.has(group)) {
+      throw badRequest(`JSON $batch: ${group} is both a request id and an atomicity group`);
+    }
+  }
   const items: BatchItem[] = [];
   const closed = new Set<string>();
+  const preceding = new Set<string>();
   let open: { group: string; requests: BatchRequestPart[] } | undefined;
   for (const r of requests) {
     if (open !== undefined && r.atomicityGroup !== open.group) {
-      items.push({ kind: "changeset", requests: open.requests });
+      items.push({ kind: "changeset", requests: open.requests, group: open.group });
       closed.add(open.group);
       open = undefined;
     }
+    dependencies(r, ids, groups, preceding, closed);
+    preceding.add(r.id);
     if (r.atomicityGroup === undefined) {
       items.push({ kind: "request", request: r.request });
       continue;
@@ -243,8 +284,34 @@ export function parseJsonBatch(body: string): BatchItem[] {
     open ??= { group: r.atomicityGroup, requests: [] };
     open.requests.push(r.request);
   }
-  if (open !== undefined) items.push({ kind: "changeset", requests: open.requests });
+  if (open !== undefined) items.push({ kind: "changeset", requests: open.requests, group: open.group });
   return items;
+}
+
+/**
+ * Checks the dependencies of a JSON batch request (D120): each one is the id of a preceding
+ * request or a preceding atomicity group (forward references, and so cycles, are a 400); the
+ * `$<id>` reference of its URL is added to them, as OData 4.01 requires it to be listed.
+ */
+function dependencies(r: JsonBatchRequest, ids: Set<string>, groups: Set<string>, preceding: Set<string>, closed: Set<string>): void {
+  const known = (name: string): boolean => preceding.has(name) || closed.has(name);
+  for (const name of r.request.dependsOn ?? []) {
+    if (known(name)) continue;
+    if (name === r.atomicityGroup) {
+      throw badRequest(`JSON $batch: the request ${r.id} depends on its own atomicity group ${name}`);
+    }
+    if (ids.has(name) || groups.has(name)) {
+      throw badRequest(`JSON $batch: the request ${r.id} depends on ${name}, which does not precede it`);
+    }
+    throw badRequest(`JSON $batch: the request ${r.id} depends on ${name}, which is neither a request id nor an atomicity group`);
+  }
+  const reference = REFERENCE.exec(r.request.url)?.[1];
+  if (reference !== undefined && ids.has(reference)) {
+    if (!preceding.has(reference)) {
+      throw badRequest(`JSON $batch: the request ${r.id} references $${reference}, which does not precede it`);
+    }
+    if (!(r.request.dependsOn ?? []).includes(reference)) r.request.dependsOn = [...(r.request.dependsOn ?? []), reference];
+  }
 }
 
 /** The responses of a JSON batch, in the order of the requests, with their id and atomicity group. */
@@ -264,7 +331,8 @@ export function serializeJsonBatch(items: Array<{ item: BatchItem; result: Batch
       if (part !== undefined) responses.push({ id: item.request.contentId, ...jsonOf(part) });
       continue;
     }
-    const group = `g${responses.length + 1}`;
+    // D120: the atomicity group of the request, as OData 4.01 requires
+    const group = item.group ?? `g${responses.length + 1}`;
     if (result.kind === "changeset") {
       item.requests.forEach((request, i) => {
         const part = result.responses[i];
