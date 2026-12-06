@@ -213,7 +213,7 @@ export async function startLaunchpad(options: StartLaunchpadOptions): Promise<Ru
     auth: authFromEnvironment(env, publicUrl, config.claims),
     appUrls,
     logger: { level: env["LOG_LEVEL"] ?? "info" },
-    ui: { dir: path.join(dir, "ui"), resourcesFrom: dir },
+    ui: { dir: path.join(dir, "ui"), resourcesFrom: dir, bundle: env["UI_BUNDLE"] !== "off" },
   });
   let url = publicUrl;
   if (options.listen !== false) {

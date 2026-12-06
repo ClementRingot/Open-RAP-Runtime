@@ -319,8 +319,8 @@ correspond to points 1 to 13 of §11 of PLAN.md. The milestones M1 to M6 are tho
   serves the generated application.
 - **Why**: the OpenUI5 CDN is not always reachable (it is not from the development environment
   of this project) and a standalone application must not depend on it; npm is enough, without
-  UI5 tooling on startup. The first load requests about 400 modules: a bundle built by the UI5
-  tooling (`ui5 build`) is planned for the Docker image (M6).
+  UI5 tooling on startup. The first load requested about 400 modules one by one, until the
+  preload bundles of D129.
 
 ## D28 — OIDC sessions without an additional dependency
 
@@ -3352,3 +3352,49 @@ _The issues moved to the repository itself once public: see D74._
   generated code that reads the parameters once, opens an instance or fills the filters, the
   parameters of the tiles and LPD013); checked in Chromium: `?TravelID=…` with a semantic key
   opens the travel, `?CustomerID=1` fills the filter, an unknown key gives an empty filtered list.
+
+## D129 — Preload bundles of the UI, computed from the npm packages
+
+- **Context**: the OpenUI5 sources served one by one (D27) made each start of a UI request about
+  700 files (the generated UI), 450 to 500 (the launchpad, a freestyle application), the first
+  ones synchronously, one after another: 2 seconds on the same machine, 13 to 15 seconds with
+  40 ms of latency (a server in a data center). An application deployed on SAP starts from the
+  bundles that the UI5 tooling builds (`ui5 build`): `sap-ui-core.js`, the `library-preload.js`
+  of the libraries, the `Component-preload.js` of the application.
+- **Decision**: the runtime serves the same bundles, computed on the first request from the
+  sources of the npm packages, without a build step:
+  - `resources/sap-ui-core.js`: the loader, its configuration, the core and what it needs to start
+    and show a component (`Core`, `ComponentSupport`, `UIComponent`, `XMLView`…), preloaded, then
+    the start of the core; it sets `sap-ui-optimized`, as a UI5 build does, so OpenUI5 loads the
+    libraries and the components with their preloads;
+  - `resources/<lib>/library-preload.js`: what the `library.js` of the library needs, but the
+    modules of `sap-ui-core.js`;
+  - `Component-preload.js` of an application (the generated UI, a freestyle application, the
+    launchpad, the documentation), computed from its folder on each request (it changes while
+    `rapt dev` runs) unless the folder holds one: its files (JavaScript, views, fragments,
+    manifest, `.properties`) and the OpenUI5 modules they need: the controls of the views, the
+    `core:require` modules, the dependencies and the `sap.ui.require` of the controllers, the models
+    and the router of the manifest; neither those of `sap-ui-core.js` nor those of the preloads of
+    its libraries (the lazy dependencies of a library aside);
+  - the modules are found from the dependencies of `sap.ui.define` and the synchronous requires; a
+    module that a bundle misses is loaded on its own, as before. A module is preloaded as its
+    source text, which the loader evaluates as when it loads it on its own (the debugger shows
+    each module under its name);
+  - the text resources are compressed with gzip when the browser accepts it (the OpenUI5 resources
+    once, kept in memory);
+  - `sap-ui-debug=true` loads the sources one by one, as with a UI5 build (`sap-ui-core-dbg.js`,
+    the `-dbg.js` sources served from the sources); `UI_BUNDLE=off` serves the sources only.
+  - The generated UI waits for `layout.json` before it initializes its router: with the
+    preloads, a page could start before the data of that JSON model.
+- **Why**: the start of a UI as on SAP, from the bundles of a UI5 build, without the UI5 tooling
+  nor a build step in the runtime (the sources of the npm packages are enough, D27): about 40
+  requests instead of 450 to 700, 2 to 3 seconds instead of 13 to 15 with 40 ms of latency, 1.2
+  instead of 2 on the same machine. The bundles are not minified (no minifier among the
+  dependencies): gzip divides their size by about 5.
+- **Tests**: `runtime/test/ui-bundle.test.ts` (dependencies, closure, controls of the views,
+  classes of the manifest, lazy libraries, `sap-ui-core.js`, `library-preload.js`, the
+  `Component-preload.js` of a freestyle application, gzip, debug sources, the application's own
+  `Component-preload.js`, `bundle: false`); `ui.test.ts` (the generated UI starts from the bundles
+  in Chromium, no module loaded on its own); measured in Chromium with 40 ms of latency: generated
+  UI 725 → 44 requests, 14.5 → 2.9 s; freestyle application 491 → 31, 12.6 → 2.2 s; launchpad 455
+  → 32, 13 → 2.1 s.

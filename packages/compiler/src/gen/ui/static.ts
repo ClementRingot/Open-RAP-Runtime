@@ -222,14 +222,36 @@ export const COMPONENT = `sap.ui.define([
           }
         });
       });
-      this.getRouter().initialize();
+      // the pages of the routes once their controllers can start
+      this._ready().then(function () {
+        that.getRouter().initialize();
+      });
     },
 
-    /** The views once the texts are loaded in the language of the user (D127): the i18n model. */
+    /**
+     * The texts in the language of the user (D127) and layout.json, which the controllers read as
+     * they start: the views wait for them (D129: with the preloads, a view can come before the
+     * data of a JSON model).
+     */
+    _ready: function () {
+      if (!this._pReady) {
+        var oLayout = this.getModel("layout");
+        // (dataLoaded() does not wait for a request not started yet)
+        var pLayout = oLayout.getProperty("/pages") ? Promise.resolve() : new Promise(function (resolve) {
+          oLayout.attachEventOnce("requestCompleted", resolve);
+          oLayout.attachEventOnce("requestFailed", resolve);
+        });
+        this._pReady = Promise.all([texts.ready, pLayout]);
+      }
+      return this._pReady;
+    },
+
+    /** The views once the texts and the layout are loaded: the i18n model (D127). */
     createContent: function () {
       var that = this;
       var aArguments = arguments;
-      return texts.ready.then(function (oBundle) {
+      return this._ready().then(function (aReady) {
+        var oBundle = aReady[0];
         that.setModel(new ResourceModel({ bundle: oBundle, async: true }), "i18n");
         // in the scope of the component, as a view created by the component itself
         return that.runAsOwner(function () {

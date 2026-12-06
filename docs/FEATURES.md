@@ -301,7 +301,7 @@ dependent ETag, remote APIs.
 | OIDC: bearer tokens (JWKS), browser sessions (code + PKCE), CSRF, sign-out | ✅ | Sign-out with `id_token_hint`: no confirmation page at the provider (D37). |
 | Required role (`OIDC_REQUIRED_ROLE`) | ✅ | Keycloak roles (`realm_access.roles`) or configurable claim. |
 | Unique ABAP user names (`sy-uname`, `CreatedBy`, `aspect user`) | ✅ | The identifier of the IdP in upper case when it fits in 12 characters and is free, otherwise a generated name `CB…` as on SAP BTP, kept in `rapt_abap_user`: never cut (D114). |
-| Optimized UI5 bundle (`ui5 build`) | ❌ | Resources served from the npm sources (D27). |
+| Preload bundles of a UI5 build (`sap-ui-core.js`, `library-preload.js`, `Component-preload.js`), gzip | ✅ | Computed from the npm sources, not minified; `sap-ui-debug=true` and `UI_BUNDLE=off` load the sources (D129, `ui-bundle.test.ts`). |
 | Cloud Foundry (SAP BTP): `manifest.yml`, route and bound PostgreSQL read from `VCAP_*` | ✅ | D50, guide [DEPLOYMENT.md](DEPLOYMENT.md). |
 | MCP server of the service (`rapt mcp`, `/mcp`) | ✅ | One tool per operation, descriptions in `rapt/mcp.json` (D47, guide [MCP.md](MCP.md)). |
 | MCP server as an OAuth 2.0 protected resource (RFC 9728) | ✅ | In OIDC mode: metadata at `/.well-known/oauth-protected-resource/mcp`, `resource_metadata` in the `401`; the MCP clients sign the user in at the IdP (D113). |

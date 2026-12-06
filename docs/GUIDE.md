@@ -452,6 +452,16 @@ Then:
 - OpenUI5 only (no library of SAPUI5 alone): the same `webapp` runs on SAPUI5 next to the service
   on SAP, deployed with the SAP Fiori tools.
 
+### Loading of the UI
+
+The UIs start from the bundles of a UI5 build ([D129](DECISIONS.md)), computed by the runtime from
+the OpenUI5 packages: `resources/sap-ui-core.js` (the core), the `library-preload.js` of the
+libraries and the `Component-preload.js` of each application (its files and the controls it
+uses), about 40 requests instead of several hundred. Nothing to build: a freestyle application
+gets its `Component-preload.js` as it is saved (a `Component-preload.js` of its own wins). To
+debug with the sources one by one, add `sap-ui-debug=true` to the address, as on SAP; the
+environment variable `UI_BUNDLE=off` turns the bundles off.
+
 ## 7. Developing: `rapt dev`
 
 ```sh
@@ -673,6 +683,7 @@ and `rapt floorplan`: `--launchpad <file>` (another launchpad) and `--no-launchp
 | `MAIL_SMTP_URL`, `MAIL_FROM` | — | e-mails |
 | `MCP` | — | `off`: no MCP server |
 | `UI` | — | `off`: no UI |
+| `UI_BUNDLE` | — | `off`: the OpenUI5 modules one by one, without the preload bundles (D129) |
 | `LOG_LEVEL` | `info` | log |
 
 ## 12b. Web APIs and OAuth 2.0

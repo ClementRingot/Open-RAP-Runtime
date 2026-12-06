@@ -115,7 +115,7 @@ export async function start(options: StartOptions): Promise<RunningServer> {
     ...(rap === undefined ? {} : { rap }),
     authorizations,
     ...(env["SESSION_SECRET"] === undefined ? {} : { csrfSecret: env["SESSION_SECRET"] }),
-    ...(existsSync(uiDir) && env["UI"] !== "off" ? { ui: { dir: uiDir, resourcesFrom: dir, ...(home === undefined ? {} : { home }) } } : {}),
+    ...(existsSync(uiDir) && env["UI"] !== "off" ? { ui: { dir: uiDir, resourcesFrom: dir, bundle: env["UI_BUNDLE"] !== "off", ...(home === undefined ? {} : { home }) } } : {}),
     ...(devLaunchpad === undefined ? {} : { extend: (instance, services) => registerDevLaunchpad(instance, { dir, config: devLaunchpad, authenticator: services.authenticator }) }),
     ...(mcp === undefined ? {} : { mcp }),
   });

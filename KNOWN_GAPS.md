@@ -127,7 +127,7 @@ What the project deliberately leaves out; the planned work is in
 
 | Gap | Status |
 |---|---|
-| First load of the UI: about 400 OpenUI5 modules served one by one (no `ui5 build` bundle) | Accepted (D27); one-hour HTTP caching. |
+| Preload bundles of the UI not minified (`sap-ui-core.js`, `library-preload.js`, `Component-preload.js`, D129) | Accepted: compressed with gzip; about 40 requests on the first load. |
 | Sessions: neither token refresh, nor revocation before the expiry of the cookie (8 h) | Accepted (D28). |
 | ABAP user names (D114): an identifier of more than 12 characters gets a generated name `CB…` | Kept in the database of each application: behind a launchpad whose applications have their own databases, the same person may have a different generated name in each one. The identifiers of 12 characters or less keep their name everywhere: choose a short claim with `OIDC_USER_CLAIM` when the documents of several applications must name the same user. The generated name appears as such in `CreatedBy`; `I_BusinessUserBasic` gives the full name. |
 | Locks between several instances of the application | PostgreSQL row locks (`NOWAIT`), tested against another transaction (`rap-locks.test.ts`); no load test. |
