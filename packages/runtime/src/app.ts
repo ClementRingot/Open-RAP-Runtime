@@ -108,7 +108,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
     app.addHook("onClose", async () => stop());
   }
   // D137: the launchpad notifications of the users, read and acted on by the bell of the shell bar
-  const notifications = options.rap !== undefined && options.db !== undefined && options.model.services?.notifications === true ? new Notifications(options.rap, options.db as unknown as Kysely<unknown>) : undefined;
+  const notifications = options.db !== undefined && options.model.services?.notifications === true ? new Notifications(options.db as unknown as Kysely<unknown>) : undefined;
   const servicePath = options.model.service.path;
   handler.setServicePath(servicePath);
   const authenticator = new Authenticator(options.auth ?? { mode: "none" });
@@ -249,7 +249,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
           return send(reply, (await notifications.dismiss(user, id)) ? { status: 204, headers: extra } : { status: 404, headers: json, body: JSON.stringify({ error: `no notification ${id}` }) });
         case "action": {
           if (id === undefined || typeof body.action !== "string" || body.action === "") return bad("the id of the notification and the action are required");
-          const result = await notifications.action(user, ctx.language, id, body.action);
+          const result = await notifications.action(user, id, body.action);
           return send(reply, { status: result.status, headers: json, body: JSON.stringify({ success: result.success, message: result.message }) });
         }
         default:

@@ -23,11 +23,15 @@ let launchpad: FastifyInstance;
 let browser: Browser;
 let base: string;
 
-const notification = (id: string, typeKey: string, travelId: string, minutes: number): string =>
-  `INSERT INTO rapt_notification (id, provider_id, notification_id, type_key, type_version, priority, recipient, actor_display_text, parameters, navigation_target_object, navigation_target_action, navigation_parameters, created_at)
-   VALUES ('${id}', 'ZRT_TRAVEL', '0000000000000000000000000000000${minutes}', '${typeKey}', '1', 'HIGH', 'VICTOR', 'Agency',
-     '[{"language":"E","parameters":[{"name":"travel_id","value":"${travelId}","type":"","sensitive":false},{"name":"agency","value":"070001","type":"","sensitive":false}]}]',
-     'Travel', 'manage', '[{"name":"TravelID","value":"${travelId}"}]', now() - interval '${minutes} minutes')`;
+const TYPE = `INSERT INTO rapt_notification_type (id, type_key, type_version, templates, actions) VALUES (gen_random_uuid(), 'TravelAccepted', '1',
+  '[{"Language":"en","TemplatePublic":"A travel","TemplateSensitive":"Travel {travel_id} accepted","TemplateGrouped":"Travels","Subtitle":"By {agency}"}]',
+  '[{"ActionId":"Confirm","ActionText":"Confirm","GroupActionText":"Confirm all","Nature":"POSITIVE"},{"ActionId":"Fail","ActionText":"Fail","GroupActionText":"Fail all","Nature":"NEGATIVE"}]')`;
+
+const notification = (id: string, travelId: string, minutes: number): string =>
+  `INSERT INTO rapt_notification (id, notification_id, origin_id, type_key, type_version, priority, recipient, actor_display_text, properties, navigation_target_object, navigation_target_action, target_parameters, created_at)
+   VALUES ('${id}', gen_random_uuid(), 'ZRT_TRAVEL_ACTIONS', 'TravelAccepted', '1', 'High', 'victor',  'Agency',
+     '[{"Key":"travel_id","Value":"${travelId}","Type":"String"},{"Key":"agency","Value":"070001","Type":"String"}]',
+     'Travel', 'manage', '[{"Key":"TravelID","Value":"${travelId}"}]', now() - interval '${minutes} minutes')`;
 
 beforeAll(async () => {
   if (browserType === undefined) return;
@@ -40,8 +44,9 @@ beforeAll(async () => {
   launchpad = await createLaunchpad({ config, auth: AUTH, ui: { dir: uiDir, resourcesFrom: RUNTIME_DIR } });
   await launchpad.listen({ port: 0, host: "127.0.0.1" });
   base = `http://127.0.0.1:${(launchpad.server.address() as { port: number }).port}`;
-  await t.pglite.query(notification("11111111-1111-4111-8111-111111111111", "TravelAccepted", "00000001", 1));
-  await t.pglite.query(notification("22222222-2222-4222-8222-222222222222", "TravelAccepted", "00000002", 2));
+  await t.pglite.query(TYPE);
+  await t.pglite.query(notification("11111111-1111-4111-8111-111111111111", "00000001", 1));
+  await t.pglite.query(notification("22222222-2222-4222-8222-222222222222", "00000002", 2));
   browser = await browserType.launch();
 }, 180_000);
 
@@ -74,7 +79,7 @@ describe.skipIf(browserType === undefined)("the bell of the notifications in a b
     // closed: dismissed
     await page.evaluate(`sap.ui.require("sap/ui/core/Element").getElementById("notificationList").getItems()[1].fireClose()`);
     await page.waitForFunction(`sap.ui.require("sap/ui/core/Element").getElementById("notificationList").getItems().length === 1`, undefined, { timeout: 30_000 });
-    expect((await t.pglite.query("SELECT notification_id FROM rapt_notification")).rows).toHaveLength(1);
+    expect((await t.pglite.query("SELECT id FROM rapt_notification")).rows).toHaveLength(1);
     // pressed: read, then the application of its intent with its parameters
     await page.evaluate(`sap.ui.require("sap/ui/core/Element").getElementById("notificationList").getItems()[0].firePress()`);
     await page.waitForURL(/\/apps\/travel\/ui\/index\.html\?TravelID=00000001/, { timeout: 30_000 });

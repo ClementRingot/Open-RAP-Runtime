@@ -3694,62 +3694,63 @@ _The issues moved to the repository itself once public: see D74._
 ## D137 — Launchpad notifications
 
 - **Context**: a management application tells its users that something needs them (an order to
-  approve, a travel accepted) in the bell of the shell bar, with buttons to act at once. On SAP,
-  the notification channel of SAP Gateway does it: a *notification provider*, a class implementing
-  `/IWNGW/IF_NOTIF_PROVIDER` registered under a provider ID (customizing /IWNGW/BEP_NPREG), gives
-  the texts, the actions and the parameters of its notification types;
-  `/IWNGW/CL_NOTIFICATION_API=>create_notifications` creates the notifications of a provider for
-  their recipients; the SAP Fiori launchpad reads them, in the language of the user, and calls
-  `handle_action` back. These objects are classic APIs (clean core level B: S/4HANA and its
-  Private Cloud edition); ABAP Cloud releases none (SAP BTP sends the notifications of its ABAP
-  environment to SAP Build Work Zone through the communication scenario SAP_COM_0683, without an
-  API for custom code). The generated launchpad (D37) had no notifications.
+  approve, a travel accepted) in the bell of the shell bar, with buttons to act at once. ABAP Cloud
+  releases no notification API: the notification channel of SAP Gateway (`/IWNGW/CL_NOTIFICATION_API`,
+  providers `/IWNGW/IF_NOTIF_PROVIDER`) is a classic API of S/4HANA (clean core level B), absent
+  from the released objects of SAP BTP and of S/4HANA Cloud Public Edition. On SAP BTP, the
+  standard way is the notification service of SAP Build Work Zone: a REST API (OData V2) reached
+  through the destination `SAP_Notifications`, which publishes notification types
+  (`POST /NotificationType.svc/NotificationTypes`: templates by language, actions, delivery
+  channels) and notifications (`POST /Notification.svc/Notifications`: type, priority, properties,
+  recipients by e-mail address, navigation target, `OriginId`). The launchpad shows them in its
+  bell and posts the actions of the users to `<destination of the OriginId>/<NOTIF_SERVICEPATH>/ExecuteAction`
+  (`{ NotificationId, ActionId }` → `{ Success, MessageText, DeleteOnReturn }`). ABAP Cloud code
+  calls it with the released HTTP client (`cl_http_destination_provider`,
+  `cl_web_http_client_manager`, D31). The generated launchpad (D37) had no notifications.
 - **Decision**:
-  - the clean-room objects, from the public signatures of SAP: `/iwngw/if_notif_provider` (the
-    types `ty_s_notification`, `ty_t_notification_param_bundle`, `ty_s_notification_type_text`,
-    `ty_t_notification_action`…, the constants `gcs_priorities`, `gcs_action_natures`,
-    `gcs_parameter_types`, and the static methods `get_notification_type`,
-    `get_notification_type_text`, `get_notification_parameters`, `handle_action`),
-    `/iwngw/cl_notification_api` (`create_notifications`, `delete_notifications`, `cache_cleanup`),
-    `/iwngw/cx_notification_api`, `/iwngw/cx_notif_provider`;
-  - the providers: the classes of the project implementing the interface; `rapt/notification-
-    providers.json` (provider ID → class) registers them as /IWNGW/BEP_NPREG does, else a class is
-    registered under its own name. NTF001 for a malformed file, NTF002 for a class that is missing
-    or does not implement the interface;
-  - `create_notifications` writes one row per recipient (an ABAP user name, D114) in
-    `rapt_notification`, with the LUW: rolled back with it. An unknown provider, a notification
-    without ID, type or recipient are `/iwngw/cx_notification_api`; `delete_notifications`
-    deletes those of a provider by ID (and type, when given);
+  - the application serves the notification service of SAP Build Work Zone: `NotificationTypes`
+    (`GET`, `POST`, and `GET`/`DELETE` of one by its `NotificationTypeId`) and `Notifications`
+    (`POST`), with the checks and the lengths of the documentation of SAP (mandatory fields, a type
+    published once: 409, a notification of an unknown type: 400), the answers of OData V2
+    (`{ "d": … }`, `{ "error": … }`). The types go to `rapt_notification_type`, the notifications
+    to `rapt_notification`, one row per recipient;
+  - the destination `SAP_Notifications` of the HTTP client is that service, in the process (no
+    network, in the LUW of the caller), unless `DESTINATION_SAP_NOTIFICATIONS_URL` is set: then the
+    requests go to that URL (SAP Build Work Zone itself, with its OAuth client). `.env.example`
+    lists the destination as optional. The tables and the bell are generated when the code names
+    the destination `SAP_Notifications`;
   - `<service path>$notifications`, next to `$permissions` (same authentication and CSRF token):
-    `GET` gives the latest 100 notifications of the user, the most recent first, and the number not
-    read. The texts come from the provider, called back in the language of the reader:
-    `template_sensitive` (else `template_public`) as the title, `subtitle`, `description`, whose
-    placeholders `{name}` get the parameters of the bundle of that language (else the one without
-    language, else the first; none: `get_notification_parameters`); the actions with their texts
-    and natures. `POST` with `{ "operation": "read" | "dismiss" | "action", "id", "action" }` marks
-    one (or, without id, all) as read, dismisses one, or runs `handle_action` in a LUW of the user
-    whose EML changes are saved at its end unless the provider commits itself (as an application
-    job, D135); a failed action (`success` initial) changes nothing; `delete_on_return` deletes the
-    notification;
+    `GET` gives the latest 100 notifications of the user (a recipient is its e-mail address, as on
+    Work Zone, or its ABAP user name or identifier), the most recent first, and the number not
+    read. The texts are the template of the type in the language of the reader (else English, else
+    the first): `TemplateSensitive` (else `TemplatePublic`) as the title, `Subtitle`, whose
+    placeholders get the properties of that language (else the English ones, the default
+    language of the service): `{name}`, or `{{name}}` when `TemplateLanguage` is `Mustache`; the
+    actions with their texts and natures. `POST` with `{ "operation": "read" | "dismiss" | "action", "id", "action" }`
+    marks one (or, without id, all) as read, dismisses one, or runs an action as Work Zone does:
+    `POST` to `DESTINATION_<ORIGIN>_URL` + `DESTINATION_<ORIGIN>_NOTIF_SERVICEPATH` + `/ExecuteAction`
+    with the authentication of the destination; a success marks the notification as read, and
+    `DeleteOnReturn` deletes it;
   - the bell of the shell bar (`showNotifications` of sap.f.ShellBar), in the launchpad and in an
     application opened behind it: `/launchpad/config` gives the `$notifications` of the
     applications of the user that have notifications (a tile of theirs is visible to the user);
-    the popover lists them (sap.m.NotificationListItem: title, texts, date, priority, actor,
+    the popover lists them (sap.m.NotificationListItem: title, subtitle, date, priority, actor,
     unread); pressed, a notification is read and opens the application of its intent
-    (`navigation_target_object`, `navigation_target_action` and `navigation_parameters`, through
-    the tiles of the launchpad, as D132); its buttons are the actions; closed, it is dismissed;
-    *Mark All as Read*. The number of those not read is read again every minute and when the page
-    is shown again.
-- **Why**: rule 1 of AGENTS.md: the providers and the calls written for SAP run as they are; the
-  bell of the launchpad is the place the users look at. The texts are read from the provider at
-  each read, as SAP does (its cache is filled from the provider too), so a change of the texts
-  needs no migration.
-- **Tests**: `compiler/test/notifications.test.ts` (providers registered or under their names, the
-  table, the clean-room objects and the caller of the providers in the transpiled sources, the
-  bell in the generated UI; NTF001, NTF002 with their lines); `runtime/test/notifications.test.ts`
-  (an action creates two notifications for its user, an unknown provider is
-  /iwngw/cx_notification_api; the list in English and in French with the texts, parameters,
-  actions, priority, actor and navigation; the parameters of the provider; read; a failed action
-  changes nothing; a confirmed one saves its EML, deletes its notification and, by
-  `delete_notifications`, the other one; dismiss; the notifications of another user are not
-  listed; the `$notifications` the launchpad gives to a user).
+    (`NavigationTargetObject`, `NavigationTargetAction` and `TargetParameters`, through the tiles
+    of the launchpad, as D132); its buttons are the actions; closed, it is dismissed; *Mark All as
+    Read*. The number of those not read is read again every minute and when the page is shown again.
+- **Why**: rule 1 of AGENTS.md, and the clean core: the code that notifies uses released APIs only
+  and runs unchanged on SAP BTP, where the same requests reach SAP Build Work Zone. A first version
+  of this decision gave a clean-room `/IWNGW/CL_NOTIFICATION_API` and its providers; it was removed
+  before its release: that API is not released in ABAP Cloud, and a project using it would not
+  pass the checks of SAP BTP.
+- **Tests**: `compiler/test/notifications.test.ts` (the tables when the code names the destination,
+  none without, the optional destination of `.env.example`, the bell in the generated UI);
+  `runtime/test/notifications.test.ts` (an action publishes two types and two notifications with
+  the HTTP client; a notification of an unknown type gets 400 and the error of the service; the
+  list in English and in French, a Mustache template, the properties of the language, priority,
+  actor, navigation; read; dismiss; the actions posted to `ExecuteAction` of the destination of the
+  origin, a failed one keeps the notification unread, a confirmed one deletes it; the notifications
+  of another user are not listed; the `$notifications` the launchpad gives to a user);
+  `runtime/test/ui-notifications.test.ts` (browser: the number of the bell, the popover, dismiss,
+  open the application of the intent, the bell of the application).

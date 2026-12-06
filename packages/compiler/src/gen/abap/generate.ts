@@ -61,8 +61,6 @@ function objectsToRewrite(project: Project, model: Model, registry: abaplint.Reg
     ...(model.events?.handlers ?? []).map((h) => h.globalClass),
     // the classes of the application jobs (D135)
     ...(model.jobs?.catalogs ?? []).map((c) => c.className),
-    // the notification providers (D137), called back when the notifications are read
-    ...(model.notifications?.providers ?? []).map((p) => p.className),
   ].filter((c): c is string => c !== undefined);
   const wanted = new Set<string>(pools.map((p) => `CLAS:${p.toUpperCase()}`).filter((k) => candidates.has(k)));
   const queue = [...wanted];
@@ -160,13 +158,8 @@ export function abapSources(project: Project, model: Model, diagnostics: Diagnos
     }
   }
   // the utilities of ABAP Cloud the project uses (D40), unless it has objects of the same name
-  // D135: the runner of the application jobs and cl_apj_rt_api, called by the kernel; D137: the
-  // caller of the notification providers
-  const roots = [
-    ...sources.filter((s) => s.original !== undefined),
-    ...((model.jobs?.catalogs ?? []).length > 0 ? [{ content: "cl_apj_rt_api zrap_cl_apj_runner" }] : []),
-    ...(model.services?.notifications === true ? [{ content: "/iwngw/cl_notification_api zrap_cl_ntf_provider" }] : []),
-  ];
+  // D135: the runner of the application jobs and cl_apj_rt_api, called by the kernel
+  const roots = [...sources.filter((s) => s.original !== undefined), ...((model.jobs?.catalogs ?? []).length > 0 ? [{ content: "cl_apj_rt_api zrap_cl_apj_runner" }] : [])];
   for (const util of frameworkClosure(roots)) {
     const type = (util.fileName.split(".")[1] ?? "").toUpperCase();
     if (!projectObjects.has(`${type}:${frameworkObjectName(util.fileName).toUpperCase()}`)) {

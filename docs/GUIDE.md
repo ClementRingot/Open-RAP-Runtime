@@ -103,7 +103,6 @@ my-project/
     seed.json, seed.sql        initial data of rapt dev
     authorizations.json        roles → authorizations (authorization objects)
     number-ranges.json         number range intervals
-    notification-providers.json  notification provider IDs → classes
     mcp.json                   MCP tools and their descriptions
   .rapt/                       build of rapt dev (ignored by git)
 ```
@@ -327,27 +326,35 @@ cl_smtg_email_templ_renderer=>create_instance( iv_template_id = 'ZRT_TRAVEL_ACCE
 mail->send( ).
 ```
 
-**Launchpad notifications** ([D137](DECISIONS.md)). A notification provider, a class implementing
-`/iwngw/if_notif_provider`, gives the texts (placeholders `{name}`), the parameters and the actions
-of its notification types, by language; `rapt/notification-providers.json` registers it under a
-provider ID (`{ "ZRT_TRAVEL": "ZCL_RT_TRAVEL_NOTIF" }`; else the name of the class), as
-/IWNGW/BEP_NPREG does on SAP. The code creates the notifications with the LUW:
+**Launchpad notifications** ([D137](DECISIONS.md)). As on SAP BTP, the code publishes them to the
+notification service of SAP Build Work Zone with the HTTP client, through the destination
+`SAP_Notifications`: first the notification type (once: its templates by language, with
+placeholders `{name}`, or `{{name}}` with `"TemplateLanguage": "Mustache"`, and its actions), then
+the notifications:
 
 ```abap
-/iwngw/cl_notification_api=>create_notifications(
-  iv_provider_id  = 'ZRT_TRAVEL'
-  it_notification = VALUE #( ( id = travel-TravelUUID type_key = 'TravelAccepted' type_version = '1'
-                               recipients = VALUE #( ( id = travel-CreatedBy ) )
-                               parameters = VALUE #( ( language = 'E' parameters = VALUE #( ( name = 'travel_id' value = travel-TravelID ) ) ) )
-                               navigation_target_object = 'Travel' navigation_target_action = 'manage'
-                               navigation_parameters = VALUE #( ( name = 'TravelID' value = travel-TravelID ) ) ) ) ).
+DATA(client) = cl_web_http_client_manager=>create_by_http_destination(
+                 cl_http_destination_provider=>create_by_cloud_destination( i_name       = 'SAP_Notifications'
+                                                                            i_authn_mode = if_a4c_cp_service=>service_specific ) ).
+DATA(request) = client->get_http_request( ).
+request->set_uri_path( '/Notification.svc/Notifications' ).
+request->set_content_type( 'application/json' ).
+request->set_text( |\{"NotificationTypeKey":"TravelAccepted","NotificationTypeVersion":"1","Priority":"High",| &&
+                   |"OriginId":"ZRT_TRAVEL_ACTIONS","NavigationTargetObject":"Travel","NavigationTargetAction":"manage",| &&
+                   |"Properties":[\{"Key":"travel_id","Value":"{ travel-TravelID }","Type":"String"\}],| &&
+                   |"TargetParameters":[\{"Key":"TravelID","Value":"{ travel-TravelID }"\}],| &&
+                   |"Recipients":[\{"RecipientId":"{ email }"\}]\}| ).
+DATA(response) = client->execute( if_web_http_client=>post ).   " 201
 ```
 
-The bell of the shell bar of the launchpad (and of an application opened behind it) lists the
-notifications of the user, in their language: pressed, one opens the application of its intent;
-its buttons call `handle_action` of the provider; closed, it is dismissed. The application answers
-them at `<service path>$notifications`. These `/IWNGW/` objects are a classic API of S/4HANA, not
-released in ABAP Cloud ([KNOWN_GAPS.md](../KNOWN_GAPS.md)).
+Without `DESTINATION_SAP_NOTIFICATIONS_URL`, the application serves that service itself; set it
+(with the OAuth client of Work Zone) and the same requests go to SAP Build Work Zone. The bell of
+the shell bar of the launchpad (and of an application opened behind it) lists the notifications of
+the user (its e-mail address, or its user name), in their language: pressed, one opens the
+application of its intent; closed, it is dismissed. Its buttons post the action to
+`ExecuteAction` of the destination named by `OriginId` (`DESTINATION_<ORIGIN>_URL`, with the path
+of `DESTINATION_<ORIGIN>_NOTIF_SERVICEPATH`), as Work Zone does. The application answers the bell
+at `<service path>$notifications`.
 
 **Application jobs** ([D135](DECISIONS.md)). A job catalog entry (`<name>.sajc.json`, the abapGit
 file of an SAJC) names the class of the job and its parameters; a job template
@@ -391,7 +398,6 @@ daylight saving time of New York). The generated UI shows the dates and times
 | `seed.sql` | data in SQL | [D42](DECISIONS.md) |
 | `authorizations.json` | roles of the IdP → authorization objects and values (`{claim:agency}`: value read from the token) | [D34](DECISIONS.md) |
 | `number-ranges.json` | intervals of `cl_numberrange_runtime` (required in `standard` mode: `cx_nr_object_not_found` otherwise, D97) | [D40](DECISIONS.md) |
-| `notification-providers.json` | provider IDs of `/iwngw/cl_notification_api` → classes implementing `/iwngw/if_notif_provider` (else a class is registered under its own name) | [D137](DECISIONS.md) |
 | `mcp.json` | MCP tools and their descriptions | [D47](DECISIONS.md) |
 
 ## 6. The generated UI

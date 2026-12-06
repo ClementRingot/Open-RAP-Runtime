@@ -49,7 +49,7 @@ export function findDestinations(sources: ReadonlyArray<{ content: string }>): s
 }
 
 /** The lines of .env.example for the destinations. */
-function destinationLines(destinations: string[]): string {
+export function destinationLines(destinations: string[]): string {
   if (destinations.length === 0) {
     return "";
   }
@@ -65,6 +65,12 @@ function destinationLines(destinations: string[]): string {
   ];
   for (const name of destinations) {
     const [key = ""] = destinationKeys(name);
+    if (key === "SAP_NOTIFICATIONS") {
+      // D137: the notification service of SAP Build Work Zone, served by the application unless set
+      lines.push(`# ${name}: the notification service of SAP Build Work Zone; unset, the one of the application (the bell of its launchpad)`);
+      lines.push(`# DESTINATION_${key}_URL=`, `# DESTINATION_${key}_TOKEN_URL=`, `# DESTINATION_${key}_CLIENT_ID=`, `# DESTINATION_${key}_CLIENT_SECRET=`);
+      continue;
+    }
     lines.push(`# ${name}${destinationKeys(name).length > 1 ? ` (or DESTINATION_${destinationKeys(name)[1]}_URL for the whole scenario)` : ""}`);
     lines.push(`DESTINATION_${key}_URL=`, `# DESTINATION_${key}_USER=`, `# DESTINATION_${key}_PASSWORD=`, `# DESTINATION_${key}_TOKEN=`, `# DESTINATION_${key}_HEADERS={"APIKey":"..."}`, `# DESTINATION_${key}_TOKEN_URL=`, `# DESTINATION_${key}_CLIENT_ID=`, `# DESTINATION_${key}_CLIENT_SECRET=`, `# DESTINATION_${key}_SCOPE=`, `# DESTINATION_${key}_REFRESH_TOKEN=`, `# DESTINATION_${key}_CLIENT_CERT=`, `# DESTINATION_${key}_CLIENT_KEY=`);
   }

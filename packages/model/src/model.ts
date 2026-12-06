@@ -151,8 +151,6 @@ export interface Model {
   numberRanges?: NumberRangeIntervalModel[];
   /** Services of the clean-room framework the behavior pools use, with tables of their own (D40). */
   services?: { numberRanges?: boolean; applicationLog?: boolean; background?: boolean; mail?: boolean; changeDocuments?: boolean; events?: boolean; jobs?: boolean; notifications?: boolean };
-  /** D137: the notification providers of the launchpad notifications. */
-  notifications?: { providers: NotificationProviderModel[] };
   /** D136: the e-mail templates (SMTG) of the project. */
   mailTemplates?: MailTemplateModel[];
   /** D135: the application job catalog entries (SAJC) and templates (SAJT) of the project. */
@@ -825,17 +823,6 @@ export interface MailTemplateModel {
   /** The plain text is made from the HTML when a content has none. */
   plainTextFromHtml?: boolean;
   contents: MailTemplateContentModel[];
-  src?: SourceRef;
-}
-
-/**
- * A notification provider (D137): a class of the project implementing /IWNGW/IF_NOTIF_PROVIDER,
- * registered under an ID (`rapt/notification-providers.json`, else the name of the class), the
- * provider ID of /IWNGW/CL_NOTIFICATION_API.
- */
-export interface NotificationProviderModel {
-  id: string;
-  className: string;
   src?: SourceRef;
 }
 

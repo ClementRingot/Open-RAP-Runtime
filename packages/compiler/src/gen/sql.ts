@@ -966,28 +966,38 @@ CREATE TABLE IF NOT EXISTS "rapt_application_log_item" (
 );`);
   }
   if (notifications) {
-    // D137: the launchpad notifications of /iwngw/cl_notification_api, one row per recipient
-    parts.push(`CREATE TABLE IF NOT EXISTS "rapt_notification" (
+    // D137: the notification service of SAP Build Work Zone, served by the application: the
+    // notification types, and the notifications, one row per recipient
+    parts.push(`CREATE TABLE IF NOT EXISTS "rapt_notification_type" (
   "id" uuid PRIMARY KEY,
-  "provider_id" text NOT NULL,
-  "notification_id" text NOT NULL,
   "type_key" text NOT NULL,
-  "type_version" text NOT NULL DEFAULT '',
-  "priority" text NOT NULL DEFAULT 'NEUTRAL',
+  "type_version" text NOT NULL,
+  "templates" jsonb NOT NULL DEFAULT '[]',
+  "actions" jsonb NOT NULL DEFAULT '[]',
+  "delivery_channels" jsonb NOT NULL DEFAULT '[]',
+  UNIQUE ("type_key", "type_version")
+);
+CREATE TABLE IF NOT EXISTS "rapt_notification" (
+  "id" uuid PRIMARY KEY,
+  "notification_id" uuid NOT NULL,
+  "origin_id" text NOT NULL DEFAULT '',
+  "type_key" text NOT NULL,
+  "type_version" text NOT NULL,
+  "priority" text NOT NULL DEFAULT 'Neutral',
   "recipient" text NOT NULL,
   "actor_id" text NOT NULL DEFAULT '',
   "actor_type" text NOT NULL DEFAULT '',
   "actor_display_text" text NOT NULL DEFAULT '',
   "actor_image_url" text NOT NULL DEFAULT '',
-  "parameters" jsonb NOT NULL DEFAULT '[]',
+  "properties" jsonb NOT NULL DEFAULT '[]',
   "navigation_target_object" text NOT NULL DEFAULT '',
   "navigation_target_action" text NOT NULL DEFAULT '',
-  "navigation_parameters" jsonb NOT NULL DEFAULT '[]',
+  "target_parameters" jsonb NOT NULL DEFAULT '[]',
   "is_read" boolean NOT NULL DEFAULT false,
   "created_at" timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS "rapt_notification_recipient" ON "rapt_notification" ("recipient", "created_at");
-CREATE INDEX IF NOT EXISTS "rapt_notification_provider" ON "rapt_notification" ("provider_id", "notification_id");`);
+CREATE INDEX IF NOT EXISTS "rapt_notification_notification" ON "rapt_notification" ("notification_id");`);
   }
   if (changeDocuments) {
     // D119: the change documents of the managed runtime, as CDHDR (header) and CDPOS (items)

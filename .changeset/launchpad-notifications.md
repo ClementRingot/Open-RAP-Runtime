@@ -2,4 +2,4 @@
 "@open-rap/cli": minor
 ---
 
-Launchpad notifications: /iwngw/cl_notification_api creates the notifications of a provider (/iwngw/if_notif_provider) for their recipients, and the bell of the shell bar lists them with the texts and actions of the provider, in the language of the user (D137).
+Launchpad notifications: the code publishes notification types and notifications to the notification service of SAP Build Work Zone (destination SAP_Notifications) with the HTTP client; the application serves that service unless its URL is set, and the bell of the shell bar lists them in the language of the user and runs their actions (D137).

@@ -138,8 +138,6 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | SMTG001 | error | Unreadable e-mail template (`<name>.smtg.xml`), or one without a CDS view (HEADER-CDS_VIEW) or without content (D136) |
 | SMTG002 | error | E-mail template of an unknown CDS view (D136) |
 | SMTG003 | error | E-mail template: a placeholder `{{Element}}` that is not an element of its CDS view (D136) |
-| NTF001 | error | Malformed `rapt/notification-providers.json` (not a JSON object, a provider ID of more than 32 characters, no class) (D137) |
-| NTF002 | error | Notification provider whose class is not in the sources or does not implement `/IWNGW/IF_NOTIF_PROVIDER` (D137) |
 | SAJC001 | error | Unreadable application job catalog entry (`<name>.sajc.json`), or one without a class (`generalInformation.className`) (D135) |
 | SAJC002 | error | Job catalog entry of a class missing from the sources, or of a class that implements neither `if_apj_rt_run` nor `if_apj_rt_exec_object` (D135) |
 | SAJC003 | error | Job catalog entry: a parameter that is not a public attribute of an `if_apj_rt_run` class, or a selname longer than 8 characters (D135) |

@@ -100,13 +100,15 @@ destination service of BTP. In the generated application, they are environment v
 | `DESTINATION_<NAME>_CA` | certificate authorities trusted for the server of the destination, besides the ones of Node.js (PEM or file) |
 | `DESTINATION_<NAME>_CLIENT_KEY_ID` | `kid` of the client assertion of `_CLIENT_AUTH=jwt` |
 | `DESTINATION_<NAME>_OAUTH1_CONSUMER_KEY`, `_OAUTH1_CONSUMER_SECRET`, `_OAUTH1_TOKEN`, `_OAUTH1_TOKEN_SECRET`, `_OAUTH1_SIGNATURE_METHOD`, `_OAUTH1_REALM` | OAuth 1.0 (D124) |
+| `DESTINATION_<NAME>_NOTIF_SERVICEPATH` | the path of `ExecuteAction` when the destination runs the actions of launchpad notifications (the `OriginId` of a notification, D137), as the property `NOTIF_SERVICEPATH` of a destination of SAP BTP |
 
 `<NAME>` is the name of `create_by_cloud_destination` (`RATINGS`), or for
 `create_by_comm_arrangement`: `<SCENARIO>_<SERVICE_ID>`, otherwise `<SCENARIO>`
 (`ZRT_TRAVEL_REMOTE_ZRT_TRAVEL_REMOTE_REST`, then `ZRT_TRAVEL_REMOTE`), in upper case, the
 characters other than letters and digits replaced by `_`. `rapt build` lists the destinations
 written as literals in the `.env.example` and the README of the application. The credentials stay
-on the server: the ABAP only sees the URL.
+on the server: the ABAP only sees the URL. The destination `SAP_Notifications` (the notification
+service of SAP Build Work Zone, D137) needs no variable: unset, the application serves it.
 
 ### OAuth 2.0 client credentials
 

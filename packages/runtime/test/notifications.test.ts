@@ -1,15 +1,15 @@
 /**
- * Launchpad notifications (D137): an action creates notifications with
- * /iwngw/cl_notification_api for its user; `$notifications` lists those of the user with the texts
- * of the provider class in the language of the reader (parameters of that language, or of the
- * provider), marks them as read, dismisses them and runs their actions (handle_action: the changes
- * are saved, the notification is deleted when the provider asks for it; a failed action changes
- * nothing). An unknown provider is /iwngw/cx_notification_api.
+ * Launchpad notifications (D137): the ABAP code publishes notification types and notifications to
+ * the notification service of SAP Build Work Zone with the HTTP client, through the destination
+ * `SAP_Notifications`; without URL, the application serves it. `$notifications` lists those of the
+ * user with the texts of their type in the language of the reader, marks them as read, dismisses
+ * them and runs their actions as Work Zone does: POST to `<destination of the OriginId>/<NOTIF_SERVICEPATH>/ExecuteAction`.
  */
 
+import { createServer, type Server } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { LaunchpadModel } from "@open-rap/model";
-import { bundleOf, fillTemplate } from "../src/abap/notifications.js";
+import { fillTemplate, propertiesOf } from "../src/abap/notifications.js";
 import { launchpadView } from "../src/launchpad/server.js";
 import { generatedVariant, SERVICE, writableApp, type TestApp } from "./helpers.js";
 import { notificationsVariant } from "./variants.js";
@@ -18,18 +18,41 @@ const NS = "com.sap.gateway.srvd.zrt_ui_travel.v0001";
 const JSON_HEADERS = { "content-type": "application/json;charset=UTF-8;IEEE754Compatible=true", accept: "application/json;odata.metadata=minimal;IEEE754Compatible=true", "if-match": "*" };
 
 let app: TestApp;
+let server: Server;
+const executed: unknown[] = [];
 
 beforeAll(async () => {
+  // the application of the actions: the destination ZRT_TRAVEL_ACTIONS, at /notif
+  server = createServer((req, res) => {
+    let body = "";
+    req.on("data", (chunk: Buffer) => (body += chunk.toString("utf8")));
+    req.on("end", () => {
+      if (req.method !== "POST" || req.url !== "/notif/ExecuteAction") {
+        res.writeHead(404).end();
+        return;
+      }
+      const action = JSON.parse(body) as { NotificationId: string; ActionId: string };
+      executed.push(action);
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(action.ActionId === "Confirm" ? { Success: true, MessageText: "Travel confirmed", DeleteOnReturn: "true" } : { Success: false, MessageText: "The travel cannot fail" }));
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  process.env["DESTINATION_ZRT_TRAVEL_ACTIONS_URL"] = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  process.env["DESTINATION_ZRT_TRAVEL_ACTIONS_NOTIF_SERVICEPATH"] = "/notif";
   app = await writableApp(generatedVariant(notificationsVariant()));
 }, 180_000);
 
 afterAll(async () => {
+  delete process.env["DESTINATION_ZRT_TRAVEL_ACTIONS_URL"];
+  delete process.env["DESTINATION_ZRT_TRAVEL_ACTIONS_NOTIF_SERVICEPATH"];
   await app?.rap?.idle();
   await app?.close();
+  await new Promise((resolve) => server?.close(resolve));
 });
 
 interface Listed {
-  value: Array<{ id: string; title: string; description: string; priority: string; isRead: boolean; actor?: { name: string }; navigation?: { semanticObject: string; action: string; parameters: Record<string, string> }; actions: Array<{ key: string; nature: string; text: string }> }>;
+  value: Array<{ id: string; title: string; subtitle: string; priority: string; isRead: boolean; actor?: { name: string }; navigation?: { semanticObject: string; action: string; parameters: Record<string, string> }; actions: Array<{ key: string; nature: string; text: string }> }>;
   unread: number;
 }
 
@@ -58,30 +81,25 @@ async function post(body: object): Promise<{ status: number; body: Record<string
   return { status: response.statusCode, body: response.body === "" ? {} : (JSON.parse(response.body) as Record<string, unknown>) };
 }
 
-async function description(uuid: string): Promise<unknown> {
-  const read = await app.app.inject({ method: "GET", url: `${SERVICE}Travel(${uuid})?$select=Description`, headers: JSON_HEADERS });
-  return (JSON.parse(read.body) as Record<string, unknown>)["Description"];
-}
-
 describe("launchpad notifications (D137)", () => {
-  let uuid = "";
-
-  it("are created by /iwngw/cl_notification_api for their recipients, with the texts of the provider", async () => {
-    const accepted = await accept("00000480");
-    uuid = accepted.uuid;
-    expect(accepted.messages).toMatch(/the notification provider ZRT_NOTHING is not registered/);
+  it("are published by the ABAP code to the notification service of SAP Build Work Zone, served by the application", async () => {
+    const { messages } = await accept("00000480");
+    // the notification: 201; one of an unknown type: 400 and the error of the service
+    expect(messages).toContain("201; 400");
+    expect(messages).toContain("no notification type Unknown 1");
+    const { rows: types } = await app.pglite.query<{ type_key: string }>("SELECT type_key FROM rapt_notification_type ORDER BY type_key");
+    expect(types.map((t) => t.type_key)).toEqual(["TravelAccepted", "TravelReminder"]);
     // a notification of another user is not listed
-    await app.pglite.query(`INSERT INTO rapt_notification (id, provider_id, notification_id, type_key, recipient) VALUES (gen_random_uuid(), 'ZRT_TRAVEL', '01', 'TravelReminder', 'SOMEONE')`);
+    await app.pglite.query(`INSERT INTO rapt_notification (id, notification_id, type_key, type_version, recipient) VALUES (gen_random_uuid(), gen_random_uuid(), 'TravelReminder', '1', 'someone@example.com')`);
     const listed = await list();
     expect(listed.unread).toBe(2);
     const reminder = listed.value.find((n) => n.title.startsWith("Reminder"));
-    // created without parameters: those of get_notification_parameters
-    expect(reminder?.title).toBe("Reminder for the provider");
-    expect(reminder?.actions).toEqual([]);
+    // a placeholder without property stays as written
+    expect(reminder).toMatchObject({ title: "Reminder for {travel_id}", subtitle: "Reminder", priority: "LOW", actions: [] });
     const travel = listed.value.find((n) => n.title.startsWith("Travel"));
     expect(travel).toMatchObject({
       title: "Travel 00000480 accepted",
-      description: "By 070001",
+      subtitle: "By 070001",
       priority: "HIGH",
       isRead: false,
       actor: { name: "Agency" },
@@ -93,11 +111,14 @@ describe("launchpad notifications (D137)", () => {
     });
   });
 
-  it("are read in the language of the reader", async () => {
-    const listed = await list("fr");
+  it("are read in the language of the reader (a Mustache template, the properties of that language)", async () => {
+    const listed = await list("fr-FR");
     const travel = listed.value.find((n) => n.title.startsWith("Voyage"));
     expect(travel?.title).toBe("Voyage No 00000480 accepté");
+    expect(travel?.subtitle).toBe("Par 070001");
     expect(travel?.actions.map((a) => a.text)).toEqual(["Confirmer", "Échouer"]);
+    // no French template: the English one
+    expect(listed.value.some((n) => n.title === "Reminder for {travel_id}")).toBe(true);
   });
 
   it("are marked as read and dismissed", async () => {
@@ -106,22 +127,24 @@ describe("launchpad notifications (D137)", () => {
     const listed = await list();
     expect(listed.unread).toBe(1);
     expect(listed.value.find((n) => n.id === reminder?.id)?.isRead).toBe(true);
+    expect((await post({ operation: "dismiss", id: reminder?.id })).status).toBe(204);
     expect((await post({ operation: "unknown" })).status).toBe(400);
     expect((await post({ operation: "dismiss" })).status).toBe(400);
   });
 
-  it("run the actions of their provider: a failed one changes nothing", async () => {
+  it("run their actions at the destination of their origin, as SAP Build Work Zone does", async () => {
     const travel = (await list()).value.find((n) => n.title.startsWith("Travel"));
     const failed = await post({ operation: "action", id: travel?.id, action: "Fail" });
     expect(failed).toEqual({ status: 200, body: { success: false, message: "The travel cannot fail" } });
-    expect(await description(uuid)).toBe("Before");
+    expect((await list()).value.find((n) => n.id === travel?.id)?.isRead).toBe(false);
     const done = await post({ operation: "action", id: travel?.id, action: "Confirm" });
     expect(done).toEqual({ status: 200, body: { success: true, message: "Travel confirmed" } });
-    expect(await description(uuid)).toBe("Confirmed");
-    // deleted on return, and the reminder by delete_notifications
-    const listed = await list();
-    expect(listed.value).toEqual([]);
-    expect(listed.unread).toBe(0);
+    expect(executed).toEqual([
+      { NotificationId: expect.stringMatching(/^[0-9a-f-]{36}$/), ActionId: "Fail" },
+      { NotificationId: expect.stringMatching(/^[0-9a-f-]{36}$/), ActionId: "Confirm" },
+    ]);
+    // deleted on return
+    expect((await list()).value).toEqual([]);
     expect((await post({ operation: "action", id: travel?.id, action: "Confirm" })).status).toBe(404);
   });
 
@@ -135,21 +158,20 @@ describe("launchpad notifications (D137)", () => {
     expect((await post({ operation: "dismiss", id: listed.value[0]?.id })).status).toBe(404);
     expect((await list()).value).toEqual([]);
     const { rows } = await app.pglite.query<{ recipient: string }>("SELECT recipient FROM rapt_notification");
-    expect(rows).toEqual([{ recipient: "SOMEONE" }]);
+    expect(rows).toEqual([{ recipient: "someone@example.com" }]);
   });
 });
 
 describe("the texts of launchpad notifications (D137)", () => {
-  it("fill the placeholders with the parameters of the language", () => {
-    const parameters = [{ name: "id", value: "42", type: "Edm.String", sensitive: false }];
-    expect(fillTemplate("Travel {id} by {who}", parameters)).toBe("Travel 42 by {who}");
-    const bundles = [
-      { language: "", parameters: [{ name: "x", value: "any", type: "", sensitive: false }] },
-      { language: "F", parameters },
+  it("fill the placeholders with the properties of the language", () => {
+    const properties = [
+      { Key: "id", Value: "42", Type: "String" },
+      { Key: "id", Language: "fr", Value: "No 42", Type: "String" },
+      { Key: "who", Language: "de", Value: "Wer", Type: "String" },
     ];
-    expect(bundleOf(bundles, "F")).toBe(parameters);
-    expect(bundleOf(bundles, "D")?.[0]?.value).toBe("any");
-    expect(bundleOf([], "E")).toBeUndefined();
+    expect(fillTemplate("Travel {id} by {who} {other}", propertiesOf(properties, "en"))).toBe("Travel 42 by Wer {other}");
+    expect(fillTemplate("Voyage {{ id }}", propertiesOf(properties, "fr"), true)).toBe("Voyage No 42");
+    expect(fillTemplate("Voyage {id}", propertiesOf(properties, "fr"), true)).toBe("Voyage {id}");
   });
 
   it("are read by the launchpad from the applications of the user that have notifications", () => {

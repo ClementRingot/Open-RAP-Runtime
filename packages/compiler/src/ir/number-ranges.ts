@@ -76,8 +76,8 @@ export function usedServices(project: Project): { numberRanges?: boolean; applic
     changeDocuments: code.includes("cl_chdo_read_tools"),
     // D135: the application jobs scheduled by cl_apj_rt_api
     jobs: code.includes("cl_apj_rt_api"),
-    // D137: the launchpad notifications of /iwngw/cl_notification_api and their providers
-    notifications: code.includes("/iwngw/cl_notification_api") || code.includes("/iwngw/if_notif_provider"),
+    // D137: the notification service of SAP Build Work Zone, called through its destination
+    notifications: /['`|]sap_notifications['`|]/.test(code),
   };
   const used = Object.fromEntries(Object.entries(services).filter(([, value]) => value));
   return Object.keys(used).length === 0 ? undefined : used;
