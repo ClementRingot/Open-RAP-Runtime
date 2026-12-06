@@ -1,6 +1,7 @@
 /**
- * Extensions of the generated UI (D126), the flexible programming model of SAP Fiori elements:
- * `ui.extensions` of rapt/config.json read and checked (UIX001 to UIX003), the files of ext/
+ * Extensions of the generated UI (D126), as the flexible programming model of SAP Fiori elements,
+ * in enhanced mode only (UIX004 in standard mode): `ui.extensions` of rapt/config.json read and
+ * checked (UIX001 to UIX003), the files of ext/
  * copied to ui/ext/, custom sections, columns and actions placed in the views, the handlers and
  * the controller extension in layout.json.
  */
@@ -27,7 +28,7 @@ const MODULE = `sap.ui.define([], function () { return { print: function () {}, 
 function project(extensions: unknown, files: Record<string, string> = {}): string {
   const variant = fixtureVariant({});
   cleanups.push(variant.cleanup);
-  writeFileSync(path.join(variant.dir, "rapt", "config.json"), JSON.stringify({ ui: { extensions } }));
+  writeFileSync(path.join(variant.dir, "rapt", "config.json"), JSON.stringify({ mode: "enhanced", ui: { extensions } }));
   for (const [file, content] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(variant.dir, file)), { recursive: true });
     writeFileSync(path.join(variant.dir, file), content);
@@ -121,6 +122,14 @@ describe("UI extensions (D126)", () => {
         expect.stringMatching(/^UIX003 .*Other: no section Nope/),
       ]),
     );
+  });
+
+  it("are refused in standard mode: they are not the flexible programming model of SAP (UIX004)", () => {
+    const dir = project(EXTENSIONS, FILES);
+    writeFileSync(path.join(dir, "rapt", "config.json"), JSON.stringify({ ui: { extensions: EXTENSIONS } }));
+    const { diagnostics } = buildModel(loadProject(dir));
+    expect(diagnostics.items.filter((i) => i.code.startsWith("UIX")).map((i) => `${i.severity} ${i.code}`)).toEqual(["error UIX004"]);
+    expect(diagnostics.items.find((i) => i.code === "UIX004")?.message).toMatch(/needs the enhanced mode .*rapt freestyle/);
   });
 
   it("places by anchor, before, after, at the start and the end", () => {

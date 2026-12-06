@@ -3283,14 +3283,22 @@ _The issues moved to the repository itself once public: see D74._
     UIX003 (warning) for an unknown anchor, the extension being then placed at the start or the
     end;
   - pages without extensions are generated exactly as before.
+  - **enhanced mode only** (D45): in standard mode, `ui.extensions` is UIX004. The flexible
+    programming model of SAP is `sap.fe` (the `ExtensionAPI`, `editFlow`, building blocks), part
+    of SAPUI5 and licensed by SAP, not of OpenUI5: these extensions can only be those of Open RAP
+    Runtime, and a Fiori elements application on SAP does not take them as they are (the handlers
+    and the controller extension are to be rewritten for `sap.fe`). The standard mode keeps its
+    promise, what is written there runs as it is on SAP: a screen the annotations do not give is a
+    freestyle SAPUI5 application (D125).
 - **Why**: the same concepts, the same names and the same files as on SAP: a developer who knows
-  the flexible programming model needs nothing new, and a fragment or a handler can be moved to
-  the `webapp/ext/` folder of a Fiori elements application with few changes (the extension API
-  of Open RAP Runtime is a small subset of the `ExtensionAPI` of SAP Fiori elements, which stays
-  proprietary). The generated views keep their ids, so the browser tests and the extensions
+  the flexible programming model needs nothing new, and the XML fragments move to the
+  `webapp/ext/` folder of a Fiori elements application with few changes (the extension API of
+  Open RAP Runtime is a small subset of the `ExtensionAPI` of SAP Fiori elements, which stays
+  proprietary). As a deliberate difference from SAP, it belongs to the enhanced mode (rule 1 of
+  AGENTS.md). The generated views keep their ids, so the browser tests and the extensions
   do not depend on each other.
 - **Tests**: `compiler/test/ui-extensions.test.ts` (placement of sections, columns and actions in
-  the views, `layout.json`, the copy of `ext/`, UIX001 to UIX003, the placement rules, the views
+  the views, `layout.json`, the copy of `ext/`, UIX001 to UIX004, the placement rules, the views
   unchanged without extensions).
 
 ## D127 — Texts of the generated UI and of the launchpad in English and French

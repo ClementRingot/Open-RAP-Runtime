@@ -128,6 +128,7 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | UIX001 | error | Malformed `ui.extensions` of `rapt/config.json` (key, `template`, `press`, `position`, unknown setting), entity set without a page in the service, `listReport` of a child entity set, extensions of a Web API (D126) |
 | UIX002 | error | `ui.extensions`: a fragment (`.fragment.xml`) or a module (`.js`) missing from the `ext/` folder of the project (D126) |
 | UIX003 | warning | `ui.extensions`: unknown `anchor` (no such section, column or extension); placed at the start or the end (D126) |
+| UIX004 | error | `ui.extensions` in standard mode: the extensions of the generated UI need the enhanced mode, as they are not the flexible programming model of SAP Fiori elements (D126); write a freestyle application instead |
 | MCP001 | error | Unreadable or malformed `rapt/mcp.json` (D47) |
 | WAPP001 | error | Freestyle application (`webapps/<name>/`, or its `webapp/` folder): folder name not made of lower-case letters, digits and `-`, no or unreadable manifest.json, `sap.app.id` missing or used twice (D125) |
 | WAPP002 | warning | Freestyle application: an OData data source of its manifest.json is not the service of the project, which the application does not serve (D125) |

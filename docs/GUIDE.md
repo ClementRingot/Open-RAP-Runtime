@@ -125,6 +125,7 @@ existing XML file is never changed.
 | Managed BO + unmanaged save on a custom entity | refused (BDEF027) | allowed ([D43](DECISIONS.md)) |
 | `field ( mandatory )` | a hint for the UI, as in RAP | checked on save, one message per field, without a validation to write |
 | Exposed element of a CDS enumerated type | refused as on SAP (CDS021) | OData `EnumType`: `"Status": "OPEN"`, labels and choice list in the UI ([D55](DECISIONS.md)) |
+| Extensions of the generated UI (`ui.extensions`, `ext/`) | refused (UIX004): write a freestyle application | custom sections, columns and actions, not portable to SAP Fiori elements ([D126](DECISIONS.md)) |
 
 `rapt check --mode enhanced` (or `build`, `dev`) overrides the mode of the file.
 
@@ -389,12 +390,18 @@ chosen. Both write `rapt/config.json` (the List Report too, once chosen):
 | `formEntry` | the Object Page, for creation only |
 | `overview` | `kpi`, `list`, `table`, `chart` cards of `rapt/config.json` |
 
-### Extending the generated UI: custom sections, columns and actions
+### Extending the generated UI: custom sections, columns and actions (enhanced mode)
 
-As with the flexible programming model of SAP Fiori elements, a page keeps its floorplan and gets
-blocks written by hand ([D126](DECISIONS.md)): XML fragments and JavaScript modules in the `ext/`
-folder of the project, placed by `ui.extensions` of `rapt/config.json`, with the names of the
-manifest of SAP Fiori elements.
+> **Enhanced mode only, not portable to SAP.** These extensions are those of Open RAP Runtime,
+> not the flexible programming model of SAP Fiori elements (`sap.fe`, part of SAPUI5 and licensed
+> by SAP): a Fiori elements application on SAP does not take them as they are. In standard mode
+> they are refused (UIX004). For a screen that runs as it is on SAP, write a freestyle SAPUI5
+> application (below).
+
+A page keeps its floorplan and gets blocks written by hand ([D126](DECISIONS.md)): XML fragments
+and JavaScript modules in the `ext/` folder of the project, placed by `ui.extensions` of
+`rapt/config.json` (with `"mode": "enhanced"`), with the names of the manifest of SAP Fiori
+elements.
 
 ```json
 { "ui": { "extensions": { "Travel": {
@@ -429,8 +436,9 @@ ext/controller/TravelObjectPage.js   sap.ui.define: { onInit: function () {…},
 - An action of an object page is disabled while editing; with `requiresSelection`, one of a list
   report needs a selected row.
 - The compiler checks the settings (UIX001), the files of `ext/` (UIX002) and the anchors (UIX003).
-- The same fragments and modules fit, with few changes, in the `webapp/ext/` folder of a Fiori
-  elements application on SAP; the extension API of Open RAP Runtime is a subset of the one of SAP.
+- Moving to SAP means rewriting them for `sap.fe`: the XML fragments fit with few changes in the
+  `webapp/ext/` folder of a Fiori elements application, but the handlers and the controller
+  extension use the extension API of Open RAP Runtime, not the `ExtensionAPI` of SAP.
 
 ### Freestyle applications
 
@@ -469,7 +477,7 @@ Then:
 
 The [UI5 linter](https://github.com/UI5/linter) of SAP finds the deprecated APIs, the global
 variables, the synchronous loading and the outdated manifest entries. `rapt ui5lint .` runs it on
-the SAPUI5 code you write: each freestyle application of `webapps/` and the extensions of the
+the SAPUI5 code you write: each freestyle application of `webapps/` and the extensions (enhanced mode) of the
 generated UI in `ext/` ([D130](DECISIONS.md)). Its findings come as diagnostics of the project
 (UI5L001, `file:line:column`, the rule in parentheses); `--fix` lets it fix what it can in your
 files; in VS Code, *RAP: Check with the UI5 linter* shows them in the Problems panel.

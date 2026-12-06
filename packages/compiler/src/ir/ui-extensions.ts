@@ -162,6 +162,16 @@ export function checkExtensions(project: Project, model: Model, diagnostics: Dia
   const extensions = model.ui?.extensions;
   if (extensions === undefined) return;
   const at = { file: CONFIG, line: 1 };
+  if (model.mode !== "enhanced") {
+    // D126: not the flexible programming model of SAP (sap.fe, SAPUI5): an extension of Open RAP
+    // Runtime, which a Fiori elements application on SAP does not take as it is
+    diagnostics.error(
+      "UIX004",
+      `${CONFIG}: ui.extensions needs the enhanced mode ("mode": "enhanced"): these extensions are those of Open RAP Runtime, not the flexible programming model of SAP Fiori elements (sap.fe), and a Fiori elements application on SAP does not take them as they are. In standard mode, write the screen as a freestyle SAPUI5 application (rapt freestyle), which runs as it is on SAP`,
+      at,
+    );
+    return;
+  }
   if (model.service.webApi === true) {
     diagnostics.error("UIX001", `${CONFIG}: ui.extensions: the service is an OData V4 - Web API, without generated UI`, at);
     return;

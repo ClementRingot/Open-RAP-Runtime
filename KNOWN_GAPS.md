@@ -134,7 +134,7 @@ What the project deliberately leaves out; the planned work is in
 | TypeScript 7.0.2 compiles `new (x as T).Y()` without parentheses | Form avoided in the code (D29). |
 | Freestyle applications (D125): the OpenUI5 libraries the application serves only (`sap.ui.core`, `sap.m`, `sap.f`, `sap.uxap`, `sap.ui.layout`, `sap.ui.unified`, `sap.ui.table`, `sap.ui.fl`): no other library of OpenUI5 (`sap.tnt`, `sap.ui.codeeditor`…), no library of SAPUI5 alone (`sap.ui.comp`, `sap.fe`, `sap.ushell`…); no FLP services (`sap.ushell.Container`, cross-application navigation) | WAPP004 warns; the application reads its intent parameters from its own address. |
 | Texts of the UI (D127): English and French only; the tiles of the development launchpad of `rapt dev` in English; the labels of the annotations not translated (no translation of the texts of the sources) | Another language is one more column of `gen/ui/texts.ts`. |
-| Extensions of the UI (D126): a subset of the `ExtensionAPI` of SAP Fiori elements (no `editFlow`, `routing`, `intentBasedNavigation`, side effects); custom sections and columns, header and toolbar actions only (no custom fields in a form, header facets, filter fields nor views) | Gap. |
+| Extensions of the UI (D126), enhanced mode only (UIX004 in standard mode: not the `sap.fe` of SAP, not importable into a Fiori elements application): a subset of the `ExtensionAPI` of SAP Fiori elements (no `editFlow`, `routing`, `intentBasedNavigation`, side effects); custom sections and columns, header and toolbar actions only (no custom fields in a form, header facets, filter fields nor views) | Gap. |
 
 ## Launchpad (D37)
 
