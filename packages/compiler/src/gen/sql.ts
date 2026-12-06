@@ -842,7 +842,8 @@ function frameworkTables(model: Model): string {
   const background = model.services?.background === true;
   const mail = model.services?.mail === true;
   const changeDocuments = model.services?.changeDocuments === true;
-  if (!numberRanges && !applicationLog && !background && !mail && !changeDocuments) {
+  const events = model.services?.events === true;
+  if (!numberRanges && !applicationLog && !background && !mail && !changeDocuments && !events) {
     return "";
   }
   const literal = (value: string): string => `'${value.replace(/'/g, "''")}'`;
@@ -913,6 +914,23 @@ CREATE TABLE IF NOT EXISTS "rapt_application_log_item" (
   "mail_user" text NOT NULL DEFAULT '',
   "created_at" timestamptz NOT NULL DEFAULT now(),
   "sent_at" timestamptz
+);`);
+  }
+  if (events) {
+    // D134: the RAP business events raised, one row per instance
+    parts.push(`CREATE TABLE IF NOT EXISTS "rapt_event" (
+  "event_id" text PRIMARY KEY,
+  "bdef" text NOT NULL,
+  "entity" text NOT NULL,
+  "event" text NOT NULL,
+  "event_key" jsonb NOT NULL,
+  "payload" jsonb NOT NULL,
+  "state" text NOT NULL,
+  "delivery" text NOT NULL DEFAULT '',
+  "error_text" text NOT NULL DEFAULT '',
+  "event_user" text NOT NULL DEFAULT '',
+  "created_at" timestamptz NOT NULL DEFAULT now(),
+  "processed_at" timestamptz
 );`);
   }
   if (changeDocuments) {

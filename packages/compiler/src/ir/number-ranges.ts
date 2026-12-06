@@ -62,7 +62,7 @@ export function loadNumberRanges(project: Project, diagnostics: Diagnostics): Nu
 }
 
 /** The services with tables of their own the ABAP of the project uses (D40, D41). */
-export function usedServices(project: Project): { numberRanges?: boolean; applicationLog?: boolean; background?: boolean; mail?: boolean; changeDocuments?: boolean } | undefined {
+export function usedServices(project: Project): { numberRanges?: boolean; applicationLog?: boolean; background?: boolean; mail?: boolean; changeDocuments?: boolean; events?: boolean } | undefined {
   const code = project.files
     .filter((f) => (f.type === "CLAS" || f.type === "INTF") && f.extension.endsWith("abap"))
     .map((f) => f.content.toLowerCase())

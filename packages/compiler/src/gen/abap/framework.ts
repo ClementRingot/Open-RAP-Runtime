@@ -156,6 +156,8 @@ const EXCEPTIONS: Array<[string, string, boolean]> = [
   ["cx_sy_range_out_of_bounds", "cx_dynamic_check", false],
   ["cx_uuid_error", "cx_static_check", false],
   ["cx_abap_context_info_error", "cx_static_check", false],
+  // D134: the exceptions a RAP event handler method may raise
+  ["cx_abap_behv_event_hdlr_error", "cx_static_check", false],
 ];
 
 const CL_SYSTEM_UUID = `CLASS cl_system_uuid DEFINITION PUBLIC FINAL CREATE PRIVATE.
@@ -339,6 +341,15 @@ CLASS cl_abap_behavior_handler IMPLEMENTATION.
 ENDCLASS.
 `;
 
+/** D134: the base class of the local classes of a RAP event handler class (`FOR EVENTS OF`). */
+const CL_ABAP_BEHAVIOR_EVENT_HANDLER = `CLASS cl_abap_behavior_event_handler DEFINITION PUBLIC ABSTRACT INHERITING FROM cl_abap_behv.
+  PUBLIC SECTION.
+ENDCLASS.
+
+CLASS cl_abap_behavior_event_handler IMPLEMENTATION.
+ENDCLASS.
+`;
+
 /**
  * Base classes of the saver of a managed BO with additional or unmanaged save. The saver methods
  * are declared by the rewrite pass with their parameters (save_modified), so the base classes
@@ -415,6 +426,12 @@ const ZRAP_EML = `CLASS zrap_eml DEFINITION PUBLIC ABSTRACT FINAL.
       CHANGING  failed   TYPE any OPTIONAL
                 reported TYPE any OPTIONAL.
     CLASS-METHODS rollback.
+    "! RAISE ENTITY EVENT bdef~event FROM events (D134): in the late save phase only.
+    CLASS-METHODS raise_event
+      IMPORTING bdef   TYPE string
+                entity TYPE string
+                event  TYPE string
+                events TYPE ANY TABLE.
     CLASS-METHODS message_text
       IMPORTING id          TYPE string
                 number      TYPE string
@@ -480,6 +497,9 @@ CLASS zrap_eml IMPLEMENTATION.
   METHOD rollback.
   ENDMETHOD.
 
+  METHOD raise_event.
+  ENDMETHOD.
+
   METHOD message_text.
     text = |{ id } { number }|.
   ENDMETHOD.
@@ -516,6 +536,7 @@ export const FRAMEWORK_SOURCES: FrameworkSource[] = [
   { fileName: "zrap_cl_message.clas.abap", source: ZRAP_CL_MESSAGE },
   { fileName: "cl_abap_behv.clas.abap", source: CL_ABAP_BEHV },
   { fileName: "cl_abap_behavior_handler.clas.abap", source: CL_ABAP_BEHAVIOR_HANDLER },
+  { fileName: "cl_abap_behavior_event_handler.clas.abap", source: CL_ABAP_BEHAVIOR_EVENT_HANDLER },
   { fileName: "cl_abap_behavior_saver.clas.abap", source: CL_ABAP_BEHAVIOR_SAVER },
   { fileName: "cl_abap_behavior_saver_failed.clas.abap", source: CL_ABAP_BEHAVIOR_SAVER_FAILED },
   { fileName: "cl_abap_context_info.clas.abap", source: CL_ABAP_CONTEXT_INFO },

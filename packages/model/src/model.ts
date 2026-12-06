@@ -150,7 +150,9 @@ export interface Model {
   /** Intervals of the number ranges (D40): `rapt/number-ranges.json` next to the sources. */
   numberRanges?: NumberRangeIntervalModel[];
   /** Services of the clean-room framework the behavior pools use, with tables of their own (D40). */
-  services?: { numberRanges?: boolean; applicationLog?: boolean; background?: boolean; mail?: boolean; changeDocuments?: boolean };
+  services?: { numberRanges?: boolean; applicationLog?: boolean; background?: boolean; mail?: boolean; changeDocuments?: boolean; events?: boolean };
+  /** D134: the local consumers of the RAP business events and the event bindings. */
+  events?: { handlers: EventHandlerModel[]; bindings: EventBindingModel[] };
   /** Freestyle OpenUI5 applications of the project (D125): `webapps/<name>/`, served at `/ui/webapps/<name>/`. */
   webapps?: WebappModel[];
 }
@@ -750,7 +752,51 @@ export interface EntityBehaviorModel {
   precheckHandlers: Record<string, HandlerRef>;
   /** D119: RAP change documents of the entity. */
   changeDocuments?: ChangeDocumentsModel;
+  /** D134: the RAP business events of the entity (`event Name [parameter P];`), in BDEF order. */
+  events?: EventModel[];
   src?: SourceRef;
+}
+
+/** D134: a RAP business event: raised by RAISE ENTITY EVENT in the late save phase. */
+export interface EventModel {
+  name: string;
+  /** The CDS abstract entity of the payload (`parameter`), as written. */
+  parameter?: string;
+  src?: SourceRef;
+}
+
+/**
+ * D134: a RAP event handler method: a method `FOR ENTITY EVENT` of a local class inheriting from
+ * cl_abap_behavior_event_handler, in a global class `FOR EVENTS OF`. Called after the commit of
+ * the LUW that raised the event, in a LUW of its own.
+ */
+export interface EventHandlerModel {
+  /** The global class (`FOR EVENTS OF`), upper case. */
+  globalClass: string;
+  /** Runtime class key of the local class: `CLAS-ZCL_TRAVEL_EVENTS-LCL_HANDLER`. */
+  classKey: string;
+  className: string;
+  /** Method name, lower case. */
+  method: string;
+  /** The BDEF and the entity (alias) of the event, the event as written in the BDEF. */
+  bdef: string;
+  entity: string;
+  event: string;
+  /** The name of the importing parameter of this event, lower case. */
+  param: string;
+  src?: SourceRef;
+}
+
+/**
+ * D134: an event binding (EVTB, `<name>.evtb.json`): the type of the CloudEvents of an event,
+ * `<producerNamespace>.<boName>.<boOperation>.v<version>`.
+ */
+export interface EventBindingModel {
+  name: string;
+  type: string;
+  bdef: string;
+  entity: string;
+  event: string;
 }
 
 // ---------------------------------------------------------------------------------------------

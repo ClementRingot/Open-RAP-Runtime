@@ -57,6 +57,8 @@ function objectsToRewrite(project: Project, model: Model, registry: abaplint.Reg
     ...model.behaviors.flatMap((b) => [b.implementationClass, ...b.entities.map((e) => e.implementationClass)]),
     // the query classes of the custom entities (D43)
     ...model.entities.map((e) => e.queryClass),
+    // the RAP event handler classes (D134)
+    ...(model.events?.handlers ?? []).map((h) => h.globalClass),
   ].filter((c): c is string => c !== undefined);
   const wanted = new Set<string>(pools.map((p) => `CLAS:${p.toUpperCase()}`).filter((k) => candidates.has(k)));
   const queue = [...wanted];

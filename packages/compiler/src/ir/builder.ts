@@ -34,6 +34,7 @@ import { loadAccessControls } from "./access-controls.js";
 import { checkAuthorityChecks, loadAuthorizations } from "./authorizations.js";
 import { loadNumberRanges, usedServices } from "./number-ranges.js";
 import { abaplintRegistry, attachHandlers, syntaxCheck } from "./handlers.js";
+import { findEventHandlers, loadEventBindings } from "./events.js";
 import { selectService, type ServiceOptions } from "./service.js";
 import { loadConfig } from "./config.js";
 import { loadWebapps } from "./webapps.js";
@@ -261,9 +262,9 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
       behaviors.push(behavior);
     }
   }
-  // entities used as action parameters or results (abstract entities) stay in the model
+  // entities used as action parameters or results, or as event parameters (D134), stay in the model
   for (const [key, entity] of extraEntities) {
-    if (behaviors.some((b) => b.entities.some((e) => e.actions.some((a) => same(a.parameter ?? "", entity.name) || same(a.result?.entity ?? "", entity.name))))) {
+    if (behaviors.some((b) => b.entities.some((e) => e.actions.some((a) => same(a.parameter ?? "", entity.name) || same(a.result?.entity ?? "", entity.name)) || (e.events ?? []).some((v) => same(v.parameter ?? "", entity.name))))) {
       required.set(key, entity);
     }
   }
@@ -326,6 +327,17 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
       attachHandlers(behavior, registry, project, diagnostics, [...required.values()]);
     }
     checkAuthorityChecks(registry, project, authorizations, diagnostics);
+  }
+  // D134: the local consumers of the RAP business events and the event bindings
+  let events: Model["events"];
+  if (behaviors.some((b) => b.entities.some((e) => (e.events ?? []).length > 0))) {
+    const handlers = findEventHandlers(abaplintRegistry(project), project, behaviors, diagnostics);
+    const bindings = loadEventBindings(project, behaviors, diagnostics);
+    events = { handlers, bindings };
+    services = { ...services, events: true };
+    if (handlers.length > 0) {
+      syntaxCheck(project, abaplintRegistry(project), [...new Set(handlers.map((h) => h.globalClass))], diagnostics);
+    }
   }
   // query classes of the custom entities (D43)
   const queryClasses = [...required.values()].filter((e) => e.kind === "custom" && e.queryClass !== undefined);
@@ -412,6 +424,7 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
     ...(authorizations === undefined ? {} : { authorizations }),
     ...(numberRanges === undefined ? {} : { numberRanges }),
     ...(services === undefined ? {} : { services }),
+    ...(events === undefined ? {} : { events }),
   };
   const enumTypes = dictionary.cdsTypeEntries().flatMap((t) => (t.info.enum === undefined ? [] : [t.info.enum]));
   if (enumTypes.length > 0) {

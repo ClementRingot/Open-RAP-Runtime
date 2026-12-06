@@ -120,6 +120,8 @@ export class Transaction {
   private pidCounter = 0;
   /** The saver runs (save_modified, cleanup): the only place where ABAP SQL may write. */
   public inSaver = false;
+  /** D134: the late save phase (adjust_numbers, save_modified): RAISE ENTITY EVENT is allowed. */
+  public lateSave = false;
 
   public constructor(
     private readonly services: TransactionServices,
@@ -829,10 +831,12 @@ export class Transaction {
       const reported = this.bridge.response(first, "reported", true);
       const failed = saver.withFailed ? this.bridge.response(first, "failed", true) : undefined;
       this.inSaver = true;
+      this.lateSave = true;
       try {
         await this.bridge.call(saver.adjustNumbers, { mapped, reported, ...(failed === undefined ? {} : { failed }) });
       } finally {
         this.inSaver = false;
+        this.lateSave = false;
       }
       responses.add(await this.bridge.readResponses(first, failed, reported));
       // the final keys, by %pid (or by the preliminary key %tmp)
@@ -1665,13 +1669,16 @@ export class Transaction {
       const reported = this.bridge.response(first, "reported", true);
       const failed = saver.withFailed ? this.bridge.response(first, "failed", true) : undefined;
       this.inSaver = true;
+      this.lateSave = true;
       try {
         await this.bridge.call(saver.saveModified, { create, update, delete: remove, reported, ...(failed === undefined ? {} : { failed }) });
+        this.lateSave = false;
         if (saver.cleanup !== undefined) {
           await this.bridge.call(saver.cleanup, {});
         }
       } finally {
         this.inSaver = false;
+        this.lateSave = false;
       }
       responses.add(await this.bridge.readResponses(first, failed, reported));
     }

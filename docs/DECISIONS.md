@@ -3560,3 +3560,46 @@ _The issues moved to the repository itself once public: see D74._
   names of the entity; the field of the UI); `runtime/test/attachments.test.ts` (the CSDL; PUT
   with a binary PDF and a UTF-8 file name, the payload, GET of the bytes and of the headers, 415,
   412, DELETE; Chromium: upload, open, remove and upload again from the object page).
+
+## D134 — RAP business events
+
+- **Context**: a management application reacts to what happens to its instances: a created order
+  warns the stock, an accepted travel sends a mail, another system is told. In RAP, a BDEF
+  declares `event Name [parameter P];`, the saver raises it with `RAISE ENTITY EVENT` in the late
+  save phase, a RAP event handler class (`FOR EVENTS OF`) consumes it locally, asynchronously, and
+  an event binding (EVTB) gives it a type for SAP Event Mesh. Here `event` was ignored (BDEF003)
+  and `RAISE ENTITY EVENT` refused (ABP007).
+- **Decision**:
+  - the BDEF: `event Name;` and `event Name parameter AbstractEntity;` on any entity of a managed
+    BDEF; `deep parameter` (BDEF002), a name taken by another event or an action, a parameter that
+    is not an abstract entity (BDEF038), an unknown one (BDEF021), an event in a projection BDEF
+    (BDEF012, as on SAP) are refused;
+  - the derived types `TYPE TABLE|STRUCTURE FOR EVENT entity~event`: `%key` and `%param`;
+  - `RAISE ENTITY EVENT entity~event FROM tab` is a call of the kernel: outside the late save phase
+    (`save_modified`, `adjust_numbers`) it is the runtime error `BEHAVIOR_ILLEGAL_STATEMENT`, as on
+    SAP; each instance is a row of the table `rapt_event` of the LUW (key, payload, state NEW), so a
+    rolled back LUW raises nothing;
+  - the local consumption: a global class `FOR EVENTS OF bdef` whose local classes inherit from
+    `cl_abap_behavior_event_handler` and declare `METHODS m FOR ENTITY EVENT p FOR entity~event`
+    (several events per method; one handler per event and class: ABP013; unknown event: ABP006).
+    After the commit, each handler method is called with the instances of the statement, as the
+    same user, in a LUW of its own: the interaction phase, the save phase after
+    `cl_abap_tx=>save( )`, its EML changes saved at its end, as a bgPF operation (D41);
+  - the event bindings: `<name>.evtb.json` (abap-file-formats): the type
+    `<producerNamespace>.<boName>.<boOperation>.v<eventVersion>` (EVTB001 for a malformed file,
+    EVTB002 for an unknown event); each instance is POSTed to `EVENTS_URL` as a CloudEvent 1.0
+    (structured JSON: `id`, `source` = `EVENTS_SOURCE`, `type`, `time`, `data` = the key and the
+    payload by their CDS names), with `EVENTS_AUTHORIZATION` as Authorization header; without
+    `EVENTS_URL` the events stay in `rapt_event` (delivery STORED);
+  - the row of the event ends PROCESSED, or ERROR with the first failure (a handler, the delivery).
+- **Why**: rule 1 of AGENTS.md: the sources of SAP BTP run as they are; the outbox in the LUW gives
+  the transactional behavior of SAP (an event of a rolled back save does not exist); CloudEvents
+  is what SAP Event Mesh and the brokers that replace it (Knative, Azure Event Grid, a webhook)
+  accept.
+- **Tests**: `compiler/test/events.test.ts` (the events of the model and their table; BDEF002,
+  BDEF012, BDEF021, BDEF038 with their positions; TABLE FOR EVENT and the call of the kernel, line
+  numbers kept; the handlers and the bindings of the model; ABP006, ABP013, EVTB001, EVTB002);
+  `runtime/test/events.test.ts` (a created travel: its event consumed by a handler whose change
+  is saved and sent as a CloudEvent to a local server; the change raises an event with its
+  payload whose handler raises outside the late save phase: ERROR BEHAVIOR_ILLEGAL_STATEMENT; a
+  refused creation raises nothing).

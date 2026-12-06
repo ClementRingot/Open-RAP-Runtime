@@ -186,6 +186,15 @@ MAIL_SMTP_URL=
 MAIL_FROM=
 `;
 
+const EVENTS_LINES = `
+# RAP business events with an event binding (D134): each instance is POSTed as a CloudEvent
+# (application/cloudevents+json) to EVENTS_URL; without it, the events stay in the table rapt_event.
+# EVENTS_SOURCE: the source of the CloudEvents; EVENTS_AUTHORIZATION: the Authorization header sent.
+EVENTS_URL=
+EVENTS_SOURCE=
+EVENTS_AUTHORIZATION=
+`;
+
 const ENV_EXAMPLE = `# Configuration of the generated application (all optional except the database).
 PORT=8080
 PUBLIC_URL=http://localhost:8080/
@@ -350,7 +359,7 @@ export function generateScaffold(model: Model, diagnostics: Diagnostics, options
     { path: ".cfignore", content: CFIGNORE },
     { path: "docker-compose.yml", content: compose(name) },
     { path: "keycloak/rapt-realm.json", content: `${JSON.stringify(realm(model), null, 2)}\n` },
-    { path: ".env.example", content: `${ENV_EXAMPLE}${destinationLines(options.destinations ?? [])}${model.services?.mail === true ? MAIL_LINES : ""}` },
+    { path: ".env.example", content: `${ENV_EXAMPLE}${destinationLines(options.destinations ?? [])}${model.services?.mail === true ? MAIL_LINES : ""}${(model.events?.bindings.length ?? 0) > 0 ? EVENTS_LINES : ""}` },
     { path: "README.md", content: readme(model, name, options.destinations ?? []) },
     ...vendorPackage(modelDir, "open-rap-model", {}),
     ...vendorPackage(runtimeDir, "open-rap-runtime", { "@open-rap/model": "file:../open-rap-model" }),

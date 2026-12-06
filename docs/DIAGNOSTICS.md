@@ -88,6 +88,7 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | BDEF035 | error | Change documents refused by SAP (D119): without strict mode or persistent table, `changedocuments` twice, more than one change documents master, a dependent without master, not below it or whose parent is not enabled, `by` an association that does not lead to the master, `for persistent tables` (not in ABAP Cloud) or an unknown addition |
 | BDEF036 | error | Logging options of change documents refused by SAP (D119): without `changedocuments master` or `dependent`, empty, an operation twice, an unknown operation or option, `update : key` |
 | BDEF037 | error | Unknown change document object in `changedocuments master ( … )`: its abapGit file `<name>.chdo.xml` is missing (D119) |
+| BDEF038 | error | Event refused (D134): its name is the one of another event or an action of the entity, or its parameter is not a CDS abstract entity |
 | ABP001 | error | Behavior pool not found |
 | ABP002 | error | Missing handler method, or missing saver class (with `save_modified`) for additional or unmanaged save, or without `adjust_numbers` for late numbering (D109) |
 | ABP003 | warning | Handler or saver method without a matching BDEF element (including an undeclared precheck, a saver without additional or unmanaged save): it is not called |
@@ -100,6 +101,7 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | ABP010 | error | `AUTHORITY-CHECK` on a field the authorization object does not have |
 | ABP011 | warning | `AUTHORITY-CHECK` on an authorization object neither in the sources (SUSO) nor in `rapt/authorizations.json`: no role grants it |
 | ABP012 | error | Forbidden by ABAP for Cloud Development: a system field written (`sy-subrc = 0.`, `CLEAR sy-subrc`; the message of SAP BTP), `CALL FUNCTION` (no function module is released) (D91) |
+| ABP013 | error | RAP event handler method (`FOR ENTITY EVENT`) outside a local class inheriting from `cl_abap_behavior_event_handler` of a global class `FOR EVENTS OF`, or an event handled twice in a class (D134) |
 | DCL001 | error | Unreadable access control (DCL), or circular inheritance |
 | DCL002 | warning | Condition of an access control the application does not evaluate: it grants no row |
 | DCL003 | warning | Unknown element, association or entity in an access control, or not exposed by the projection: the condition grants no row |
@@ -131,6 +133,8 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | UIX002 | error | `ui.extensions`: a fragment (`.fragment.xml`) or a module (`.js`) missing from the `ext/` folder of the project (D126) |
 | UIX003 | warning | `ui.extensions`: unknown `anchor` (no such section, column or extension); placed at the start or the end (D126) |
 | UIX004 | error | `ui.extensions` in standard mode: the extensions of the generated UI need the enhanced mode, as they are not the flexible programming model of SAP Fiori elements (D126); write a freestyle application instead |
+| EVTB001 | error | Unreadable or malformed event binding (`<name>.evtb.json`): `producerNamespace`, `boName`, `boOperation` or `events` missing (D134) |
+| EVTB002 | error | Event binding of an event that no entity of a managed BDEF of the service defines (D134) |
 | MCP001 | error | Unreadable or malformed `rapt/mcp.json` (D47) |
 | WAPP001 | error | Freestyle application (`webapps/<name>/`, or its `webapp/` folder): folder name not made of lower-case letters, digits and `-`, no or unreadable manifest.json, `sap.app.id` missing or used twice (D125) |
 | WAPP002 | warning | Freestyle application: an OData data source of its manifest.json is not the service of the project, which the application does not serve (D125) |

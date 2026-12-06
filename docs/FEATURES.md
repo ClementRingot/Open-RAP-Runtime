@@ -113,7 +113,8 @@ dependent ETag, remote APIs.
 | `IN LOCAL MODE`, `PRIVILEGED` | ✅ | Local mode: neither authorization nor feature control, read-only fields changeable. |
 | `COMMIT ENTITIES`, `ROLLBACK ENTITIES` in a handler | ✅ | Forbidden, as in RAP (runtime error). |
 | `%is_draft` in `%tky` and in the creations of a draft BO | 🟡 | The indicator of the instance (D110): a creation with it on makes a new draft, a read of the other image works. Not yet: changing the other image. |
-| `GET PERMISSIONS`, `SET LOCKS`, `MODIFY … OPERATIONS`, `RELATING TO`, `AUGMENTING`, `RAISE ENTITY EVENT` | ❌ | Diagnostic ABP005/ABP007. |
+| `GET PERMISSIONS`, `SET LOCKS`, `MODIFY … OPERATIONS`, `RELATING TO`, `AUGMENTING` | ❌ | Diagnostic ABP005/ABP007. |
+| RAP business events: `event` (flat parameter), `TABLE FOR EVENT`, `RAISE ENTITY EVENT` in the late save phase, RAP event handler classes (`FOR EVENTS OF`, `FOR ENTITY EVENT`), event bindings (EVTB) (D134) | ✅ | Consumed after the commit, each handler in its own LUW; CloudEvents POSTed to `EVENTS_URL`; state in `rapt_event`. Tests `events.test.ts`. |
 
 ## ABAP SQL in the ABP
 

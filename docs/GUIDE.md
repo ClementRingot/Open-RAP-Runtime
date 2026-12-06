@@ -294,6 +294,23 @@ Available released classes: JSON (`/ui2/cl_json`, `xco_cp_json`), encodings, dat
 background processing (`cl_bgmc_process_factory`) and e-mail (`cl_bcs_mail_message`)
 ([D41](DECISIONS.md)), HTTP client and OData client proxy ([REMOTE_APIS.md](REMOTE_APIS.md)).
 
+**Business events** ([D134](DECISIONS.md)). An entity declares its events in the BDEF
+(`event TravelAccepted;`, `event TravelChanged parameter ZRT_A_Change;` with a CDS abstract
+entity as payload); the saver raises them in `save_modified` (`with additional save`):
+
+```abap
+RAISE ENTITY EVENT zrt_r_travel~TravelAccepted
+  FROM VALUE #( FOR t IN update-travel ( %key-TravelUUID = t-TravelUUID ) ).
+```
+
+A global class `FOR EVENTS OF zrt_r_travel` consumes them with a local class inheriting from
+`cl_abap_behavior_event_handler` (`METHODS on_accepted FOR ENTITY EVENT travels FOR
+Travel~TravelAccepted.`): once the request is committed, each method runs as the same user in a
+transaction of its own, where it may change business objects with EML (saved at its end). An
+event binding (`<name>.evtb.json`, the abapGit file of an EVTB) sends each instance as a
+CloudEvent to `EVENTS_URL`. The events stay in the table `rapt_event` (state, delivery, error).
+Raising outside the late save phase is the runtime error `BEHAVIOR_ILLEGAL_STATEMENT`, as on SAP.
+
 **Time zones** ([D131](DECISIONS.md)). As on SAP BTP, the system time zone is UTC (`sy-datum`,
 `sy-uzeit`, `GET TIME STAMP`, the administrative fields) and each user has their own: the
 `zoneinfo` claim of the identity provider (an IANA name such as `Europe/Paris`), else the variable
@@ -784,6 +801,7 @@ and `rapt floorplan`: `--launchpad <file>` (another launchpad) and `--no-launchp
 | `DESTINATION_<NAME>_OAUTH1_CONSUMER_KEY`, `_CONSUMER_SECRET`, `_TOKEN`, `_TOKEN_SECRET`, `_SIGNATURE_METHOD`, `_REALM` | `HMAC-SHA1` | OAuth 1.0 of a remote API (D124) |
 | `DESTINATION_<NAME>_REFRESH_TOKEN` | — | OAuth 2.0 refresh token of a remote API, replaced in the database (encrypted) when the provider rotates it (D123) |
 | `MAIL_SMTP_URL`, `MAIL_FROM` | — | e-mails |
+| `EVENTS_URL`, `EVENTS_SOURCE`, `EVENTS_AUTHORIZATION` | —, `/default/open-rap-runtime` | RAP business events with an event binding: the URL the CloudEvents are POSTed to, their `source`, the Authorization header sent (D134) |
 | `MCP` | — | `off`: no MCP server |
 | `UI` | — | `off`: no UI |
 | `UI_BUNDLE` | — | `off`: the OpenUI5 modules one by one, without the preload bundles (D129) |

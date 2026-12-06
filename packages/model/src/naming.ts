@@ -58,6 +58,10 @@ export const derivedType = {
   actionImport: (e: number, a: number) => `tt_e${e}_a${a}_imp`,
   actionResult: (e: number, a: number) => `tt_e${e}_a${a}_res`,
   actionParam: (e: number, a: number) => `ts_e${e}_a${a}_par`,
+  /** D134: TABLE FOR EVENT (rows: %key, %param) and the payload of the event. */
+  event: (e: number, v: number) => `tt_e${e}_v${v}_evt`,
+  eventRow: (e: number, v: number) => `ts_e${e}_v${v}_evt`,
+  eventParam: (e: number, v: number) => `ts_e${e}_v${v}_par`,
   globalAuthRequest: (e: number) => `ts_e${e}_gauth_req`,
   globalAuthResult: (e: number) => `ts_e${e}_gauth_res`,
   instanceAuthRequest: (e: number) => `ts_e${e}_iauth_req`,
