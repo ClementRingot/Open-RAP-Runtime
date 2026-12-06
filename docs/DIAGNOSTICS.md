@@ -135,6 +135,12 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | UIX004 | error | `ui.extensions` in standard mode: the extensions of the generated UI need the enhanced mode, as they are not the flexible programming model of SAP Fiori elements (D126); write a freestyle application instead |
 | EVTB001 | error | Unreadable or malformed event binding (`<name>.evtb.json`): `producerNamespace`, `boName`, `boOperation` or `events` missing (D134) |
 | EVTB002 | error | Event binding of an event that no entity of a managed BDEF of the service defines (D134) |
+| SAJC001 | error | Unreadable application job catalog entry (`<name>.sajc.json`), or one without a class (`generalInformation.className`) (D135) |
+| SAJC002 | error | Job catalog entry of a class missing from the sources, or of a class that implements neither `if_apj_rt_run` nor `if_apj_rt_exec_object` (D135) |
+| SAJC003 | error | Job catalog entry: a parameter that is not a public attribute of an `if_apj_rt_run` class, or a selname longer than 8 characters (D135) |
+| SAJT001 | error | Unreadable application job template (`<name>.sajt.json`) (D135) |
+| SAJT002 | error | Job template without a catalog entry, or of an unknown one (`generalInformation.catalogName`) (D135) |
+| SAJT003 | error | Job template: a parameter the catalog entry does not have, or an unknown sign or option of a value range (D135) |
 | MCP001 | error | Unreadable or malformed `rapt/mcp.json` (D47) |
 | WAPP001 | error | Freestyle application (`webapps/<name>/`, or its `webapp/` folder): folder name not made of lower-case letters, digits and `-`, no or unreadable manifest.json, `sap.app.id` missing or used twice (D125) |
 | WAPP002 | warning | Freestyle application: an OData data source of its manifest.json is not the service of the project, which the application does not serve (D125) |

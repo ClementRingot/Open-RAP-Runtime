@@ -311,6 +311,29 @@ event binding (`<name>.evtb.json`, the abapGit file of an EVTB) sends each insta
 CloudEvent to `EVENTS_URL`. The events stay in the table `rapt_event` (state, delivery, error).
 Raising outside the late save phase is the runtime error `BEHAVIOR_ILLEGAL_STATEMENT`, as on SAP.
 
+**Application jobs** ([D135](DECISIONS.md)). A job catalog entry (`<name>.sajc.json`, the abapGit
+file of an SAJC) names the class of the job and its parameters; a job template
+(`<name>.sajt.json`, an SAJT) gives their values. The class implements `if_apj_rt_run` (its public
+attributes are the parameters, a `RANGE OF` for a select option) or the older pair
+`if_apj_dt_exec_object` and `if_apj_rt_exec_object`. `cl_apj_rt_api=>schedule_job` schedules a
+job of a template, once or periodically (minutes, hours, days, weeks, months), with values that
+override those of the template:
+
+```abap
+DATA start TYPE cl_apj_rt_api=>ty_start_info.
+GET TIME STAMP FIELD start-timestamp.
+cl_apj_rt_api=>schedule_job( iv_job_template_name = 'ZRT_CLOSE_TRAVELS_T'
+                             iv_job_text          = 'Close the old travels'
+                             is_start_info        = start
+                             IMPORTING ev_jobname = DATA(jobname) ev_jobcount = DATA(jobcount) ).
+```
+
+Once the request is committed, the scheduler of the application runs the job as the user who
+scheduled it, in a transaction of its own (its EML changes are saved by `COMMIT ENTITIES` or at
+its end); `get_job_status`, `cancel_job` and `get_job_runtime_info` work as on SAP. The jobs stay in
+the table `rapt_application_job` (status, error). There is no *Application Jobs* app: a job is
+scheduled by the application itself, from an action for instance.
+
 **Time zones** ([D131](DECISIONS.md)). As on SAP BTP, the system time zone is UTC (`sy-datum`,
 `sy-uzeit`, `GET TIME STAMP`, the administrative fields) and each user has their own: the
 `zoneinfo` claim of the identity provider (an IANA name such as `Europe/Paris`), else the variable
@@ -802,6 +825,7 @@ and `rapt floorplan`: `--launchpad <file>` (another launchpad) and `--no-launchp
 | `DESTINATION_<NAME>_REFRESH_TOKEN` | — | OAuth 2.0 refresh token of a remote API, replaced in the database (encrypted) when the provider rotates it (D123) |
 | `MAIL_SMTP_URL`, `MAIL_FROM` | — | e-mails |
 | `EVENTS_URL`, `EVENTS_SOURCE`, `EVENTS_AUTHORIZATION` | —, `/default/open-rap-runtime` | RAP business events with an event binding: the URL the CloudEvents are POSTed to, their `source`, the Authorization header sent (D134) |
+| `JOBS`, `JOBS_POLL_SECONDS` | —, `30` | application jobs: `off` runs no job in this instance; the seconds between two looks for the jobs whose start has come (D135) |
 | `MCP` | — | `off`: no MCP server |
 | `UI` | — | `off`: no UI |
 | `UI_BUNDLE` | — | `off`: the OpenUI5 modules one by one, without the preload bundles (D129) |

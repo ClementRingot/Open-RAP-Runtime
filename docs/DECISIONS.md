@@ -3603,3 +3603,54 @@ _The issues moved to the repository itself once public: see D74._
   is saved and sent as a CloudEvent to a local server; the change raises an event with its
   payload whose handler raises outside the late save phase: ERROR BEHAVIOR_ILLEGAL_STATEMENT; a
   refused creation raises nothing).
+
+## D135 — Application jobs
+
+- **Context**: a management application runs work nobody waits for: close the old orders every
+  night, send the reminders of the week, recompute a stock. On SAP BTP, ABAP environment, this is
+  an application job: a job catalog entry (SAJC) names the class and its parameters, a job
+  template (SAJT) gives their values, the *Application Jobs* app or `cl_apj_rt_api` schedules it,
+  once or periodically. Here none of these objects was read.
+- **Decision**:
+  - the catalog entries `<name>.sajc.json` (abap-file-formats): the class
+    (`generalInformation.className`), its parameters (`name`, `title`, `mandatory`, `hidden`,
+    `readOnly`). A class implements `if_apj_rt_run` (its public attributes are the parameters) or
+    the older pair `if_apj_dt_exec_object` and `if_apj_rt_exec_object` (selnames of at most 8
+    characters); SAJC001 for a malformed file, SAJC002 for a missing class or one that cannot run
+    a job, SAJC003 for a parameter that is not a public attribute or a selname;
+  - the templates `<name>.sajt.json`: the catalog entry (`generalInformation.catalogName`), the
+    `singleValueParameters` and the `valueRangesParameters` (`include`/`exclude`, `equals`,
+    `between`, `containsPattern`… or their codes EQ, BT, CP…); SAJT001 for a malformed file,
+    SAJT002 for an unknown catalog entry, SAJT003 for an unknown parameter or option;
+  - the clean-room API: `if_apj_rt_run`, `if_apj_dt_exec_object`, `if_apj_rt_exec_object`,
+    `if_apj_dt_defaults`, `cx_apj_rt` (`get_bapiret2`), `cx_apj_rt_run`, `cx_apj_rt_content`,
+    `cl_apj_rt_api` (`schedule_job`, `generate_jobkey`, `get_job_status`, `cancel_job`,
+    `get_job_runtime_info`, the types and constants of SAP). `schedule_job` writes the job in the
+    table `rapt_application_job` of the LUW (status S): a rolled back LUW schedules nothing. The
+    values of the job are those of the template, each parameter given to `schedule_job` replacing
+    its values; a mandatory parameter without a value, an unknown template or parameter, a start
+    missing are `cx_apj_rt`;
+  - the scheduler of the application runs the jobs whose start has come after the commit that
+    schedules one and every `JOBS_POLL_SECONDS` seconds (`JOBS=off`: none in this instance). A job
+    is claimed (status R) by an UPDATE of its row, so that two instances on the same database do
+    not run it twice; it runs as the user who scheduled it, with the roles that user had then, in a
+    LUW of its own, as a bgPF operation that is not controlled (D41): `COMMIT ENTITIES` allowed,
+    the EML changes saved at its end. `zrap_cl_apj_runner` creates the class, sets its public
+    attributes (a range table for a `RANGE OF`) or calls `get_parameters` for the defaults of the
+    older interface, then `execute`. The job ends F, or A with the exception;
+  - a periodic job (`periodic_granularity` MI, H, D, W, M) is a chain of runs with the same job
+    name: when a run starts, the next one is scheduled; days, weeks and months are counted in the
+    time zone of the scheduling (`timezone`, UTC by default), so that 04:00 stays 04:00 after a
+    change of the daylight saving time; the end by number of runs (`NUM`) or by date (`DAT`). The
+    runs missed while the application was stopped are not caught up;
+  - `cancel_job` deletes the runs of the chain that have not started.
+- **Why**: rule 1 of AGENTS.md: the job classes, catalog entries and templates of SAP BTP run as
+  they are; the table in the LUW gives the transactional behavior; a scheduler in the application
+  needs no other process, and the claim of a row lets several instances share one database.
+- **Tests**: `compiler/test/jobs.test.ts` (the catalog entries and templates of the model and their
+  table; the job classes rewritten with cl_apj_rt_api; SAJC001, SAJC002, SAJC003, SAJT001, SAJT002,
+  SAJT003 with their positions); `runtime/test/jobs.test.ts` (an action schedules a periodic job
+  and a job of the older interface: the first runs after the commit as the same user, with the
+  values of the template and those given, reads its status and saves its EML change, the next run
+  of its chain is scheduled; the second fails with cx_apj_rt_content; cancel_job; a rolled back
+  LUW schedules nothing; the periodicity across the change to summer time).

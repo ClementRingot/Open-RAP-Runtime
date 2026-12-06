@@ -115,6 +115,7 @@ dependent ETag, remote APIs.
 | `%is_draft` in `%tky` and in the creations of a draft BO | 🟡 | The indicator of the instance (D110): a creation with it on makes a new draft, a read of the other image works. Not yet: changing the other image. |
 | `GET PERMISSIONS`, `SET LOCKS`, `MODIFY … OPERATIONS`, `RELATING TO`, `AUGMENTING` | ❌ | Diagnostic ABP005/ABP007. |
 | RAP business events: `event` (flat parameter), `TABLE FOR EVENT`, `RAISE ENTITY EVENT` in the late save phase, RAP event handler classes (`FOR EVENTS OF`, `FOR ENTITY EVENT`), event bindings (EVTB) (D134) | ✅ | Consumed after the commit, each handler in its own LUW; CloudEvents POSTed to `EVENTS_URL`; state in `rapt_event`. Tests `events.test.ts`. |
+| Application jobs: job catalog entries (SAJC) and templates (SAJT), `if_apj_rt_run`, `if_apj_dt_exec_object` / `if_apj_rt_exec_object`, `cl_apj_rt_api` (`schedule_job`, `get_job_status`, `cancel_job`, `generate_jobkey`, `get_job_runtime_info`) (D135) | ✅ | Run by the scheduler of the application as the scheduling user, each in its own LUW; periodic in minutes, hours, days, weeks, months; state in `rapt_application_job`. Tests `jobs.test.ts`. |
 
 ## ABAP SQL in the ABP
 

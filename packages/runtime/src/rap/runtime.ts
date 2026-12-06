@@ -50,6 +50,17 @@ export interface LuwContext {
   /** Work started when the LUW ends, committed or rolled back (a refresh token the provider replaced, D123). */
   afterEnd: AfterCommit[];
   background?: BackgroundLuw;
+  /** The application job that runs in the LUW (D135): get_job_runtime_info and its parameter values. */
+  job?: JobLuw;
+}
+
+/** An application job that runs (D135). */
+export interface JobLuw {
+  name: string;
+  count: string;
+  catalog: string;
+  template: string;
+  values: Array<{ name: string; sign: string; option: string; low: string; high: string }>;
 }
 
 export class RapRuntime {
@@ -124,7 +135,7 @@ export class RapRuntime {
    * it throws), ABAP serialized with the other LUWs. After the commit, the work the LUW registered
    * (background processes, mails) starts, each in its own LUW.
    */
-  public async transaction<T>(db: Kysely<unknown>, user: User, language: string, fn: (tx: Transaction) => Promise<T>, options: { background?: BackgroundLuw } = {}): Promise<T> {
+  public async transaction<T>(db: Kysely<unknown>, user: User, language: string, fn: (tx: Transaction) => Promise<T>, options: { background?: BackgroundLuw; job?: JobLuw } = {}): Promise<T> {
     const afterCommit: AfterCommit[] = [];
     const afterEnd: AfterCommit[] = [];
     const run = async (): Promise<T> =>
@@ -140,7 +151,7 @@ export class RapRuntime {
           // a transactionally uncontrolled operation may write the database at any time
           tx.inSaver = true;
         }
-        const context: LuwContext = { tx, user, language, statements: [], afterCommit, afterEnd, ...(options.background === undefined ? {} : { background: options.background }) };
+        const context: LuwContext = { tx, user, language, statements: [], afterCommit, afterEnd, ...(options.background === undefined ? {} : { background: options.background }), ...(options.job === undefined ? {} : { job: options.job }) };
         return this.storage.run(context, async () => {
           setSystemFields(user, language);
           return fn(tx);

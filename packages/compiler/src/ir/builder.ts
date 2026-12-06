@@ -34,6 +34,7 @@ import { loadAccessControls } from "./access-controls.js";
 import { checkAuthorityChecks, loadAuthorizations } from "./authorizations.js";
 import { loadNumberRanges, usedServices } from "./number-ranges.js";
 import { abaplintRegistry, attachHandlers, syntaxCheck } from "./handlers.js";
+import { loadJobCatalogs, loadJobTemplates } from "./jobs.js";
 import { findEventHandlers, loadEventBindings } from "./events.js";
 import { selectService, type ServiceOptions } from "./service.js";
 import { loadConfig } from "./config.js";
@@ -339,6 +340,17 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
       syntaxCheck(project, abaplintRegistry(project), [...new Set(handlers.map((h) => h.globalClass))], diagnostics);
     }
   }
+  // D135: the application job catalog entries and templates
+  let jobs: Model["jobs"];
+  if (project.files.some((f) => (f.type === "SAJC" || f.type === "SAJT") && f.extension === "json")) {
+    const registry = abaplintRegistry(project);
+    const catalogs = loadJobCatalogs(project, registry, diagnostics);
+    jobs = { catalogs, templates: loadJobTemplates(project, catalogs, diagnostics) };
+    services = { ...services, jobs: true };
+    if (catalogs.length > 0) {
+      syntaxCheck(project, registry, [...new Set(catalogs.map((c) => c.className))], diagnostics);
+    }
+  }
   // query classes of the custom entities (D43)
   const queryClasses = [...required.values()].filter((e) => e.kind === "custom" && e.queryClass !== undefined);
   for (const entity of queryClasses) {
@@ -425,6 +437,7 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
     ...(numberRanges === undefined ? {} : { numberRanges }),
     ...(services === undefined ? {} : { services }),
     ...(events === undefined ? {} : { events }),
+    ...(jobs === undefined ? {} : { jobs }),
   };
   const enumTypes = dictionary.cdsTypeEntries().flatMap((t) => (t.info.enum === undefined ? [] : [t.info.enum]));
   if (enumTypes.length > 0) {

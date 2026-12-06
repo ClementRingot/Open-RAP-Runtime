@@ -59,6 +59,8 @@ function objectsToRewrite(project: Project, model: Model, registry: abaplint.Reg
     ...model.entities.map((e) => e.queryClass),
     // the RAP event handler classes (D134)
     ...(model.events?.handlers ?? []).map((h) => h.globalClass),
+    // the classes of the application jobs (D135)
+    ...(model.jobs?.catalogs ?? []).map((c) => c.className),
   ].filter((c): c is string => c !== undefined);
   const wanted = new Set<string>(pools.map((p) => `CLAS:${p.toUpperCase()}`).filter((k) => candidates.has(k)));
   const queue = [...wanted];
@@ -156,7 +158,9 @@ export function abapSources(project: Project, model: Model, diagnostics: Diagnos
     }
   }
   // the utilities of ABAP Cloud the project uses (D40), unless it has objects of the same name
-  for (const util of frameworkClosure(sources.filter((s) => s.original !== undefined))) {
+  // D135: the runner of the application jobs and cl_apj_rt_api, called by the kernel
+  const roots = [...sources.filter((s) => s.original !== undefined), ...((model.jobs?.catalogs ?? []).length > 0 ? [{ content: "cl_apj_rt_api zrap_cl_apj_runner" }] : [])];
+  for (const util of frameworkClosure(roots)) {
     const type = (util.fileName.split(".")[1] ?? "").toUpperCase();
     if (!projectObjects.has(`${type}:${frameworkObjectName(util.fileName).toUpperCase()}`)) {
       sources.push({ fileName: util.fileName, content: util.source });

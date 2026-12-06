@@ -186,6 +186,14 @@ MAIL_SMTP_URL=
 MAIL_FROM=
 `;
 
+const JOBS_LINES = `
+# Application jobs (D135): the scheduler runs the jobs whose start has come every JOBS_POLL_SECONDS
+# seconds (30 by default) and after the commit that schedules a job; JOBS=off stops it (an
+# instance of the application that must not run jobs).
+JOBS=
+JOBS_POLL_SECONDS=
+`;
+
 const EVENTS_LINES = `
 # RAP business events with an event binding (D134): each instance is POSTed as a CloudEvent
 # (application/cloudevents+json) to EVENTS_URL; without it, the events stay in the table rapt_event.
@@ -359,7 +367,7 @@ export function generateScaffold(model: Model, diagnostics: Diagnostics, options
     { path: ".cfignore", content: CFIGNORE },
     { path: "docker-compose.yml", content: compose(name) },
     { path: "keycloak/rapt-realm.json", content: `${JSON.stringify(realm(model), null, 2)}\n` },
-    { path: ".env.example", content: `${ENV_EXAMPLE}${destinationLines(options.destinations ?? [])}${model.services?.mail === true ? MAIL_LINES : ""}${(model.events?.bindings.length ?? 0) > 0 ? EVENTS_LINES : ""}` },
+    { path: ".env.example", content: `${ENV_EXAMPLE}${destinationLines(options.destinations ?? [])}${model.services?.mail === true ? MAIL_LINES : ""}${(model.events?.bindings.length ?? 0) > 0 ? EVENTS_LINES : ""}${model.services?.jobs === true ? JOBS_LINES : ""}` },
     { path: "README.md", content: readme(model, name, options.destinations ?? []) },
     ...vendorPackage(modelDir, "open-rap-model", {}),
     ...vendorPackage(runtimeDir, "open-rap-runtime", { "@open-rap/model": "file:../open-rap-model" }),

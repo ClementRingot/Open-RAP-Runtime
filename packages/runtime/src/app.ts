@@ -24,6 +24,7 @@ import { UiVariants, VariantError } from "./ui/variants.js";
 import { BUSINESS_USER_TABLE, BusinessUsers } from "./auth/business-users.js";
 import { AbapUsers } from "./auth/abap-users.js";
 import type { Kysely } from "kysely";
+import { startJobScheduler } from "./abap/jobs.js";
 
 export interface AppOptions {
   model: Model;
@@ -95,6 +96,16 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   }
   const writes = options.writes?.(service, read, options.db) ?? (options.rap === undefined ? undefined : new RapWriteHandler(service, read, options.db as unknown as Kysely<unknown>, options.rap));
   const handler = new ODataHandler(service, read, options.metadata, writes);
+  // D135: the scheduler of the application jobs, from the start of the application to its stop
+  if (options.rap !== undefined && options.db !== undefined && options.model.services?.jobs === true) {
+    const rap = options.rap;
+    const db = options.db as unknown as Kysely<unknown>;
+    let stop: () => void = () => undefined;
+    app.addHook("onReady", async () => {
+      stop = startJobScheduler(rap, db);
+    });
+    app.addHook("onClose", async () => stop());
+  }
   const servicePath = options.model.service.path;
   handler.setServicePath(servicePath);
   const authenticator = new Authenticator(options.auth ?? { mode: "none" });

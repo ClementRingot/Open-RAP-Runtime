@@ -843,7 +843,8 @@ function frameworkTables(model: Model): string {
   const mail = model.services?.mail === true;
   const changeDocuments = model.services?.changeDocuments === true;
   const events = model.services?.events === true;
-  if (!numberRanges && !applicationLog && !background && !mail && !changeDocuments && !events) {
+  const jobs = model.services?.jobs === true;
+  if (!numberRanges && !applicationLog && !background && !mail && !changeDocuments && !events && !jobs) {
     return "";
   }
   const literal = (value: string): string => `'${value.replace(/'/g, "''")}'`;
@@ -931,6 +932,36 @@ CREATE TABLE IF NOT EXISTS "rapt_application_log_item" (
   "event_user" text NOT NULL DEFAULT '',
   "created_at" timestamptz NOT NULL DEFAULT now(),
   "processed_at" timestamptz
+);`);
+  }
+  if (jobs) {
+    // D135: the application jobs, one row per run (a periodic job is a chain of the same job name)
+    parts.push(`CREATE TABLE IF NOT EXISTS "rapt_application_job" (
+  "job_name" text NOT NULL,
+  "job_count" text NOT NULL,
+  "template_name" text NOT NULL,
+  "catalog_name" text NOT NULL,
+  "class_name" text NOT NULL,
+  "job_text" text NOT NULL DEFAULT '',
+  "parameters" jsonb NOT NULL,
+  "start_at" timestamptz NOT NULL,
+  "period_unit" text NOT NULL DEFAULT '',
+  "period_value" integer NOT NULL DEFAULT 0,
+  "time_zone" text NOT NULL DEFAULT '',
+  "end_type" text NOT NULL DEFAULT '',
+  "end_iterations" integer NOT NULL DEFAULT 0,
+  "end_at" timestamptz,
+  "iteration" integer NOT NULL DEFAULT 1,
+  "status" text NOT NULL,
+  "status_text" text NOT NULL DEFAULT '',
+  "error_text" text NOT NULL DEFAULT '',
+  "job_user" text NOT NULL DEFAULT '',
+  "job_identity" jsonb NOT NULL,
+  "job_language" text NOT NULL DEFAULT '',
+  "created_at" timestamptz NOT NULL DEFAULT now(),
+  "started_at" timestamptz,
+  "finished_at" timestamptz,
+  PRIMARY KEY ("job_name", "job_count")
 );`);
   }
   if (changeDocuments) {

@@ -150,7 +150,9 @@ export interface Model {
   /** Intervals of the number ranges (D40): `rapt/number-ranges.json` next to the sources. */
   numberRanges?: NumberRangeIntervalModel[];
   /** Services of the clean-room framework the behavior pools use, with tables of their own (D40). */
-  services?: { numberRanges?: boolean; applicationLog?: boolean; background?: boolean; mail?: boolean; changeDocuments?: boolean; events?: boolean };
+  services?: { numberRanges?: boolean; applicationLog?: boolean; background?: boolean; mail?: boolean; changeDocuments?: boolean; events?: boolean; jobs?: boolean };
+  /** D135: the application job catalog entries (SAJC) and templates (SAJT) of the project. */
+  jobs?: { catalogs: JobCatalogModel[]; templates: JobTemplateModel[] };
   /** D134: the local consumers of the RAP business events and the event bindings. */
   events?: { handlers: EventHandlerModel[]; bindings: EventBindingModel[] };
   /** Freestyle OpenUI5 applications of the project (D125): `webapps/<name>/`, served at `/ui/webapps/<name>/`. */
@@ -797,6 +799,46 @@ export interface EventBindingModel {
   bdef: string;
   entity: string;
   event: string;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Application jobs (D135)
+
+/** A parameter of a job catalog entry: a public attribute of the class, or a selname. */
+export interface JobParameterModel {
+  name: string;
+  title?: string;
+  mandatory?: boolean;
+  hidden?: boolean;
+  readOnly?: boolean;
+}
+
+/** An application job catalog entry (`<name>.sajc.json`): the class that runs the job. */
+export interface JobCatalogModel {
+  name: string;
+  className: string;
+  /** `run`: IF_APJ_RT_RUN (public attributes); `legacy`: IF_APJ_DT_EXEC_OBJECT and IF_APJ_RT_EXEC_OBJECT. */
+  kind: "run" | "legacy";
+  text?: string;
+  parameters: JobParameterModel[];
+  src?: SourceRef;
+}
+
+/** A value range of a job parameter, as in a selection table. */
+export interface JobValueRangeModel {
+  sign: string;
+  option: string;
+  low: string;
+  high: string;
+}
+
+/** An application job template (`<name>.sajt.json`): a catalog entry and its parameter values. */
+export interface JobTemplateModel {
+  name: string;
+  catalog: string;
+  text?: string;
+  parameters: Array<{ name: string; ranges: JobValueRangeModel[] }>;
+  src?: SourceRef;
 }
 
 // ---------------------------------------------------------------------------------------------
