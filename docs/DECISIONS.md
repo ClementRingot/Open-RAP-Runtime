@@ -3828,8 +3828,10 @@ _The issues moved to the repository itself once public: see D74._
     the areas of its catalogs (403 for the others, and for an area whose catalog it lacks);
     `ADMIN_ROLE` has every one of them, as the business role template of the administrator;
   - the launchpad gets the catalogs of the roles of each application (`apps[].catalogs` of
-    `launchpad/config.json`); a tile may be assigned to `catalogs` as well as `roles` and is shown
-    to a user with one of them; the *Administration* space has the tiles of the areas whose
+    `launchpad/config.json`); a tile is assigned to the catalogs of the IAM apps that list the
+    service of its application (on SAP, the IAM app lists the launchpad app descriptor item of the
+    tile), its own `catalogs` replacing them, and is shown to a user with one of them, or one of its
+    `roles`; the *Administration* space has the tiles of the areas whose
     catalog the user has, and the administration app the applications and areas of its catalogs;
   - diagnostics: AUTH005 (a role with an unknown catalog), AUTH006 (a catalog with an unknown IAM
     app), AUTH007 (an IAM app listing a service the project does not have), LPD014 (a tile with an
@@ -3842,7 +3844,8 @@ _The issues moved to the repository itself once public: see D74._
   the administrator of SAP does, and the administration apps are given one by one.
 - **Tests**: `compiler/test/catalogs.test.ts` (the authorizations of the IAM apps given to the
   roles, AUTH005 to AUTH007, a file without catalogs, the functions of the model, the tiles of
-  launchpad.json and LPD014); `runtime/test/catalogs.test.ts` (tokens of business roles: the
+  launchpad.json, a tile taking the catalogs of the service of its app, and LPD014);
+  `runtime/test/catalogs.test.ts` (tokens of business roles: the
   service with the authorizations of the IAM apps, 403 without a catalog of the service, the
   areas of `$admin` by catalog without the service, `ADMIN_ROLE`); `runtime/test/admin.test.ts`
   (the administration apps and the tiles of the launchpad by catalog).

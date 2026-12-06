@@ -421,8 +421,10 @@ provider, which get catalogs (and may keep authorizations of their own):
 
 A role has the authorizations of the IAM apps of its catalogs (read by `AUTHORITY-CHECK` and the
 access controls). Once an IAM app lists the service, only the users with one of its catalogs may
-call it (403 otherwise); the development user without `DEV_ROLES` may always. The tiles of the
-launchpad can be assigned to catalogs (`"catalogs": ["ZRT_BC_TRAVEL_MANAGE"]`), and each
+call it (403 otherwise); the development user without `DEV_ROLES` may always. A tile of the
+launchpad takes the catalogs of the IAM apps that list the service of its application, as the
+launchpad app descriptor item of an IAM app does on SAP; `"catalogs": ["ZRT_BC_TRAVEL_MANAGE"]` on
+the tile replaces them (`[]`: no catalog, the roles decide). Each
 administration app has its catalog: `RAPT_BC_APPLICATION_JOBS`, `RAPT_BC_APPLICATION_LOGS`,
 `RAPT_BC_SENT_EMAILS`, `RAPT_BC_NOTIFICATIONS`, `RAPT_BC_BUSINESS_EVENTS` (the role `ADMIN_ROLE` has
 them all). Diagnostics AUTH005 to AUTH007, LPD014.

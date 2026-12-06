@@ -19,7 +19,7 @@ import { loadProject } from "./input/project.js";
 import { generateDocsApp } from "./gen/docs/index.js";
 import { generateLaunchpadUi } from "./gen/launchpad/index.js";
 import { buildUiLayout } from "./gen/ui/index.js";
-import type { LaunchpadModel, LaunchpadTile, Model } from "@open-rap/model";
+import { serviceCatalogs, type LaunchpadModel, type LaunchpadTile, type Model } from "@open-rap/model";
 
 export interface DevOptions extends Omit<GenerateOptions, "scaffold" | "transpile"> {
   /** Folder of the development build (default: `<src>/.rapt/dev`). */
@@ -448,6 +448,7 @@ export function devLaunchpadModel(model: Model, mcp: boolean): LaunchpadModel {
   const tile = (t: Omit<LaunchpadTile, "external" | "roles"> & { external?: boolean }): LaunchpadTile => ({ external: false, roles: [], ...t });
   // a Web API (D60) has no UI: its service document
   const webApi = model.service.webApi === true;
+  const grants = serviceCatalogs(model.authorizations, [model.service.binding, model.service.name]);
   const application = tile({
     id: "app",
     title: webApi ? model.service.name : layout.title,
@@ -456,6 +457,8 @@ export function devLaunchpadModel(model: Model, mcp: boolean): LaunchpadModel {
     target: webApi ? model.service.path : "/ui/index.html",
     ...(webApi ? { external: true } : {}),
     ...(layout.start === "" ? {} : { count: `${model.service.path}${layout.start}/$count` }),
+    // D139: the catalogs of the IAM apps of the service
+    ...(grants === undefined ? {} : { catalogs: grants }),
   });
   const tools = [
     tile({ id: "docs", title: "Documentation", subtitle: "Open RAP Runtime", icon: "sap-icon://learning-assistant", target: "/docs/index.html" }),

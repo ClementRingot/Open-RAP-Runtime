@@ -24,7 +24,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { ADMIN_CATALOG_NAMES, adminAreas, authorizationClaims, catalogsByRole, LAUNCHPAD_RESERVED_PATHS, webappPath, type LaunchpadApp, type LaunchpadGroup, type LaunchpadModel, type LaunchpadPage, type LaunchpadSpace, type LaunchpadTile, type Model } from "@open-rap/model";
+import { ADMIN_CATALOG_NAMES, adminAreas, authorizationClaims, catalogsByRole, serviceCatalogs, LAUNCHPAD_RESERVED_PATHS, webappPath, type LaunchpadApp, type LaunchpadGroup, type LaunchpadModel, type LaunchpadPage, type LaunchpadSpace, type LaunchpadTile, type Model } from "@open-rap/model";
 import type { Diagnostics, Location } from "../diagnostics.js";
 
 interface AppSource {
@@ -320,10 +320,15 @@ export function resolveLaunchpad(file: string, diagnostics: Diagnostics, options
         diagnostics.error("LPD014", `tile ${name}: catalogs is a list of business catalog names`, at);
         continue;
       }
-      const tileCatalogs = ((tile.catalogs as string[] | undefined) ?? []).map((c) => c.toUpperCase());
-      for (const catalog of tileCatalogs.filter((c) => !knownCatalogs.has(c))) {
-        diagnostics.error("LPD014", `tile ${name}: no business catalog ${catalog} in the rapt/authorizations.json of the applications`, at);
+      const declaredCatalogs = ((tile.catalogs as string[] | undefined) ?? []).map((c) => c.toUpperCase());
+      for (const catalog of declaredCatalogs.filter((c) => !knownCatalogs.has(c))) {
+        diagnostics.error("LPD014", `tile ${name}: no business catalog ${catalog} in the authorizations of the applications`, at);
       }
+      // D139: as in the SAP Fiori launchpad, the tile of an application comes with the catalogs of
+      // the IAM apps of its service (when the tile names none)
+      const appService = app?.model?.service;
+      const serviceGrants = tile.catalogs === undefined && appService !== undefined ? serviceCatalogs(app?.model?.authorizations, [appService.binding, appService.name]) : undefined;
+      const tileCatalogs = serviceGrants ?? declaredCatalogs;
       let id = slug(text(tile.id) ?? intent ?? tileTitle);
       for (let n = 2; ids.has(id); n++) {
         id = `${slug(text(tile.id) ?? intent ?? tileTitle)}-${n}`;

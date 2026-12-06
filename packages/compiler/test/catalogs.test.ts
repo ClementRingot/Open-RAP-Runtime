@@ -1,7 +1,8 @@
 /**
  * Business catalogs (D139): the IAM apps (services, authorizations), the business catalogs (IAM
  * apps) and the catalogs of the roles in rapt/authorizations.json, with their diagnostics; the
- * tiles of launchpad.json assigned to catalogs; the launchpad view of a user by its catalogs.
+ * tiles of launchpad.json assigned to catalogs (by default, those of the IAM apps of the service of
+ * their application); the launchpad view of a user by its catalogs.
  */
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -90,13 +91,15 @@ describe("business catalogs in rapt/authorizations.json (D139)", () => {
       JSON.stringify({
         title: "Launchpad",
         apps: [{ id: "travel", build: "build", url: "http://localhost:8080" }],
-        groups: [{ title: "Travels", tiles: [{ app: "travel", intent: "Travel-manage", catalogs: ["zrt_bc_travel"] }, { app: "travel", intent: "Travel-other", catalogs: ["ZRT_BC_NOTHING"] }] }],
+        groups: [{ title: "Travels", tiles: [{ app: "travel", intent: "Travel-manage", catalogs: ["zrt_bc_travel"] }, { app: "travel", intent: "Travel-other", catalogs: ["ZRT_BC_NOTHING"] }, { app: "travel", intent: "Travel-display" }] }],
       }),
     );
     const diagnostics = new Diagnostics();
     const resolved = resolveLaunchpad(file, diagnostics);
-    expect(diagnostics.items.map((d) => `${d.code} ${d.message}`)).toEqual(["LPD014 tile Travel-other: no business catalog ZRT_BC_NOTHING in the rapt/authorizations.json of the applications"]);
+    expect(diagnostics.items.map((d) => `${d.code} ${d.message}`)).toEqual(["LPD014 tile Travel-other: no business catalog ZRT_BC_NOTHING in the authorizations of the applications"]);
     expect(resolved?.model.groups[0]?.tiles[0]?.catalogs).toEqual(["ZRT_BC_TRAVEL"]);
+    // a tile without catalogs: those of the IAM apps of the service of its application, as on SAP
+    expect(resolved?.model.groups[0]?.tiles[2]?.catalogs).toEqual(["ZRT_BC_TRAVEL"]);
     expect(resolved?.model.apps[0]?.catalogs).toEqual({ travel_manager: ["ZRT_BC_TRAVEL"] });
   });
 });

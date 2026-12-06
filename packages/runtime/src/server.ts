@@ -117,7 +117,7 @@ export async function start(options: StartOptions): Promise<RunningServer> {
     ...(env["ADMIN_ROLE"] === undefined || env["ADMIN_ROLE"] === "" ? {} : { adminRole: env["ADMIN_ROLE"] }),
     ...(env["SESSION_SECRET"] === undefined ? {} : { csrfSecret: env["SESSION_SECRET"] }),
     ...(existsSync(uiDir) && env["UI"] !== "off" ? { ui: { dir: uiDir, resourcesFrom: dir, bundle: env["UI_BUNDLE"] !== "off", ...(home === undefined ? {} : { home }) } } : {}),
-    ...(devLaunchpad === undefined ? {} : { extend: (instance, services) => registerDevLaunchpad(instance, { dir, config: devLaunchpad, authenticator: services.authenticator, ...(model.services?.notifications === true ? { notifications: `${model.service.path}$notifications` } : {}), ...(adminAreas(model.services).length === 0 ? {} : { admin: { title: model.service.name, source: `${model.service.path}$admin`, areas: adminAreas(model.services), catalogs: authorizations.catalogsByRole() } }), ...(env["ADMIN_ROLE"] === undefined || env["ADMIN_ROLE"] === "" ? {} : { adminRole: env["ADMIN_ROLE"] }) }) }),
+    ...(devLaunchpad === undefined ? {} : { extend: (instance, services) => registerDevLaunchpad(instance, { dir, config: devLaunchpad, authenticator: services.authenticator, ...(model.services?.notifications === true ? { notifications: `${model.service.path}$notifications` } : {}), application: { title: model.service.name, servicePath: model.service.path, areas: adminAreas(model.services), catalogs: authorizations.catalogsByRole() }, ...(env["ADMIN_ROLE"] === undefined || env["ADMIN_ROLE"] === "" ? {} : { adminRole: env["ADMIN_ROLE"] }) }) }),
     ...(mcp === undefined ? {} : { mcp }),
   });
   let url = publicUrl;
