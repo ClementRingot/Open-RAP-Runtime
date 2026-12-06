@@ -83,7 +83,7 @@ export function manifest(layout: UiLayout): string {
   }
   return `${JSON.stringify(
     {
-      "_version": "1.65.0",
+      "_version": "2.0.0",
       "sap.app": {
         id: "rapt.app",
         type: "application",
@@ -104,7 +104,7 @@ export function manifest(layout: UiLayout): string {
           layout: { dataSource: "layout", type: "sap.ui.model.json.JSONModel" },
         },
         routing: {
-          config: { routerClass: "sap.m.routing.Router", type: "View", viewType: "XML", path: "rapt.app.view", controlId: "app", controlAggregation: "pages", async: true },
+          config: { routerClass: "sap.m.routing.Router", type: "View", viewType: "XML", path: "rapt.app.view", controlId: "app", controlAggregation: "pages" },
           routes,
           targets,
         },

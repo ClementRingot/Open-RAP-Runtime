@@ -33,6 +33,7 @@ describe("rapt agent", () => {
       "rapt_new_business_object",
       "rapt_floorplan",
       "rapt_freestyle",
+      "rapt_ui5lint",
       "rapt_abapgit",
       "rapt_docs_search",
       "rapt_docs_read",
@@ -60,6 +61,10 @@ describe("rapt agent", () => {
     expect((await call(server, "rapt_floorplan", { entitySet: "Order", floorplan: "worklist" }))?.structuredContent).toMatchObject({ file: "rapt/config.json", floorplan: "worklist", launchpad: { added: false } });
     // a freestyle application (D125), and its tile next to the one of the application
     expect((await call(server, "rapt_freestyle", { name: "orders" }))?.structuredContent).toMatchObject({ ok: true, name: "orders", id: "orders", launchpad: { added: true, tile: { webapp: "orders" } } });
+    // the UI5 linter of the user on it (D130): without one, how to install it; with one, no finding
+    const lint = (await call(server, "rapt_ui5lint"))?.structuredContent as { ok: boolean; linter: boolean; diagnostics: Array<{ code: string }> };
+    expect(lint).toMatchObject({ project: "shop", ok: true });
+    if (!lint.linter) expect(lint.diagnostics.map((d) => d.code)).toEqual(["UI5L002"]);
     expect((await call(server, "rapt_abapgit", { check: true }))?.structuredContent).toMatchObject({ written: [] });
   }, 120_000);
 

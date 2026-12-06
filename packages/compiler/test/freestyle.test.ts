@@ -134,7 +134,14 @@ describe("rapt freestyle", () => {
     expect(files.sort()).toEqual(["Component.js", "controller/App.controller.js", "controller/Main.controller.js", "css/style.css", "i18n/i18n.properties", "index.html", "manifest.json", "model/models.js", "view/App.view.xml", "view/Main.view.xml"]);
     const app = JSON.parse(readFileSync(path.join(folder, "manifest.json"), "utf8"));
     expect(app["sap.app"]).toMatchObject({ id: "z.cafe.workshopplanning", i18n: "i18n/i18n.properties", dataSources: { mainService: { uri: SERVICE, type: "OData", settings: { odataVersion: "4.0" } } } });
-    expect(app["sap.ui5"].dependencies).toEqual({ minUI5Version: "1.120.0", libs: { "sap.m": {}, "sap.ui.core": {} } });
+    expect(app["sap.ui5"].dependencies).toEqual({ minUI5Version: "1.136.0", libs: { "sap.m": {}, "sap.ui.core": {} } });
+    // the manifest version 2 (D130): always asynchronous, without the async flags
+    expect(app._version).toBe("2.0.0");
+    expect(app["sap.ui5"].rootView.async).toBeUndefined();
+    expect(app["sap.ui5"].routing.config.async).toBeUndefined();
+    // viewPath is refused by UI5 with the manifest version 2: path only
+    expect(app["sap.ui5"].routing.config).toMatchObject({ path: "z.cafe.workshopplanning.view", viewType: "XML" });
+    expect(app["sap.ui5"].routing.config.viewPath).toBeUndefined();
     expect(app["sap.ui5"].routing.routes).toEqual([{ name: "RouteMain", pattern: ":?query:", target: ["TargetMain"] }]);
     // nothing of Open RAP Runtime's own: the bootstrap of the UI5 tooling, an empty page
     expect(readFileSync(path.join(folder, "index.html"), "utf8")).toContain(`src="resources/sap-ui-core.js"`);

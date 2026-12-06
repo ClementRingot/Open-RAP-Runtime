@@ -1,19 +1,23 @@
 /**
  * The preload bundles of the UI (D129): `sap-ui-core.js` of a UI5 build, the `library-preload.js`
  * of the libraries, the `Component-preload.js` of an application computed from its folder, the
- * debug sources, the gzip compression, and `bundle: false` that serves the sources one by one.
+ * debug sources, the gzip compression, and `bundle: false` that serves the sources one by one;
+ * in Chromium, an application written by `rapt freestyle` (manifest version 2, D130) from them.
  */
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
+import { newFreestyleApp } from "@open-rap/compiler";
 import Fastify from "fastify";
 import { afterAll, describe, expect, it } from "vitest";
 import { componentBundle, libraryDependencies, manifestModules, moduleClosure, moduleDependencies, viewModules } from "../src/ui/bundle.js";
 import { registerUi } from "../src/ui/plugin.js";
 import { Ui5Resources } from "../src/ui/resources.js";
+import { chromium } from "./browser.js";
+import { FIXTURE_DIR } from "./helpers.js";
 
 const RUNTIME_DIR = fileURLToPath(new URL("..", import.meta.url));
 const folders: string[] = [];
@@ -180,4 +184,32 @@ describe("preload bundles (D129)", () => {
     expect((await sources.inject({ url: "/ui/webapps/atelier/Component-preload.js" })).statusCode).toBe(404);
     await sources.close();
   }, 60_000);
+
+  it.skipIf(chromium() === undefined)("starts an application of rapt freestyle in a browser, from the bundles", async () => {
+    const project = mkdtempSync(path.join(tmpdir(), "rapt-freestyle-"));
+    folders.push(project);
+    cpSync(FIXTURE_DIR, project, { recursive: true });
+    expect(newFreestyleApp(project, "planning", { title: "Planning", namespace: "z.cafe" }).ok).toBe(true);
+    // as rapt build copies it
+    cpSync(path.join(project, "webapps", "planning"), path.join(project, "ui", "webapps", "planning"), { recursive: true });
+    const app = Fastify();
+    await registerUi(app, { dir: path.join(project, "ui"), resourcesFrom: RUNTIME_DIR });
+    await app.listen({ port: 0, host: "127.0.0.1" });
+    const browser = await chromium()!.launch();
+    try {
+      const page = await browser.newPage();
+      const errors: string[] = [];
+      page.on("pageerror", (e) => errors.push(String(e)));
+      page.on("console", (m) => {
+        const message = m as { type(): string; text(): string };
+        if (message.type() === "error" && /Component\.create|failed to load component/i.test(message.text())) errors.push(message.text());
+      });
+      await page.goto(`http://127.0.0.1:${(app.server.address() as { port: number }).port}/ui/webapps/planning/index.html`);
+      await page.getByText("Planning").first().waitFor({ timeout: 60_000 });
+      expect(errors).toEqual([]);
+    } finally {
+      await browser.close();
+      await app.close();
+    }
+  }, 120_000);
 });

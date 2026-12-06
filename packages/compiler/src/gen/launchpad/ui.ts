@@ -33,7 +33,7 @@ export function launchpadIndexHtml(title: string): string {
 export function launchpadManifest(title: string): string {
   return `${JSON.stringify(
     {
-      "_version": "1.65.0",
+      "_version": "2.0.0",
       "sap.app": { id: "rapt.launchpad", type: "application", title, applicationVersion: { version: "1.0.0" } },
       "sap.ui": { technology: "UI5", deviceTypes: { desktop: true, tablet: true, phone: true } },
       "sap.ui5": {

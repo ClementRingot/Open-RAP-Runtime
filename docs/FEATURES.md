@@ -283,6 +283,7 @@ dependent ETag, remote APIs.
 | Launchpad of the workspace in development (`rapt launchpad dev`, *RAP: Start the launchpad*): every application rebuilt on save, behind the launchpad | ✅ | D75; LPD010. |
 | Web APIs never in the launchpad: not added, their tiles left out | ✅ | D76; LPD011. |
 | Tiles of freestyle applications (`"app"` and `"webapp"`), same origin and session | ✅ | D125; LPD012; added by `rapt freestyle`. |
+| UI5 linter (`rapt ui5lint`, VS Code, `rapt_ui5lint`) on the freestyle applications and the extensions; manifests of version 2 | ✅ | The linter of the user (not shipped: `@sapui5/types` under the SAP Developer License); UI5L001 to UI5L003; the code rapt writes gives no finding (D130, `ui5lint.test.ts`). |
 | One "Launchpad" per workspace, applications added when they are created (`rapt new`, `rapt floorplan`, `rapt launchpad add`) | ✅ | D69; idempotent, `--launchpad`, `--no-launchpad`. |
 | Applications built with the launchpad from their sources (`source`); deployment of the complete launchpad or of one application alone | ✅ | D69; `out/launchpad/apps/<id>`, LPD009. |
 | Intent parameters: an instance opened by its key or `@ObjectModel.semanticKey`, otherwise the filter bar filled; `parameters` of a tile | ✅ | D128; LPD013. |

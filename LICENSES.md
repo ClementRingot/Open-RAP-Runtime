@@ -66,6 +66,10 @@ for its tests.
 
 Transitive dependencies: `@adobe/css-tools` and `mime` (MIT).
 
+Not a dependency: the **UI5 linter** (`@ui5/linter`, Apache-2.0) that `rapt ui5lint` runs (D130)
+is installed by the user, as it depends on `@sapui5/types`, under the SAP Developer License
+Agreement (not a permissive license).
+
 ## Development tooling (not distributed)
 
 | Package | Version | License | Use |

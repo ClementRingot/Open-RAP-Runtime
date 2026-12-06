@@ -193,6 +193,12 @@
         "enablement": "rapt.hasApp && ((!explorerResourceIsFolder && resourceFilename != .abapgit.xml) || resourcePath in rapt.apps)"
       },
       {
+        "command": "rapt.ui5lint",
+        "title": "Check with the UI5 linter",
+        "category": "RAP",
+        "enablement": "rapt.hasApp && ((!explorerResourceIsFolder && resourceFilename != .abapgit.xml) || resourcePath in rapt.apps)"
+      },
+      {
         "command": "rapt.ir",
         "title": "Show the intermediate representation (rapt ir)",
         "category": "RAP",
@@ -264,6 +270,11 @@
           "command": "rapt.freestyle",
           "when": "explorerResourceIsFolder || resourceFilename == .abapgit.xml",
           "group": "rapt3_app@2"
+        },
+        {
+          "command": "rapt.ui5lint",
+          "when": "explorerResourceIsFolder || resourceFilename == .abapgit.xml",
+          "group": "rapt3_app@3"
         },
         {
           "command": "rapt.devStart",
@@ -390,6 +401,11 @@
           "command": "rapt.freestyle",
           "when": "view == raptObjects && viewItem == raptProject",
           "group": "rapt3_app@2"
+        },
+        {
+          "command": "rapt.ui5lint",
+          "when": "view == raptObjects && viewItem == raptProject",
+          "group": "rapt3_app@3"
         },
         {
           "command": "rapt.devStart",

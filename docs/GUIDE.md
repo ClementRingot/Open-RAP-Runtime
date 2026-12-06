@@ -39,6 +39,7 @@ nothing else to install), then in the command palette (`Ctrl+Shift+P`):
 | *RAP: New RAP object…* | create object by object with the wizard, like *New ABAP Repository Object* of ADT: the types by category (Dictionary, Core Data Services, Behavior, Business Services, Source Code Library), a filter, a description, the fields of the type (source object, exposed entities, binding type…) |
 | *RAP: Choose the floorplan of the application…* | `rapt floorplan`: List Report, Worklist, Analytical List Page or Form Entry, with what each one needs; asked anyway before the first generation |
 | *RAP: New freestyle application…* | `rapt freestyle`: a freestyle SAPUI5 application in `webapps/<name>/`, as the *Basic* template of the SAP Fiori tools, with its tile in the launchpad ([D125](DECISIONS.md)) |
+| *RAP: Check with the UI5 linter* | `rapt ui5lint`: the findings of the UI5 linter on the freestyle applications and the extensions, in the Problems panel ([D130](DECISIONS.md)) |
 | *RAP: Show the intermediate representation* | `rapt ir`: the model (`model.json`) in an editor |
 | *RAP: Build the launchpad (all the applications)…* | `rapt launchpad`: the launchpad of the workspace and all its applications ([D69](DECISIONS.md)) |
 | *RAP: Start rapt dev* | builds, starts and opens the development launchpad; restarts on each save |
@@ -450,7 +451,24 @@ Then:
   does not serve (WAPP004): it serves `sap.ui.core`, `sap.m`, `sap.f`, `sap.uxap`,
   `sap.ui.layout`, `sap.ui.unified`, `sap.ui.table` and `sap.ui.fl` (`flexEnabled`) of OpenUI5.
 - OpenUI5 only (no library of SAPUI5 alone): the same `webapp` runs on SAPUI5 next to the service
-  on SAP, deployed with the SAP Fiori tools.
+  on SAP, deployed with the SAP Fiori tools. The template is that of SAPUI5 1.136 and later
+  (manifest version 2, `minUI5Version` 1.136); for an older SAPUI5 system, lower `minUI5Version`
+  and set `_version` to `1.65.0`.
+
+### Checking the SAPUI5 code with the UI5 linter
+
+The [UI5 linter](https://github.com/UI5/linter) of SAP finds the deprecated APIs, the global
+variables, the synchronous loading and the outdated manifest entries. `rapt ui5lint .` runs it on
+the SAPUI5 code you write: each freestyle application of `webapps/` and the extensions of the
+generated UI in `ext/` ([D130](DECISIONS.md)). Its findings come as diagnostics of the project
+(UI5L001, `file:line:column`, the rule in parentheses); `--fix` lets it fix what it can in your
+files; in VS Code, *RAP: Check with the UI5 linter* shows them in the Problems panel.
+
+Install the linter yourself, in the project or the workspace (`npm install --save-dev
+@ui5/linter`) or globally (`npm install -g @ui5/linter`): Open RAP Runtime does not ship it, as it
+depends on `@sapui5/types`, under the SAP Developer License Agreement. Without it, `rapt ui5lint`
+says how to install it (UI5L002). The code that rapt writes (the generated UI, the launchpad, the
+documentation, the template of `rapt freestyle`) gives no finding.
 
 ### Loading of the UI
 
@@ -644,6 +662,7 @@ Dockerfile, docker-compose.yml, keycloak/, manifest.yml   container, PostgreSQL,
 | `rapt generate <src> <type> <name> [--from X] [--for Y] [--expose A,B] [--root]` | one object |
 | `rapt floorplan <src> [<EntitySet> <floorplan>]` | floorplan of a root entity set; the application is added to the launchpad |
 | `rapt freestyle <src> <name> [--title t] [--namespace ns]` | a new freestyle SAPUI5 application in `webapps/<name>/` (the *Basic* template of the SAP Fiori tools), and its tile in the launchpad (D125) |
+| `rapt ui5lint <src> [--fix]` | the UI5 linter (installed by you) on the freestyle applications and the extensions (`ext/`); `--fix`: its fixes in the files (D130) |
 | `rapt abapgit <src> [--check]` | missing abapGit XML files; `--suffix XYZ --out <dir>`: a renamed copy for a shared SAP system (§7) |
 | `rapt conformance compare <src> --sap <metadata.xml> [--suffix XYZ] [--out f]` | differences between the `$metadata` of the service and the one SAP BTP generated for the same sources ([D90](DECISIONS.md)) |
 | `rapt mcp <src>` | MCP tools (`rapt/mcp.json`) |
@@ -753,6 +772,7 @@ An agent uses rapt in either of two ways ([D64](DECISIONS.md)):
 | `rapt_generate`, `rapt_new_business_object` | create an object, or a complete business object |
 | `rapt_floorplan`, `rapt_abapgit` | floorplan of the UI, abapGit XML files |
 | `rapt_freestyle` | a new freestyle SAPUI5 application (`webapps/<name>/`, the *Basic* template of the SAP Fiori tools, D125), for a screen no floorplan gives |
+| `rapt_ui5lint` | the findings of the UI5 linter on the freestyle applications and the extensions (D130) |
 | `rapt_docs_search`, `rapt_docs_read` | the documentation of Open RAP Runtime (this guide, codes, annotations, known gaps…) |
 
 Then:

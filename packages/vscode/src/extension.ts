@@ -59,6 +59,8 @@ const SEVERITY: Record<RaptDiagnostic["severity"], vscode.DiagnosticSeverity> = 
 let extensionPath = "";
 let output: vscode.OutputChannel;
 let diagnostics: vscode.DiagnosticCollection;
+/** The findings of the UI5 linter (D130), apart from those of rapt check. */
+let ui5LintDiagnostics: vscode.DiagnosticCollection;
 let status: vscode.StatusBarItem;
 let dev:
   | {
@@ -74,6 +76,7 @@ let dev:
   | undefined;
 /** Files with diagnostics, by project root (to clear them on the next run). */
 const reported = new Map<string, vscode.Uri[]>();
+const reportedLint = new Map<string, vscode.Uri[]>();
 const checkTimers = new Map<string, NodeJS.Timeout>();
 
 function config(): vscode.WorkspaceConfiguration {
@@ -161,26 +164,26 @@ function rangeOf(uri: vscode.Uri, d: RaptDiagnostic): vscode.Range {
 }
 
 /** Shows the diagnostics of a project; those without a file go to the project's descriptor. */
-function publish(root: string, list: RaptDiagnostic[]): void {
-  for (const uri of reported.get(root) ?? []) {
-    diagnostics.delete(uri);
+function publish(root: string, list: RaptDiagnostic[], collection = diagnostics, published = reported, source = "rapt"): void {
+  for (const uri of published.get(root) ?? []) {
+    collection.delete(uri);
   }
   const byFile = new Map<string, vscode.Diagnostic[]>();
   for (const d of list) {
     const file = diagnosticPath(root, d) ?? path.join(root, ".abapgit.xml");
     const uri = vscode.Uri.file(file);
     const diagnostic = new vscode.Diagnostic(rangeOf(uri, d), d.message, SEVERITY[d.severity]);
-    diagnostic.source = "rapt";
+    diagnostic.source = source;
     diagnostic.code = d.code;
     byFile.set(file, [...(byFile.get(file) ?? []), diagnostic]);
   }
   const uris: vscode.Uri[] = [];
   for (const [file, items] of byFile) {
     const uri = vscode.Uri.file(file);
-    diagnostics.set(uri, items);
+    collection.set(uri, items);
     uris.push(uri);
   }
-  reported.set(root, uris);
+  published.set(root, uris);
 }
 
 async function check(root: string, quiet = false): Promise<void> {
@@ -521,6 +524,26 @@ async function floorplan(root: string): Promise<void> {
   if (set === undefined) return;
   if (await pickFloorplan(root, answer, set, false)) {
     void vscode.window.showInformationMessage(`RAP: floorplan of ${set.set} saved (rapt/config.json).${devCovers(root) ? "" : " Start rapt dev to see it."}`);
+  }
+}
+
+/** "Check with the UI5 linter" (D130): the freestyle applications and the extensions, in the Problems panel. */
+async function ui5Lint(root: string): Promise<void> {
+  try {
+    const result = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: "RAP: UI5 linter…" }, () =>
+      runJson<{ ok: boolean; counts: Record<string, number>; diagnostics: RaptDiagnostic[]; linter?: string; targets: Array<{ folder: string; findings: number }> }>(cli(), ["ui5lint", root], root),
+    );
+    publish(root, result.diagnostics, ui5LintDiagnostics, reportedLint, "ui5lint");
+    if (result.linter === undefined) {
+      const missing = result.diagnostics.find((d) => d.code === "UI5L002");
+      void vscode.window.showWarningMessage(`RAP: ${missing?.message ?? "the UI5 linter is not installed"}`);
+      return;
+    }
+    const findings = result.targets.reduce((n, t) => n + t.findings, 0);
+    const message = `RAP ${path.basename(root)}: UI5 linter, ${findings === 0 ? "no finding" : `${findings} finding(s)`} (${result.targets.map((t) => t.folder).join(", ")})`;
+    void (findings === 0 ? vscode.window.showInformationMessage(message) : vscode.window.showWarningMessage(message, "Problems").then((a) => a && vscode.commands.executeCommand("workbench.actions.view.problems")));
+  } catch (e) {
+    cliFailed(e as Error);
   }
 }
 
@@ -1014,6 +1037,7 @@ export function activate(context: vscode.ExtensionContext): void {
   extensionPath = context.extensionPath;
   output = vscode.window.createOutputChannel("Open RAP Runtime");
   diagnostics = vscode.languages.createDiagnosticCollection("rapt");
+  ui5LintDiagnostics = vscode.languages.createDiagnosticCollection("ui5lint");
   status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
   showStatus("$(debug-start)", "RAP", "rapt.devStart", "Start rapt dev");
 
@@ -1072,6 +1096,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("rapt.newObject", withProject((root) => newObject(root))),
     vscode.commands.registerCommand("rapt.floorplan", withProject(floorplan)),
     vscode.commands.registerCommand("rapt.freestyle", withProject(freestyle)),
+    vscode.commands.registerCommand("rapt.ui5lint", withProject(ui5Lint)),
     vscode.commands.registerCommand("rapt.ir", withProject(showIr)),
     vscode.commands.registerCommand("rapt.launchpad", launchpad),
     vscode.commands.registerCommand("rapt.launchpadDev", launchpadDevStart),

@@ -23,6 +23,7 @@ import { loadProject } from "./input/project.js";
 import { buildModel, type BuildOptions } from "./ir/builder.js";
 import { LaunchpadDevSession, type LaunchpadDevOptions } from "./launchpad/dev.js";
 import { registerApp, type RegisterResult } from "./launchpad/workspace.js";
+import { ui5Lint } from "./ui5lint.js";
 import { COMPILER_VERSION } from "./version.js";
 import { compareMetadata, comparisonReport } from "./conformance/metadata.js";
 
@@ -59,6 +60,8 @@ Usage:
   rapt freestyle <src> <name>                    a new freestyle SAPUI5 application in <src>/webapps/<name>/ (D125), as
                                                  the Basic template of the SAP Fiori tools, on the service of the
                                                  project; adds its tile to the launchpad of the workspace
+  rapt ui5lint <src> [--fix]                     the UI5 linter (@ui5/linter, installed in the project or globally) on
+                                                 the freestyle applications (webapps/) and the extensions (ext/) (D130)
   rapt conformance compare <src> --sap <file>    compare the $metadata of the service with the one SAP BTP generated
                                                  for the same sources (D90); --suffix XYZ: the suffix of the objects
                                                  on SAP (rapt abapgit --suffix), --out <file>: the report (Markdown)
@@ -92,6 +95,7 @@ Options:
   --title <t>        rapt freestyle: the title of the application
   --namespace <ns>   rapt freestyle: the namespace of the application id (z.cafe → z.cafe.<name>)
   --check            report the missing XML files without writing them, exit code 1 if any (rapt abapgit)
+  --fix              rapt ui5lint: let the UI5 linter fix what it can in the files
   --launchpad <file> the launchpad.json of rapt new, rapt floorplan, rapt launchpad add (default: the nearest
                      in the folder of the project or above, else <parent of the project>/launchpad.json)
   --no-launchpad     rapt new, rapt floorplan: do not add the application to a launchpad
@@ -134,6 +138,7 @@ export async function main(argv: string[]): Promise<number> {
         prefix: { type: "string" },
         description: { type: "string" },
         check: { type: "boolean" },
+        fix: { type: "boolean" },
         from: { type: "string" },
         for: { type: "string" },
         expose: { type: "string" },
@@ -190,6 +195,9 @@ export async function main(argv: string[]): Promise<number> {
   }
   if (command === "freestyle") {
     return freestyleCommand(source, parsed.positionals[2], parsed.values, parsed.values["json"] === true);
+  }
+  if (command === "ui5lint") {
+    return ui5LintCommand(source, parsed.values, parsed.values["json"] === true);
   }
   if (command === "generate") {
     return generateCommand(source, parsed.positionals[2], parsed.positionals[3], parsed.values, parsed.values["json"] === true);
@@ -444,6 +452,21 @@ function floorplanCommand(source: string, set: string | undefined, floorplan: st
   for (const s of result.sets) process.stdout.write(`${s.set.padEnd(24)}${s.floorplan}${s.chosen ? "" : " (default, not chosen)"}\n`);
   process.stdout.write(`\nFloorplans:\n${FLOORPLAN_CATALOG.map((f) => `  ${f.floorplan.padEnd(20)}${f.label}: ${f.description}`).join("\n")}\n`);
   return 0;
+}
+
+/** `rapt ui5lint <src>` (D130): the UI5 linter on the freestyle applications and the extensions. */
+function ui5LintCommand(source: string, values: Record<string, unknown>, json: boolean): number {
+  const result = ui5Lint(source, { fix: values["fix"] === true });
+  const failed = result.diagnostics.hasErrors() || (values["warnings-as-errors"] === true && result.diagnostics.items.some((d) => d.severity === "warning"));
+  if (json) {
+    writeJson("ui5lint", result.root, result.diagnostics, !failed, { ...(result.linter === undefined ? {} : { linter: result.linter }), targets: result.targets });
+    return failed ? 1 : 0;
+  }
+  report(result.diagnostics);
+  for (const target of result.targets) {
+    process.stdout.write(`${target.folder}: ${target.findings === 0 ? "no finding" : `${target.findings} finding(s)`}\n`);
+  }
+  return failed ? 1 : 0;
 }
 
 /** `rapt freestyle <src> <name>` (D125): the start of a freestyle application, and its tile in the launchpad. */

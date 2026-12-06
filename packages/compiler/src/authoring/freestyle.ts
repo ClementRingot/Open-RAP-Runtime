@@ -26,8 +26,11 @@ export interface FreestyleOptions {
 
 export type FreestyleResult = { ok: true; root: string; name: string; dir: string; files: string[]; title: string; id: string } | { ok: false; root: string; error: string };
 
-/** The SAPUI5 version the application asks for at least: the long-term maintenance one. */
-export const FREESTYLE_MIN_UI5_VERSION = "1.120.0";
+/**
+ * The SAPUI5 version the application asks for at least: the long-term maintenance one, the first
+ * of the manifest version 2 (D130: no finding of the UI5 linter).
+ */
+export const FREESTYLE_MIN_UI5_VERSION = "1.136.0";
 
 const NAME = /^[a-z][a-z0-9-]*$/;
 const NAMESPACE = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/;
@@ -80,7 +83,7 @@ export function newFreestyleApp(source: string, name: string | undefined, option
 function manifest(id: string, model: Model): string {
   return `${JSON.stringify(
     {
-      _version: "1.65.0",
+      _version: "2.0.0",
       "sap.app": {
         id,
         type: "application",
@@ -100,11 +103,11 @@ function manifest(id: string, model: Model): string {
         },
         resources: { css: [{ uri: "css/style.css" }] },
         routing: {
-          config: { routerClass: "sap.m.routing.Router", controlAggregation: "pages", controlId: "app", transition: "slide", type: "View", viewType: "XML", path: `${id}.view`, async: true, viewPath: `${id}.view` },
+          config: { routerClass: "sap.m.routing.Router", controlAggregation: "pages", controlId: "app", transition: "slide", type: "View", viewType: "XML", path: `${id}.view` },
           routes: [{ name: "RouteMain", pattern: ":?query:", target: ["TargetMain"] }],
           targets: { TargetMain: { id: "Main", name: "Main" } },
         },
-        rootView: { viewName: `${id}.view.App`, type: "XML", id: "App", async: true },
+        rootView: { viewName: `${id}.view.App`, type: "XML", id: "App" },
       },
     },
     null,

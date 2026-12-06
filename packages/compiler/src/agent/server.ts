@@ -27,6 +27,7 @@ import { documentationSources } from "../gen/docs/index.js";
 import { headingId } from "../gen/docs/markdown.js";
 import { loadProject } from "../input/project.js";
 import { registerApp } from "../launchpad/workspace.js";
+import { ui5Lint } from "../ui5lint.js";
 import { COMPILER_VERSION } from "../version.js";
 
 /** Versions of the protocol this server speaks, the newest first. */
@@ -270,6 +271,19 @@ export class AgentServer {
           if (!result.ok) throw new ToolError(result.error);
           const launchpad = args["launchpad"] === false ? undefined : registerApp(result.root, { webapp: { name: result.name, title: result.title, icon: "sap-icon://add-document" } });
           return { ...result, root: this.relative(result.root), dir: this.relative(result.dir), ...(launchpad === undefined ? {} : { launchpad: { ...launchpad, file: this.relative(launchpad.file) } }), next: "write the views and controllers; the user opens it from rapt dev" };
+        },
+      },
+      {
+        name: "rapt_ui5lint",
+        title: "Check the SAPUI5 code with the UI5 linter",
+        description:
+          "Runs the UI5 linter (@ui5/linter, installed in the project or globally by the user) on the SAPUI5 code written by hand: the freestyle applications of webapps/ and the extensions of the generated UI in ext/ (D130). Returns its findings (deprecated APIs, globals, manifest…) as diagnostics: file, line, column, severity, code UI5L001, message with the rule. Run it after writing views or controllers; fix: true lets the linter fix what it can. Without the linter, a UI5L002 warning says how to install it: ask the user, do not install it yourself.",
+        inputSchema: { type: "object", properties: { project: PROJECT, fix: { type: "boolean", description: "Let the linter fix what it can in the files." } } },
+        run: (args) => {
+          const root = this.project(args);
+          const result = ui5Lint(root, { fix: args["fix"] === true });
+          const items = result.diagnostics.sorted().map((d) => ({ ...d, ...(d.file === undefined ? {} : { file: this.relative(path.join(root, ...d.file.split("/"))) }) }));
+          return { project: this.relative(root), ok: !result.diagnostics.hasErrors(), linter: result.linter !== undefined, targets: result.targets, counts: countDiagnostics(items), diagnostics: items };
         },
       },
       {
