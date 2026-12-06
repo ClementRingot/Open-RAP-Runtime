@@ -885,3 +885,39 @@ export function numberingByAssociationVariant(): Record<string, string | ((conte
     },
   };
 }
+
+/** A field of a table of the travel (D133): `<DD03P>` of abapGit. */
+const tableField = (name: string, datatype: string, inttype: string, length: string, intlen: string): string =>
+  `    <DD03P>\n     <FIELDNAME>${name}</FIELDNAME>\n     <ADMINFIELD>0</ADMINFIELD>\n     <INTTYPE>${inttype}</INTTYPE>\n     <INTLEN>${intlen}</INTLEN>\n     <DATATYPE>${datatype}</DATATYPE>\n     <LENG>${length}</LENG>\n     <MASK>  ${datatype}</MASK>\n    </DD03P>\n`;
+
+/**
+ * An attachment of the travel (D133): a RAWSTRING with `@Semantics.largeObject`, its MIME type
+ * and its file name, PDF and images only, shown in a section of the object page.
+ */
+export function attachmentVariant(): Record<string, string | ((content: string) => string)> {
+  const lf = (c: string): string => c.replace(/\r\n/g, "\n");
+  return {
+    "zrt_travel.tabl.xml": (c) => {
+      const text = lf(c);
+      const at = text.indexOf("    <DD03P>\n     <FIELDNAME>OVERALL_STATUS</FIELDNAME>");
+      return `${text.slice(0, at)}${tableField("ATTACHMENT", "RSTR", "y", "000000", "000008")}${tableField("MIME_TYPE", "CHAR", "C", "000128", "000256")}${tableField("FILE_NAME", "CHAR", "C", "000128", "000256")}${text.slice(at)}`;
+    },
+    "zrt_r_travel.ddls.asddls": (c) =>
+      edit(lf(c), [
+        [
+          "      @EndUserText.label: 'Status'\n",
+          "      @EndUserText.label: 'Attachment'\n      @Semantics.largeObject: { mimeType: 'MimeType', fileName: 'FileName', contentDispositionPreference: #INLINE, acceptableMimeTypes: [ 'application/pdf', 'image/*' ] }\n      attachment            as Attachment,\n      @EndUserText.label: 'Attachment Type'\n      @Semantics.mimeType: true\n      mime_type             as MimeType,\n      @EndUserText.label: 'File Name'\n      file_name             as FileName,\n      @EndUserText.label: 'Status'\n",
+        ],
+      ]),
+    "zrt_c_travel.ddls.asddls": (c) => edit(lf(c), [["      OverallStatus,\n", "      Attachment,\n      MimeType,\n      FileName,\n      OverallStatus,\n"]]),
+    "zrt_r_travel.bdef.asbdef": (c) => edit(lf(c), [["    OverallStatus      = overall_status;\n", "    Attachment         = attachment;\n    MimeType           = mime_type;\n    FileName           = file_name;\n    OverallStatus      = overall_status;\n"]]),
+    "zrt_c_travel.ddlx.asddlxs": (c) =>
+      edit(lf(c), [
+        [
+          "               { id: 'Booking', purpose: #STANDARD",
+          "               { id: 'Attachment', purpose: #STANDARD, type: #FIELDGROUP_REFERENCE, targetQualifier: 'Attachment', label: 'Attachment', position: 35 },\n               { id: 'Booking', purpose: #STANDARD",
+        ],
+        ["  @UI.identification: [ { position: 40 } ]\n  Description;", "  @UI.identification: [ { position: 40 } ]\n  Description;\n\n  @UI.fieldGroup: [ { qualifier: 'Attachment', position: 10 } ]\n  Attachment;\n\n  @UI.hidden: true\n  MimeType;\n\n  @UI.hidden: true\n  FileName;"],
+      ]),
+  };
+}

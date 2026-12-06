@@ -216,7 +216,7 @@ export function registerMcp(app: FastifyInstance, options: McpOptions): void {
       throw error;
     }
     const response = await withReader(who, () => options.handler.handle(request, { user: who, ieee754: false, language: "en" }));
-    const result = resultText(response.status, response.body);
+    const result = resultText(response.status, Buffer.isBuffer(response.body) ? `(${response.body.length} bytes of ${response.headers["Content-Type"] ?? "content"})` : response.body);
     return {
       content: [{ type: "text", text: result.text }],
       ...(result.structured !== undefined && typeof result.structured === "object" && !Array.isArray(result.structured) ? { structuredContent: result.structured } : {}),

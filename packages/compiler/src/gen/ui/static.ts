@@ -389,8 +389,9 @@ export const SUPPORT = `sap.ui.define([
   "sap/ui/model/Filter",
   "sap/m/Select",
   "sap/ui/core/Item",
+  "sap/m/MessageBox",
   "rapt/app/controller/texts"
-], function (Dialog, Button, Label, Input, DatePicker, CheckBox, SimpleForm, Messaging, TableSelectDialog, Column, ColumnListItem, Text, Filter, Select, Item, texts) {
+], function (Dialog, Button, Label, Input, DatePicker, CheckBox, SimpleForm, Messaging, TableSelectDialog, Column, ColumnListItem, Text, Filter, Select, Item, MessageBox, texts) {
   "use strict";
 
   function pad(n) {
@@ -539,6 +540,57 @@ export const SUPPORT = `sap.ui.define([
         window.location.assign(sUrl);
       }
       return sUrl;
+    },
+
+    /** The URL of the content of an attachment of a context (D133). */
+    streamUrl: function (oController, oContext, sProperty) {
+      var sService = oController.getOwnerComponent().getManifestEntry("/sap.app/dataSources/mainService/uri");
+      var sLink = oContext.getProperty(sProperty + "@odata.mediaReadLink");
+      // (the V4 model gives the link resolved against the service: an absolute path)
+      if (sLink) {
+        return sLink.charAt(0) === "/" || /^https?:/.test(sLink) ? sLink : sService + sLink;
+      }
+      return sService + oContext.getPath().slice(1) + "/" + sProperty;
+    },
+
+    /** Opens the content of an attachment (D133), in a new window. */
+    openStream: function (oController, oSource) {
+      window.open(support.streamUrl(oController, oSource.getBindingContext(), oSource.data("property")), "_blank", "noopener");
+    },
+
+    /**
+     * Uploads (PUT, a file) or removes (DELETE) the content of an attachment (D133), at its own
+     * URL, with the ETag of the instance and the CSRF token of the model; the instance is read
+     * again (its ETag, its file name and its MIME type), an error shown in a message box.
+     */
+    writeStream: function (oController, oSource, oFile) {
+      var oContext = oSource.getBindingContext();
+      var oModel = oContext.getModel();
+      var sProperty = oSource.data("property");
+      var sService = oController.getOwnerComponent().getManifestEntry("/sap.app/dataSources/mainService/uri");
+      var sUrl = sService + oContext.getPath().slice(1) + "/" + sProperty;
+      var sToken = (oModel.getHttpHeaders(true) || {})["X-CSRF-Token"];
+      var pToken = sToken ? Promise.resolve(sToken) : fetch(sService, { method: "HEAD", credentials: "same-origin", headers: { "X-CSRF-Token": "Fetch" } }).then(function (oResponse) {
+        return oResponse.headers.get("X-CSRF-Token") || "";
+      });
+      return pToken.then(function (sCsrf) {
+        var mHeaders = { "If-Match": oContext.getProperty("@odata.etag") || "*", "X-CSRF-Token": sCsrf };
+        if (oFile) {
+          mHeaders["Content-Type"] = oFile.type || "application/octet-stream";
+          mHeaders["Content-Disposition"] = "inline; filename*=UTF-8''" + encodeURIComponent(oFile.name);
+        }
+        return fetch(sUrl, { method: oFile ? "PUT" : "DELETE", credentials: "same-origin", headers: mHeaders, body: oFile || undefined });
+      }).then(function (oResponse) {
+        if (!oResponse.ok) {
+          return oResponse.json().catch(function () { return {}; }).then(function (oBody) {
+            throw new Error((oBody.error && oBody.error.message) || texts("requestFailed"));
+          });
+        }
+        oContext.refresh();
+        return undefined;
+      }).catch(function (oError) {
+        MessageBox.error(oError.message);
+      });
     },
 
     page: function (oController, sSet) {
@@ -1744,6 +1796,11 @@ export const OVERVIEW_CONTROLLER = `sap.ui.define([
   var oNumber = NumberFormat.getFloatInstance({ style: "short", maxFractionDigits: 1 });
 
   return Controller.extend("rapt.app.controller.Overview", {
+    /** Opens an attachment of a card (D133). */
+    onStreamOpen: function (oEvent) {
+      support.openStream(this, oEvent.getSource());
+    },
+
     /** Intent-based navigation (D132): a link of a card, with its row. */
     onIntentNavigation: function (oEvent) {
       var oSource = oEvent.getSource();
@@ -2586,6 +2643,11 @@ export const LIST_CONTROLLER = `sap.ui.define([
       support.extensionAction(this._oExtension, oEvent);
     },
 
+    /** Opens an attachment of a row (D133). */
+    onStreamOpen: function (oEvent) {
+      support.openStream(this, oEvent.getSource());
+    },
+
     /** Intent-based navigation (D132): a button of the toolbar (the selected row), a link of a row. */
     onIntentNavigation: function (oEvent) {
       var oSource = oEvent.getSource();
@@ -2988,6 +3050,27 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
     /** A custom action of the header (D126). */
     onExtensionAction: function (oEvent) {
       support.extensionAction(this._oExtension, oEvent);
+    },
+
+    /** Opens an attachment (D133). */
+    onStreamOpen: function (oEvent) {
+      support.openStream(this, oEvent.getSource());
+    },
+
+    /** Uploads the file chosen for an attachment (D133). */
+    onStreamUpload: function (oEvent) {
+      var oUploader = oEvent.getSource();
+      var aFiles = oEvent.getParameter("files") || [];
+      if (aFiles.length > 0) {
+        support.writeStream(this, oUploader, aFiles[0]).then(function () {
+          oUploader.clear();
+        });
+      }
+    },
+
+    /** Removes an attachment (D133). */
+    onStreamRemove: function (oEvent) {
+      support.writeStream(this, oEvent.getSource(), undefined);
     },
 
     /** Intent-based navigation (D132): a button of the header, a link of the instance or of a row. */

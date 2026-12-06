@@ -29,7 +29,7 @@ import {
 } from "@open-rap/model";
 import { allowedFilterExpressions } from "../csdl.js";
 
-export type FieldKind = "text" | "digits" | "integer" | "decimal" | "amount" | "boolean" | "date" | "time" | "datetime" | "uuid" | "enum";
+export type FieldKind = "text" | "digits" | "integer" | "decimal" | "amount" | "boolean" | "date" | "time" | "datetime" | "uuid" | "enum" | "stream";
 
 /** The values of an enumeration type (D55): the member and its label. */
 export type UiOption = { key: string; text: string };
@@ -67,6 +67,11 @@ export interface UiField {
    * launchpad.
    */
   link?: { kind: "email" | "phone" | "url"; url?: string } | { kind: "intent"; intent: UiIntent };
+  /**
+   * D133: an attachment (`@Semantics.largeObject`): its file name, the types it accepts, uploaded
+   * in edit mode of a draft, in display mode otherwise.
+   */
+  stream?: { fileName?: string; accept?: string[]; draft: boolean };
   /**
    * `@Consumption.filter`: default value, mandatory filter, a single condition (D57), the allowed
    * conditions of `selectionType` (D68).
@@ -293,6 +298,7 @@ function intentOf(navigation: IntentNavigation, label: string): UiIntent {
 
 function kindOf(edm: EdmType, key: boolean, uuid: boolean, currency: boolean): FieldKind {
   if (uuid) return "uuid";
+  if (edm.type === "Edm.Stream") return "stream";
   if (edm.enum !== undefined) return "enum";
   switch (edm.type) {
     case "Edm.Boolean":
@@ -371,6 +377,15 @@ class LayoutBuilder {
       dynamic: property.dynamic,
     };
     if (property.edm.maxLength !== undefined && property.edm.enum === undefined) result.maxLength = property.edm.maxLength;
+    if (property.media !== undefined) {
+      // D133: never an input; uploaded and removed at its own URL
+      result.computed = true;
+      result.stream = {
+        ...(property.media.fileName === undefined ? {} : { fileName: property.media.fileName }),
+        ...(property.media.acceptableMimeTypes === undefined ? {} : { accept: property.media.acceptableMimeTypes }),
+        draft: this.service.entitySets.some((s) => s.entityType === type.name && s.draft !== undefined),
+      };
+    }
     const options = optionsOf(property.edm);
     if (options !== undefined) result.options = options;
     const help = valueHelpOf(this.model, field);
@@ -624,7 +639,8 @@ class LayoutBuilder {
         const selectionFields = this.dataFields(type, entity, "UI.selectionField").fields;
         const filterFields = [...selectionFields];
         for (const column of table.columns) {
-          if (!filterFields.some((f) => f.property === column.property)) {
+          // (an attachment is no filter, D133)
+          if (column.kind !== "stream" && !filterFields.some((f) => f.property === column.property)) {
             filterFields.push(column);
           }
         }

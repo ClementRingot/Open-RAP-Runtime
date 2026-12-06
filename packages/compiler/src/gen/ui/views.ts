@@ -77,7 +77,29 @@ function valueText(field: UiField): string {
  * A display control: numbers, check boxes, links (e-mail, phone, URL), statuses with their
  * criticality, texts. `extra`: attributes (id, visibility).
  */
-function displayControl(field: UiField, extra: string): string {
+/**
+ * An attachment (D133): a link opening its content (its file name), and in an object page the
+ * buttons uploading and removing it, in edit mode of a draft, in display mode otherwise.
+ */
+function streamControl(field: UiField, extra: string, upload: boolean): string {
+  // (an instance annotation: of type any, else the type Raw of the V4 model refuses to format it)
+  const link = `\${path: '${field.property}@odata.mediaReadLink', targetType: 'any'}`;
+  const name = field.stream?.fileName === undefined ? "" : `\${${field.stream.fileName}} || `;
+  const data = `<customData><core:CustomData key="property" value="${esc(field.property)}"/></customData>`;
+  const when = field.stream?.draft === true ? "${ui>/editMode}" : "!${ui>/editMode} && %{__EntityControl/Updatable} !== false";
+  const accept = field.stream?.accept === undefined ? "" : ` mimeType="${esc(field.stream.accept.join(","))}"`;
+  const buttons = upload
+    ? `<u:FileUploader buttonOnly="true" buttonText="{i18n>upload}" icon="sap-icon://upload" sameFilenameAllowed="true" change=".onStreamUpload"${accept} visible="${esc(`{= ${when} }`)}">${data.replace(/customData|core:CustomData/g, (t) => (t === "customData" ? "u:customData" : t))}</u:FileUploader><Button icon="sap-icon://decline" tooltip="{i18n>removeAttachment}" type="Transparent" press=".onStreamRemove" visible="${esc(`{= ${when} && !!${link} }`)}">${data}</Button>`
+    : "";
+  // one control for a cell, the buttons as other fields of a form element (a form takes no HBox)
+  const open = `<Link${extra} text="${esc(`{= ${link} ? (${name}\${i18n>attachment}) : \${i18n>noAttachment} }`)}" enabled="${esc(`{= !!${link} }`)}" press=".onStreamOpen">${data}</Link>`;
+  return `${open}${buttons}`;
+}
+
+function displayControl(field: UiField, extra: string, upload = false): string {
+  if (field.kind === "stream") {
+    return streamControl(field, extra, upload);
+  }
   const state = field.criticality === undefined ? "" : ` state="${criticalityState(field)}"`;
   switch (field.kind) {
     case "amount":
@@ -112,7 +134,7 @@ function display(field: UiField): string {
 /** The value as text (display mode of a form or a child table). */
 function text(field: UiField, id?: string): string {
   const idAttribute = id === undefined ? "" : ` id="${esc(id)}"`;
-  return displayControl(field, `${idAttribute} visible="${esc("{= !${ui>/editMode} }")}"`);
+  return displayControl(field, `${idAttribute} visible="${esc("{= !${ui>/editMode} }")}"`, true);
 }
 
 /** Text in display mode, input in edit mode. */
@@ -602,7 +624,7 @@ function objectPage(page: UiPage, layout: UiLayout): string {
   const remove = page.deletable
     ? `<Button id="deleteObject" text="{i18n>delete}" type="Transparent" press=".onDelete" visible="{= !\${ui>/editMode} }"${page.deletableDynamic ? ` enabled="${esc("{= %{__EntityControl/Deletable} !== false }")}"` : ""}/>`
     : "";
-  return `<mvc:View controllerName="rapt.app.controller.Object" xmlns:mvc="sap.ui.core.mvc" xmlns="sap.m" xmlns:uxap="sap.uxap" xmlns:form="sap.ui.layout.form" xmlns:core="sap.ui.core">
+  return `<mvc:View controllerName="rapt.app.controller.Object" xmlns:mvc="sap.ui.core.mvc" xmlns="sap.m" xmlns:uxap="sap.uxap" xmlns:form="sap.ui.layout.form" xmlns:core="sap.ui.core" xmlns:u="sap.ui.unified">
   <uxap:ObjectPageLayout id="page" showFooter="{ui>/editMode}" upperCaseAnchorBar="false" busy="{ui>/busy}" busyIndicatorDelay="0">
     <uxap:customData><core:CustomData key="set" value="${esc(page.set)}"/></uxap:customData>
     <uxap:headerTitle>

@@ -3454,7 +3454,9 @@ _The issues moved to the repository itself once public: see D74._
     one of another name becomes the SAP time zone with the same offsets in January and July,
     `Europe/Berlin` → `CET`), else `USER_TIME_ZONE` (a SAP key or an IANA name, checked at start),
     which is also the one of the development user, else UTC; it is kept in the browser session;
-  - ABAP: `sy-zonlo`, `sy-datlo` and `sy-timlo` (the date and time of the user),
+  - ABAP: `sy-zonlo`, `sy-datlo` and `sy-timlo` (the date and time of the user, also after
+    `GET TIME`; `GET TIME STAMP` changes no system field, as on SAP, where the runtime of abaplint
+    set them to UTC: `abap/time-zones.ts`),
     `cl_abap_context_info=>get_user_time_zone( )` (with `cx_abap_context_info_error`),
     `xco_cp_time=>time_zone->user` read at each call, and `xco_cp=>sy->date( )`, `time( )`,
     `moment( )` in the time zone of the user by default, as on SAP (`unix_timestamp( )` stays UTC);
@@ -3523,3 +3525,38 @@ _The issues moved to the repository itself once public: see D74._
   disabled without a selected row, then opening its application with the mapped parameter; a
   link disabled without an application of its intent, another one opening the first application
   of its semantic object, the hash of the target kept; the button of the object page).
+
+## D133 — Attachments: stream properties of large objects
+
+- **Context**: a management application keeps documents with its instances (a contract, a
+  delivery note, a photo). In RAP, an element of type RAWSTRING with `@Semantics.largeObject` is an
+  OData property of type `Edm.Stream`, read and written at its own URL, and SAP Fiori elements
+  shows it as a link with *Upload* and *Remove*. Here a RAWSTRING was an `Edm.Binary` in base64 in
+  the payload, read with every row, and the body of a request was read as UTF-8 text.
+- **Decision**:
+  - the model: `@Semantics.largeObject` (`mimeType`, `fileName`, `contentDispositionPreference`,
+    `acceptableMimeTypes`) on a RAWSTRING gives an `Edm.Stream` property with its media settings
+    (`packages/model/src/media.ts`); CDS024 on another type or an unknown element;
+  - the CSDL as on SAP BTP: `Core.MediaType` (path of the MIME type), `Core.ContentDisposition`
+    (`Type`, `Filename`), `Core.AcceptableMediaTypes`, `Core.IsMediaType` on the MIME type element;
+  - the reads: a row reads whether the stream has a content, not the content; the payload gives
+    `@odata.mediaReadLink` and `@odata.mediaContentType` when it has one; `GET …/Attachment`
+    answers the bytes with their `Content-Type`, `Content-Disposition` (inline or attachment, the
+    file name in RFC 6266 form) and `X-Content-Type-Options: nosniff`, 204 without content;
+  - the writes: `PUT …/Attachment` (the body kept as bytes when it is not JSON) and `DELETE` are a
+    PATCH of the instance through the RAP runtime, with the content, the MIME type of the request
+    and the file name of `Content-Disposition` (or `Slug`): its behavior, feature control, locks,
+    validations, determinations and If-Match apply; 415 for a type not accepted; in a `$batch`,
+    the content of a stream is not read (400);
+  - the generated UI: a link (the file name) opening the content, an *Upload* button
+    (`sap.ui.unified.FileUploader`, the accepted types in the file dialog) and *Remove*, which
+    send the request with the ETag and the CSRF token of the model and read the instance again;
+    in edit mode of a draft, in display mode of a non-draft instance (whose changes are sent on
+    Save, which an upload in edit mode would outdate).
+- **Why**: rule 1 of AGENTS.md: the annotations of RAP and the protocol of SAP BTP; a write through
+  the update of the business object keeps its rules (a determination can read the file name, a
+  validation refuse a size) without a second path.
+- **Tests**: `compiler/test/attachments.test.ts` (CDS024; the property, its settings with the
+  names of the entity; the field of the UI); `runtime/test/attachments.test.ts` (the CSDL; PUT
+  with a binary PDF and a UTF-8 file name, the payload, GET of the bytes and of the headers, 415,
+  412, DELETE; Chromium: upload, open, remove and upload again from the object page).

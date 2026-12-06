@@ -18,6 +18,7 @@ export interface Locator {
   textContent(): Promise<string | null>;
   allTextContents(): Promise<string[]>;
   isEnabled(): Promise<boolean>;
+  setInputFiles(files: { name: string; mimeType: string; buffer: Buffer }): Promise<void>;
 }
 export interface Page {
   goto(url: string): Promise<unknown>;

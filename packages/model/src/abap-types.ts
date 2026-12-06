@@ -59,7 +59,9 @@ export type EdmTypeName =
   | "Edm.TimeOfDay"
   | "Edm.DateTimeOffset"
   | "Edm.Guid"
-  | "Edm.Binary";
+  | "Edm.Binary"
+  /** D133: a RAWSTRING with `@Semantics.largeObject`, read and written at its own URL. */
+  | "Edm.Stream";
 
 export interface EdmType {
   type: EdmTypeName;

@@ -9,3 +9,4 @@ export * from "./value-help.js";
 export * from "./mcp.js";
 export * from "./time-zones.js";
 export * from "./intents.js";
+export * from "./media.js";

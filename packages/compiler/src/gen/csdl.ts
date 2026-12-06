@@ -373,6 +373,20 @@ class CsdlBuilder {
       if (getAnnotation(a, "UI.multiLineText") === true) children.push(annotation("UI.MultiLineText"));
       if (getAnnotation(a, "Semantics.email.address") === true) children.push(annotation("Communication.IsEmailAddress"));
       if (getAnnotation(a, "Semantics.telephone.type") !== undefined) children.push(annotation("Communication.IsPhoneNumber"));
+      // D133: an attachment, its MIME type, its file name and the types it accepts, as on SAP BTP
+      if (property.media !== undefined) {
+        const media = property.media;
+        if (media.mimeType !== undefined) children.push(annotation("Core.MediaType", { Path: media.mimeType }));
+        children.push(
+          annotation(
+            "Core.ContentDisposition",
+            {},
+            record(undefined, pv("Type", { String: media.disposition }), media.fileName === undefined ? undefined : pv("Filename", { Path: media.fileName })),
+          ),
+        );
+        if (media.acceptableMimeTypes !== undefined) children.push(annotation("Core.AcceptableMediaTypes", {}, collection(...media.acceptableMimeTypes.map((m) => el("String", undefined, m)))));
+      }
+      if (type.properties.some((p) => p.media?.mimeType === property.name)) children.push(annotation("Core.IsMediaType"));
       // D132: the semantic object of the element, its links to the applications of the launchpad
       const semanticObject = str(getAnnotation(a, "Consumption.semanticObject"));
       if (semanticObject !== undefined && semanticObject.trim() !== "") children.push(annotation("Common.SemanticObject", { String: semanticObject.trim() }));

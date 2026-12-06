@@ -559,8 +559,10 @@ export class ReadEngine {
   private rowFrom(info: TypeInfo, raw: Record<string, unknown>, properties: string[]): Row {
     const row: Row = {};
     for (const name of properties) {
-      const { field } = this.service.property(info, name);
-      row[name] = fromSql(field.type, raw[name]);
+      const { field, property } = this.service.property(info, name);
+      // D133: whether a stream has a content (its content: read at its own URL)
+      const value = raw[name];
+      row[name] = property.media !== undefined && typeof value === "boolean" ? value : fromSql(field.type, value);
     }
     const etag = this.dependentEtag(info, "t0");
     if (etag !== undefined) {
@@ -607,8 +609,15 @@ export class ReadEngine {
     return sql.ref(`${alias}.${name}`) as RawBuilder<unknown>;
   }
 
-  private columns(info: TypeInfo, alias: string, properties: string[]): RawBuilder<unknown> {
-    const columns = properties.map((p) => (info.properties.get(p)?.field.currentUserIn === undefined ? (sql.ref(`${alias}.${p}`) as RawBuilder<unknown>) : sql`${this.propertySql(info, alias, p)} AS ${sql.id(p)}`));
+  private columns(info: TypeInfo, alias: string, properties: string[], streamContent?: string): RawBuilder<unknown> {
+    const columns = properties.map((p) => {
+      const known = info.properties.get(p);
+      // D133: a stream is read at its own URL; in a row, whether it has a content
+      if (known?.property.media !== undefined && p !== streamContent) {
+        return sql`(${sql.ref(`${alias}.${p}`)} IS NOT NULL AND octet_length(${sql.ref(`${alias}.${p}`)}) > 0) AS ${sql.id(p)}`;
+      }
+      return known?.field.currentUserIn === undefined ? (sql.ref(`${alias}.${p}`) as RawBuilder<unknown>) : sql`${this.propertySql(info, alias, p)} AS ${sql.id(p)}`;
+    });
     const etag = this.dependentEtag(info, alias);
     if (etag !== undefined) {
       columns.push(sql`${etag.sql} AS ${sql.id(DEPENDENT_ETAG)}`);
@@ -639,7 +648,7 @@ export class ReadEngine {
     const alias = "t0";
     const needed = this.neededForExpand(info, options.expand);
     const properties = this.selectedProperties(info, options, needed);
-    const columns = this.columns(info, alias, properties);
+    const columns = this.columns(info, alias, properties, options.streamContent);
     const where = this.where(info, alias, options, scope);
     const limit = Math.min(options.top ?? MAX_PAGE_SIZE, MAX_PAGE_SIZE);
     const query = sql<Record<string, unknown>>`SELECT ${columns} FROM ${sql.table(info.view)} AS ${sql.id(alias)} ${where} ${this.orderBy(info, alias, options.orderby)} LIMIT ${limit} OFFSET ${options.skip ?? 0}`;

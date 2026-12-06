@@ -82,6 +82,11 @@ export const APP_TEXTS: Record<string, UiText> = {
   objectDeleted: { en: "Object deleted", fr: "Objet supprimé" },
   // object page
   generalInformation: { en: "General Information", fr: "Informations générales" },
+  // attachments (D133)
+  attachment: { en: "Open", fr: "Ouvrir" },
+  upload: { en: "Upload", fr: "Charger" },
+  removeAttachment: { en: "Remove", fr: "Supprimer" },
+  noAttachment: { en: "None", fr: "Aucun" },
   fillInField: { en: "Fill in this field", fr: "Renseignez cette zone" },
   enterValidValueOf: { en: "Enter a valid value: {0} is not in {1}", fr: "Saisissez une valeur valide : {0} ne figure pas dans {1}" },
   editingTogether: { en: "Editing together:", fr: "En cours de traitement par :" },

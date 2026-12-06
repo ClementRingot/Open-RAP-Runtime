@@ -473,6 +473,34 @@ Then:
   (manifest version 2, `minUI5Version` 1.136); for an older SAPUI5 system, lower `minUI5Version`
   and set `_version` to `1.65.0`.
 
+### Attachments
+
+A document, a photo or a scan of an instance is an element of type RAWSTRING with
+`@Semantics.largeObject`, as in RAP ([D133](DECISIONS.md)):
+
+```cds
+      @Semantics.largeObject: { mimeType: 'MimeType', fileName: 'FileName',
+                                contentDispositionPreference: #INLINE,
+                                acceptableMimeTypes: [ 'application/pdf', 'image/*' ] }
+      attachment as Attachment,
+      @Semantics.mimeType: true
+      mime_type  as MimeType,
+      file_name  as FileName,
+```
+
+- The OData property is an `Edm.Stream`: the payload carries `Attachment@odata.mediaReadLink`
+  and `Attachment@odata.mediaContentType` instead of the content, which is read at its own URL
+  (`GET Travel(…)/Attachment`, with its MIME type and its file name), written by a `PUT` of the
+  file (its `Content-Type`, its name in `Content-Disposition: inline; filename*=UTF-8''…` or
+  `Slug`) and cleared by a `DELETE`. A write is an update of the instance: its behavior, its
+  validations and determinations, its locks and its `If-Match` apply; a type that is not accepted
+  gets 415.
+- In the generated UI, put the element in a field group or the identification of the object page:
+  a link opens it (its file name), and *Upload* and *Remove* change it, in edit mode of a draft
+  business object and in display mode of the others. In ABAP, the element is an `xstring`.
+- CDS024: the annotation on another type, or its `mimeType` or `fileName` not an element of the
+  entity.
+
 ### Opening an application from the generated UI (intent-based navigation)
 
 A generated application opens another application of the launchpad (a freestyle application, the

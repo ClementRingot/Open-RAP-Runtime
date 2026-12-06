@@ -12,6 +12,7 @@ import {
   getAnnotation,
   getArray,
   intentNavigation,
+  largeObjectOf,
   type FieldModel,
   type Model,
   recursiveHierarchyName,
@@ -126,6 +127,32 @@ function checkIntentNavigation(service: ServiceModel, entities: EntityResolver, 
   }
 }
 
+/**
+ * Attachments (D133): `@Semantics.largeObject` on a RAWSTRING element, its `mimeType` and
+ * `fileName` elements of the entity (CDS024).
+ */
+function checkLargeObjects(service: ServiceModel, entities: EntityResolver, diagnostics: Diagnostics): void {
+  for (const set of service.entitySets) {
+    const entity = entities.resolve(set.entity);
+    for (const field of entity?.fields ?? []) {
+      if (getAnnotation(field.annotations, "Semantics.largeObject") === undefined) {
+        continue;
+      }
+      const media = largeObjectOf(field.annotations);
+      const name = `${entity?.name ?? set.entity}.${field.name}`;
+      if (field.type.kind !== "rawstring" || media === undefined) {
+        diagnostics.error("CDS024", `${name}: @Semantics.largeObject is for an element of type RAWSTRING with its settings ({ mimeType: '…', fileName: '…', contentDispositionPreference: #ATTACHMENT }); the element stays a ${field.type.kind.toUpperCase()}`, field.src);
+        continue;
+      }
+      for (const [setting, element] of [["mimeType", media.mimeType], ["fileName", media.fileName]] as const) {
+        if (element !== undefined && !(entity?.fields ?? []).some((f) => same(f.name, element))) {
+          diagnostics.error("CDS024", `${name}: @Semantics.largeObject.${setting}: no element ${element} in ${entity?.name ?? set.entity}`, field.src);
+        }
+      }
+    }
+  }
+}
+
 export function buildModel(project: Project, options: BuildOptions = {}): BuildResult {
   const diagnostics = new Diagnostics();
   for (const issue of project.issues) {
@@ -149,6 +176,7 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
     addValueHelps(service, entities, diagnostics); // a Web API has no value helps (D60)
     checkIntentNavigation(service, entities, diagnostics);
   }
+  checkLargeObjects(service, entities, diagnostics);
   const exposed = new Set(service.entitySets.map((s) => s.entity.toUpperCase()));
   for (const set of service.entitySets) {
     const expose = selection.ast.exposes.find((e) => same(e.entity, set.entity));

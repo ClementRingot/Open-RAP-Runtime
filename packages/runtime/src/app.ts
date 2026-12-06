@@ -81,7 +81,7 @@ function send(reply: FastifyReply, response: ODataResponse): FastifyReply {
     reply.header(name, value);
   }
   // a Buffer keeps the Content-Type as written (Fastify rewrites JSON media types of strings)
-  return reply.send(Buffer.from(response.body ?? "", "utf8"));
+  return reply.send(Buffer.isBuffer(response.body) ? response.body : Buffer.from(response.body ?? "", "utf8"));
 }
 
 export async function createApp(options: AppOptions): Promise<FastifyInstance> {
@@ -113,7 +113,11 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
 
   // bodies are read as text: the OData layer parses JSON (decimals as strings) and multipart
   app.removeAllContentTypeParsers();
-  app.addContentTypeParser("*", { parseAs: "string" }, (_request, body, done) => done(null, body));
+  // D133: but the bytes of a PUT that is not JSON (the content of a stream property)
+  app.addContentTypeParser("*", { parseAs: "buffer" }, (request, body, done) => {
+    const type = String(request.headers["content-type"] ?? "").toLowerCase();
+    done(null, request.method === "PUT" && type !== "" && !type.startsWith("application/json") ? body : (body as Buffer).toString("utf8"));
+  });
 
   app.decorateRequest("user", undefined);
 
@@ -166,6 +170,8 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
     };
     if (typeof request.body === "string") {
       odataRequest.body = request.body;
+    } else if (Buffer.isBuffer(request.body)) {
+      odataRequest.data = request.body;
     }
     const ieee754 = isIeee754(headers);
     const extra: Record<string, string> = {};

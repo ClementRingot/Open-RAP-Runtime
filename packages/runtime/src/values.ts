@@ -276,6 +276,8 @@ export function fromJson(t: AbapType, edm: EdmType, value: unknown, property: st
       if (typeof value !== "string" || !GUID.test(value)) throw bad("GUID");
       return value.toLowerCase();
     case "Edm.Binary":
+    // D133: the content of a stream, given by a PUT on its URL (base64)
+    case "Edm.Stream":
       if (typeof value !== "string") throw bad("base64 binary");
       return Buffer.from(value, "base64url").toString("hex").toUpperCase();
   }
@@ -359,6 +361,7 @@ export function literalToCanonical(t: AbapType, edm: EdmType, literal: UrlLitera
       if (literal.type !== "int" && literal.type !== "decimal") throw bad();
       return edm.type === "Edm.Double" ? Number(literal.value) : String(literal.value);
     case "Edm.Binary":
+    case "Edm.Stream":
       throw bad();
   }
   void t;
