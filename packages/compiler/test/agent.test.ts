@@ -59,7 +59,7 @@ describe("rapt agent", () => {
     expect(plans?.structuredContent).toMatchObject({ sets: [{ set: "Order", floorplan: "listReport", chosen: false }] });
     expect((await call(server, "rapt_floorplan", { entitySet: "Order", floorplan: "worklist" }))?.structuredContent).toMatchObject({ file: "rapt/config.json", floorplan: "worklist", launchpad: { added: false } });
     // a freestyle application (D125), and its tile next to the one of the application
-    expect((await call(server, "rapt_freestyle", { name: "orders" }))?.structuredContent).toMatchObject({ ok: true, name: "orders", template: "list", set: "Order", launchpad: { added: true, tile: { webapp: "orders" } } });
+    expect((await call(server, "rapt_freestyle", { name: "orders" }))?.structuredContent).toMatchObject({ ok: true, name: "orders", id: "orders", launchpad: { added: true, tile: { webapp: "orders" } } });
     expect((await call(server, "rapt_abapgit", { check: true }))?.structuredContent).toMatchObject({ written: [] });
   }, 120_000);
 

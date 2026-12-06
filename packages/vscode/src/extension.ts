@@ -526,27 +526,15 @@ async function floorplan(root: string): Promise<void> {
 
 /** "New freestyle application…" (D125): a name, a template, an entity set; the folder is opened. */
 async function freestyle(root: string): Promise<void> {
-  const answer = await floorplans(root);
-  if (answer === undefined) return;
-  const template = await vscode.window.showQuickPick(
-    [
-      { label: "List", description: "list", detail: "A table of the entity set: the simplest start." },
-      { label: "Calendar", description: "calendar", detail: "The instances on a planning calendar, moved by drag and drop (two date properties)." },
-    ],
-    { title: `RAP: new freestyle application of ${appName(root)}`, placeHolder: "What does the screen start from?" },
-  );
-  if (template === undefined) return;
-  const set = answer.sets.length <= 1 ? answer.sets[0]?.set : (await vscode.window.showQuickPick(answer.sets.map((s) => s.set), { title: "RAP: new freestyle application", placeHolder: "Entity set" }));
-  if (set === undefined && answer.sets.length > 1) return;
+  // a new freestyle SAPUI5 application, as the Basic template of the SAP Fiori tools (D125)
   const name = await vscode.window.showInputBox({
-    title: "RAP: new freestyle application",
+    title: `RAP: new freestyle application of ${appName(root)}`,
     prompt: "Folder name, in webapps/ (lower-case letters, digits and -)",
-    value: template.description === "calendar" ? "planning" : "screen",
     validateInput: (v) => (/^[a-z][a-z0-9-]*$/.test(v) ? undefined : "lower-case letters, digits and -, starting with a letter"),
   });
   if (name === undefined) return;
   try {
-    const result = await runJson<{ ok: boolean; error?: string; files?: string[]; launchpad?: LaunchpadAddResult }>(cli(), ["freestyle", root, name, "--template", template.description, ...(set === undefined ? [] : ["--set", set]), ...launchpadArgs()], root);
+    const result = await runJson<{ ok: boolean; error?: string; files?: string[]; launchpad?: LaunchpadAddResult }>(cli(), ["freestyle", root, name, ...launchpadArgs()], root);
     if (!result.ok) {
       void vscode.window.showErrorMessage(`RAP: ${result.error ?? "failed"}`);
       return;

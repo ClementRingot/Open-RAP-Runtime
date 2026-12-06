@@ -2,4 +2,4 @@
 "@open-rap/cli": minor
 ---
 
-Freestyle OpenUI5 applications written by hand (D125): `webapps/<name>/` of a project is checked (WAPP001 to WAPP003), copied to `ui/webapps/<name>/` and shown on the development launchpad; a tile of `launchpad.json` opens it with `"webapp"` (LPD012); `rapt freestyle <src> <name> [--template list|calendar]` writes the start of one, such as a planning calendar on two date properties, and adds its tile to the launchpad of the workspace.
+Freestyle SAPUI5 applications written by hand (D125): `webapps/<name>/` of a project (a `webapp` folder, or a whole project of the SAP Fiori tools) is checked (WAPP001 to WAPP004), copied to `ui/webapps/<name>/` with the OpenUI5 resources served next to it, and shown on the development launchpad; a tile of `launchpad.json` opens it with `"webapp"` (LPD012); `rapt freestyle <src> <name>` writes a new one as the Basic template of the SAP Fiori tools, and adds its tile to the launchpad of the workspace.

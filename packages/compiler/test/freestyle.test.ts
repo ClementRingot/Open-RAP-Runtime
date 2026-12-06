@@ -94,6 +94,23 @@ describe("freestyle applications (D125)", () => {
     expect(codes(diagnostics)).toContain("warning WAPP003");
   });
 
+  it("takes the webapp folder of a project of the SAP Fiori tools", async () => {
+    const dir = project();
+    webapp(dir, "planning", {}, { "package.json": "{}", "ui5.yaml": "specVersion: '4.0'\n", "webapp/manifest.json": JSON.stringify(manifest("z.planning")), "webapp/index.html": "<html></html>", "node_modules/x/index.js": "" });
+    rmSync(path.join(dir, "webapps", "planning", "manifest.json"));
+    const result = await generateApplication(loadProject(dir), { transpile: false, scaffold: false });
+    expect(codes(result.diagnostics).filter((c) => c.includes("WAPP"))).toEqual([]);
+    expect(result.model?.webapps?.[0]).toMatchObject({ name: "planning", id: "z.planning", path: "/ui/webapps/planning/index.html" });
+    expect(result.files.filter((f) => f.path.startsWith("ui/webapps/")).map((f) => f.path).sort()).toEqual(["ui/webapps/planning/index.html", "ui/webapps/planning/manifest.json"]);
+  });
+
+  it("warns about libraries the application does not serve", () => {
+    const dir = project();
+    webapp(dir, "planning", { "sap.app": { id: "z.planning", dataSources: {} }, "sap.ui5": { flexEnabled: true, dependencies: { libs: { "sap.m": {}, "sap.ui.table": {}, "sap.ui.comp": { lazy: true } } } } }, { "index.html": "" });
+    const { diagnostics } = buildModel(loadProject(dir));
+    expect(diagnostics.items.filter((d) => d.code === "WAPP004").map((d) => d.message)).toEqual([expect.stringMatching(/^manifest\.json: sap\.ui\.table, sap\.ui\.fl \(flexEnabled\) not served/)]);
+  });
+
   it("are tiles of the development launchpad", () => {
     const dir = project();
     webapp(dir, "planning", { "sap.app": { id: "z.planning", title: "Planning", description: "Ateliers", dataSources: {} } }, { "index.html": "" });
@@ -108,42 +125,35 @@ describe("freestyle applications (D125)", () => {
 });
 
 describe("rapt freestyle", () => {
-  it("writes a calendar on the dates of the entity set", () => {
+  it("writes the Basic template of the SAP Fiori tools, on the service of the project", () => {
     const dir = project();
-    const result = newFreestyleApp(dir, "planning", { template: "calendar", set: "Travel", title: "Planning des voyages" });
-    expect(result).toMatchObject({ ok: true, name: "planning", template: "calendar", set: "Travel", id: "rapt.freestyle.planning" });
-    const folder = path.join(dir, "webapps", "planning");
-    const view = readFileSync(path.join(folder, "view", "Main.view.xml"), "utf8");
-    // the first two dates, the first descriptive text; the raw OData values for the formatter
-    expect(view).toContain(`startDate="{path: 'BeginDate', targetType: 'any', formatter: '.toDate'}"`);
-    expect(view).toContain(`endDate="{path: 'EndDate', targetType: 'any', formatter: '.toDate'}"`);
-    expect(view).toContain(`title="{Description}"`);
-    expect(view).toContain(`appointments="{path: '/Travel'}"`);
+    const result = newFreestyleApp(dir, "workshop-planning", { title: "Planning des ateliers", namespace: "z.cafe" });
+    expect(result).toMatchObject({ ok: true, name: "workshop-planning", id: "z.cafe.workshopplanning", title: "Planning des ateliers" });
+    const folder = path.join(dir, "webapps", "workshop-planning");
+    const files = result.ok ? result.files.map((f) => f.slice("webapps/workshop-planning/".length)) : [];
+    expect(files.sort()).toEqual(["Component.js", "controller/App.controller.js", "controller/Main.controller.js", "css/style.css", "i18n/i18n.properties", "index.html", "manifest.json", "model/models.js", "view/App.view.xml", "view/Main.view.xml"]);
     const app = JSON.parse(readFileSync(path.join(folder, "manifest.json"), "utf8"));
-    expect(app["sap.app"].dataSources.mainService.uri).toBe(SERVICE);
-    expect(app["sap.ui5"].dependencies.libs).toHaveProperty("sap.ui.unified");
-    expect(readFileSync(path.join(folder, "i18n", "i18n_fr.properties"), "utf8")).toContain("day=Jour");
-    expect(readFileSync(path.join(folder, "controller", "Main.controller.js"), "utf8")).toContain("var DATE_ONLY = true;");
+    expect(app["sap.app"]).toMatchObject({ id: "z.cafe.workshopplanning", i18n: "i18n/i18n.properties", dataSources: { mainService: { uri: SERVICE, type: "OData", settings: { odataVersion: "4.0" } } } });
+    expect(app["sap.ui5"].dependencies).toEqual({ minUI5Version: "1.120.0", libs: { "sap.m": {}, "sap.ui.core": {} } });
+    expect(app["sap.ui5"].routing.routes).toEqual([{ name: "RouteMain", pattern: ":?query:", target: ["TargetMain"] }]);
+    // nothing of Open RAP Runtime's own: the bootstrap of the UI5 tooling, an empty page
+    expect(readFileSync(path.join(folder, "index.html"), "utf8")).toContain(`src="resources/sap-ui-core.js"`);
+    expect(readFileSync(path.join(folder, "Component.js"), "utf8")).not.toContain("launchpad");
+    expect(readFileSync(path.join(folder, "view", "Main.view.xml"), "utf8")).toContain(`<Page id="page" title="{i18n>title}">\n    <content />`);
+    expect(readFileSync(path.join(folder, "i18n", "i18n.properties"), "utf8")).toContain("appTitle=Planning des ateliers");
     // it builds without a diagnostic of its own
     const { diagnostics, model } = buildModel(loadProject(dir));
     expect(codes(diagnostics).filter((c) => c.includes("WAPP"))).toEqual([]);
-    expect(model?.webapps?.[0]).toMatchObject({ name: "planning", title: "Planning des voyages" });
+    expect(model?.webapps?.[0]).toMatchObject({ name: "workshop-planning", id: "z.cafe.workshopplanning", title: "Planning des ateliers" });
   });
 
-  it("writes a list, and is written once", () => {
+  it("is written once, and refuses wrong names", () => {
     const dir = project();
-    expect(newFreestyleApp(dir, "travels")).toMatchObject({ ok: true, template: "list", set: "Travel" });
-    expect(readFileSync(path.join(dir, "webapps", "travels", "view", "Main.view.xml"), "utf8")).toContain(`items="{path: '/Travel', parameters: {$count: true}}"`);
-    expect(newFreestyleApp(dir, "travels")).toMatchObject({ ok: false, error: expect.stringContaining("already exists") });
-  });
-
-  it("refuses wrong names, templates, sets and properties", () => {
-    const dir = project();
+    expect(newFreestyleApp(dir, "screen")).toMatchObject({ ok: true, id: "screen", title: "Screen" });
+    expect(newFreestyleApp(dir, "screen")).toMatchObject({ ok: false, error: expect.stringContaining("already exists") });
     expect(newFreestyleApp(dir, "Planning")).toMatchObject({ ok: false });
-    expect(newFreestyleApp(dir, "planning", { template: "gantt" })).toMatchObject({ ok: false, error: expect.stringContaining("--template") });
-    expect(newFreestyleApp(dir, "planning", { set: "Nope" })).toMatchObject({ ok: false, error: expect.stringContaining("Nope") });
-    expect(newFreestyleApp(dir, "planning", { template: "calendar", start: "Description" })).toMatchObject({ ok: false, error: expect.stringContaining("Edm.String") });
-    expect(existsSync(path.join(dir, "webapps"))).toBe(false);
+    expect(newFreestyleApp(dir, "planning", { namespace: "z..cafe" })).toMatchObject({ ok: false, error: expect.stringContaining("--namespace") });
+    expect(existsSync(path.join(dir, "webapps", "planning"))).toBe(false);
   });
 
   it("adds the tile of the application to the launchpad of the workspace", async () => {
@@ -155,12 +165,12 @@ describe("rapt freestyle", () => {
     rmSync(dir, { recursive: true, force: true });
     (await import("node:fs")).cpSync(variant, dir, { recursive: true });
     const out = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
-    expect(await main(["freestyle", dir, "planning", "--template", "calendar", "--json"])).toBe(0);
+    expect(await main(["freestyle", dir, "planning", "--json"])).toBe(0);
     const json = JSON.parse(String(out.mock.calls.at(-1)?.[0]));
     expect(json).toMatchObject({ command: "freestyle", ok: true, launchpad: { added: true, created: true } });
     const launchpad = JSON.parse(readFileSync(path.join(workspace, "launchpad.json"), "utf8"));
     expect(launchpad.apps).toEqual([{ id: "travel", source: "travel", url: "http://localhost:8081/" }]);
-    expect(launchpad.groups[0].tiles).toEqual([{ title: "Planning", app: "travel", webapp: "planning", intent: "Planning-display", icon: "sap-icon://appointment" }]);
+    expect(launchpad.groups[0].tiles).toEqual([{ title: "Planning", app: "travel", webapp: "planning", intent: "Planning-display", icon: "sap-icon://add-document" }]);
     // a second one next to it, on the application already there
     expect(await main(["freestyle", dir, "travels", "--json"])).toBe(0);
     const again = JSON.parse(readFileSync(path.join(workspace, "launchpad.json"), "utf8"));

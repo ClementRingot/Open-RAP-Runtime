@@ -1,9 +1,11 @@
 /**
- * Freestyle OpenUI5 applications written by hand (decision D125): the folders `webapps/<name>/`
- * of a project, each a UI5 `webapp` (manifest.json, Component.js, views, controllers…) on the
- * OData V4 service of the project, as a freestyle SAPUI5 application next to a RAP service on SAP.
- * The compiler checks their manifest.json and copies them as they are to `ui/webapps/<name>/` of
- * the generated application; the launchpad opens them by a tile (`"webapp": "<name>"`).
+ * Freestyle SAPUI5 applications written by hand (decision D125): the folders `webapps/<name>/`
+ * of a project, each a UI5 `webapp` folder (manifest.json, Component.js, views, controllers…), or
+ * a whole project of the SAP Fiori tools with its `webapp/` folder, on the OData V4 service of the
+ * project, as a freestyle SAPUI5 application next to a RAP service on SAP. The compiler checks
+ * their manifest.json and copies the `webapp` folder as it is to `ui/webapps/<name>/` of the
+ * generated application, which serves the OpenUI5 resources next to it (`resources/`, as the UI5
+ * tooling does); the launchpad opens them by a tile (`"webapp": "<name>"`).
  */
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -19,7 +21,11 @@ const NAME = /^[a-z][a-z0-9-]*$/;
 
 interface Manifest {
   "sap.app"?: { id?: unknown; title?: unknown; description?: unknown; dataSources?: Record<string, { uri?: unknown; type?: unknown }> };
+  "sap.ui5"?: { flexEnabled?: unknown; dependencies?: { libs?: Record<string, { lazy?: unknown } | undefined> } };
 }
+
+/** The OpenUI5 libraries the application serves (OPENUI5_LIBRARIES of the runtime, ui/resources.ts). */
+const SERVED_LIBRARIES = new Set(["sap.ui.core", "sap.m", "sap.f", "sap.uxap", "sap.ui.layout", "sap.ui.unified"]);
 
 /** The `{{key}}` of a manifest text, resolved from i18n/i18n.properties when it is there. */
 function manifestText(value: unknown, dir: string): string | undefined {
@@ -43,6 +49,15 @@ function manifestText(value: unknown, dir: string): string | undefined {
   return undefined;
 }
 
+/**
+ * The `webapp` folder of a freestyle application: `webapps/<name>/webapp/` for a project of the
+ * SAP Fiori tools (package.json, ui5.yaml, webapp/), else `webapps/<name>/` itself.
+ */
+export function webappDir(root: string, name: string): string {
+  const dir = path.join(root, WEBAPPS_FOLDER, name);
+  return existsSync(path.join(dir, "webapp", "manifest.json")) ? path.join(dir, "webapp") : dir;
+}
+
 /** Checks the freestyle applications of the project (WAPP001 to WAPP003) and describes them. */
 export function loadWebapps(project: Project, service: ServiceModel, diagnostics: Diagnostics): WebappModel[] {
   const folder = path.join(project.root, WEBAPPS_FOLDER);
@@ -56,14 +71,16 @@ export function loadWebapps(project: Project, service: ServiceModel, diagnostics
     if (name.startsWith(".") || !statSync(dir).isDirectory()) {
       continue;
     }
-    const at = { file: `${WEBAPPS_FOLDER}/${name}/manifest.json`, line: 1 };
     if (!NAME.test(name)) {
       diagnostics.error("WAPP001", `${WEBAPPS_FOLDER}/${name}: the folder of a freestyle application is named with lower-case letters, digits and "-"`, { file: `${WEBAPPS_FOLDER}/${name}`, line: 1 });
       continue;
     }
-    const file = path.join(dir, "manifest.json");
+    const app = webappDir(project.root, name);
+    const relative = path.relative(project.root, app).split(path.sep).join("/");
+    const at = { file: `${relative}/manifest.json`, line: 1 };
+    const file = path.join(app, "manifest.json");
     if (!existsSync(file)) {
-      diagnostics.error("WAPP001", `${WEBAPPS_FOLDER}/${name}: a freestyle application needs its manifest.json (the descriptor of a UI5 application)`, { file: `${WEBAPPS_FOLDER}/${name}`, line: 1 });
+      diagnostics.error("WAPP001", `${WEBAPPS_FOLDER}/${name}: a freestyle application needs its manifest.json (the descriptor of a UI5 application), in the folder or in webapp/`, { file: `${WEBAPPS_FOLDER}/${name}`, line: 1 });
       continue;
     }
     let manifest: Manifest;
@@ -73,10 +90,10 @@ export function loadWebapps(project: Project, service: ServiceModel, diagnostics
       diagnostics.error("WAPP001", `manifest.json is not valid JSON: ${(error as Error).message}`, at);
       continue;
     }
-    const app = manifest?.["sap.app"];
-    const id = typeof app?.id === "string" && /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(app.id) ? app.id : undefined;
+    const sapApp = manifest?.["sap.app"];
+    const id = typeof sapApp?.id === "string" && /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(sapApp.id) ? sapApp.id : undefined;
     if (id === undefined) {
-      diagnostics.error("WAPP001", `manifest.json: sap.app.id is the namespace of the application (my.app), found ${JSON.stringify(app?.id)}`, at);
+      diagnostics.error("WAPP001", `manifest.json: sap.app.id is the namespace of the application (my.app), found ${JSON.stringify(sapApp?.id)}`, at);
       continue;
     }
     const other = ids.get(id);
@@ -86,7 +103,7 @@ export function loadWebapps(project: Project, service: ServiceModel, diagnostics
     }
     ids.set(id, name);
     const servicePath = service.path.replace(/\/?$/, "/");
-    for (const [key, source] of Object.entries(app?.dataSources ?? {})) {
+    for (const [key, source] of Object.entries(sapApp?.dataSources ?? {})) {
       if (source?.type !== undefined && source.type !== "OData") {
         continue;
       }
@@ -95,11 +112,19 @@ export function loadWebapps(project: Project, service: ServiceModel, diagnostics
         diagnostics.warning("WAPP002", `manifest.json: the data source ${key} (${JSON.stringify(source?.uri)}) is not the service of the project, ${servicePath}: the application does not serve it`, at);
       }
     }
-    if (!existsSync(path.join(dir, "index.html"))) {
-      diagnostics.warning("WAPP003", `${WEBAPPS_FOLDER}/${name}: no index.html, the page rapt dev and the launchpad open (rapt freestyle writes one)`, at);
+    const libraries = Object.entries(manifest?.["sap.ui5"]?.dependencies?.libs ?? {})
+      .filter(([, settings]) => settings?.lazy !== true)
+      .map(([library]) => library)
+      .concat(manifest?.["sap.ui5"]?.flexEnabled === true ? ["sap.ui.fl (flexEnabled)"] : [])
+      .filter((library) => !SERVED_LIBRARIES.has(library));
+    if (libraries.length > 0) {
+      diagnostics.warning("WAPP004", `manifest.json: ${libraries.join(", ")} not served by the application, which serves ${[...SERVED_LIBRARIES].join(", ")} of OpenUI5 (set flexEnabled to false; a library of SAPUI5 only does not run on OpenUI5)`, at);
     }
-    const description = manifestText(app?.description, dir);
-    webapps.push({ name, id, title: manifestText(app?.title, dir) ?? name, ...(description === undefined ? {} : { description }), path: webappPath(name) });
+    if (!existsSync(path.join(app, "index.html"))) {
+      diagnostics.warning("WAPP003", `${relative}: no index.html, the page rapt dev and the launchpad open (the SAP Fiori tools and rapt freestyle write one)`, at);
+    }
+    const description = manifestText(sapApp?.description, app);
+    webapps.push({ name, id, title: manifestText(sapApp?.title, app) ?? name, ...(description === undefined ? {} : { description }), path: webappPath(name) });
   }
   return webapps;
 }
@@ -136,5 +161,5 @@ export function folderFiles(base: string): Array<{ path: string; content: string
 
 /** The files of a freestyle application. */
 export function webappFiles(root: string, name: string): Array<{ path: string; content: string; data?: Buffer }> {
-  return folderFiles(path.join(root, WEBAPPS_FOLDER, name));
+  return folderFiles(webappDir(root, name));
 }

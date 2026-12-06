@@ -5,7 +5,7 @@
 
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply } from "fastify";
 import { Ui5Resources } from "./resources.js";
 
 export interface UiOptions {
@@ -34,16 +34,24 @@ export async function registerUi(app: FastifyInstance, options: UiOptions): Prom
   const root = path.resolve(options.dir);
   const resources = new Ui5Resources(options.resourcesFrom ?? path.dirname(root));
 
-  app.get("/resources/*", async (request, reply) => {
-    const resource = await resources.get((request.params as { "*": string })["*"]);
+  const sendResource = async (name: string, reply: FastifyReply): Promise<FastifyReply> => {
+    const resource = await resources.get(name);
     if (resource === undefined) {
       return reply.status(404).type("text/plain").send("Not found");
     }
     return reply.header("Cache-Control", "public, max-age=3600").type(resource.type).send(resource.body);
-  });
+  };
+
+  app.get("/resources/*", async (request, reply) => sendResource((request.params as { "*": string })["*"], reply));
 
   app.get("/ui/*", async (request, reply) => {
     const relative = path.posix.normalize((request.params as { "*": string })["*"] || "index.html").replace(/^(\.\.(\/|$))+/, "");
+    // a freestyle application (D125) bootstraps from resources/ next to its index.html, as the UI5
+    // tooling serves it (the index.html of the SAP Fiori tools): the OpenUI5 resources
+    const freestyle = /^webapps\/[a-z][a-z0-9-]*\/resources\/(.+)$/.exec(relative);
+    if (freestyle !== null) {
+      return sendResource(freestyle[1] as string, reply);
+    }
     const file = path.join(root, relative);
     if (!file.startsWith(root)) {
       return reply.status(404).send("Not found");

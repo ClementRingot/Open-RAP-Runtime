@@ -3202,47 +3202,51 @@ _The issues moved to the repository itself once public: see D74._
   query), `runtime/test/http-client.test.ts` (the values of `_CLIENT_AUTH`),
   `compiler/test/app-scaffold.test.ts`.
 
-## D125 — Freestyle OpenUI5 applications
+## D125 — Freestyle SAPUI5 applications
 
-- **Context**: SAP Fiori elements has no floorplan for every need (a planning calendar, a counter
-  screen on a tablet…); on SAP, such a screen is a freestyle SAPUI5 application on the OData V4
-  service of the business object, next to the Fiori elements application. The generated UI of
-  Open RAP Runtime (D10) is driven by annotations only: a hand-written screen had nowhere to live,
-  and a tile could only open it through an external URL, outside the single origin and the single
-  sign-on of the launchpad (D37).
+- **Context**: when neither a floorplan of SAP Fiori elements nor its extensions (D126) give the
+  screen (a planning, a counter screen on a tablet…), SAP's answer is a freestyle SAPUI5
+  application on the OData V4 service of the business object, started from the *Basic* template of
+  the SAP Fiori tools. The generated UI of Open RAP Runtime (D10) is driven by annotations only: a
+  hand-written application had nowhere to live, and a tile could only open it through an external
+  URL, outside the single origin and the single sign-on of the launchpad (D37).
 - **Decision**:
   - a project may hold freestyle applications in `webapps/<name>/` (lower-case letters, digits,
     `-`): each one a UI5 `webapp` folder (manifest.json, Component.js, views, controllers, i18n…),
-    the user's own code, never written again by rapt;
-  - the compiler checks its manifest.json (`sap.app.id`, unique), warns when an OData data source
-    is not the service of the project (WAPP002, the application does not serve it) or when
-    index.html is missing (WAPP003), and describes it in `model.json` (`webapps`: name, id, title
-    and description of the manifest, `{{key}}` resolved from i18n/i18n.properties, path);
-  - `rapt build` and `rapt dev` copy the folder as it is (binary files included) to
-    `ui/webapps/<name>/`: the application serves it at `/ui/webapps/<name>/index.html`, its
-    OpenUI5 resources at `/resources/` (`../../../resources/sap-ui-core.js` from index.html), its
+    or a whole project of the SAP Fiori tools (package.json, ui5.yaml, `webapp/`), the user's own
+    code, never written again by rapt;
+  - the compiler checks its manifest.json (`sap.app.id`, unique: WAPP001), warns when an OData data
+    source is not the service of the project (WAPP002, the application does not serve it), when
+    index.html is missing (WAPP003), when a library of `sap.ui5/dependencies/libs` (not lazy) or
+    `flexEnabled` (sap.ui.fl) is not among the OpenUI5 libraries the application serves (WAPP004),
+    and describes it in `model.json` (`webapps`: name, id, title and description of the
+    manifest, `{{key}}` resolved from i18n/i18n.properties, path);
+  - `rapt build` and `rapt dev` copy the `webapp` folder as it is (binary files included) to
+    `ui/webapps/<name>/`: the application serves it at `/ui/webapps/<name>/index.html`, the
+    OpenUI5 resources next to it at `/ui/webapps/<name>/resources/` as the UI5 tooling does (the
+    index.html of the SAP Fiori tools, `src="resources/sap-ui-core.js"`, runs as it is), its
     service at its own path. Behind a launchpad, the same page is
-    `/apps/<id>/ui/webapps/<name>/index.html`: same origin, same session, no new route;
+    `/apps/<id>/ui/webapps/<name>/index.html`: same origin, same session;
   - a tile of `launchpad.json` opens it: `{ "app": "<id>", "webapp": "<name>" }` (LPD012 when
     the application has no such freestyle application); its title defaults to the one of the
     manifest; a Web API (D76) may have one, the tile is then kept;
   - the development launchpad of `rapt dev` (D49) shows a tile per freestyle application; the
     root of a Web API without generated UI opens its first freestyle application;
-  - `rapt freestyle <src> <name> [--set <Set>] [--template list|calendar]` writes the start of
-    one, once (an existing folder is refused), and adds its tile to the launchpad of the
-    workspace (D69; `--no-launchpad`). The `calendar` template is a
-    `sap.m.SinglePlanningCalendar` on two date properties (`--start`, `--end`, the first two of
-    type `Edm.Date` or `Edm.DateTimeOffset` by default) and a text (`--text`): drag and drop and
-    resize change the instance by `PATCH`; the validations of the business object decide, an
-    error puts the appointment back. English and French texts.
-- **Why**: the screen stays an ordinary UI5 application, the same folder runs on SAPUI5 next to
-  the service on SAP (OpenUI5 is a subset of SAPUI5); its business rules stay in the RAP layer,
-  since it changes the business object through the service only. A generated "planning
-  floorplan" would have been an invention of Open RAP Runtime, without an SAP annotation behind it,
-  and never as flexible as the user's own code.
-- **Tests**: `compiler/test/freestyle.test.ts` (the model, the copy with a binary file, the
-  diagnostics WAPP001 to WAPP003, the development launchpad, `rapt freestyle` list and calendar
-  and its refusals, the tiles of the workspace launchpad, LPD012).
+  - `rapt freestyle <src> <name> [--title t] [--namespace ns]` writes a new one as the *Basic*
+    template of the SAP Fiori tools writes it (an App view with a router, an empty Main view, the
+    device model, the i18n model, the OData V4 model on the service of the project,
+    `minUI5Version` 1.120), once (an existing folder is refused), and adds its tile to the
+    launchpad of the workspace (D69; `--no-launchpad`). No template of Open RAP Runtime's own: what
+    the application shows is the user's code.
+- **Why**: the screen stays an ordinary SAPUI5 application, as on SAP: one generated by the SAP
+  Fiori tools can be put in `webapps/` as it is, and the one rapt writes is the one the SAP Fiori
+  tools would write; its business rules stay in the RAP layer, since it changes the business
+  object through the service only. Templates of our own (a planning calendar…) would have been
+  inventions without a counterpart at SAP.
+- **Tests**: `compiler/test/freestyle.test.ts` (the model, the copy with a binary file, a project
+  of the SAP Fiori tools, the diagnostics WAPP001 to WAPP004, the development launchpad,
+  `rapt freestyle` and its refusals, the tiles of the workspace launchpad, LPD012),
+  `runtime/test/e2e.test.ts` (the resources next to a freestyle application).
 
 ## D126 — Extensions of the generated UI (flexible programming model)
 
