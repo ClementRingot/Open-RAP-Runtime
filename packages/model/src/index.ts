@@ -5,6 +5,7 @@ export * from "./model.js";
 export * from "./naming.js";
 export * from "./odata.js";
 export * from "./launchpad.js";
+export * from "./catalogs.js";
 export * from "./value-help.js";
 export * from "./mcp.js";
 export * from "./time-zones.js";

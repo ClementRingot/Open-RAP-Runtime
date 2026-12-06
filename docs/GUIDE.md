@@ -396,9 +396,36 @@ daylight saving time of New York). The generated UI shows the dates and times
 | `config.json` | `{ "mode": "standard" \| "enhanced", "ui": { "floorplans": …, "overview": … } }` | [D45](DECISIONS.md), [D53](DECISIONS.md) |
 | `seed.json` | `{ "table": [ { "field": "value" } ] }`: data loaded on the first start of `rapt dev` (`SEED=auto`); random UUID keys | [D42](DECISIONS.md) |
 | `seed.sql` | data in SQL | [D42](DECISIONS.md) |
-| `authorizations.json` | roles of the IdP → authorization objects and values (`{claim:agency}`: value read from the token) | [D34](DECISIONS.md) |
+| `authorizations.json` | roles of the IdP → authorization objects and values (`{claim:agency}`: value read from the token); IAM apps, business catalogs and the catalogs of the roles | [D34](DECISIONS.md), [D139](DECISIONS.md) |
 | `number-ranges.json` | intervals of `cl_numberrange_runtime` (required in `standard` mode: `cx_nr_object_not_found` otherwise, D97) | [D40](DECISIONS.md) |
 | `mcp.json` | MCP tools and their descriptions | [D47](DECISIONS.md) |
+
+**Business catalogs** ([D139](DECISIONS.md)). As in the ABAP environment, `authorizations.json`
+can split the authorizations into IAM apps (a service binding and the authorizations it needs),
+business catalogs (IAM apps given together) and business roles, the roles of the identity
+provider, which get catalogs (and may keep authorizations of their own):
+
+```json
+{
+  "apps": {
+    "ZRT_TRAVEL_MANAGE": { "description": "Manage travels", "services": ["ZRT_UI_TRAVEL_O4"],
+      "authorizations": [{ "object": "ZAO_TRAVL", "fields": { "ACTVT": ["01", "02", "03"], "ZAGENCY": ["*"] } }] }
+  },
+  "catalogs": { "ZRT_BC_TRAVEL_MANAGE": { "description": "Travel management", "apps": ["ZRT_TRAVEL_MANAGE"] } },
+  "roles": {
+    "travel_manager": { "catalogs": ["ZRT_BC_TRAVEL_MANAGE"] },
+    "job_admin": { "catalogs": ["RAPT_BC_APPLICATION_JOBS"] }
+  }
+}
+```
+
+A role has the authorizations of the IAM apps of its catalogs (read by `AUTHORITY-CHECK` and the
+access controls). Once an IAM app lists the service, only the users with one of its catalogs may
+call it (403 otherwise); the development user without `DEV_ROLES` may always. The tiles of the
+launchpad can be assigned to catalogs (`"catalogs": ["ZRT_BC_TRAVEL_MANAGE"]`), and each
+administration app has its catalog: `RAPT_BC_APPLICATION_JOBS`, `RAPT_BC_APPLICATION_LOGS`,
+`RAPT_BC_SENT_EMAILS`, `RAPT_BC_NOTIFICATIONS`, `RAPT_BC_BUSINESS_EVENTS` (the role `ADMIN_ROLE` has
+them all). Diagnostics AUTH005 to AUTH007, LPD014.
 
 ## 6. The generated UI
 
@@ -778,14 +805,15 @@ over the default variant (`?OverallStatus=O&CustomerID=1`). A tile gives fixed o
 (D125) reads them from its own address.
 
 **Administration apps** ([D138](DECISIONS.md)): the users with the role `rapt_admin` (`ADMIN_ROLE`
-to name another one; the development user of `rapt dev` has every role) get an *Administration*
-space with a tile per service of the framework the applications use: *Application Jobs* (the jobs
+to name another one; the development user of `rapt dev` has every role), or with the business
+catalog of an administration app ([D139](DECISIONS.md)), get an *Administration* space with a tile
+per service of the framework the applications use (and whose catalog they have): *Application Jobs* (the jobs
 of `cl_apj_rt_api`; schedule a job template once or periodically, cancel a job not started,
 restart one), *Application Logs* (the logs of `cl_bali_log` and their messages), *Sent E-Mails*
 (the message as sent; send again through `MAIL_SMTP_URL`), *Notifications* (the types and the
 notifications of every user; delete them) and *Business Events* (their state and delivery). The
 tiles open one OpenUI5 app with a tab per area, which lists the rows of every application; each
-application answers at `<service path>$admin/<area>` (403 without the role), in the `standard` and
+application answers at `<service path>$admin/<area>` (403 without the role or the catalog), in the `standard` and
 `enhanced` modes alike.
 
 **The launchpad in development** ([D75](DECISIONS.md)): `rapt launchpad dev launchpad.json`

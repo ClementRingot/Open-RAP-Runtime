@@ -9,7 +9,8 @@
  */
 
 import { sql, type Kysely } from "kysely";
-import { adminAreas, isAdministrator, type AdminArea } from "@open-rap/model";
+import { ADMIN_CATALOGS, adminAreas, administeredAreas, type AdminArea } from "@open-rap/model";
+import type { Authorizations } from "./auth/authorizations.js";
 import type { User } from "./auth/user.js";
 import type { RapRuntime } from "./rap/runtime.js";
 import { cancelJob, scheduleJob } from "./abap/jobs.js";
@@ -35,25 +36,35 @@ export class Administration {
     private readonly db: Kysely<unknown>,
     private readonly runtime: RapRuntime | undefined,
     private readonly adminRole: string,
+    private readonly authorizations?: Authorizations,
   ) {
     this.areas = adminAreas(runtime?.model.services);
   }
 
+  /** D139: the areas a user administers: those whose catalog its roles have (all of them with the role of the administrators). */
+  public allowedAreas(user: User): AdminArea[] {
+    return administeredAreas(this.areas, user.roles, this.authorizations?.catalogsByRole(), this.adminRole);
+  }
+
   public allowed(user: User): boolean {
-    return isAdministrator(user.roles, this.adminRole);
+    return this.allowedAreas(user).length > 0;
   }
 
   /** A request of `$admin/<path>`: GET reads, POST runs an operation (`{ "operation": … }`). */
   public async handle(user: User, language: string, method: string, path: string, body: Record<string, unknown>): Promise<AdminAnswer> {
-    if (!this.allowed(user)) {
-      return fail(403, `the administration needs the role ${this.adminRole}`);
+    const allowed = this.allowedAreas(user);
+    if (allowed.length === 0) {
+      return fail(403, `the administration needs the role ${this.adminRole} or a business catalog of an administration app`);
     }
     const [area = "", id] = path.split("/").filter((s) => s !== "").map(decodeURIComponent);
     if (area === "") {
-      return ok({ areas: this.areas });
+      return ok({ areas: allowed });
     }
     if (!(this.areas as string[]).includes(area)) {
       return fail(404, `the application has no ${area} to administer`);
+    }
+    if (!(allowed as string[]).includes(area)) {
+      return fail(403, `the administration of ${area} needs the business catalog ${ADMIN_CATALOGS[area as AdminArea].name}`);
     }
     switch (`${method} ${area}`) {
       case "GET jobs":

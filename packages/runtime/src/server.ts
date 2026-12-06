@@ -24,7 +24,7 @@ import { platformEnvironment } from "./platform.js";
 import { createApp } from "./app.js";
 import type { DevOAuthClient } from "./auth/dev-oauth.js";
 import { authFromEnvironment } from "./auth/environment.js";
-import { Authorizations, rolesFromJson } from "./auth/authorizations.js";
+import { Authorizations, authorizationsFromJson } from "./auth/authorizations.js";
 import { applySchema, createDatabase, createPostgresDatabase, PGLITE_PARSERS, type Database } from "./db/database.js";
 import { applySeed } from "./db/seed.js";
 import { RapRuntime } from "./rap/runtime.js";
@@ -78,7 +78,7 @@ export async function start(options: StartOptions): Promise<RunningServer> {
   const authorizations =
     file === undefined || file === ""
       ? new Authorizations(model.authorizations)
-      : new Authorizations({ objects: model.authorizations?.objects ?? [], roles: rolesFromJson(JSON.parse(readFileSync(path.resolve(file), "utf8"))) });
+      : new Authorizations(authorizationsFromJson(JSON.parse(readFileSync(path.resolve(file), "utf8")), model.authorizations?.objects ?? []));
   const auth = authFromEnvironment(env, publicUrl, authorizations.claims());
   const db = options.db ?? (await databaseFromEnvironment(env));
   if ((env["SCHEMA"] ?? "apply") !== "skip") {
@@ -117,7 +117,7 @@ export async function start(options: StartOptions): Promise<RunningServer> {
     ...(env["ADMIN_ROLE"] === undefined || env["ADMIN_ROLE"] === "" ? {} : { adminRole: env["ADMIN_ROLE"] }),
     ...(env["SESSION_SECRET"] === undefined ? {} : { csrfSecret: env["SESSION_SECRET"] }),
     ...(existsSync(uiDir) && env["UI"] !== "off" ? { ui: { dir: uiDir, resourcesFrom: dir, bundle: env["UI_BUNDLE"] !== "off", ...(home === undefined ? {} : { home }) } } : {}),
-    ...(devLaunchpad === undefined ? {} : { extend: (instance, services) => registerDevLaunchpad(instance, { dir, config: devLaunchpad, authenticator: services.authenticator, ...(model.services?.notifications === true ? { notifications: `${model.service.path}$notifications` } : {}), ...(adminAreas(model.services).length === 0 ? {} : { admin: { title: model.service.name, source: `${model.service.path}$admin`, areas: adminAreas(model.services) } }), ...(env["ADMIN_ROLE"] === undefined || env["ADMIN_ROLE"] === "" ? {} : { adminRole: env["ADMIN_ROLE"] }) }) }),
+    ...(devLaunchpad === undefined ? {} : { extend: (instance, services) => registerDevLaunchpad(instance, { dir, config: devLaunchpad, authenticator: services.authenticator, ...(model.services?.notifications === true ? { notifications: `${model.service.path}$notifications` } : {}), ...(adminAreas(model.services).length === 0 ? {} : { admin: { title: model.service.name, source: `${model.service.path}$admin`, areas: adminAreas(model.services), catalogs: authorizations.catalogsByRole() } }), ...(env["ADMIN_ROLE"] === undefined || env["ADMIN_ROLE"] === "" ? {} : { adminRole: env["ADMIN_ROLE"] }) }) }),
     ...(mcp === undefined ? {} : { mcp }),
   });
   let url = publicUrl;

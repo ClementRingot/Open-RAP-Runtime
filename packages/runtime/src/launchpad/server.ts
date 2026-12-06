@@ -18,7 +18,7 @@ import { platformEnvironment } from "../platform.js";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest, type FastifyServerOptions } from "fastify";
-import { appUrlVariable, DEFAULT_ADMIN_ROLE, isAdministrator, tileVisible, type AdminArea, type LaunchpadApp, type LaunchpadModel, type LaunchpadTile } from "@open-rap/model";
+import { administeredAreas, appUrlVariable, DEFAULT_ADMIN_ROLE, tileVisible, userCatalogs, type AdminArea, type LaunchpadApp, type LaunchpadModel, type LaunchpadTile } from "@open-rap/model";
 import { AuthenticationError, Authenticator, type AuthOptions } from "../auth/auth.js";
 import { authFromEnvironment } from "../auth/environment.js";
 import { OidcSessions } from "../auth/session.js";
@@ -36,7 +36,7 @@ export interface LaunchpadOptions {
   logger?: FastifyServerOptions["logger"];
   /** Timeout of a request forwarded to an application (ms, default 120 s). */
   timeout?: number;
-  /** D138: the role of the administrators (default `rapt_admin`). */
+  /** D138: the role of the administrators (default `rapt_admin`): every catalog of the administration apps (D139). */
   adminRole?: string;
 }
 
@@ -74,15 +74,22 @@ export interface LaunchpadViewOptions {
 type ViewGroup = { title: string; tiles: Array<Omit<LaunchpadTile, "roles" | "app">> };
 
 /** The tiles a user sees; the groups without such a tile are left out. */
+/** D139: the business catalogs of a user, from the catalogs of its roles in the applications. */
+export function launchpadCatalogs(config: LaunchpadModel, roles: string[], adminRole: string = DEFAULT_ADMIN_ROLE): string[] {
+  return [...new Set(config.apps.flatMap((a) => userCatalogs(roles, a.catalogs, adminRole)).concat(userCatalogs(roles, undefined, adminRole)))];
+}
+
 export function launchpadView(config: LaunchpadModel, user: User, logout: string | undefined, options: LaunchpadViewOptions = {}): LaunchpadView {
   const name = user.name ?? user.id;
+  const adminRole = options.adminRole ?? DEFAULT_ADMIN_ROLE;
+  const catalogs = launchpadCatalogs(config, user.roles, adminRole);
   const view: LaunchpadView = { title: config.title, home: "/", logo: "/ui/logo.svg", user: { id: user.id, name, initials: initials(name) }, groups: [], spaces: [], notifications: [] };
   if (logout !== undefined) {
     view.logout = logout;
   }
   const visibleGroups = (groups: LaunchpadModel["groups"]): ViewGroup[] =>
     groups
-      .map((group) => ({ title: group.title, tiles: group.tiles.filter((t) => tileVisible(t, user.roles)).map(({ roles: _roles, app: _app, ...tile }) => tile) }))
+      .map((group) => ({ title: group.title, tiles: group.tiles.filter((t) => tileVisible(t, user.roles, catalogs)).map(({ roles: _roles, app: _app, catalogs: _catalogs, ...tile }) => tile) }))
       .filter((group) => group.tiles.length > 0);
   const spaces = config.spaces ?? [{ id: "home", title: config.title, roles: [], pages: [{ id: "home", title: config.title, sections: config.groups }] }];
   for (const space of spaces) {
@@ -96,12 +103,16 @@ export function launchpadView(config: LaunchpadModel, user: User, logout: string
     }
   }
   // the applications with notifications of which the user sees a tile
-  const visibleApps = new Set(spaces.flatMap((space) => (tileVisible(space, user.roles) ? space.pages.flatMap((page) => page.sections.flatMap((section) => section.tiles.filter((t) => tileVisible(t, user.roles)).map((t) => t.app))) : [])));
+  const visibleApps = new Set(spaces.flatMap((space) => (tileVisible(space, user.roles) ? space.pages.flatMap((page) => page.sections.flatMap((section) => section.tiles.filter((t) => tileVisible(t, user.roles, catalogs)).map((t) => t.app))) : [])));
   view.notifications = config.apps.filter((a) => a.notifications === true && visibleApps.has(a.id) && a.servicePaths[0] !== undefined).map((a) => `${a.servicePaths[0]}$notifications`);
-  // D138: the administration of the applications, for an administrator (every application, its tiles or not)
-  const managed = config.apps.filter((a) => (a.admin ?? []).length > 0 && a.servicePaths[0] !== undefined);
-  if (managed.length > 0 && isAdministrator(user.roles, options.adminRole ?? DEFAULT_ADMIN_ROLE)) {
-    view.admin = { ui: options.adminUi ?? "/ui/admin/index.html", apps: managed.map((a) => ({ id: a.id, title: a.title, source: `${a.servicePaths[0]}$admin`, areas: a.admin ?? [] })) };
+  // D138: the administration of the applications (every application, its tiles or not), D139: the
+  // areas whose catalog the user has in the application (all of them for the role of the administrators)
+  const managed = config.apps
+    .filter((a) => a.servicePaths[0] !== undefined)
+    .map((a) => ({ id: a.id, title: a.title, source: `${a.servicePaths[0]}$admin`, areas: administeredAreas(a.admin ?? [], user.roles, a.catalogs, adminRole) }))
+    .filter((a) => a.areas.length > 0);
+  if (managed.length > 0) {
+    view.admin = { ui: options.adminUi ?? "/ui/admin/index.html", apps: managed };
   }
   return view;
 }
@@ -162,7 +173,8 @@ export async function createLaunchpad(options: LaunchpadOptions): Promise<Fastif
   app.get("/go/:intent", async (request, reply) => {
     const intent = (request.params as { intent: string }).intent;
     const user = request.user as User;
-    const tile = config.groups.flatMap((g) => g.tiles).find((t) => t.intent === intent && tileVisible(t, user.roles));
+    const catalogs = launchpadCatalogs(config, user.roles, options.adminRole);
+    const tile = config.groups.flatMap((g) => g.tiles).find((t) => t.intent === intent && tileVisible(t, user.roles, catalogs));
     if (tile === undefined) {
       return reply.status(404).type("text/plain").send(`No application of the launchpad for the intent ${intent}`);
     }

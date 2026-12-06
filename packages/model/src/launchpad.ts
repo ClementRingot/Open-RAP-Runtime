@@ -18,6 +18,8 @@ export interface LaunchpadApp {
   notifications?: boolean;
   /** D138: what the administration apps of the launchpad manage in the application (`<service path>$admin/<area>`). */
   admin?: AdminArea[];
+  /** D139: the business catalogs of the roles of the application (role → catalogs), for the tiles and the administration. */
+  catalogs?: Record<string, string[]>;
 }
 
 /**
@@ -66,8 +68,10 @@ export interface LaunchpadTile {
   count?: string;
   /** D98: seconds between two reads of the count (at least 10); none: on load and when the launchpad is shown again. */
   refresh?: number;
-  /** Roles of the identity provider the tile is assigned to; none: every user. */
+  /** Roles of the identity provider the tile is assigned to; none (and no catalog): every user. */
   roles: string[];
+  /** D139: business catalogs the tile is assigned to, as in the SAP Fiori launchpad: a user with one of them sees it. */
+  catalogs?: string[];
 }
 
 export interface LaunchpadGroup {
@@ -106,9 +110,18 @@ export interface LaunchpadModel {
   roles: Array<{ name: string; description?: string }>;
 }
 
-/** Whether a user with these roles sees the tile (`*`: the development user with every role). */
-export function tileVisible(tile: Pick<LaunchpadTile, "roles">, roles: string[]): boolean {
-  return tile.roles.length === 0 || roles.includes("*") || tile.roles.some((r) => roles.includes(r));
+/**
+ * Whether a user with these roles (and business catalogs, D139) sees the tile (`*`: the
+ * development user with every role): a tile without roles nor catalogs is for every user.
+ */
+export function tileVisible(tile: Pick<LaunchpadTile, "roles"> & { catalogs?: string[] }, roles: string[], catalogs: readonly string[] = []): boolean {
+  const tileCatalogs = tile.catalogs ?? [];
+  return (
+    (tile.roles.length === 0 && tileCatalogs.length === 0) ||
+    roles.includes("*") ||
+    tile.roles.some((r) => roles.includes(r)) ||
+    tileCatalogs.some((c) => catalogs.includes(c.toUpperCase()))
+  );
 }
 
 /** The environment variable giving the internal URL of an application: `APP_<ID>_URL`. */

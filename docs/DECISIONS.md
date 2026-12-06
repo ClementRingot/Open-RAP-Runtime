@@ -3800,3 +3800,50 @@ _The issues moved to the repository itself once public: see D74._
   `notifications.test.ts` (types and notifications, delete), `events.test.ts` (list);
   `runtime/test/ui-admin.test.ts` (browser: the Administration space, the tile, the logs and the
   messages of a log).
+
+## D139 — Business catalogs
+
+- **Context**: in the ABAP environment, a developer gives access to a service with an IAM app
+  (the service binding and the authorizations it needs, from the authorization default values),
+  bundles IAM apps in a business catalog, and the administrator puts business catalogs in the
+  business roles assigned to the users; the tiles of the SAP Fiori launchpad come with the
+  catalogs, and each administration app (*Application Jobs*, *Display Application Logs*…) has its
+  own catalog. D34 gave the authorizations to the roles of the identity provider directly, and
+  D138 gave the administration apps to one role (`ADMIN_ROLE`).
+- **Decision**:
+  - `rapt/authorizations.json` may have `apps` (IAM apps: `services`, the service bindings or
+    definitions they give access to, and `authorizations`) and `catalogs` (business catalogs:
+    `apps`); a role (a business role: a role of the identity provider) has `catalogs`, its own
+    `authorizations`, or both. A role has the authorizations of the IAM apps of its catalogs
+    (`withCatalogAuthorizations` of the model, applied by the compiler and to an
+    `AUTHORIZATIONS_FILE`): `AUTHORITY-CHECK`, the instance and global authorizations and the
+    access controls read them;
+  - a service an IAM app lists is for the users with a catalog of such an IAM app: the others get
+    403 (`FORBIDDEN`) on every request of the service, `$admin` aside. A service no IAM app lists
+    stays open to every signed-in user (D34). The development user without `DEV_ROLES` may call
+    it;
+  - each administration app (D138) has a catalog: `RAPT_BC_APPLICATION_JOBS`,
+    `RAPT_BC_APPLICATION_LOGS`, `RAPT_BC_SENT_EMAILS`, `RAPT_BC_NOTIFICATIONS`,
+    `RAPT_BC_BUSINESS_EVENTS`; a role may have them without declaring them. `$admin` gives a user
+    the areas of its catalogs (403 for the others, and for an area whose catalog it lacks);
+    `ADMIN_ROLE` has every one of them, as the business role template of the administrator;
+  - the launchpad gets the catalogs of the roles of each application (`apps[].catalogs` of
+    `launchpad/config.json`); a tile may be assigned to `catalogs` as well as `roles` and is shown
+    to a user with one of them; the *Administration* space has the tiles of the areas whose
+    catalog the user has, and the administration app the applications and areas of its catalogs;
+  - diagnostics: AUTH005 (a role with an unknown catalog), AUTH006 (a catalog with an unknown IAM
+    app), AUTH007 (an IAM app listing a service the project does not have), LPD014 (a tile with an
+    unknown catalog).
+  - The same in the `standard` and `enhanced` modes: the definition of the access, outside the
+    ABAP sources.
+- **Why**: rule 1 of AGENTS.md: the access is defined as on SAP, with the same three levels (IAM
+  app, business catalog, business role), and a project moved to SAP BTP has its IAM apps and
+  catalogs written down. The administrator of the identity provider assigns business roles, as
+  the administrator of SAP does, and the administration apps are given one by one.
+- **Tests**: `compiler/test/catalogs.test.ts` (the authorizations of the IAM apps given to the
+  roles, AUTH005 to AUTH007, a file without catalogs, the functions of the model, the tiles of
+  launchpad.json and LPD014); `runtime/test/catalogs.test.ts` (tokens of business roles: the
+  service with the authorizations of the IAM apps, 403 without a catalog of the service, the
+  areas of `$admin` by catalog without the service, `ADMIN_ROLE`); `runtime/test/admin.test.ts`
+  (the administration apps and the tiles of the launchpad by catalog).
+

@@ -328,7 +328,8 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
   }
 
   // ------------------------------------------------------- authorization objects and roles (D34)
-  const authorizations = loadAuthorizations(project, diagnostics);
+  // D139: the IAM apps name the service bindings (or definitions) of the project
+  const authorizations = loadAuthorizations(project, diagnostics, { services: [...new Set([...filesOfType(project, "SRVB"), ...filesOfType(project, "SRVD")].map((f) => f.name))] });
   const numberRanges = loadNumberRanges(project, diagnostics);
   let services = usedServices(project);
   // D119: the tables of the change documents, written by the managed runtime

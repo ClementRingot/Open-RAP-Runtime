@@ -12,7 +12,7 @@ import type { Authenticator } from "../auth/auth.js";
 import { registerUiFolder } from "../ui/plugin.js";
 import { launchpadView } from "./server.js";
 
-export function registerDevLaunchpad(app: FastifyInstance, options: { dir: string; config: LaunchpadModel; authenticator: Authenticator; notifications?: string; admin?: { title: string; source: string; areas: AdminArea[] }; adminRole?: string }): void {
+export function registerDevLaunchpad(app: FastifyInstance, options: { dir: string; config: LaunchpadModel; authenticator: Authenticator; notifications?: string; admin?: { title: string; source: string; areas: AdminArea[]; catalogs?: Record<string, string[]> }; adminRole?: string }): void {
   registerUiFolder(app, "home", path.join(options.dir, "home"), options.dir);
   registerUiFolder(app, "docs", path.join(options.dir, "docs"), options.dir);
   app.get("/launchpad/config", async (request, reply) => {
@@ -21,7 +21,7 @@ export function registerDevLaunchpad(app: FastifyInstance, options: { dir: strin
       return reply.status(401).send({ error: "authentication required" });
     }
     // D138: the administration of the application itself
-    const config = options.admin === undefined ? options.config : { ...options.config, apps: [{ id: "app", title: options.admin.title, url: "", servicePaths: [options.admin.source.replace(/\$admin$/, "")], admin: options.admin.areas }] };
+    const config = options.admin === undefined ? options.config : { ...options.config, apps: [{ id: "app", title: options.admin.title, url: "", servicePaths: [options.admin.source.replace(/\$admin$/, "")], admin: options.admin.areas, ...(options.admin.catalogs === undefined ? {} : { catalogs: options.admin.catalogs }) }] };
     const view = launchpadView(config, user, undefined, { adminUi: "/home/admin/index.html", ...(options.adminRole === undefined ? {} : { adminRole: options.adminRole }) });
     // D137: the notifications of the application itself
     return reply.header("Cache-Control", "no-store").send({ ...view, home: "/", logo: "/home/logo.svg", notifications: options.notifications === undefined ? [] : [options.notifications] });

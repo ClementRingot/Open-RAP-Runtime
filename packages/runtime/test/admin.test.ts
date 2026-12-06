@@ -78,6 +78,17 @@ describe("the administration apps of the launchpad (D138)", () => {
     expect(launchpadView(config, user(["*"]), undefined).admin).toBeDefined();
   });
 
+  it("are given by the business catalogs of the roles of the user (D139): an area each, and the tiles of its catalogs", () => {
+    const tile = { id: "jobs-report", title: "Job report", target: "/apps/travel/ui/index.html", external: false, roles: [], catalogs: ["RAPT_BC_APPLICATION_JOBS"] };
+    const withCatalogs = { ...config, apps: [{ ...config.apps[0]!, catalogs: { job_admin: ["RAPT_BC_APPLICATION_JOBS"] } }, config.apps[1]!], groups: [{ title: "Reports", tiles: [tile] }] } as LaunchpadModel;
+    const view = launchpadView(withCatalogs, user(["job_admin"]), undefined);
+    expect(view.admin?.apps).toEqual([{ id: "travel", title: "Travel", source: "/sap/opu/odata4/travel/$admin", areas: ["jobs"] }]);
+    expect(view.groups.flatMap((g) => g.tiles.map((t) => t.id))).toEqual(["jobs-report"]);
+    // the tiles do not give their catalogs to the browser
+    expect(view.groups[0]?.tiles[0]).not.toHaveProperty("catalogs");
+    expect(launchpadView(withCatalogs, user(["travel_manager"]), undefined).groups).toEqual([]);
+  });
+
   it("are not given to the other users", () => {
     expect(launchpadView(config, user(["travel_manager"]), undefined).admin).toBeUndefined();
     expect(launchpadView(config, user(["rapt_admin"]), undefined, { adminRole: "it_admin" }).admin).toBeUndefined();

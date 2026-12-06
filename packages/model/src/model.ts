@@ -213,16 +213,40 @@ export interface RoleAuthorizationModel {
   fields: Record<string, AuthorizationValue[]>;
 }
 
-/** A role of the identity provider (a business role) and its authorizations. */
+/**
+ * A role of the identity provider (a business role) and its authorizations: its own and those of
+ * the IAM apps of its business catalogs (D139), merged.
+ */
 export interface RoleModel {
   name: string;
   description?: string;
   authorizations: RoleAuthorizationModel[];
+  /** D139: the business catalogs of the role. */
+  catalogs?: string[];
+}
+
+/** D139: an IAM app: the services it gives access to and the authorizations they need. */
+export interface IamAppModel {
+  name: string;
+  description?: string;
+  /** Service bindings (or definitions), upper case. */
+  services: string[];
+  authorizations: RoleAuthorizationModel[];
+}
+
+/** D139: a business catalog: IAM apps given together to the business roles. */
+export interface BusinessCatalogModel {
+  name: string;
+  description?: string;
+  apps: string[];
 }
 
 export interface AuthorizationsModel {
   objects: AuthorizationObjectModel[];
   roles: RoleModel[];
+  /** D139: the IAM apps and the business catalogs of rapt/authorizations.json. */
+  apps?: IamAppModel[];
+  catalogs?: BusinessCatalogModel[];
 }
 
 /** A condition of an access control: a tree of comparisons on the elements of the entity. */

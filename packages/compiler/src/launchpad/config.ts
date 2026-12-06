@@ -16,6 +16,7 @@
  *     "title": "Travels",
  *     "tiles": [{ "title": "Manage Travels", "app": "travel", "intent": "Travel-manage",
  *                 "icon": "sap-icon://flight", "count": "Travel", "roles": ["travel_agent"] }]
+ *   (D139: or "catalogs": ["Z_BC_TRAVEL"], the business catalogs of rapt/authorizations.json)
  *   }]
  * }
  * ```
@@ -23,7 +24,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { adminAreas, authorizationClaims, LAUNCHPAD_RESERVED_PATHS, webappPath, type LaunchpadApp, type LaunchpadGroup, type LaunchpadModel, type LaunchpadPage, type LaunchpadSpace, type LaunchpadTile, type Model } from "@open-rap/model";
+import { ADMIN_CATALOG_NAMES, adminAreas, authorizationClaims, catalogsByRole, LAUNCHPAD_RESERVED_PATHS, webappPath, type LaunchpadApp, type LaunchpadGroup, type LaunchpadModel, type LaunchpadPage, type LaunchpadSpace, type LaunchpadTile, type Model } from "@open-rap/model";
 import type { Diagnostics, Location } from "../diagnostics.js";
 
 interface AppSource {
@@ -67,6 +68,8 @@ interface TileSource {
   /** D98: refresh interval of the count, in seconds. */
   refresh?: unknown;
   roles?: unknown;
+  /** D139: the business catalogs of the tile. */
+  catalogs?: unknown;
 }
 
 /** What the launchpad knows of a generated application. */
@@ -245,6 +248,8 @@ export function resolveLaunchpad(file: string, diagnostics: Diagnostics, options
     }
   }
   const knownRoles = new Set([...roles.keys(), "rapt_user"]);
+  // D139: the business catalogs of the applications and those of the administration apps
+  const knownCatalogs = new Set([...apps.flatMap((a) => (a.model?.authorizations?.catalogs ?? []).map((c) => c.name)), ...ADMIN_CATALOG_NAMES]);
   // without roles in the applications, the roles of the tiles are those of the identity provider only
   const checkRoles = roles.size > 0;
 
@@ -311,6 +316,14 @@ export function resolveLaunchpad(file: string, diagnostics: Diagnostics, options
           roles.set(role, { name: role });
         }
       }
+      if (tile.catalogs !== undefined && (!Array.isArray(tile.catalogs) || tile.catalogs.some((c) => typeof c !== "string" || c === ""))) {
+        diagnostics.error("LPD014", `tile ${name}: catalogs is a list of business catalog names`, at);
+        continue;
+      }
+      const tileCatalogs = ((tile.catalogs as string[] | undefined) ?? []).map((c) => c.toUpperCase());
+      for (const catalog of tileCatalogs.filter((c) => !knownCatalogs.has(c))) {
+        diagnostics.error("LPD014", `tile ${name}: no business catalog ${catalog} in the rapt/authorizations.json of the applications`, at);
+      }
       let id = slug(text(tile.id) ?? intent ?? tileTitle);
       for (let n = 2; ids.has(id); n++) {
         id = `${slug(text(tile.id) ?? intent ?? tileTitle)}-${n}`;
@@ -324,7 +337,7 @@ export function resolveLaunchpad(file: string, diagnostics: Diagnostics, options
       const query = parameters === undefined ? "" : Object.entries(parameters as Record<string, string | number | boolean>).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`).join("&");
       const base = app === undefined ? (url as string) : `/apps/${app.id}${webapp === undefined ? "/ui/index.html" : webappPath(webapp)}`;
       const target = query === "" ? base : `${base}${base.includes("?") ? "&" : "?"}${query}`;
-      const resolved: LaunchpadTile = { id, title: tileTitle, target, external: !target.startsWith("/"), roles: tileRoles };
+      const resolved: LaunchpadTile = { id, title: tileTitle, target, external: !target.startsWith("/"), roles: tileRoles, ...(tileCatalogs.length === 0 ? {} : { catalogs: tileCatalogs }) };
       const optional: Array<["subtitle" | "info" | "icon", unknown]> = [
         ["subtitle", tile.subtitle],
         ["info", tile.info],
@@ -405,7 +418,7 @@ export function resolveLaunchpad(file: string, diagnostics: Diagnostics, options
   const claims = [...new Set([...apps.flatMap((a) => authorizationClaims(a.model?.authorizations)), ...extra])].sort();
   const model: LaunchpadModel = {
     title: text(source.title) ?? "Launchpad",
-    apps: apps.map((a) => ({ id: a.id, title: a.title, url: a.url, servicePaths: a.servicePaths, ...(a.model?.services?.notifications === true ? { notifications: true } : {}), ...(adminAreas(a.model?.services).length === 0 ? {} : { admin: adminAreas(a.model?.services) }) })),
+    apps: apps.map((a) => ({ id: a.id, title: a.title, url: a.url, servicePaths: a.servicePaths, ...(a.model?.services?.notifications === true ? { notifications: true } : {}), ...(adminAreas(a.model?.services).length === 0 ? {} : { admin: adminAreas(a.model?.services) }), ...(Object.keys(catalogsByRole(a.model?.authorizations)).length === 0 ? {} : { catalogs: catalogsByRole(a.model?.authorizations) }) })),
     groups,
     ...(spaces === undefined ? {} : { spaces }),
     claims,

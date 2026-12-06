@@ -113,7 +113,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   // D137: the launchpad notifications of the users, read and acted on by the bell of the shell bar
   const notifications = options.db !== undefined && options.model.services?.notifications === true ? new Notifications(options.db as unknown as Kysely<unknown>) : undefined;
   // D138: the administration of the application, for the administration apps of the launchpad
-  const administration = options.db !== undefined && adminAreas(options.model.services).length > 0 ? new Administration(options.db as unknown as Kysely<unknown>, options.rap, options.adminRole ?? DEFAULT_ADMIN_ROLE) : undefined;
+  const administration = options.db !== undefined && adminAreas(options.model.services).length > 0 ? new Administration(options.db as unknown as Kysely<unknown>, options.rap, options.adminRole ?? DEFAULT_ADMIN_ROLE, authorizations) : undefined;
   const servicePath = options.model.service.path;
   handler.setServicePath(servicePath);
   const authenticator = new Authenticator(options.auth ?? { mode: "none" });
@@ -202,6 +202,11 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
       return send(reply, failure);
     }
     const ctx: HandlerContext = { user, ieee754, language: (headers["accept-language"] ?? "en").split(",")[0]?.trim() ?? "en" };
+    // D139: a service an IAM app lists, for the users with a business catalog of that IAM app
+    // (the administration, $admin, checks the catalogs of the administration apps)
+    if (odataRequest.path !== "$admin" && !odataRequest.path.startsWith("$admin/") && !authorizations.serviceAllowed(user, [options.model.service.binding, options.model.service.name])) {
+      return send(reply, errorResponse(new ODataError(403, "FORBIDDEN", `no business catalog of the user gives access to the service ${options.model.service.binding || options.model.service.name}`), ieee754));
+    }
     if (request.method === "HEAD") {
       return send(reply, { status: 200, headers: { "OData-Version": "4.0", ...extra } });
     }
