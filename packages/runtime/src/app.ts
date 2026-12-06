@@ -2,7 +2,7 @@
 
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest, type FastifyServerOptions } from "fastify";
 import type { McpToolsModel, Model } from "@open-rap/model";
-import { ianaTimeZone } from "@open-rap/model";
+import { adminAreas, DEFAULT_ADMIN_ROLE, ianaTimeZone } from "@open-rap/model";
 import { registerMcp } from "./mcp/server.js";
 import { AuthenticationError, Authenticator, type AuthOptions } from "./auth/auth.js";
 import { DevOAuthServer, type DevOAuthClient } from "./auth/dev-oauth.js";
@@ -26,6 +26,7 @@ import { AbapUsers } from "./auth/abap-users.js";
 import type { Kysely } from "kysely";
 import { startJobScheduler } from "./abap/jobs.js";
 import { Notifications } from "./abap/notifications.js";
+import { Administration } from "./admin.js";
 
 export interface AppOptions {
   model: Model;
@@ -33,6 +34,8 @@ export interface AppOptions {
   metadata: string;
   db: Database;
   auth?: AuthOptions;
+  /** D138: the role of the administrators (default `rapt_admin`; `ADMIN_ROLE` of startApp). */
+  adminRole?: string;
   /** Secret of the CSRF tokens (default: random per process). */
   csrfSecret?: string;
   logger?: FastifyServerOptions["logger"];
@@ -109,6 +112,8 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   }
   // D137: the launchpad notifications of the users, read and acted on by the bell of the shell bar
   const notifications = options.db !== undefined && options.model.services?.notifications === true ? new Notifications(options.db as unknown as Kysely<unknown>) : undefined;
+  // D138: the administration of the application, for the administration apps of the launchpad
+  const administration = options.db !== undefined && adminAreas(options.model.services).length > 0 ? new Administration(options.db as unknown as Kysely<unknown>, options.rap, options.adminRole ?? DEFAULT_ADMIN_ROLE) : undefined;
   const servicePath = options.model.service.path;
   handler.setServicePath(servicePath);
   const authenticator = new Authenticator(options.auth ?? { mode: "none" });
@@ -226,6 +231,16 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
         }
         throw error;
       }
+    }
+    if ((odataRequest.path === "$admin" || odataRequest.path.startsWith("$admin/")) && administration !== undefined && (request.method === "GET" || request.method === "POST")) {
+      let body: Record<string, unknown> = {};
+      try {
+        body = request.method === "POST" ? (JSON.parse(odataRequest.body ?? "{}") as Record<string, unknown>) : {};
+      } catch {
+        // an empty operation: 400
+      }
+      const answer = await administration.handle(user, ctx.language, request.method, odataRequest.path.slice("$admin".length), body);
+      return send(reply, { status: answer.status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store", ...extra }, body: JSON.stringify(answer.body ?? {}) });
     }
     if (odataRequest.path === "$notifications" && notifications !== undefined && (request.method === "GET" || request.method === "POST")) {
       const json = { "Content-Type": "application/json", "Cache-Control": "no-store", ...extra };

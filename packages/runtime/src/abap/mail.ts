@@ -7,7 +7,7 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { sql } from "kysely";
+import { sql, type Kysely } from "kysely";
 import { createTransport } from "nodemailer";
 import type { RapRuntime } from "../rap/runtime.js";
 import { abapGlobal, abapString, rowsOf, type AbapData } from "./convert.js";
@@ -87,4 +87,30 @@ export function installMail(kernel: AbapData, runtime: RapRuntime): void {
     });
     return new abap.types.String().set(id);
   };
+}
+
+/**
+ * Sends a kept mail again (the administration of the launchpad, D138): a mail STORED (no SMTP
+ * server then) or in ERROR, through MAIL_SMTP_URL; its new state, or the reason it cannot be sent.
+ */
+export async function resendMail(db: Kysely<unknown>, id: string, env: NodeJS.ProcessEnv = process.env): Promise<{ state: string; error: string } | undefined> {
+  const { rows } = await sql<{ sender: string; recipients: string; raw_message: string; state: string }>`SELECT sender, recipients, raw_message, state FROM rapt_mail WHERE mail_id = ${id}`.execute(db);
+  const row = rows[0];
+  if (row === undefined) {
+    return undefined;
+  }
+  const url = env["MAIL_SMTP_URL"];
+  if (url === undefined || url === "") {
+    return { state: row.state, error: "MAIL_SMTP_URL is not set: no SMTP server to send the mail" };
+  }
+  let state = "SENT";
+  let error = "";
+  try {
+    await createTransport(url).sendMail({ envelope: { from: row.sender, to: row.recipients.split(",").map((r) => r.trim()).filter((r) => r !== "") }, raw: row.raw_message });
+  } catch (e) {
+    state = "ERROR";
+    error = (e as Error).message;
+  }
+  await sql`UPDATE rapt_mail SET state = ${state}, error_text = ${error}, sent_at = now() WHERE mail_id = ${id}`.execute(db);
+  return { state, error };
 }

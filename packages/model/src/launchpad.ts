@@ -16,6 +16,34 @@ export interface LaunchpadApp {
   servicePaths: string[];
   /** D137: the application has launchpad notifications (`<service path>$notifications`). */
   notifications?: boolean;
+  /** D138: what the administration apps of the launchpad manage in the application (`<service path>$admin/<area>`). */
+  admin?: AdminArea[];
+}
+
+/**
+ * D138: an area of the administration apps of the launchpad, as the apps of SAP: *Application
+ * Jobs*, *Display Application Logs*, the sent e-mails, the launchpad notifications and the business
+ * events of the applications.
+ */
+export type AdminArea = "jobs" | "logs" | "mails" | "notifications" | "events";
+
+/** D138: the role of the administrators of the launchpad and of the applications (`ADMIN_ROLE`). */
+export const DEFAULT_ADMIN_ROLE = "rapt_admin";
+
+/** D138: the areas of an application, by the services of the framework its code uses. */
+export function adminAreas(services: { jobs?: boolean; applicationLog?: boolean; mail?: boolean; notifications?: boolean; events?: boolean } | undefined): AdminArea[] {
+  const areas: AdminArea[] = [];
+  if (services?.jobs === true) areas.push("jobs");
+  if (services?.applicationLog === true) areas.push("logs");
+  if (services?.mail === true) areas.push("mails");
+  if (services?.notifications === true) areas.push("notifications");
+  if (services?.events === true) areas.push("events");
+  return areas;
+}
+
+/** D138: whether roles make an administrator (`*`: the development user with every role). */
+export function isAdministrator(roles: readonly string[], adminRole: string = DEFAULT_ADMIN_ROLE): boolean {
+  return roles.includes("*") || roles.includes(adminRole);
 }
 
 export interface LaunchpadTile {

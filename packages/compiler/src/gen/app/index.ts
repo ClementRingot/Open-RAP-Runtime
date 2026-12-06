@@ -225,6 +225,8 @@ DEV_USER=DEVELOPER
 # roles of the development user (default: every authorization) and its claims, e.g. {"agency":["070001"]}
 # DEV_ROLES=travel_agent
 # DEV_ATTRIBUTES=
+# the role of the administrators ($admin of the service: jobs, logs, e-mails, notifications, events)
+# ADMIN_ROLE=rapt_admin
 # roles replacing those of rapt/authorizations.json
 # AUTHORIZATIONS_FILE=./authorizations.json
 OIDC_ISSUER=http://localhost:8180/realms/rapt

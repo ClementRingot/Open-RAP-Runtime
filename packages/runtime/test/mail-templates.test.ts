@@ -142,3 +142,17 @@ describe("the placeholders of e-mail templates (D136)", () => {
     expect(htmlToText("<p>Hello&nbsp;<b>you</b></p><p>A &amp; B</p>")).toBe("Hello you\nA & B");
   });
 });
+
+describe("the administration of the sent e-mails (D138)", () => {
+  it("lists the mails, shows one, and cannot send it again without an SMTP server", async () => {
+    const response = await app.app.inject({ method: "GET", url: `${SERVICE}$admin/mails`, headers: { accept: "application/json" } });
+    expect(response.statusCode).toBe(200);
+    const mails = (JSON.parse(response.body) as { value: Array<{ id: string; subject: string; state: string }> }).value;
+    const mail = mails.find((m) => m.subject === "Travel 00000470 accepted");
+    expect(mail?.state).toBe("STORED");
+    const shown = await app.app.inject({ method: "GET", url: `${SERVICE}$admin/mails/${mail?.id}`, headers: { accept: "application/json" } });
+    expect((JSON.parse(shown.body) as { raw: string }).raw).toMatch(/Subject: Travel 00000470 accepted/);
+    const resent = await app.app.inject({ method: "POST", url: `${SERVICE}$admin/mails`, headers: { "content-type": "application/json", accept: "application/json" }, payload: JSON.stringify({ operation: "resend", id: mail?.id }) });
+    expect(JSON.parse(resent.body)).toEqual({ state: "STORED", error: "MAIL_SMTP_URL is not set: no SMTP server to send the mail" });
+  });
+});

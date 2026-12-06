@@ -5,6 +5,8 @@
  * NumericContent for the tiles with a count) and the navigation by intent (`#Travel-manage`).
  */
 
+import { ADMIN_AREAS } from "./admin.js";
+
 const esc = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 export function launchpadIndexHtml(title: string): string {
@@ -129,6 +131,7 @@ export const LAUNCHPAD_CONTROLLER = `sap.ui.define([
   "use strict";
 
   var INTENT = /^([A-Za-z][A-Za-z0-9_]*-[A-Za-z][A-Za-z0-9_]*)(\\?.*)?$/;
+  var ADMIN_AREAS = ${JSON.stringify(ADMIN_AREAS)};
 
   /** The menu of the user: its identifier, and the logout of the OIDC sessions. */
   function userMenu(sId, oUser, sLogout) {
@@ -173,6 +176,8 @@ export const LAUNCHPAD_CONTROLLER = `sap.ui.define([
           oModel.setProperty("/logout", oConfig.logout || "");
           oModel.setProperty("/groups", oConfig.groups);
           oModel.setProperty("/spaces", oConfig.spaces || [{ id: "home", title: oConfig.title, pages: [{ id: "home", title: oConfig.title, groups: oConfig.groups }] }]);
+          // D138: the administration apps, for an administrator: a space of their own
+          that._addAdministration(oConfig.admin);
           that._selectSpace(that._rememberedSpace());
           document.title = oConfig.title;
           // #SemanticObject-action: straight to the application of the intent
@@ -207,6 +212,23 @@ export const LAUNCHPAD_CONTROLLER = `sap.ui.define([
 
     _model: function () {
       return this.getOwnerComponent().getModel();
+    },
+
+    /** D138: one tile per area the applications have (jobs, logs, mails, notifications, events). */
+    _addAdministration: function (oAdmin) {
+      if (!oAdmin || !oAdmin.apps || oAdmin.apps.length === 0) {
+        return;
+      }
+      var oModel = this._model();
+      var aTiles = ADMIN_AREAS.filter(function (oArea) {
+        return oAdmin.apps.some(function (oApp) { return oApp.areas.indexOf(oArea.area) >= 0; });
+      }).map(function (oArea) {
+        var sKey = "admin" + oArea.area.charAt(0).toUpperCase() + oArea.area.slice(1);
+        return { id: "admin-" + oArea.area, title: texts(sKey), subtitle: texts(sKey + "Subtitle"), icon: oArea.icon, target: oAdmin.ui + "#" + oArea.area, external: false };
+      });
+      var oGroup = { title: texts("administration"), tiles: aTiles };
+      oModel.setProperty("/groups", oModel.getProperty("/groups").concat([oGroup]));
+      oModel.setProperty("/spaces", oModel.getProperty("/spaces").concat([{ id: "admin", title: texts("administration"), pages: [{ id: "admin", title: texts("administration"), groups: [oGroup] }] }]));
     },
 
     _tiles: function () {

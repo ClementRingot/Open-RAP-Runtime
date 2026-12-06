@@ -18,7 +18,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { FastifyInstance } from "fastify";
 import { PGliteDialect, sql } from "kysely";
-import type { LaunchpadModel, McpToolsModel, Model } from "@open-rap/model";
+import { adminAreas, type LaunchpadModel, type McpToolsModel, type Model } from "@open-rap/model";
 import { registerDevLaunchpad } from "./launchpad/dev.js";
 import { platformEnvironment } from "./platform.js";
 import { createApp } from "./app.js";
@@ -114,9 +114,10 @@ export async function start(options: StartOptions): Promise<RunningServer> {
     logger: { level: env["LOG_LEVEL"] ?? "info" },
     ...(rap === undefined ? {} : { rap }),
     authorizations,
+    ...(env["ADMIN_ROLE"] === undefined || env["ADMIN_ROLE"] === "" ? {} : { adminRole: env["ADMIN_ROLE"] }),
     ...(env["SESSION_SECRET"] === undefined ? {} : { csrfSecret: env["SESSION_SECRET"] }),
     ...(existsSync(uiDir) && env["UI"] !== "off" ? { ui: { dir: uiDir, resourcesFrom: dir, bundle: env["UI_BUNDLE"] !== "off", ...(home === undefined ? {} : { home }) } } : {}),
-    ...(devLaunchpad === undefined ? {} : { extend: (instance, services) => registerDevLaunchpad(instance, { dir, config: devLaunchpad, authenticator: services.authenticator, ...(model.services?.notifications === true ? { notifications: `${model.service.path}$notifications` } : {}) }) }),
+    ...(devLaunchpad === undefined ? {} : { extend: (instance, services) => registerDevLaunchpad(instance, { dir, config: devLaunchpad, authenticator: services.authenticator, ...(model.services?.notifications === true ? { notifications: `${model.service.path}$notifications` } : {}), ...(adminAreas(model.services).length === 0 ? {} : { admin: { title: model.service.name, source: `${model.service.path}$admin`, areas: adminAreas(model.services) } }), ...(env["ADMIN_ROLE"] === undefined || env["ADMIN_ROLE"] === "" ? {} : { adminRole: env["ADMIN_ROLE"] }) }) }),
     ...(mcp === undefined ? {} : { mcp }),
   });
   let url = publicUrl;

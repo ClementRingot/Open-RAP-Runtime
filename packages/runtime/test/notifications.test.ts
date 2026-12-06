@@ -189,3 +189,27 @@ describe("the texts of launchpad notifications (D137)", () => {
     expect(view.notifications).toEqual(["/sap/opu/odata4/travel/$notifications"]);
   });
 });
+
+describe("the administration of launchpad notifications (D138)", () => {
+  const admin = async (method: "GET" | "POST", body?: object): Promise<{ status: number; body: Record<string, unknown> }> => {
+    const response = await app.app.inject({ method, url: `${SERVICE}$admin/notifications`, headers: { "content-type": "application/json", accept: "application/json" }, ...(body === undefined ? {} : { payload: JSON.stringify(body) }) });
+    return { status: response.statusCode, body: JSON.parse(response.body) as Record<string, unknown> };
+  };
+
+  it("lists the notification types and the notifications of every user, and deletes them", async () => {
+    await accept("00000486");
+    const { status, body } = await admin("GET");
+    expect(status).toBe(200);
+    const types = body["types"] as Array<{ id: string; key: string; languages: string; actions: string }>;
+    expect(types.map((t) => t.key)).toContain("TravelAccepted");
+    expect(types.find((t) => t.key === "TravelAccepted")).toMatchObject({ languages: "EN, FR", actions: "Confirm, Fail" });
+    const notifications = body["value"] as Array<{ id: string; recipient: string }>;
+    expect(notifications.length).toBeGreaterThan(0);
+    const first = notifications[0] as { id: string };
+    expect((await admin("POST", { operation: "delete", id: String(first.id) })).status).toBe(200);
+    expect((await admin("POST", { operation: "delete", id: String(first.id) })).status).toBe(404);
+    const type = types.find((t) => t.key === "TravelAccepted") as { id: string };
+    expect((await admin("POST", { operation: "deleteType", id: String(type.id) })).status).toBe(200);
+    expect(((await admin("GET")).body["types"] as Array<{ key: string }>).map((t) => t.key)).not.toContain("TravelAccepted");
+  });
+});

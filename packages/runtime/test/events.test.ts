@@ -190,3 +190,12 @@ describe("RAP business events (D134)", () => {
     expect(await rows("SELECT event_id FROM rapt_event")).toHaveLength(before);
   });
 });
+
+describe("the administration of business events (D138)", () => {
+  it("lists the events with their state and delivery", async () => {
+    const response = await app.app.inject({ method: "GET", url: `${SERVICE}$admin/events`, headers: { accept: "application/json" } });
+    expect(response.statusCode).toBe(200);
+    const events = (JSON.parse(response.body) as { value: Array<{ event: string; entity: string; state: string; delivery: string }> }).value;
+    expect(events.find((e) => e.event === "TravelCreated")).toMatchObject({ entity: "Travel", state: "PROCESSED", delivery: "SENT" });
+  });
+});

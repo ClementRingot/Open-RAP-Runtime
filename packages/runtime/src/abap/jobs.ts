@@ -411,3 +411,65 @@ export function installJobs(kernel: AbapData, runtime: RapRuntime): void {
     setSubrc(0);
   };
 }
+
+// ------------------------------------------------------------------- administration (D138)
+
+/** A job scheduled by the administration of the launchpad: a template, its values or those given. */
+export interface AdminJobRequest {
+  template: string;
+  text?: string;
+  /** Default: now. */
+  startAt?: Date;
+  periodUnit?: string;
+  periodValue?: number;
+  /** The values of the parameters (a restart: those of the job restarted); default: those of the template. */
+  values?: Value[];
+}
+
+/**
+ * Schedules a job for a user, outside of ABAP (the *Application Jobs* app of the launchpad, D138):
+ * the checks of cl_apj_rt_api=>schedule_job; the job runs at once when its start has come.
+ */
+export async function scheduleJob(runtime: RapRuntime, db: Kysely<unknown>, user: User, language: string, request: AdminJobRequest): Promise<{ jobName: string; jobCount: string } | { error: string }> {
+  const name = request.template.trim().toUpperCase();
+  const template = (runtime.model.jobs?.templates ?? []).find((t) => t.name === name);
+  const catalog = template === undefined ? undefined : (runtime.model.jobs?.catalogs ?? []).find((c) => c.name === template.catalog);
+  if (template === undefined || catalog === undefined) {
+    return { error: `the job template ${name} does not exist` };
+  }
+  const values = request.values ?? jobValues(template, []);
+  const missing = catalog.parameters.find((p) => p.mandatory === true && !values.some((v) => v.name === p.name && v.option !== "" && (v.low !== "" || v.high !== "")));
+  if (missing !== undefined) {
+    return { error: `the mandatory parameter ${missing.name} has no value` };
+  }
+  const unit = (request.periodUnit ?? "").trim().toUpperCase();
+  const period = request.periodValue ?? 0;
+  if (unit !== "" && (!UNITS.has(unit) || !(period > 0))) {
+    return { error: `unknown periodicity ${unit} ${period}: MI, H, D, W or M, and a positive value` };
+  }
+  const jobname = jobName();
+  const jobcount = jobCount();
+  const identity: User = { ...user };
+  delete identity.session;
+  await sql`INSERT INTO rapt_application_job (job_name, job_count, template_name, catalog_name, class_name, job_text, parameters, start_at,
+      period_unit, period_value, time_zone, end_type, end_iterations, end_at, iteration, status, status_text, job_user, job_identity, job_language)
+    VALUES (${jobname}, ${jobcount}, ${template.name}, ${catalog.name}, ${catalog.className}, ${request.text?.trim() || template.text || template.name},
+      ${JSON.stringify(values)}, ${request.startAt ?? new Date()}, ${unit}, ${unit === "" ? 0 : period}, ${user.timeZone ?? ""}, '', 0, ${null}, 1, 'S', ${STATUS_TEXT["S"] ?? ""},
+      ${user.abapName}, ${JSON.stringify(identity)}, ${language})`.execute(db);
+  void schedulerOf(runtime, db).poll();
+  return { jobName: jobname, jobCount: jobcount };
+}
+
+/** Cancels a job that has not started (with the runs of its chain to come); the reason when it cannot. */
+export async function cancelJob(db: Kysely<unknown>, name: string, count: string): Promise<string | undefined> {
+  const { rows } = await sql<{ status: string }>`SELECT status FROM rapt_application_job WHERE job_name = ${name} AND job_count = ${count}`.execute(db);
+  const status = rows[0]?.status;
+  if (status === undefined) {
+    return `the job ${name} ${count} does not exist`;
+  }
+  if (status !== "S") {
+    return `the job ${name} ${count} is ${STATUS_TEXT[status] ?? status}: only a scheduled job can be canceled`;
+  }
+  await sql`DELETE FROM rapt_application_job WHERE job_name = ${name} AND status = 'S'`.execute(db);
+  return undefined;
+}

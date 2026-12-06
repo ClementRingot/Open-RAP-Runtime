@@ -17,6 +17,7 @@ import { keycloakRealm } from "../keycloak.js";
 import { packageDir, vendorPackage, type PackageJson } from "../vendor.js";
 import { notificationsModule } from "../ui/notifications.js";
 import { i18nFiles, LAUNCHPAD_TEXTS, textsModule } from "../ui/texts.js";
+import { ADMIN_COMPONENT, ADMIN_CONTROLLER, ADMIN_CSS, ADMIN_INDEX_HTML, ADMIN_MANIFEST, ADMIN_TEXTS, ADMIN_VIEW } from "./admin.js";
 import { LAUNCHPAD_COMPONENT, LAUNCHPAD_CONTROLLER, LAUNCHPAD_CSS, LAUNCHPAD_LOGO, LAUNCHPAD_VIEW, launchpadIndexHtml, launchpadManifest } from "./ui.js";
 
 export interface LaunchpadOptions {
@@ -163,6 +164,8 @@ LOG_LEVEL=info
 AUTH_MODE=none
 DEV_USER=DEVELOPER
 # DEV_ROLES=travel_viewer
+# the role of the administrators: the Administration space (jobs, logs, e-mails, notifications, events)
+# ADMIN_ROLE=rapt_admin
 OIDC_ISSUER=http://localhost:8180/realms/rapt
 OIDC_DISCOVERY_URL=
 OIDC_CLIENT_ID=rapt-launchpad
@@ -244,6 +247,15 @@ export function generateLaunchpadUi(model: LaunchpadModel): Array<{ path: string
     ...i18nFiles(LAUNCHPAD_TEXTS),
     { path: "css/style.css", content: LAUNCHPAD_CSS },
     { path: "logo.svg", content: LAUNCHPAD_LOGO },
+    // D138: the administration apps (jobs, application logs, e-mails, notifications, events)
+    { path: "admin/index.html", content: ADMIN_INDEX_HTML },
+    { path: "admin/manifest.json", content: ADMIN_MANIFEST },
+    { path: "admin/Component.js", content: ADMIN_COMPONENT },
+    { path: "admin/view/Admin.view.xml", content: ADMIN_VIEW },
+    { path: "admin/controller/Admin.controller.js", content: ADMIN_CONTROLLER },
+    { path: "admin/controller/texts.js", content: textsModule("rapt.admin") },
+    ...i18nFiles(ADMIN_TEXTS).map((f) => ({ path: `admin/${f.path}`, content: f.content })),
+    { path: "admin/css/style.css", content: ADMIN_CSS },
   ];
 }
 

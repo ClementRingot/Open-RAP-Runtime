@@ -777,6 +777,17 @@ over the default variant (`?OverallStatus=O&CustomerID=1`). A tile gives fixed o
 "parameters": { "OverallStatus": "O" } }` (LPD013 when malformed). A freestyle application
 (D125) reads them from its own address.
 
+**Administration apps** ([D138](DECISIONS.md)): the users with the role `rapt_admin` (`ADMIN_ROLE`
+to name another one; the development user of `rapt dev` has every role) get an *Administration*
+space with a tile per service of the framework the applications use: *Application Jobs* (the jobs
+of `cl_apj_rt_api`; schedule a job template once or periodically, cancel a job not started,
+restart one), *Application Logs* (the logs of `cl_bali_log` and their messages), *Sent E-Mails*
+(the message as sent; send again through `MAIL_SMTP_URL`), *Notifications* (the types and the
+notifications of every user; delete them) and *Business Events* (their state and delivery). The
+tiles open one OpenUI5 app with a tab per area, which lists the rows of every application; each
+application answers at `<service path>$admin/<area>` (403 without the role), in the `standard` and
+`enhanced` modes alike.
+
 **The launchpad in development** ([D75](DECISIONS.md)): `rapt launchpad dev launchpad.json`
 starts `rapt dev` for each application with sources (`source`), each on the port of its `url`
 (`http://localhost:8081/`…), and the launchpad in front of them on `http://localhost:8090/`
@@ -856,6 +867,7 @@ and `rapt floorplan`: `--launchpad <file>` (another launchpad) and `--no-launchp
 | `SEED` | — | `auto`: initial data on the first start |
 | `AUTH_MODE` | `none` | `oidc`: bearer tokens and browser sessions |
 | `DEV_USER`, `DEV_ROLES`, `DEV_ATTRIBUTES` | — | development user |
+| `ADMIN_ROLE` | `rapt_admin` | role of the administrators: the administration apps of the launchpad and `$admin` of the applications (D138) |
 | `USER_TIME_ZONE` | UTC | time zone of the users whose token has no `zoneinfo` claim (and of the development user): a SAP key of I_TimeZone (`CET`) or an IANA name (`Europe/Paris`) (D131) |
 | `DEV_OAUTH`, `DEV_OAUTH_CLIENTS` | `on` in `rapt dev` | development OAuth 2.0 server under `/oauth` (D60) |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_AUDIENCE`, `OIDC_REQUIRED_ROLE` | — | identity provider |

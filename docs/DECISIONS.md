@@ -3754,3 +3754,49 @@ _The issues moved to the repository itself once public: see D74._
   of another user are not listed; the `$notifications` the launchpad gives to a user);
   `runtime/test/ui-notifications.test.ts` (browser: the number of the bell, the popover, dismiss,
   open the application of the intent, the bell of the application).
+
+## D138 — Administration apps of the launchpad
+
+- **Context**: on SAP, an administrator manages the services of the framework with apps of the
+  SAP Fiori launchpad: *Application Jobs* (F1240: schedule from a template, monitor, cancel,
+  restart), *Display Application Logs* (F1241 and its successors), the e-mails sent by the system
+  (transmission administration), the notification types and the events of the system. A launchpad
+  of Open RAP Runtime run on its own (standalone, D37) had none: jobs (D135), application logs
+  (D40), e-mails (D46, D136), notifications (D137) and business events (D134) were read in the
+  tables of the database.
+- **Decision**:
+  - each application serves `<service path>$admin/<area>` (same authentication and CSRF token as
+    `$permissions`) for the users with the role of the administrators, `rapt_admin` (`ADMIN_ROLE`;
+    the development user with `*` is one); others get 403. Its areas are the services its code
+    uses (`services` of model.json): `jobs`, `logs`, `mails`, `notifications`, `events`;
+    `GET $admin` lists them. `GET` reads the latest 200 rows of an area, `POST` runs an operation
+    (`{ "operation": … }`): jobs: the jobs and the templates, `schedule` (a template with its
+    values, a description, a start, a periodicity: the checks of `cl_apj_rt_api=>schedule_job`),
+    `cancel` (a job not started, with its chain), `restart` (a job with its values, now); logs: the
+    logs with their number of messages and highest severity, `logs/<handle>` their messages; mails:
+    the mails, `mails/<id>` the message as sent (MIME), `resend` (through `MAIL_SMTP_URL`);
+    notifications: the types and the notifications of every user, `delete` and `deleteType`;
+    events: the events with their state and delivery (read only);
+  - `rapt launchpad` writes the areas of each application into `launchpad/config.json`
+    (`apps[].admin`); `/launchpad/config` gives an administrator the administration apps (`admin`:
+    the page, and for each application its title and `$admin`), whether or not they see a tile of
+    the application; `rapt dev` does the same for the application (the development launchpad);
+  - the launchpad shows an *Administration* space with a tile per area of the applications
+    (*Application Jobs*, *Application Logs*, *Sent E-Mails*, *Notifications*, *Business Events*);
+    a tile opens `admin/index.html#<area>` of the launchpad UI: an OpenUI5 app (sap.m, sap.f; the
+    texts in English and French, D127) with a tab per area, a table per area whose rows are those
+    of every application (with an *Application* column when there are several), the operations
+    above as buttons, and dialogs for the messages of a log and the message of a mail;
+  - the same in the `standard` and `enhanced` modes: the apps read the tables of the runtime and
+    change nothing in the ABAP sources.
+- **Why**: a management application run without SAP BTP needs its administrator to see and act on
+  what its code scheduled, logged, sent, notified and raised, as on SAP, without SQL. The data stay
+  those of the application (one database each, D37): the apps call each application.
+- **Tests**: `compiler/test/admin.test.ts` (the areas from the services, the role, the generated
+  app and its texts, the tiles); `runtime/test/admin.test.ts` (the areas, the application logs and
+  their messages, 403 without the role, the `admin` of `/launchpad/config` for the administrators
+  only); the areas in `jobs.test.ts` (list, schedule from a template, cancel, unknown template and
+  periodicity, restart), `mail-templates.test.ts` (list, show, resend without SMTP server),
+  `notifications.test.ts` (types and notifications, delete), `events.test.ts` (list);
+  `runtime/test/ui-admin.test.ts` (browser: the Administration space, the tile, the logs and the
+  messages of a log).

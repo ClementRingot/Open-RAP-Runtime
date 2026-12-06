@@ -6,6 +6,8 @@
  * translated by the message bundles of OpenUI5. The French terms follow those of OpenUI5.
  */
 
+import { ADMIN_TILE_TEXTS } from "../launchpad/admin.js";
+
 export interface UiText {
   en: string;
   fr: string;
@@ -130,6 +132,8 @@ export const LAUNCHPAD_TEXTS: Record<string, UiText> = {
   notificationActionDone: APP_TEXTS["notificationActionDone"] as UiText,
   notificationActionFailed: APP_TEXTS["notificationActionFailed"] as UiText,
   noApplicationForNotification: APP_TEXTS["noApplicationForNotification"] as UiText,
+  // D138: the tiles of the administration apps
+  ...ADMIN_TILE_TEXTS,
 };
 
 /** The languages of the texts: "" (English, the fallback) and "fr". */

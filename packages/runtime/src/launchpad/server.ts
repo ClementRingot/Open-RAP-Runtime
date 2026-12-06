@@ -11,14 +11,14 @@
  *
  * Configuration by the environment, as an application (server.ts): `PORT` (8090), `HOST`,
  * `PUBLIC_URL`, `LOG_LEVEL`, `AUTH_MODE`, `DEV_USER`, `DEV_ROLES`, `OIDC_*`, `SESSION_SECRET`, and
- * `APP_<ID>_URL` for the internal URL of each application.
+ * `APP_<ID>_URL` for the internal URL of each application, `ADMIN_ROLE` for the administrators (D138).
  */
 
 import { platformEnvironment } from "../platform.js";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest, type FastifyServerOptions } from "fastify";
-import { appUrlVariable, tileVisible, type LaunchpadApp, type LaunchpadModel, type LaunchpadTile } from "@open-rap/model";
+import { appUrlVariable, DEFAULT_ADMIN_ROLE, isAdministrator, tileVisible, type AdminArea, type LaunchpadApp, type LaunchpadModel, type LaunchpadTile } from "@open-rap/model";
 import { AuthenticationError, Authenticator, type AuthOptions } from "../auth/auth.js";
 import { authFromEnvironment } from "../auth/environment.js";
 import { OidcSessions } from "../auth/session.js";
@@ -36,6 +36,8 @@ export interface LaunchpadOptions {
   logger?: FastifyServerOptions["logger"];
   /** Timeout of a request forwarded to an application (ms, default 120 s). */
   timeout?: number;
+  /** D138: the role of the administrators (default `rapt_admin`). */
+  adminRole?: string;
 }
 
 /** The tiles of the launchpad for a user, as `/launchpad/config` answers them. */
@@ -52,12 +54,27 @@ export interface LaunchpadView {
   spaces: Array<{ id: string; title: string; pages: Array<{ id: string; title: string; groups: ViewGroup[] }> }>;
   /** D137: the notifications of the applications of the user (`<service path>$notifications`), for the bell. */
   notifications: string[];
+  /** D138: for an administrator, the administration apps and the applications they manage. */
+  admin?: LaunchpadAdmin;
+}
+
+/** D138: the administration apps (`ui`) and, for each application, what they manage at `source/<area>`. */
+export interface LaunchpadAdmin {
+  ui: string;
+  apps: Array<{ id: string; title: string; source: string; areas: AdminArea[] }>;
+}
+
+export interface LaunchpadViewOptions {
+  /** D138: the role of the administrators (default `rapt_admin`). */
+  adminRole?: string;
+  /** D138: the page of the administration apps (default `/ui/admin/index.html`). */
+  adminUi?: string;
 }
 
 type ViewGroup = { title: string; tiles: Array<Omit<LaunchpadTile, "roles" | "app">> };
 
 /** The tiles a user sees; the groups without such a tile are left out. */
-export function launchpadView(config: LaunchpadModel, user: User, logout: string | undefined): LaunchpadView {
+export function launchpadView(config: LaunchpadModel, user: User, logout: string | undefined, options: LaunchpadViewOptions = {}): LaunchpadView {
   const name = user.name ?? user.id;
   const view: LaunchpadView = { title: config.title, home: "/", logo: "/ui/logo.svg", user: { id: user.id, name, initials: initials(name) }, groups: [], spaces: [], notifications: [] };
   if (logout !== undefined) {
@@ -81,6 +98,11 @@ export function launchpadView(config: LaunchpadModel, user: User, logout: string
   // the applications with notifications of which the user sees a tile
   const visibleApps = new Set(spaces.flatMap((space) => (tileVisible(space, user.roles) ? space.pages.flatMap((page) => page.sections.flatMap((section) => section.tiles.filter((t) => tileVisible(t, user.roles)).map((t) => t.app))) : [])));
   view.notifications = config.apps.filter((a) => a.notifications === true && visibleApps.has(a.id) && a.servicePaths[0] !== undefined).map((a) => `${a.servicePaths[0]}$notifications`);
+  // D138: the administration of the applications, for an administrator (every application, its tiles or not)
+  const managed = config.apps.filter((a) => (a.admin ?? []).length > 0 && a.servicePaths[0] !== undefined);
+  if (managed.length > 0 && isAdministrator(user.roles, options.adminRole ?? DEFAULT_ADMIN_ROLE)) {
+    view.admin = { ui: options.adminUi ?? "/ui/admin/index.html", apps: managed.map((a) => ({ id: a.id, title: a.title, source: `${a.servicePaths[0]}$admin`, areas: a.admin ?? [] })) };
+  }
   return view;
 }
 
@@ -134,7 +156,7 @@ export async function createLaunchpad(options: LaunchpadOptions): Promise<Fastif
   });
 
   const logout = sessions === undefined ? undefined : "/auth/logout";
-  app.get("/launchpad/config", async (request, reply) => reply.header("Cache-Control", "no-store").send(launchpadView(config, request.user as User, logout)));
+  app.get("/launchpad/config", async (request, reply) => reply.header("Cache-Control", "no-store").send(launchpadView(config, request.user as User, logout, options.adminRole === undefined ? {} : { adminRole: options.adminRole })));
 
   // navigation by intent: the first tile of the user with this semantic object and action
   app.get("/go/:intent", async (request, reply) => {
@@ -219,6 +241,7 @@ export async function startLaunchpad(options: StartLaunchpadOptions): Promise<Ru
     appUrls,
     logger: { level: env["LOG_LEVEL"] ?? "info" },
     ui: { dir: path.join(dir, "ui"), resourcesFrom: dir, bundle: env["UI_BUNDLE"] !== "off" },
+    ...(env["ADMIN_ROLE"] === undefined || env["ADMIN_ROLE"] === "" ? {} : { adminRole: env["ADMIN_ROLE"] }),
   });
   let url = publicUrl;
   if (options.listen !== false) {

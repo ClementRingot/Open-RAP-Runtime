@@ -23,7 +23,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { authorizationClaims, LAUNCHPAD_RESERVED_PATHS, webappPath, type LaunchpadApp, type LaunchpadGroup, type LaunchpadModel, type LaunchpadPage, type LaunchpadSpace, type LaunchpadTile, type Model } from "@open-rap/model";
+import { adminAreas, authorizationClaims, LAUNCHPAD_RESERVED_PATHS, webappPath, type LaunchpadApp, type LaunchpadGroup, type LaunchpadModel, type LaunchpadPage, type LaunchpadSpace, type LaunchpadTile, type Model } from "@open-rap/model";
 import type { Diagnostics, Location } from "../diagnostics.js";
 
 interface AppSource {
@@ -405,7 +405,7 @@ export function resolveLaunchpad(file: string, diagnostics: Diagnostics, options
   const claims = [...new Set([...apps.flatMap((a) => authorizationClaims(a.model?.authorizations)), ...extra])].sort();
   const model: LaunchpadModel = {
     title: text(source.title) ?? "Launchpad",
-    apps: apps.map((a) => ({ id: a.id, title: a.title, url: a.url, servicePaths: a.servicePaths, ...(a.model?.services?.notifications === true ? { notifications: true } : {}) })),
+    apps: apps.map((a) => ({ id: a.id, title: a.title, url: a.url, servicePaths: a.servicePaths, ...(a.model?.services?.notifications === true ? { notifications: true } : {}), ...(adminAreas(a.model?.services).length === 0 ? {} : { admin: adminAreas(a.model?.services) }) })),
     groups,
     ...(spaces === undefined ? {} : { spaces }),
     claims,

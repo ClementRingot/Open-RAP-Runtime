@@ -7,12 +7,12 @@
 
 import path from "node:path";
 import type { FastifyInstance } from "fastify";
-import type { LaunchpadModel } from "@open-rap/model";
+import type { AdminArea, LaunchpadModel } from "@open-rap/model";
 import type { Authenticator } from "../auth/auth.js";
 import { registerUiFolder } from "../ui/plugin.js";
 import { launchpadView } from "./server.js";
 
-export function registerDevLaunchpad(app: FastifyInstance, options: { dir: string; config: LaunchpadModel; authenticator: Authenticator; notifications?: string }): void {
+export function registerDevLaunchpad(app: FastifyInstance, options: { dir: string; config: LaunchpadModel; authenticator: Authenticator; notifications?: string; admin?: { title: string; source: string; areas: AdminArea[] }; adminRole?: string }): void {
   registerUiFolder(app, "home", path.join(options.dir, "home"), options.dir);
   registerUiFolder(app, "docs", path.join(options.dir, "docs"), options.dir);
   app.get("/launchpad/config", async (request, reply) => {
@@ -20,7 +20,9 @@ export function registerDevLaunchpad(app: FastifyInstance, options: { dir: strin
     if (user === undefined) {
       return reply.status(401).send({ error: "authentication required" });
     }
-    const view = launchpadView(options.config, user, undefined);
+    // D138: the administration of the application itself
+    const config = options.admin === undefined ? options.config : { ...options.config, apps: [{ id: "app", title: options.admin.title, url: "", servicePaths: [options.admin.source.replace(/\$admin$/, "")], admin: options.admin.areas }] };
+    const view = launchpadView(config, user, undefined, { adminUi: "/home/admin/index.html", ...(options.adminRole === undefined ? {} : { adminRole: options.adminRole }) });
     // D137: the notifications of the application itself
     return reply.header("Cache-Control", "no-store").send({ ...view, home: "/", logo: "/home/logo.svg", notifications: options.notifications === undefined ? [] : [options.notifications] });
   });

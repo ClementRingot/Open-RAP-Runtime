@@ -270,3 +270,51 @@ describe("application jobs (D135)", () => {
     expect(await rows("SELECT job_name FROM rapt_application_job")).toHaveLength(before);
   });
 });
+
+describe("the administration of application jobs (D138)", () => {
+  const admin = async (method: "GET" | "POST", body?: object): Promise<{ status: number; body: Record<string, unknown> }> => {
+    const response = await app.app.inject({ method, url: `${SERVICE}$admin/jobs`, headers: { "content-type": "application/json", accept: "application/json" }, ...(body === undefined ? {} : { payload: JSON.stringify(body) }) });
+    return { status: response.statusCode, body: JSON.parse(response.body) as Record<string, unknown> };
+  };
+
+  it("lists the jobs and the templates", async () => {
+    const { status, body } = await admin("GET");
+    expect(status).toBe(200);
+    expect(body["templates"]).toEqual([
+      { name: "ZRT_TRAVEL_JOB_T", text: "Travel job template", catalog: "ZRT_TRAVEL_JOB" },
+      { name: "ZRT_TRAVEL_LEGACY_T", text: "Travel job template", catalog: "ZRT_TRAVEL_LEGACY" },
+    ]);
+    expect((body["value"] as Array<{ template: string; status: string }>).map((j) => `${j.template} ${j.status}`)).toContain("ZRT_TRAVEL_LEGACY_T A");
+  });
+
+  it("schedules a job from a template, and cancels it before it starts", async () => {
+    const scheduled = await admin("POST", { operation: "schedule", template: "zrt_travel_job_t", text: "From the launchpad", startAt: "2099-01-01T08:00:00Z", periodUnit: "D", periodValue: 1 });
+    expect(scheduled.status, JSON.stringify(scheduled.body)).toBe(200);
+    const { jobName, jobCount } = scheduled.body as { jobName: string; jobCount: string };
+    const [row] = await rows<{ job_text: string; status: string; period_unit: string; parameters: unknown }>(`SELECT job_text, status, period_unit, parameters FROM rapt_application_job WHERE job_name = '${jobName}'`);
+    expect(row).toMatchObject({ job_text: "From the launchpad", status: "S", period_unit: "D" });
+    // the values of the template
+    expect(row?.parameters).toEqual([
+      { name: "P_TEXT", sign: "I", option: "EQ", low: "Template", high: "" },
+      { name: "S_ID", sign: "I", option: "BT", low: "00000450", high: "00000459" },
+    ]);
+    expect((await admin("POST", { operation: "cancel", jobName, jobCount })).status).toBe(200);
+    expect(await rows(`SELECT job_name FROM rapt_application_job WHERE job_name = '${jobName}'`)).toEqual([]);
+    expect((await admin("POST", { operation: "cancel", jobName, jobCount })).status).toBe(409);
+  });
+
+  it("refuses an unknown template or periodicity", async () => {
+    expect((await admin("POST", { operation: "schedule", template: "NOTHING" })).body).toEqual({ error: "the job template NOTHING does not exist" });
+    expect((await admin("POST", { operation: "schedule", template: "ZRT_TRAVEL_JOB_T", periodUnit: "Y", periodValue: 1 })).status).toBe(400);
+    expect((await admin("POST", { operation: "nothing" })).status).toBe(400);
+  });
+
+  it("restarts a job with its values, now", async () => {
+    const [failed] = await rows<{ job_name: string; job_count: string }>("SELECT job_name, job_count FROM rapt_application_job WHERE template_name = 'ZRT_TRAVEL_LEGACY_T'");
+    const restarted = await admin("POST", { operation: "restart", jobName: failed?.job_name, jobCount: failed?.job_count });
+    expect(restarted.status, JSON.stringify(restarted.body)).toBe(200);
+    await expect
+      .poll(async () => rows<{ status: string }>("SELECT status FROM rapt_application_job WHERE template_name = 'ZRT_TRAVEL_LEGACY_T' ORDER BY created_at"), { timeout: 20_000 })
+      .toEqual([{ status: "A" }, { status: "A" }]);
+  });
+});
