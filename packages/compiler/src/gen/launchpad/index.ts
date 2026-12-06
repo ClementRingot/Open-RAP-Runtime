@@ -15,6 +15,7 @@ import { loadProject } from "../../input/project.js";
 import { resolveLaunchpad, type BuiltApp, type ResolvedApp } from "../../launchpad/config.js";
 import { keycloakRealm } from "../keycloak.js";
 import { packageDir, vendorPackage, type PackageJson } from "../vendor.js";
+import { i18nFiles, LAUNCHPAD_TEXTS, textsModule } from "../ui/texts.js";
 import { LAUNCHPAD_COMPONENT, LAUNCHPAD_CONTROLLER, LAUNCHPAD_CSS, LAUNCHPAD_LOGO, LAUNCHPAD_VIEW, launchpadIndexHtml, launchpadManifest } from "./ui.js";
 
 export interface LaunchpadOptions {
@@ -237,6 +238,8 @@ export function generateLaunchpadUi(model: LaunchpadModel): Array<{ path: string
     { path: "Component.js", content: LAUNCHPAD_COMPONENT },
     { path: "view/Launchpad.view.xml", content: LAUNCHPAD_VIEW },
     { path: "controller/Launchpad.controller.js", content: LAUNCHPAD_CONTROLLER },
+    { path: "controller/texts.js", content: textsModule("rapt.launchpad") },
+    ...i18nFiles(LAUNCHPAD_TEXTS),
     { path: "css/style.css", content: LAUNCHPAD_CSS },
     { path: "logo.svg", content: LAUNCHPAD_LOGO },
   ];

@@ -3285,3 +3285,35 @@ _The issues moved to the repository itself once public: see D74._
 - **Tests**: `compiler/test/ui-extensions.test.ts` (placement of sections, columns and actions in
   the views, `layout.json`, the copy of `ext/`, UIX001 to UIX003, the placement rules, the views
   unchanged without extensions).
+
+## D127 — Texts of the generated UI and of the launchpad in English and French
+
+- **Context**: the generated UI (D10) and the launchpad (D37) wrote their own texts in English in
+  the views and the controllers ("Go", "Adapt Filters", "Save", "Discard Draft", the messages of
+  the UI…), while the controls of OpenUI5 already speak the language of the browser through their
+  message bundles: a French user saw a mix of both. On SAP, the texts of SAP Fiori elements and
+  of the launchpad follow the logon language.
+- **Decision**:
+  - the texts of the generated UI and of the launchpad are written once, in English and French, in
+    `gen/ui/texts.ts`, and generated as `i18n/i18n.properties` (English, the fallback) and
+    `i18n/i18n_fr.properties` (non-ASCII characters as `\uXXXX`) of each component;
+  - the views read them through the `i18n` model (`{i18n>save}`, also in expression bindings);
+    the controllers through a `texts` module (`texts("deleteObject")`, `texts("filteredBy",
+    [labels])`); the operators of *Define Conditions* by key (`op_EQ`…), with the terms of
+    OpenUI5;
+  - the component loads the bundle before creating its views (`createContent` awaits it, then
+    creates them in its scope with `runAsOwner`), so every controller has its texts from
+    `onInit`;
+  - the language is the one OpenUI5 determines: the browser, or `sap-ui-language` in the
+    address; the OData model sends it with each request (`$session.system_language`, D103);
+  - the section of an object page without facets is translated ("General Information"); the
+    labels and titles of the annotations are not: they stay as written in the sources, as on SAP
+    without translation.
+- **Why**: the mechanism of UI5 (resource bundles, `supportedLocales`, `fallbackLocale`) rather
+  than a dictionary of our own: a language is one more file, and the same keys serve the views
+  and the controllers. Loading the bundle asynchronously before the views avoids the synchronous
+  loading OpenUI5 deprecates.
+- **Tests**: `compiler/test/ui-texts.test.ts` (the files in both languages with the same keys,
+  every key the views and the controllers use defined, the operators, no English text left in the
+  views, the bundle awaited, the launchpad); checked in Chromium with the `en-US` and `fr-FR`
+  locales.

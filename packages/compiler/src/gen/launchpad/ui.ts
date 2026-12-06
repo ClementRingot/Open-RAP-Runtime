@@ -50,8 +50,10 @@ export function launchpadManifest(title: string): string {
 
 export const LAUNCHPAD_COMPONENT = `sap.ui.define([
   "sap/ui/core/UIComponent",
-  "sap/ui/model/json/JSONModel"
-], function (UIComponent, JSONModel) {
+  "sap/ui/model/json/JSONModel",
+  "sap/ui/model/resource/ResourceModel",
+  "rapt/launchpad/controller/texts"
+], function (UIComponent, JSONModel, ResourceModel, texts) {
   "use strict";
 
   return UIComponent.extend("rapt.launchpad.Component", {
@@ -60,6 +62,19 @@ export const LAUNCHPAD_COMPONENT = `sap.ui.define([
     init: function () {
       UIComponent.prototype.init.apply(this, arguments);
       this.setModel(new JSONModel({ title: "", user: {}, logout: "", groups: [], spaces: [], space: "", page: "", pages: [], counts: {}, loaded: false, error: "", emptyText: "" }));
+    },
+
+    /** The view once the texts are loaded in the language of the user (D127): the i18n model. */
+    createContent: function () {
+      var that = this;
+      var aArguments = arguments;
+      return texts.ready.then(function (oBundle) {
+        that.setModel(new ResourceModel({ bundle: oBundle, async: true }), "i18n");
+        // in the scope of the component, as a view created by the component itself
+        return that.runAsOwner(function () {
+          return UIComponent.prototype.createContent.apply(that, aArguments);
+        });
+      });
     }
   });
 });
@@ -68,9 +83,9 @@ export const LAUNCHPAD_COMPONENT = `sap.ui.define([
 export const LAUNCHPAD_VIEW = `<mvc:View controllerName="rapt.launchpad.controller.Launchpad" xmlns:mvc="sap.ui.core.mvc" xmlns="sap.m" xmlns:f="sap.f" xmlns:core="sap.ui.core" displayBlock="true" height="100%">
   <Page id="page" enableScrolling="true" class="raptLaunchpad">
     <customHeader>
-      <f:ShellBar id="shellBar" title="{/title}" homeIcon="logo.svg" homeIconTooltip="Home" homeIconPressed=".onHome" avatarPressed=".onAvatarPressed">
+      <f:ShellBar id="shellBar" title="{/title}" homeIcon="logo.svg" homeIconTooltip="{i18n>home}" homeIconPressed=".onHome" avatarPressed=".onAvatarPressed">
         <f:searchManager>
-          <f:SearchManager id="search" placeholder="Search for apps" liveChange=".onSearch" search=".onSearch"/>
+          <f:SearchManager id="search" placeholder="{i18n>searchApps}" liveChange=".onSearch" search=".onSearch"/>
         </f:searchManager>
         <f:profile>
           <Avatar id="avatar" initials="{/user/initials}" tooltip="{/user/name}"/>
@@ -84,7 +99,7 @@ export const LAUNCHPAD_VIEW = `<mvc:View controllerName="rapt.launchpad.controll
         <items><IconTabFilter key="{id}" text="{title}"/></items>
       </IconTabHeader>
       <HBox id="pageBar" visible="{= \${/pages}.length > 1 }" alignItems="Center" class="raptLaunchpadPages">
-        <Label text="Page" labelFor="pages" class="sapUiTinyMarginEnd"/>
+        <Label text="{i18n>page}" labelFor="pages" class="sapUiTinyMarginEnd"/>
         <Select id="pages" selectedKey="{/page}" change=".onPageSelect" items="{path: '/pages', templateShareable: false}">
           <items><core:Item key="{id}" text="{title}"/></items>
         </Select>
@@ -107,8 +122,9 @@ export const LAUNCHPAD_CONTROLLER = `sap.ui.define([
   "sap/m/VBox",
   "sap/m/Text",
   "sap/m/Button",
-  "sap/m/ResponsivePopover"
-], function (Controller, GenericTile, TileContent, NumericContent, ImageContent, Title, FlexBox, VBox, Text, Button, ResponsivePopover) {
+  "sap/m/ResponsivePopover",
+  "rapt/launchpad/controller/texts"
+], function (Controller, GenericTile, TileContent, NumericContent, ImageContent, Title, FlexBox, VBox, Text, Button, ResponsivePopover, texts) {
   "use strict";
 
   var INTENT = /^([A-Za-z][A-Za-z0-9_]*-[A-Za-z][A-Za-z0-9_]*)(\\?.*)?$/;
@@ -120,7 +136,7 @@ export const LAUNCHPAD_CONTROLLER = `sap.ui.define([
       aItems.push(new Text({ text: oUser.id }));
     }
     if (!sLogout) {
-      aItems.push(new Text({ text: "Development user (no login)" }));
+      aItems.push(new Text({ text: texts("developmentUser") }));
     }
     var oMenu = new ResponsivePopover(sId, { title: oUser.name, placement: "Bottom", contentMinWidth: "12rem" });
     if (aItems.length > 0) {
@@ -128,7 +144,7 @@ export const LAUNCHPAD_CONTROLLER = `sap.ui.define([
     }
     if (sLogout) {
       oMenu.setBeginButton(new Button(sId + "-logout", {
-        text: "Sign Out",
+        text: texts("signOut"),
         icon: "sap-icon://log",
         press: function () {
           window.location.assign(sLogout);
@@ -258,7 +274,7 @@ export const LAUNCHPAD_CONTROLLER = `sap.ui.define([
         return t.intent === aMatch[1];
       });
       if (!oTile) {
-        this._model().setProperty("/error", "No application of the launchpad for the intent " + aMatch[1]);
+        this._model().setProperty("/error", texts("noApplicationForIntent", [aMatch[1]]));
         return false;
       }
       var sQuery = aMatch[2] || "";
@@ -288,7 +304,7 @@ export const LAUNCHPAD_CONTROLLER = `sap.ui.define([
         });
         oBox.addItem(new VBox({ items: [new Title({ text: oGroup.title, level: "H2", titleStyle: "H4" }).addStyleClass("raptLaunchpadGroupTitle"), oTiles] }).addStyleClass("raptLaunchpadGroup"));
       });
-      this._model().setProperty("/emptyText", iVisible > 0 ? "" : sQuery ? "No app matches the search." : "No application is assigned to your roles.");
+      this._model().setProperty("/emptyText", iVisible > 0 ? "" : texts(sQuery ? "noAppMatches" : "noAppAssigned"));
     },
 
     _tile: function (oTile) {

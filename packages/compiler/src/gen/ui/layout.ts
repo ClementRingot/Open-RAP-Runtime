@@ -203,6 +203,9 @@ export interface UiPage {
 }
 
 /** Where an extension goes (D126). */
+/** The section of an object page without facets: every field (its title is translated, D127). */
+export const GENERAL_SECTION = { id: "General", label: "General Information" } as const;
+
 export type UiPosition = { placement: "Before" | "After"; anchor?: string };
 
 /**
@@ -710,7 +713,7 @@ class LayoutBuilder {
       .filter((p) => getAnnotation(entity.fields.find((f) => f.name === p.name)?.annotations, "UI.hidden") !== true)
       .map((p) => this.field(type, entity, p.name))
       .filter((f): f is UiField => f !== undefined);
-    return [{ id: "General", label: "General Information", kind: "form", fields }];
+    return [{ ...GENERAL_SECTION, kind: "form", fields }];
   }
 }
 

@@ -124,7 +124,7 @@ export function manifest(layout: UiLayout): string {
 export const APP_VIEW = `<mvc:View controllerName="rapt.app.controller.App" xmlns:mvc="sap.ui.core.mvc" xmlns="sap.m" xmlns:f="sap.f" displayBlock="true" height="100%">
   <Page id="shell" showHeader="{= !!\${ui>/shell} }" enableScrolling="false" class="raptShell">
     <customHeader>
-      <f:ShellBar id="shellBar" title="{ui>/shell/title}" secondTitle="{ui>/shell/launchpad}" homeIcon="{ui>/shell/logo}" homeIconTooltip="Home" homeIconPressed=".onHome" avatarPressed=".onAvatarPressed">
+      <f:ShellBar id="shellBar" title="{ui>/shell/title}" secondTitle="{ui>/shell/launchpad}" homeIcon="{ui>/shell/logo}" homeIconTooltip="{i18n>home}" homeIconPressed=".onHome" avatarPressed=".onAvatarPressed">
         <f:profile>
           <Avatar id="avatar" initials="{ui>/shell/user/initials}" tooltip="{ui>/shell/user/name}"/>
         </f:profile>
@@ -162,8 +162,10 @@ export const COMPONENT = `sap.ui.define([
   "sap/m/ResponsivePopover",
   "sap/m/VBox",
   "sap/m/Text",
-  "sap/m/Button"
-], function (UIComponent, JSONModel, Messaging, ResponsivePopover, VBox, Text, Button) {
+  "sap/m/Button",
+  "sap/ui/model/resource/ResourceModel",
+  "rapt/app/controller/texts"
+], function (UIComponent, JSONModel, Messaging, ResponsivePopover, VBox, Text, Button, ResourceModel, texts) {
   "use strict";
 
   return UIComponent.extend("rapt.app.Component", {
@@ -211,6 +213,19 @@ export const COMPONENT = `sap.ui.define([
       this.getRouter().initialize();
     },
 
+    /** The views once the texts are loaded in the language of the user (D127): the i18n model. */
+    createContent: function () {
+      var that = this;
+      var aArguments = arguments;
+      return texts.ready.then(function (oBundle) {
+        that.setModel(new ResourceModel({ bundle: oBundle, async: true }), "i18n");
+        // in the scope of the component, as a view created by the component itself
+        return that.runAsOwner(function () {
+          return UIComponent.prototype.createContent.apply(that, aArguments);
+        });
+      });
+    },
+
     /**
      * The menu of the signed-in user, opened by its avatar (the shell bar of the launchpad, D37,
      * or the title of a page, D116): names, ABAP name (D114), roles and Sign Out.
@@ -226,13 +241,13 @@ export const COMPONENT = `sap.ui.define([
           aItems.push(new Text(this.createId("userId"), { text: oShell.user.id }));
         }
         if (sAbapName && sAbapName !== String(oShell.user.id).toUpperCase() && sAbapName !== String(oShell.user.name).toUpperCase()) {
-          aItems.push(new Text(this.createId("userAbapName"), { text: "User name: " + sAbapName }));
+          aItems.push(new Text(this.createId("userAbapName"), { text: texts("userName", [sAbapName]) }));
         }
         if (oShell.user.roles && oShell.user.roles.length > 0) {
-          aItems.push(new Text(this.createId("userRoles"), { text: "Roles: " + oShell.user.roles.join(", ") }).addStyleClass("sapUiTinyMarginTop"));
+          aItems.push(new Text(this.createId("userRoles"), { text: texts("roles", [oShell.user.roles.join(", ")]) }).addStyleClass("sapUiTinyMarginTop"));
         }
         if (!oShell.logout) {
-          aItems.push(new Text({ text: "Development user (no login)" }));
+          aItems.push(new Text({ text: texts("developmentUser") }));
         }
         this._oUserMenu = new ResponsivePopover(this.createId("userMenu"), { title: oShell.user.name, placement: "Bottom", contentMinWidth: "12rem" });
         if (aItems.length > 0) {
@@ -240,7 +255,7 @@ export const COMPONENT = `sap.ui.define([
         }
         if (oShell.logout) {
           this._oUserMenu.setBeginButton(new Button(this.createId("logout"), {
-            text: "Sign Out",
+            text: texts("signOut"),
             icon: "sap-icon://log",
             press: function () {
               window.location.assign(oShell.logout);
@@ -308,8 +323,9 @@ export const SUPPORT = `sap.ui.define([
   "sap/m/Text",
   "sap/ui/model/Filter",
   "sap/m/Select",
-  "sap/ui/core/Item"
-], function (Dialog, Button, Label, Input, DatePicker, CheckBox, SimpleForm, Messaging, TableSelectDialog, Column, ColumnListItem, Text, Filter, Select, Item) {
+  "sap/ui/core/Item",
+  "rapt/app/controller/texts"
+], function (Dialog, Button, Label, Input, DatePicker, CheckBox, SimpleForm, Messaging, TableSelectDialog, Column, ColumnListItem, Text, Filter, Select, Item, texts) {
   "use strict";
 
   function pad(n) {
@@ -494,7 +510,7 @@ export const SUPPORT = `sap.ui.define([
             }
           }),
           endButton: new Button({
-            text: "Cancel",
+            text: texts("cancel"),
             press: function () {
               oDialog.close();
               resolve(null);
@@ -716,7 +732,7 @@ export const SUPPORT = `sap.ui.define([
       if (aMessages.length > 0) {
         return aMessages.map(function (m) { return m.getMessage(); }).join("\\n");
       }
-      return oError && oError.message ? oError.message : "The request failed";
+      return oError && oError.message ? oError.message : texts("requestFailed");
     }
   };
   return support;
@@ -733,8 +749,9 @@ export const SUPPORT = `sap.ui.define([
 export const FILTERS = `sap.ui.define([
   "sap/ui/model/Filter",
   "sap/ui/model/FilterOperator",
-  "sap/ui/core/format/DateFormat"
-], function (Filter, FilterOperator, DateFormat) {
+  "sap/ui/core/format/DateFormat",
+  "rapt/app/controller/texts"
+], function (Filter, FilterOperator, DateFormat, texts) {
   "use strict";
 
   var NUMERIC = { integer: true, decimal: true, amount: true };
@@ -742,28 +759,28 @@ export const FILTERS = `sap.ui.define([
   var PREFIXES = [["!=", "NE"], [">=", "GE"], ["<=", "LE"], [">", "GT"], ["<", "LT"], ["=", "EQ"]];
   var SIGNS = { EQ: "=", NE: "!=", GT: ">", GE: ">=", LT: "<", LE: "<=" };
   var EMPTY = "<empty>";
-  /** The operators of "Define Conditions"; an exclusion names the operator it negates. */
+  /** The operators of "Define Conditions" (their texts: op_<operator> of the i18n files, D127); an exclusion names the operator it negates. */
   var OPERATORS = {
-    EQ: { text: "equal to", values: 1 },
-    Contains: { text: "contains", values: 1 },
-    StartsWith: { text: "starts with", values: 1 },
-    EndsWith: { text: "ends with", values: 1 },
-    BT: { text: "between", values: 2 },
-    LT: { text: "less than", values: 1 },
-    LE: { text: "less than or equal to", values: 1 },
-    GT: { text: "greater than", values: 1 },
-    GE: { text: "greater than or equal to", values: 1 },
-    Empty: { text: "empty", values: 0 },
-    NE: { text: "not equal to", values: 1, exclude: "EQ" },
-    NotContains: { text: "does not contain", values: 1, exclude: "Contains" },
-    NotStartsWith: { text: "does not start with", values: 1, exclude: "StartsWith" },
-    NotEndsWith: { text: "does not end with", values: 1, exclude: "EndsWith" },
-    NB: { text: "not between", values: 2, exclude: "BT" },
-    NOTLT: { text: "not less than", values: 1, exclude: "LT" },
-    NOTLE: { text: "not less than or equal to", values: 1, exclude: "LE" },
-    NOTGT: { text: "not greater than", values: 1, exclude: "GT" },
-    NOTGE: { text: "not greater than or equal to", values: 1, exclude: "GE" },
-    NotEmpty: { text: "not empty", values: 0, exclude: "Empty" }
+    EQ: { values: 1 },
+    Contains: { values: 1 },
+    StartsWith: { values: 1 },
+    EndsWith: { values: 1 },
+    BT: { values: 2 },
+    LT: { values: 1 },
+    LE: { values: 1 },
+    GT: { values: 1 },
+    GE: { values: 1 },
+    Empty: { values: 0 },
+    NE: { values: 1, exclude: "EQ" },
+    NotContains: { values: 1, exclude: "Contains" },
+    NotStartsWith: { values: 1, exclude: "StartsWith" },
+    NotEndsWith: { values: 1, exclude: "EndsWith" },
+    NB: { values: 2, exclude: "BT" },
+    NOTLT: { values: 1, exclude: "LT" },
+    NOTLE: { values: 1, exclude: "LE" },
+    NOTGT: { values: 1, exclude: "GT" },
+    NOTGE: { values: 1, exclude: "GE" },
+    NotEmpty: { values: 0, exclude: "Empty" }
   };
   var COMPARISONS = ["EQ", "BT", "LT", "LE", "GT", "GE"];
   var PATTERNS = { Contains: true, StartsWith: true, EndsWith: true, NotContains: true, NotStartsWith: true, NotEndsWith: true };
@@ -852,7 +869,7 @@ export const FILTERS = `sap.ui.define([
 
     /** The label of an operator ("equal to"), and the number of its values (0, 1 or 2). */
     label: function (sOp) {
-      return OPERATORS[sOp] ? OPERATORS[sOp].text : sOp;
+      return OPERATORS[sOp] ? texts("op_" + sOp) : sOp;
     },
 
     valueCount: function (sOp) {
@@ -1122,8 +1139,9 @@ export const CONDITIONS = `sap.ui.define([
   "sap/m/ScrollContainer",
   "sap/ui/model/json/JSONModel",
   "rapt/app/controller/support",
-  "rapt/app/controller/filters"
-], function (Dialog, Button, IconTabBar, IconTabFilter, VBox, HBox, FlexItemData, Select, Item, Input, DatePicker, TimePicker, SearchField, Table, Column, Text, Title, Tokenizer, Token, ScrollContainer, JSONModel, support, filters) {
+  "rapt/app/controller/filters",
+  "rapt/app/controller/texts"
+], function (Dialog, Button, IconTabBar, IconTabFilter, VBox, HBox, FlexItemData, Select, Item, Input, DatePicker, TimePicker, SearchField, Table, Column, Text, Title, Tokenizer, Token, ScrollContainer, JSONModel, support, filters, texts) {
   "use strict";
 
   function blank(sOp) {
@@ -1208,7 +1226,7 @@ export const CONDITIONS = `sap.ui.define([
             oTokenizer.addToken(new Token({ key: "r" + i, text: filters.display(oField, oCondition) }));
           }
         });
-        oTitle.setText("Selected Items and Conditions (" + oTokenizer.getTokens().length + ")");
+        oTitle.setText(texts("selectedItemsAndConditions", [oTokenizer.getTokens().length]));
       };
 
       var removeRow = function (i) {
@@ -1242,7 +1260,7 @@ export const CONDITIONS = `sap.ui.define([
         }
         oControl.bindProperty("visible", { path: "cond>op", formatter: function (sOp) { return filters.valueCount(sOp) > (bSecond ? 1 : 0); } });
         oControl.bindProperty("valueState", { path: "cond>error", formatter: function (bError) { return bError ? "Error" : "None"; } });
-        oControl.setValueStateText("Enter a valid value");
+        oControl.setValueStateText(texts("enterValidValue"));
         oControl.setLayoutData(new FlexItemData({ growFactor: 1, baseSize: "0" }));
         return oControl.addStyleClass("raptConditionValue");
       };
@@ -1267,7 +1285,7 @@ export const CONDITIONS = `sap.ui.define([
                 new Button({
                   icon: "sap-icon://decline",
                   type: "Transparent",
-                  tooltip: "Remove Condition",
+                  tooltip: texts("removeCondition"),
                   press: function () {
                     removeRow(Number(oContext.getPath().split("/").pop()));
                     refresh();
@@ -1279,7 +1297,7 @@ export const CONDITIONS = `sap.ui.define([
         }
       });
       var oAdd = new Button(oView.createId("conditionsAdd"), {
-        text: "Add",
+        text: texts("add"),
         icon: "sap-icon://add",
         visible: !bSingle,
         press: function () {
@@ -1337,8 +1355,8 @@ export const CONDITIONS = `sap.ui.define([
           expandable: false,
           selectedKey: aItems.length === 0 && aInitial.length > 0 ? "define" : "select",
           items: [
-            new IconTabFilter({ key: "select", text: "Search and Select", content: [oSelect] }),
-            new IconTabFilter({ key: "define", text: "Define Conditions", content: [oDefine] })
+            new IconTabFilter({ key: "select", text: texts("searchAndSelect"), content: [oSelect] }),
+            new IconTabFilter({ key: "define", text: texts("defineConditions"), content: [oDefine] })
           ]
         }).addStyleClass("sapUiNoContentPadding")
         : oSelect || oDefine;
@@ -1369,7 +1387,7 @@ export const CONDITIONS = `sap.ui.define([
         draggable: true,
         content: [new VBox({ items: [oMain, oTitle, oTokenizer] }).addStyleClass("sapUiSmallMargin")],
         beginButton: new Button(oView.createId("conditionsOk"), {
-          text: "OK",
+          text: texts("ok"),
           type: "Emphasized",
           press: function () {
             var bError = false;
@@ -1399,7 +1417,7 @@ export const CONDITIONS = `sap.ui.define([
           }
         }),
         endButton: new Button(oView.createId("conditionsCancel"), {
-          text: "Cancel",
+          text: texts("cancel"),
           press: function () {
             oDialog.close();
           }
@@ -1437,7 +1455,7 @@ export const CONDITIONS = `sap.ui.define([
  * columns, bars, line, pie, donut — from the groups of a `$apply` (OpenUI5 has no chart library:
  * sap.viz exists in SAPUI5 only). Clicking a column selects its dimension value (event select).
  */
-export const CHART = `sap.ui.define(["sap/ui/core/Control"], function (Control) {
+export const CHART = `sap.ui.define(["sap/ui/core/Control", "rapt/app/controller/texts"], function (Control, texts) {
   "use strict";
 
   var COLORS = ["var(--sapChart_OrderedColor_1, #168eff)", "var(--sapChart_OrderedColor_2, #c87b00)", "var(--sapChart_OrderedColor_3, #75980b)", "var(--sapChart_OrderedColor_4, #df1278)", "var(--sapChart_OrderedColor_5, #8b47d7)", "var(--sapChart_OrderedColor_6, #049f9a)"];
@@ -1460,7 +1478,7 @@ export const CHART = `sap.ui.define(["sap/ui/core/Control"], function (Control) 
         type: { type: "string", defaultValue: "column" },
         height: { type: "sap.ui.core.CSSSize", defaultValue: "16rem" },
         selected: { type: "string", defaultValue: "" },
-        noDataText: { type: "string", defaultValue: "No data" }
+        noDataText: { type: "string", defaultValue: "" }
       },
       events: { select: { parameters: { value: { type: "string" } } } }
     },
@@ -1495,7 +1513,7 @@ export const CHART = `sap.ui.define(["sap/ui/core/Control"], function (Control) 
       var sType = this.getType();
       var sSelected = this.getSelected();
       if (aRows.length === 0) {
-        return "<div class='raptChartEmpty'>" + esc(this.getNoDataText()) + "</div>";
+        return "<div class='raptChartEmpty'>" + esc(this.getNoDataText() || texts("noData")) + "</div>";
       }
       var W = 640, H = 260, L = 56, B = 48, T = 12, R = 12;
       var aParts = ["<svg viewBox='0 0 " + W + " " + H + "' width='100%' height='100%' preserveAspectRatio='xMidYMid meet' role='img'>"];
@@ -1736,8 +1754,9 @@ export const LIST_CONTROLLER = `sap.ui.define([
   "rapt/app/controller/support",
   "rapt/app/controller/filters",
   "rapt/app/controller/conditions",
-  "rapt/app/controller/variants"
-], function (Controller, Filter, Sorter, JSONModel, MessageBox, MessageToast, Token, SelectDialog, StandardListItem, P13nPopup, SelectionPanel, SortPanel, support, filters, conditions, variants) {
+  "rapt/app/controller/variants",
+  "rapt/app/controller/texts"
+], function (Controller, Filter, Sorter, JSONModel, MessageBox, MessageToast, Token, SelectDialog, StandardListItem, P13nPopup, SelectionPanel, SortPanel, support, filters, conditions, variants, texts) {
   "use strict";
 
   function id(sName) {
@@ -1761,7 +1780,7 @@ export const LIST_CONTROLLER = `sap.ui.define([
       oPage.list.filterFields.forEach(function (f) {
         oVisible[f.property] = oPage.list.selectionFields.some(function (s) { return s.property === f.property; });
       });
-      this._oLr = new JSONModel({ visible: oVisible, columns: {}, sort: [], active: 0, summary: "Filtered By: None", tableTitle: oPage.typeNamePlural, count: undefined, variant: STANDARD, defaultVariant: STANDARD, modified: false, variants: [{ key: STANDARD, title: oPage.typeNamePlural, author: "", changeable: false, favorite: true }], view: "both", chartSelection: "", tab: "all", tabCounts: {} });
+      this._oLr = new JSONModel({ visible: oVisible, columns: {}, sort: [], active: 0, summary: texts("filteredBy", [texts("none")]), tableTitle: oPage.typeNamePlural, count: undefined, variant: STANDARD, defaultVariant: STANDARD, modified: false, variants: [{ key: STANDARD, title: oPage.typeNamePlural, author: "", changeable: false, favorite: true }], view: "both", chartSelection: "", tab: "all", tabCounts: {} });
       this._aFilters = [];
       this.getView().setModel(this._oLr, "lr");
       this._oStandard = this._state();
@@ -1920,7 +1939,7 @@ export const LIST_CONTROLLER = `sap.ui.define([
       var oCondition = filters.parse(this._field(oControl.data("property")), sText);
       if (!oCondition) {
         oControl.setValueState("Error");
-        oControl.setValueStateText("Enter a valid value or condition (=, !=, >, >=, <, <=, a...b, *x*)");
+        oControl.setValueStateText(texts("enterValidCondition"));
         return false;
       }
       var oField = this._field(oControl.data("property"));
@@ -1987,7 +2006,7 @@ export const LIST_CONTROLLER = `sap.ui.define([
           var bEmpty = oControl.getTokens ? oControl.getTokens().length === 0 && oControl.getValue() === "" : oControl.getSelectedKey() === "";
           oControl.setValueState(bEmpty ? "Error" : "None");
           if (bEmpty) {
-            oControl.setValueStateText("Fill in this filter");
+            oControl.setValueStateText(texts("fillInFilter"));
             bValid = false;
           }
         }
@@ -2167,10 +2186,10 @@ export const LIST_CONTROLLER = `sap.ui.define([
         aLabels.push(oField.label + (Array.isArray(vValue) && vValue.length > 1 ? " (" + vValue.length + ")" : ""));
       }, this);
       if (oState.search && oState.search.trim() !== "") {
-        aLabels.unshift("Search");
+        aLabels.unshift(texts("search"));
       }
       this._oLr.setProperty("/active", aLabels.length);
-      this._oLr.setProperty("/summary", "Filtered By: " + (aLabels.length === 0 ? "None" : aLabels.join(", ")));
+      this._oLr.setProperty("/summary", texts("filteredBy", [aLabels.length === 0 ? texts("none") : aLabels.join(", ")]));
     },
 
     onClearFilters: function () {
@@ -2188,7 +2207,7 @@ export const LIST_CONTROLLER = `sap.ui.define([
       var that = this;
       var oVisible = this._oLr.getProperty("/visible");
       var oDialog = new SelectDialog({
-        title: "Adapt Filters",
+        title: texts("adaptFilters"),
         multiSelect: true,
         rememberSelections: false,
         items: this._page().list.filterFields.map(function (f) {
@@ -2230,17 +2249,17 @@ export const LIST_CONTROLLER = `sap.ui.define([
       var oTable = this._page().list.table;
       var oColumns = this._oLr.getProperty("/columns");
       var aSort = this._oLr.getProperty("/sort");
-      var oSelection = new SelectionPanel({ title: "Columns", showHeader: true, enableCount: true, enableReorder: false });
+      var oSelection = new SelectionPanel({ title: texts("columns"), showHeader: true, enableCount: true, enableReorder: false });
       oSelection.setP13nData(oTable.columns.map(function (c) {
         return { key: c.property, label: c.label, visible: oColumns[c.property] !== false };
       }));
-      var oSort = new SortPanel({ title: "Sort" });
+      var oSort = new SortPanel({ title: texts("sort") });
       oSort.setP13nData(oTable.columns.map(function (c) {
         var oSorted = aSort.find(function (s) { return s.key === c.property; });
         return { key: c.property, label: c.label, sorted: !!oSorted, descending: oSorted ? oSorted.descending : false };
       }));
       var oPopup = new P13nPopup({
-        title: "View Settings",
+        title: texts("viewSettings"),
         panels: [oSelection, oSort],
         close: function (oClose) {
           if (oClose.getParameter("reason") === "Ok") {
@@ -2309,7 +2328,7 @@ export const LIST_CONTROLLER = `sap.ui.define([
           return { key: v.key, title: v.title, favorite: v.favorite, content: v.content };
         })
       }).catch(function () {
-        MessageToast.show("The view could not be saved");
+        MessageToast.show(texts("viewNotSaved"));
       });
     },
 
@@ -2402,14 +2421,14 @@ export const LIST_CONTROLLER = `sap.ui.define([
       }
       var oContext = oItem.getBindingContext();
       var that = this;
-      MessageBox.confirm("Delete this object?", {
+      MessageBox.confirm(texts("deleteObject"), {
         onClose: function (sAction) {
           if (sAction !== MessageBox.Action.OK) {
             return;
           }
           oContext.delete("$auto").then(function () {
             that.getView().getModel("ui").setProperty("/tableSelected", false);
-            MessageToast.show("Object deleted");
+            MessageToast.show(texts("objectDeleted"));
           }, function (oError) {
             MessageBox.error(support.errorText(oError));
           });
@@ -2527,8 +2546,9 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
   "sap/m/Button",
   "sap/m/Input",
   "sap/m/Label",
-  "sap/m/VBox"
-], function (Controller, Messaging, MessageBox, MessageToast, MessagePopover, MessageItem, History, support, Dialog, Button, Input, Label, VBox) {
+  "sap/m/VBox",
+  "rapt/app/controller/texts"
+], function (Controller, Messaging, MessageBox, MessageToast, MessagePopover, MessageItem, History, support, Dialog, Button, Input, Label, VBox, texts) {
   "use strict";
 
   return Controller.extend("rapt.app.controller.Object", {
@@ -2590,8 +2610,8 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
       var bEmpty = String(sKey || "").trim() === "" && String(sValue || "").trim() === "";
       if (bEmpty) {
         oControl.setValueState("Error");
-        oControl.setValueStateText("Fill in this field");
-      } else if (oControl.getValueStateText() === "Fill in this field") {
+        oControl.setValueStateText(texts("fillInField"));
+      } else if (oControl.getValueStateText() === texts("fillInField")) {
         oControl.setValueState("None");
         oControl.setValueStateText("");
       }
@@ -2645,12 +2665,12 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
     /** Invites a user to the collaborative draft: the action Share (D59). */
     onInvite: function () {
       var that = this;
-      var oInput = new Input({ placeholder: "User ID", width: "100%" });
+      var oInput = new Input({ placeholder: texts("userId"), width: "100%" });
       var oDialog = new Dialog({
-        title: "Invite Users",
-        content: [new VBox({ items: [new Label({ text: "User", labelFor: oInput }), oInput] }).addStyleClass("sapUiSmallMargin")],
+        title: texts("inviteUsers"),
+        content: [new VBox({ items: [new Label({ text: texts("user"), labelFor: oInput }), oInput] }).addStyleClass("sapUiSmallMargin")],
         beginButton: new Button({
-          text: "Invite",
+          text: texts("invite"),
           type: "Emphasized",
           press: function () {
             var sUser = oInput.getValue().trim();
@@ -2666,7 +2686,7 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
             });
           }
         }),
-        endButton: new Button({ text: "Cancel", press: function () { oDialog.close(); } }),
+        endButton: new Button({ text: texts("cancel"), press: function () { oDialog.close(); } }),
         afterClose: function () { oDialog.destroy(); }
       });
       this.getView().addDependent(oDialog);
@@ -2782,20 +2802,20 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
       if (this._ui().getProperty("/draft")) {
         // leaving a draft, as Fiori Elements: keep it for later, or discard it (D58)
         var oContext = this.getView().getBindingContext();
-        MessageBox.show("Do you want to keep the draft of your changes?", {
-          title: "Leave Page",
-          actions: ["Keep Draft", "Discard Draft", MessageBox.Action.CANCEL],
-          emphasizedAction: "Keep Draft",
+        MessageBox.show(texts("keepDraftQuestion"), {
+          title: texts("leavePage"),
+          actions: [texts("keepDraft"), texts("discardDraft"), MessageBox.Action.CANCEL],
+          emphasizedAction: texts("keepDraft"),
           onClose: function (sAction) {
-            if (sAction === "Keep Draft") {
+            if (sAction === texts("keepDraft")) {
               that._stopCollab();
               that.getOwnerComponent().markStale();
               fnLeave();
-            } else if (sAction === "Discard Draft" && oContext) {
+            } else if (sAction === texts("discardDraft") && oContext) {
               oContext.delete("$auto").then(function () {
                 that._stopCollab();
                 that.getOwnerComponent().markStale();
-                MessageToast.show("Draft discarded");
+                MessageToast.show(texts("draftDiscarded"));
                 fnLeave();
               }, function (oError) {
                 MessageBox.error(support.errorText(oError));
@@ -2809,7 +2829,7 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
         fnLeave();
         return;
       }
-      MessageBox.confirm("Discard the changes?", {
+      MessageBox.confirm(texts("discardChanges"), {
         onClose: function (sAction) {
           if (sAction === MessageBox.Action.OK) {
             oModel.resetChanges("changes");
@@ -2873,7 +2893,7 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
       support.checkValueHelp(this.getView(), oHelp, oContext, sValue).then(function (bFound) {
         if (!bFound && oHelp.validation) {
           oControl.setValueState("Error");
-          oControl.setValueStateText("Enter a valid value: " + sValue + " is not in " + oHelp.label);
+          oControl.setValueStateText(texts("enterValidValueOf", [sValue, oHelp.label]));
         } else {
           oControl.setValueState("None");
         }
@@ -2934,18 +2954,18 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
             that.getOwnerComponent().setTransient(undefined);
             if (that._bFormEntry) {
               // form entry: a new, empty form
-              MessageToast.show("Object created");
+              MessageToast.show(texts("objectCreated"));
               that._newTransient();
               that._onNewMatched();
               return;
             }
             that._mode(false, false);
-            MessageToast.show("Object created");
+            MessageToast.show(texts("objectCreated"));
             that.getOwnerComponent().getRouter().navTo(that._sSet + "Object", { key: support.keyOf(oContext.getPath()) }, true);
           });
         }
         that._mode(false, false);
-        MessageToast.show("Changes saved");
+        MessageToast.show(texts("changesSaved"));
       }, function (oError) {
         oUi.setProperty("/busy", false);
         MessageBox.error(support.errorText(oError));
@@ -2963,7 +2983,7 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
       }).then(function (oActive) {
         oUi.setProperty("/busy", false);
         that.getOwnerComponent().markStale();
-        MessageToast.show(oUi.getProperty("/createMode") ? "Object created" : "Changes saved");
+        MessageToast.show(texts(oUi.getProperty("/createMode") ? "objectCreated" : "changesSaved"));
         that.getOwnerComponent().getRouter().navTo(that._sSet + "Object", { key: support.keyOf(oActive.getPath()) }, true);
       }, function (oError) {
         oUi.setProperty("/busy", false);
@@ -2976,12 +2996,12 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
         // draft (D54): Discard, back to the active instance (or the list)
         var that = this;
         var oContext = this.getView().getBindingContext();
-        MessageBox.confirm(that._bHasActive ? "Discard all changes?" : "Discard this draft?", {
-          title: "Discard Draft",
-          actions: ["Discard", MessageBox.Action.CANCEL],
-          emphasizedAction: "Discard",
+        MessageBox.confirm(texts(that._bHasActive ? "discardAllChanges" : "discardThisDraft"), {
+          title: texts("discardDraft"),
+          actions: [texts("discard"), MessageBox.Action.CANCEL],
+          emphasizedAction: texts("discard"),
           onClose: function (sAction) {
-            if (sAction !== "Discard") {
+            if (sAction !== texts("discard")) {
               return;
             }
             that._stopCollab();
@@ -2990,7 +3010,7 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
             // DELETE of the draft root discards the draft (D54)
             oContext.delete("$auto").then(function () {
               that.getOwnerComponent().markStale();
-              MessageToast.show("Draft discarded");
+              MessageToast.show(texts("draftDiscarded"));
               if (bHasActive) {
                 that.getOwnerComponent().getRouter().navTo(that._sSet + "Object", { key: sActive }, true);
               } else {
@@ -3019,14 +3039,14 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
     onDelete: function () {
       var oContext = this.getView().getBindingContext();
       var that = this;
-      MessageBox.confirm("Delete this object?", {
+      MessageBox.confirm(texts("deleteObject"), {
         onClose: function (sAction) {
           if (sAction !== MessageBox.Action.OK) {
             return;
           }
           oContext.delete("$auto").then(function () {
             that.getOwnerComponent().markStale();
-            MessageToast.show("Object deleted");
+            MessageToast.show(texts("objectDeleted"));
             that._back();
           }, function (oError) {
             MessageBox.error(support.errorText(oError));

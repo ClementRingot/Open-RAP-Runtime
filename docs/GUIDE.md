@@ -311,6 +311,11 @@ The List Report and the Object Page follow the `@UI` annotations: `headerInfo`, 
 `presentationVariant` (sorting), `hidden`, `multiLineText`, `textArrangement`, criticality,
 `@Consumption.filter`. The complete list, annotation by annotation: [ANNOTATIONS.md](ANNOTATIONS.md).
 
+- **Language**: the texts of the UI itself (buttons, dialogs, messages of the UI, filter bar) and
+  of the launchpad are in English or in French, after the language of the browser, or
+  `?sap-ui-language=fr` in the address ([D127](DECISIONS.md)); dates and numbers follow it, and
+  the OData requests carry it (`$session.system_language`). The labels and titles of the
+  annotations stay as written in the sources.
 - **Filters**: conditions as in SAP Fiori, several per field:
 
   | Input | Meaning |

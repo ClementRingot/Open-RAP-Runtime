@@ -132,6 +132,8 @@ What the project deliberately leaves out; the planned work is in
 | ABAP user names (D114): an identifier of more than 12 characters gets a generated name `CB…` | Kept in the database of each application: behind a launchpad whose applications have their own databases, the same person may have a different generated name in each one. The identifiers of 12 characters or less keep their name everywhere: choose a short claim with `OIDC_USER_CLAIM` when the documents of several applications must name the same user. The generated name appears as such in `CreatedBy`; `I_BusinessUserBasic` gives the full name. |
 | Locks between several instances of the application | PostgreSQL row locks (`NOWAIT`), tested against another transaction (`rap-locks.test.ts`); no load test. |
 | TypeScript 7.0.2 compiles `new (x as T).Y()` without parentheses | Form avoided in the code (D29). |
+| Texts of the UI (D127): English and French only; the tiles of the development launchpad of `rapt dev` in English; the labels of the annotations not translated (no translation of the texts of the sources) | Another language is one more column of `gen/ui/texts.ts`. |
+| Extensions of the UI (D126): a subset of the `ExtensionAPI` of SAP Fiori elements (no `editFlow`, `routing`, `intentBasedNavigation`, side effects); custom sections and columns, header and toolbar actions only (no custom fields in a form, header facets, filter fields nor views) | Gap. |
 
 ## Launchpad (D37)
 
