@@ -1020,14 +1020,27 @@ ENDCLASS.
 
 const ZRAP_CL_XCO_TIME_ZONE = `CLASS zrap_cl_xco_time_zone DEFINITION PUBLIC FINAL CREATE PUBLIC.
   PUBLIC SECTION.
-    "! The time zone: UTC (the applications run in UTC, the user time zone is UTC).
+    "! The time zone: \`UTC\`, or \`USER\` for the time zone of the user (sy-zonlo, D131).
     DATA value TYPE string READ-ONLY.
     METHODS constructor IMPORTING value TYPE string.
+    "! The SAP key of the time zone (that of the user at the time of the call).
+    METHODS zone RETURNING VALUE(rv_zone) TYPE string.
 ENDCLASS.
 
 CLASS zrap_cl_xco_time_zone IMPLEMENTATION.
   METHOD constructor.
     me->value = value.
+  ENDMETHOD.
+
+  METHOD zone.
+    IF value = \`USER\`.
+      rv_zone = sy-zonlo.
+    ELSE.
+      rv_zone = value.
+    ENDIF.
+    IF rv_zone IS INITIAL.
+      rv_zone = \`UTC\`.
+    ENDIF.
   ENDMETHOD.
 ENDCLASS.
 `;
@@ -1041,7 +1054,7 @@ ENDCLASS.
 
 CLASS zrap_cl_xco_time_zones IMPLEMENTATION.
   METHOD constructor.
-    user = NEW zrap_cl_xco_time_zone( \`UTC\` ).
+    user = NEW zrap_cl_xco_time_zone( \`USER\` ).
     utc = NEW zrap_cl_xco_time_zone( \`UTC\` ).
   ENDMETHOD.
 ENDCLASS.
@@ -1151,7 +1164,7 @@ ENDCLASS.
 
 const ZRAP_CL_XCO_MOMENT = `CLASS zrap_cl_xco_moment DEFINITION PUBLIC FINAL CREATE PUBLIC.
   PUBLIC SECTION.
-    "! The moment as a time stamp (UTC).
+    "! The moment as a time stamp (in the time zone it was read in: UTC, or that of the user).
     DATA value TYPE timestamp READ-ONLY.
     DATA year TYPE n LENGTH 4 READ-ONLY.
     DATA month TYPE n LENGTH 2 READ-ONLY.
@@ -1380,21 +1393,36 @@ CLASS zrap_cl_xco_sy IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD date.
-    ro_date = moment( )->date( ).
+    ro_date = moment( io_time_zone )->date( ).
   ENDMETHOD.
 
   METHOD time.
-    ro_time = moment( )->time( ).
+    ro_time = moment( io_time_zone )->time( ).
   ENDMETHOD.
 
   METHOD moment.
+    " in the time zone given, by default that of the user (D131)
     DATA now TYPE timestamp.
+    DATA zone TYPE string.
+    DATA tz TYPE c LENGTH 6.
+    DATA local_date TYPE d.
+    DATA local_time TYPE t.
     GET TIME STAMP FIELD now.
+    IF io_time_zone IS BOUND.
+      zone = io_time_zone->zone( ).
+    ELSE.
+      zone = sy-zonlo.
+    ENDIF.
+    IF zone IS NOT INITIAL AND zone <> \`UTC\`.
+      tz = zone.
+      CONVERT TIME STAMP now TIME ZONE tz INTO DATE local_date TIME local_time.
+      now = |{ local_date }{ local_time }|.
+    ENDIF.
     ro_moment = NEW zrap_cl_xco_moment( now ).
   ENDMETHOD.
 
   METHOD unix_timestamp.
-    ro_unix_timestamp = moment( )->get_unix_timestamp( ).
+    ro_unix_timestamp = moment( NEW zrap_cl_xco_time_zone( \`UTC\` ) )->get_unix_timestamp( ).
   ENDMETHOD.
 ENDCLASS.
 `;

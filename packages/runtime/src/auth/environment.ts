@@ -4,11 +4,32 @@
  * `OIDC_CLIENT_ID` is set). See server.ts for the variables.
  */
 
+import { sapTimeZone } from "@open-rap/model";
 import type { AuthOptions } from "./auth.js";
+
+/**
+ * The time zone of the users without one of their own (`USER_TIME_ZONE`, D131): a SAP key (`CET`)
+ * or an IANA name (`Europe/Paris`); undefined when not set (UTC).
+ */
+export function timeZoneFromEnvironment(env: Record<string, string | undefined>): string | undefined {
+  const value = env["USER_TIME_ZONE"];
+  if (value === undefined || value.trim() === "") {
+    return undefined;
+  }
+  const zone = sapTimeZone(value);
+  if (zone === undefined) {
+    throw new Error(`USER_TIME_ZONE=${value}: unknown time zone (a SAP key of I_TimeZone such as CET, or an IANA name such as Europe/Paris)`);
+  }
+  return zone;
+}
 
 export function authFromEnvironment(env: Record<string, string | undefined>, publicUrl: string, attributeClaims: string[]): AuthOptions {
   if ((env["AUTH_MODE"] ?? "none") === "none") {
     const auth: AuthOptions = { mode: "none" };
+    const timeZone = timeZoneFromEnvironment(env);
+    if (timeZone !== undefined) {
+      auth.timeZone = timeZone;
+    }
     if (env["DEV_USER"] !== undefined) {
       auth.user = env["DEV_USER"];
     }
@@ -27,6 +48,10 @@ export function authFromEnvironment(env: Record<string, string | undefined>, pub
     throw new Error("AUTH_MODE=oidc needs OIDC_ISSUER");
   }
   const auth: AuthOptions = { mode: "oidc", issuer, publicUrl };
+  const timeZone = timeZoneFromEnvironment(env);
+  if (timeZone !== undefined) {
+    auth.timeZone = timeZone;
+  }
   // the scopes the MCP clients ask for (D113), separated by spaces or commas
   const mcpScopes = (env["OIDC_MCP_SCOPES"] ?? "").split(/[\s,]+/).filter((s) => s !== "");
   if (mcpScopes.length > 0) {

@@ -11,6 +11,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { AuthenticationError, type Authenticator, type OidcAuthOptions } from "./auth.js";
+import { ianaTimeZone } from "@open-rap/model";
 import { initials, type User } from "./user.js";
 
 export const SESSION_COOKIE = "rapt_session";
@@ -79,6 +80,7 @@ function signedSession(signer: Signer, user: User, maxAge: number): string {
       ...(user.name === undefined ? {} : { name: user.name }),
       ...(user.email === undefined ? {} : { email: user.email }),
       ...(user.attributes === undefined ? {} : { attributes: user.attributes }),
+      ...(user.timeZone === undefined ? {} : { timeZone: user.timeZone }),
     },
     sid: b64(randomBytes(16)),
     exp: Math.floor(Date.now() / 1000) + maxAge,
@@ -184,7 +186,9 @@ export class OidcSessions {
       }
       // the user menu of the application (D115): name, initials of the avatar, roles, logout
       const name = user.name ?? user.id;
-      return reply.header("Cache-Control", "no-store").send({ authenticated: true, id: user.id, name: user.name, initials: initials(name), roles: user.roles, logout: "/auth/logout" });
+      // D131: the time zone of the user (IANA), for the dates and times of the UI
+      const timeZone = user.timeZone === undefined ? undefined : ianaTimeZone(user.timeZone);
+      return reply.header("Cache-Control", "no-store").send({ authenticated: true, id: user.id, name: user.name, initials: initials(name), roles: user.roles, logout: "/auth/logout", ...(timeZone === undefined ? {} : { timeZone }) });
     });
   }
 

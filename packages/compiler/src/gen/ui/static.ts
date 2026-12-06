@@ -164,8 +164,9 @@ export const COMPONENT = `sap.ui.define([
   "sap/m/Text",
   "sap/m/Button",
   "sap/ui/model/resource/ResourceModel",
-  "rapt/app/controller/texts"
-], function (UIComponent, JSONModel, Messaging, ResponsivePopover, VBox, Text, Button, ResourceModel, texts) {
+  "rapt/app/controller/texts",
+  "sap/base/i18n/Localization"
+], function (UIComponent, JSONModel, Messaging, ResponsivePopover, VBox, Text, Button, ResourceModel, texts, Localization) {
   "use strict";
 
   return UIComponent.extend("rapt.app.Component", {
@@ -192,9 +193,13 @@ export const COMPONENT = `sap.ui.define([
       this.setModel(Messaging.getMessageModel(), "message");
       // the creations the user may perform (global authorization): Create is hidden otherwise
       var sService = this.getManifestEntry("/sap.app/dataSources/mainService/uri");
-      fetch(sService + "$permissions", { credentials: "same-origin", headers: { accept: "application/json" } })
+      this._pPermissions = fetch(sService + "$permissions", { credentials: "same-origin", headers: { accept: "application/json" } })
         .then(function (oResponse) { return oResponse.ok ? oResponse.json() : {}; })
         .then(function (oPermissions) {
+          // the dates and times in the time zone of the user (D131), before the first view
+          if (oPermissions.$timeZone) {
+            Localization.setTimezone(oPermissions.$timeZone);
+          }
           oUi.setProperty("/permissions", oPermissions);
           // the user, for the draft markers (D58)
           oUi.setProperty("/user", oPermissions.$user || "");
@@ -241,7 +246,8 @@ export const COMPONENT = `sap.ui.define([
           oLayout.attachEventOnce("requestCompleted", resolve);
           oLayout.attachEventOnce("requestFailed", resolve);
         });
-        this._pReady = Promise.all([texts.ready, pLayout]);
+        // (the permissions: the time zone of the user, D131; a failure is caught above)
+        this._pReady = Promise.all([texts.ready, pLayout, this._pPermissions]);
       }
       return this._pReady;
     },

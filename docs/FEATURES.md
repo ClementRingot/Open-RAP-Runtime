@@ -155,7 +155,8 @@ dependent ETag, remote APIs.
 | Encodings: `cl_web_http_utility`, `cl_abap_conv_codepage`, `cl_abap_gzip`, `xco_cp=>string` / `xstring` | ✅ | Base64, UTF-8/16, ISO-8859-1, windows-1252, URL, HTML, gzip. |
 | Text: `cl_abap_char_utilities`, `cl_abap_string_utilities`, types `string_table`, `xstring_table` | ✅ | |
 | Numbering: `cl_numberrange_runtime` | ✅ | Intervals of `rapt/number-ranges.json`, table `rapt_number_range`. |
-| Dates: `cl_abap_tstmp`, `cl_abap_utclong`, `xco_cp=>sy`, `xco_cp_time` | ✅ | UTC time zone. |
+| Dates: `cl_abap_tstmp`, `cl_abap_utclong`, `xco_cp=>sy`, `xco_cp_time` | ✅ | System time zone UTC; `xco_cp_time=>time_zone->user` the one of the user (D131). |
+| Time zone of the user: `sy-zonlo`, `sy-datlo`, `sy-timlo`, `cl_abap_context_info=>get_user_time_zone`, `CONVERT TIME STAMP` with the SAP time zones, `$session.user_timezone`, `user_date`, dates and times of the generated UI | ✅ | The `zoneinfo` claim of the identity provider, else `USER_TIME_ZONE`, else UTC (D131, `user-time-zone.test.ts`). |
 | Application log: `cl_bali_*` | ✅ | Tables `rapt_application_log(_item)`, read by filter. |
 | Hashing: `cl_abap_message_digest`, `cl_abap_hmac` | ✅ | MD5, SHA1, SHA2. |
 | Random numbers: `cl_abap_random*` | ✅ | Deterministic generator by seed (not cryptographic). |
@@ -190,7 +191,7 @@ dependent ETag, remote APIs.
 | CDS simple types (`define type x : abap.char(40);`) | ✅ | DRTY objects (`.drty.acds`): type and label of the elements (D55). |
 | CDS enumerated types (`define type x : abap.char(1) enum { … }`) | ✅ | Base values in the database; constants usable in the behavior pool. OData exposure: refused in `standard` mode as on SAP (CDS021), `EnumType` in `enhanced` mode (D55). |
 | Standard views `I_Region`, `I_CalendarDate`, `I_TimeZone`, `I_BusinessUserBasic`, `I_ExchangeRate` | ✅ | Generated calendar, users of the IdP recorded on sign-in, exchange rates to maintain (D44). |
-| CDS expressions in the select list (CASE, CAST, calculations, SQL functions, literals, `$projection`) | ✅ | Computed by the PostgreSQL view, type inferred or given by `CAST` (CDS022 otherwise), read-only (`Core.Computed`), projections, drafts (D67). `$session.user`, `system_language` (of the request), `client` (`100`), `system_date`, `user_date` and `user_timezone` (`UTC`) (D103). Still CDS002: other functions. |
+| CDS expressions in the select list (CASE, CAST, calculations, SQL functions, literals, `$projection`) | ✅ | Computed by the PostgreSQL view, type inferred or given by `CAST` (CDS022 otherwise), read-only (`Core.Computed`), projections, drafts (D67). `$session.user`, `system_language` (of the request), `client` (`100`), `system_date`, `user_date` and `user_timezone` (of the user, D131) (D103). Still CDS002: other functions. |
 | Parameters of view entities (`with parameters`, `$parameters`, `@Environment.systemField`, `select from View( p: … )`) | 🟡 | In the select list, WHERE and actual parameters; OData `View(p=…)/Set` with a `…Parameters` entity type (D107). Not yet: projections, joins and associations of parameterized views, ABAP SQL with parameters. |
 | CDS hierarchies (`define hierarchy`) and the OData recursive hierarchy (`@OData.hierarchy.recursiveHierarchy`) | 🟡 | Recursive view with the `$node` attributes, DEPTH, DIRECTORY, ORPHANS, CYCLES, MULTIPLE PARENTS; `$apply` with `ancestors`, `descendants`, `orderby`, `Hierarchy.TopLevels` (D108). Not yet: PERIOD, GENERATE SPANTREE, editable treeviews, the tree table of the generated UI. |
 | `UNION` and `UNION ALL` of view entities | ✅ | Same element names and keys in each branch, annotations in the first one only, compatible types, `@Metadata.ignorePropagatedAnnotations: true` (CDS022 otherwise, as on SAP); typed by the first SELECT (D106). |

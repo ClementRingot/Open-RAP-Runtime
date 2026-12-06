@@ -2500,7 +2500,8 @@ _The issues moved to the repository itself once public: see D74._
     abaplint set `123`), so that both agree.
   - The other built-in session variables of CDS view entities: `user_timezone` is `UTC` (the user
     time zone of Open RAP Runtime, D40, also `sy-zonlo`), `user_date` the system date (`sy-datlo`,
-    `sy-timlo` set like `sy-datum`, `sy-uzeit`). The application session variables
+    `sy-timlo` set like `sy-datum`, `sy-uzeit`). Since D131, the time zone of the user and the date
+    there. The application session variables
     (`$session.bs_…`) stay CDS002.
   - Every LUW sets `rapt.user` (the ABAP name of the user) and `rapt.language` (the one-letter
     ABAP language of `Accept-Language`, as `sy-langu`) on its transaction, so that the ABAP SQL of
@@ -3430,3 +3431,42 @@ _The issues moved to the repository itself once public: see D74._
   application); `freestyle.test.ts` (manifest version 2); `agent.test.ts` (`rapt_ui5lint`);
   `runtime/test/ui-bundle.test.ts` (an application of `rapt freestyle` in Chromium); checked with
   `@ui5/linter` 1.23.10.
+
+## D131 — The time zone of the user
+
+- **Context**: the time zone of every user was UTC (D40, D103): `sy-zonlo`, `$session.user_timezone`,
+  `xco_cp_time=>time_zone->user`; `user_date` and `sy-datlo` were the system date. On SAP BTP,
+  the system time zone is UTC and each user has their own time zone, which the ABAP code reads and
+  in which the Fiori launchpad shows the dates and times. A café in Paris saw its time stamps one
+  or two hours off, and its "today" change at 1 or 2 a.m.
+- **Decision**:
+  - the time zones are those of I_TimeZone (19 SAP keys with the IANA time zone whose rules they
+    follow, `packages/model/src/time-zones.ts`, shared by the compiler and the runtime);
+  - the time zone of a user is the `zoneinfo` claim of their token (OpenID Connect: an IANA name;
+    one of another name becomes the SAP time zone with the same offsets in January and July,
+    `Europe/Berlin` → `CET`), else `USER_TIME_ZONE` (a SAP key or an IANA name, checked at start),
+    which is also the one of the development user, else UTC; it is kept in the browser session;
+  - ABAP: `sy-zonlo`, `sy-datlo` and `sy-timlo` (the date and time of the user),
+    `cl_abap_context_info=>get_user_time_zone( )` (with `cx_abap_context_info_error`),
+    `xco_cp_time=>time_zone->user` read at each call, and `xco_cp=>sy->date( )`, `time( )`,
+    `moment( )` in the time zone of the user by default, as on SAP (`unix_timestamp( )` stays UTC);
+    `sy-datum`, `sy-uzeit` and `GET TIME STAMP` stay those of the system (UTC);
+  - `CONVERT TIME STAMP`, `CONVERT DATE` and `CONVERT UTCLONG` with a SAP key of the table convert
+    with its IANA time zone: the runtime of abaplint takes the IANA time zone of the same name, whose
+    rules can differ (the IANA `EST` has no daylight saving time). Our runtime wraps its `convert`
+    when it loads the ABAP code (rule 3 of AGENTS.md: no patch of abaplint);
+  - the views: `$session.user_timezone` and `$session.user_date` read `rapt.timezone` and `rapt.tz`
+    (IANA), set with `rapt.user` on the transaction of each read that needs them and of each LUW;
+  - the UI: `$permissions` gives `$timeZone` (IANA) and `/auth/me` `timeZone` when the user has
+    one; the generated UI sets it in `sap/base/i18n/Localization` before its first view, so the
+    `Edm.DateTimeOffset` values are shown in it. Without one, the UI keeps the time zone of the
+    browser, as before.
+- **Why**: the behavior of SAP BTP, without a personal setting of our own: the identity provider
+  knows the user (the standard `zoneinfo` claim), and one time zone for every user covers a team in
+  one place. The table of I_TimeZone keeps `sy-zonlo` a key of 6 characters, as on SAP.
+- **Tests**: `model/test/time-zones.test.ts` (keys, IANA names, same rules); `runtime/test/
+  user-time-zone.test.ts` (the claim and `USER_TIME_ZONE`; `sy-zonlo`, `sy-datlo`,
+  `get_user_time_zone`, `xco_cp=>sy->date( )` with and without `time_zone->utc`, `CONVERT TIME
+  STAMP` with `EST` in summer and `sy-zonlo`; `user_timezone`, `user_date`; `$timeZone`; the time
+  zone of the generated UI in Chromium, the browser in another time zone); `cds-session.test.ts`
+  (UTC without a time zone of the user).

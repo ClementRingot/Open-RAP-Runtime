@@ -9,7 +9,7 @@ import type { Database } from "../db/database.js";
 import { fromSql, literalToCanonical, toSql, type CanonicalValue, type UrlLiteral } from "../values.js";
 import { badRequest, notImplemented, ODataError } from "./errors.js";
 import type { Cond, CustomQueries } from "./custom.js";
-import { abapLanguage } from "../abap/bridge.js";
+import { abapLanguage, timeZoneSettings } from "../abap/bridge.js";
 import { currentLanguage, currentParameters, currentReader, type AccessControls } from "./access.js";
 import { DEPENDENT_ETAG } from "./json.js";
 import { allLevels, ancestors, buildForest, descendants, orderSiblings, topLevels, type Forest, type HierarchyNode, type Occurrence } from "./hierarchy.js";
@@ -41,7 +41,7 @@ export class ReadEngine {
   /** Scopes on custom entities: the SQL placeholder stands for a condition given to the query class. */
   private readonly customScopes = new WeakMap<RawBuilder<unknown>, Cond>();
 
-  /** D103: views use the user or the language of the request ($session.user, system_language). */
+  /** D103: views use the user, the language or the time zone of the request ($session…, D131). */
   private readonly session: boolean;
 
   public constructor(
@@ -50,12 +50,13 @@ export class ReadEngine {
     /** The access controls (DCL) of the entities, for the user of the request (D35). */
     private readonly access?: AccessControls,
   ) {
-    this.session = /"kind":"session","variable":"(user|system_language)"/.test(JSON.stringify(service.model.entities));
+    this.session = /"kind":"session","variable":"(user|system_language|user_timezone|user_date)"/.test(JSON.stringify(service.model.entities));
   }
 
   /**
-   * Runs a query of a read: when views read $session.user or system_language (D103), in a
-   * transaction where rapt.user and rapt.language are those of the request.
+   * Runs a query of a read: when views read $session.user, system_language, user_timezone or
+   * user_date (D103, D131), in a transaction where rapt.user, rapt.language, rapt.timezone and
+   * rapt.tz are those of the request.
    */
   private async run<R>(query: (db: Database) => Promise<R>): Promise<R> {
     const db = this.db();
@@ -64,7 +65,8 @@ export class ReadEngine {
       return query(db);
     }
     // D107: the parameters of a parameterized view, with the user and the language (D103)
-    const configs = [sql`set_config('rapt.user', ${currentReader()?.abapName ?? ""}, true)`, sql`set_config('rapt.language', ${abapLanguage(currentLanguage() ?? "en")}, true)`, ...parameters.map(([name, value]) => sql`set_config(${name}, ${value}, true)`)];
+    const reader = currentReader();
+    const configs = [sql`set_config('rapt.user', ${reader?.abapName ?? ""}, true)`, sql`set_config('rapt.language', ${abapLanguage(currentLanguage() ?? "en")}, true)`, ...timeZoneSettings(reader), ...parameters.map(([name, value]) => sql`set_config(${name}, ${value}, true)`)];
     const settings = sql`SELECT ${sql.join(configs)}`;
     if (db.isTransaction) {
       await settings.execute(db);

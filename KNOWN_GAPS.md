@@ -80,7 +80,7 @@ What the project deliberately leaves out; the planned work is in
 | Gap | Status |
 |---|---|
 | Expressions in the select list (D67): SQL functions outside the list of D67, application session variables (`$session.bs_…`), only the built-in ones are supported (D103) | Diagnostic CDS002 |
-| `$session.client`, `user_timezone` | Always `100` (one client, D9; also `sy-mandt`) and `UTC` (D40); `user_date` is the system date. `$session.user` and `system_language` are those of the OData request or of the LUW; a read outside a request (background, e-mail) has an empty user. |
+| `$session.client` | Always `100` (one client, D9; also `sy-mandt`). `$session.user`, `system_language`, `user_timezone` and `user_date` are those of the OData request or of the LUW (D131); a read outside a request (background, e-mail) has an empty user and the time zone UTC. |
 | Calculated elements read with EML in the behavior pool (D67) | Value of the active view (last save), not recomputed on the changes of the transaction; initial value for a draft instance. |
 | Association paths in the select list (`_Agency.Name`) | To-one associations, also in an expression and in a projection (D100): read-only, from the active instances of the targets (also for a draft instance); a to-many association or a filter in the path (`_X[…]`): CDS002. |
 | Aggregates (D105) | `MAX`, `MIN`, `SUM`, `AVG( … AS type )`, `COUNT( DISTINCT … )`, `COUNT(*)` with `GROUP BY` and `HAVING` in view entities; the reference annotations of the aggregated amounts and quantities are not checked; the analytical annotations (`@Aggregation.default`, D52) are separate. |
@@ -154,7 +154,7 @@ What the project deliberately leaves out; the planned work is in
 
 | Gap | Status |
 |---|---|
-| Time zone of the user | UTC: `xco_cp_time=>time_zone->user` and `->utc` give the same values, `systemtstmp_*` does not convert. |
+| Time zone of the user (D131) | The `zoneinfo` claim of the identity provider, else `USER_TIME_ZONE`, else UTC: no personal setting of the user (the *Settings* of the launchpad of SAP). The time zones of I_TimeZone only (19, an IANA time zone of another name becomes the one with the same rules, else UTC); the system time zone is UTC, as on SAP BTP (`sy-datum`, `GET TIME STAMP`, `systemtstmp_*`). |
 | Numbering and application log | Written in the LUW of the request: rolled back if it fails (on SAP, a drawn number is consumed). `use_2nd_db_connection` is ignored. |
 | Number range interval not configured | `cx_nr_object_not_found` in standard mode, as on SAP (D97); created on the first request from 1 to 99999999999999999999 in enhanced mode. External numbering and alphanumeric intervals not supported. |
 | `/ui2/cl_json` | No `generate` (dynamic data), nor `assoc_arrays`, nor `conversion_exits`, nor `type_descr`; object references are written `null`. Invalid JSON leaves the data unchanged. |

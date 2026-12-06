@@ -2,6 +2,7 @@
 
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest, type FastifyServerOptions } from "fastify";
 import type { McpToolsModel, Model } from "@open-rap/model";
+import { ianaTimeZone } from "@open-rap/model";
 import { registerMcp } from "./mcp/server.js";
 import { AuthenticationError, Authenticator, type AuthOptions } from "./auth/auth.js";
 import { DevOAuthServer, type DevOAuthClient } from "./auth/dev-oauth.js";
@@ -181,7 +182,9 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
     }
     if (odataRequest.path === "$permissions" && request.method === "GET") {
       // the operations of the entity sets the user may perform (creation), for the UI (D36)
-      const permissions = { ...(writes instanceof RapWriteHandler ? await withReader(user, () => writes.permissions(ctx)) : {}), $user: user.abapName };
+      // D131: the time zone of the user (IANA), when it has one, for the dates and times of the UI
+      const timeZone = user.timeZone === undefined ? undefined : ianaTimeZone(user.timeZone);
+      const permissions = { ...(writes instanceof RapWriteHandler ? await withReader(user, () => writes.permissions(ctx)) : {}), $user: user.abapName, ...(timeZone === undefined ? {} : { $timeZone: timeZone }) };
       return send(reply, { status: 200, headers: { "Content-Type": "application/json", "Cache-Control": "no-store", ...extra }, body: JSON.stringify(permissions) });
     }
     if (odataRequest.path === "$variants" && (request.method === "GET" || request.method === "PUT")) {

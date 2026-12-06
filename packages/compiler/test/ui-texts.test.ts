@@ -53,7 +53,7 @@ describe("texts of the generated UI (D127)", () => {
     const component = files.find((f) => f.path === "Component.js")?.content ?? "";
     expect(component).toMatch(/createContent: function \(\) \{[\s\S]*this\._ready\(\)\.then[\s\S]*runAsOwner/);
     expect(component).toMatch(/this\._ready\(\)\.then\(function \(\) \{\s+that\.getRouter\(\)\.initialize\(\);/);
-    expect(component).toContain(`this._pReady = Promise.all([texts.ready, pLayout]);`);
+    expect(component).toContain(`this._pReady = Promise.all([texts.ready, pLayout, this._pPermissions]);`);
     expect(files.find((f) => f.path === "controller/texts.js")?.content).toContain(`bundleName: "rapt.app.i18n.i18n", supportedLocales: ["","fr"], fallbackLocale: ""`);
   });
 

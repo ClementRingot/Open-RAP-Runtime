@@ -16,6 +16,16 @@ export interface User {
   authenticatedBy: "development" | "bearer" | "session";
   /** Browser sessions: the session identifier (the CSRF token is bound to it). */
   session?: string;
+  /**
+   * The time zone of the user, a SAP key (`CET`, D131): the `zoneinfo` claim of the identity
+   * provider, else `USER_TIME_ZONE`. Undefined: UTC, the time zone of the system.
+   */
+  timeZone?: string;
+}
+
+/** The time zone of a user (D131): `sy-zonlo`, `$session.user_timezone`; UTC by default. */
+export function userTimeZone(user: User | undefined): string {
+  return user?.timeZone ?? "UTC";
 }
 
 /** The preliminary ABAP name of an identifier, before the service gives it its unique name (D114). */
@@ -34,6 +44,6 @@ export function initials(name: string): string {
  * The user of the development mode (AUTH_MODE=none). Without given roles (`*`) it has every
  * authorization, as a developer has SAP_ALL in a development system.
  */
-export function developmentUser(id = "DEVELOPER", roles?: string[], attributes?: Record<string, string[]>): User {
-  return { id, abapName: abapUserName(id), roles: roles ?? ["*"], authenticatedBy: "development", ...(attributes === undefined ? {} : { attributes }) };
+export function developmentUser(id = "DEVELOPER", roles?: string[], attributes?: Record<string, string[]>, timeZone?: string): User {
+  return { id, abapName: abapUserName(id), roles: roles ?? ["*"], authenticatedBy: "development", ...(attributes === undefined ? {} : { attributes }), ...(timeZone === undefined ? {} : { timeZone }) };
 }

@@ -31,7 +31,7 @@ export interface Page {
   waitForTimeout(ms: number): Promise<void>;
 }
 export interface Browser {
-  newPage(options?: { viewport?: { width: number; height: number } }): Promise<Page>;
+  newPage(options?: { viewport?: { width: number; height: number }; timezoneId?: string }): Promise<Page>;
   close(): Promise<void>;
 }
 

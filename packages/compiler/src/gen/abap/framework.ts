@@ -155,6 +155,7 @@ const EXCEPTIONS: Array<[string, string, boolean]> = [
   ["cx_sy_ref_is_initial", "cx_dynamic_check", false],
   ["cx_sy_range_out_of_bounds", "cx_dynamic_check", false],
   ["cx_uuid_error", "cx_static_check", false],
+  ["cx_abap_context_info_error", "cx_static_check", false],
 ];
 
 const CL_SYSTEM_UUID = `CLASS cl_system_uuid DEFINITION PUBLIC FINAL CREATE PRIVATE.
@@ -294,6 +295,8 @@ const CL_ABAP_CONTEXT_INFO = `CLASS cl_abap_context_info DEFINITION PUBLIC FINAL
     CLASS-METHODS get_user_alias RETURNING VALUE(rv_alias) TYPE string.
     CLASS-METHODS get_user_formatted_name RETURNING VALUE(rv_name) TYPE string.
     CLASS-METHODS get_user_language_abap_format RETURNING VALUE(rv_language) TYPE string.
+    "! The time zone of the user (D131): sy-zonlo.
+    CLASS-METHODS get_user_time_zone RETURNING VALUE(rv_time_zone) TYPE string RAISING cx_abap_context_info_error.
 ENDCLASS.
 
 CLASS cl_abap_context_info IMPLEMENTATION.
@@ -319,6 +322,10 @@ CLASS cl_abap_context_info IMPLEMENTATION.
 
   METHOD get_user_language_abap_format.
     rv_language = sy-langu.
+  ENDMETHOD.
+
+  METHOD get_user_time_zone.
+    rv_time_zone = sy-zonlo.
   ENDMETHOD.
 ENDCLASS.
 `;

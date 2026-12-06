@@ -4,6 +4,8 @@
  * Compact form: one entry per line, fields separated by `|`.
  */
 
+import { TIME_ZONES } from "@open-rap/model";
+
 /** Currency | decimals | name (ISO 4217). */
 export const CURRENCIES = `AED|2|UAE Dirham
 AFN|2|Afghani
@@ -518,23 +520,5 @@ AU|TAS|Tasmania
 AU|VIC|Victoria
 AU|WA|Western Australia`;
 
-/** Time zone (SAP key) | UTC difference | IANA time zone | name. */
-export const TIMEZONES = `UTC|+0000|Etc/UTC|Coordinated Universal Time
-GMTUK|+0000|Europe/London|United Kingdom
-CET|+0100|Europe/Paris|Central Europe
-EET|+0200|Europe/Athens|Eastern Europe
-RUS03|+0300|Europe/Moscow|Moscow
-UAE|+0400|Asia/Dubai|United Arab Emirates
-INDIA|+0530|Asia/Kolkata|India
-CHINA|+0800|Asia/Shanghai|China
-SINGAP|+0800|Asia/Singapore|Singapore
-JAPAN|+0900|Asia/Tokyo|Japan
-AUSNSW|+1000|Australia/Sydney|Australia (New South Wales)
-NZTA|+1200|Pacific/Auckland|New Zealand
-BRAZIL|-0300|America/Sao_Paulo|Brazil (Sao Paulo)
-EST|-0500|America/New_York|Eastern Time (US)
-CST|-0600|America/Chicago|Central Time (US)
-MST|-0700|America/Denver|Mountain Time (US)
-PST|-0800|America/Los_Angeles|Pacific Time (US)
-ALAW|-0900|America/Anchorage|Alaska
-HAW|-1000|Pacific/Honolulu|Hawaii`;
+/** Time zone (SAP key) | UTC difference | IANA time zone | name: those of the runtime (D131). */
+export const TIMEZONES = TIME_ZONES.map((z) => `${z.id}|${z.utcDifference}|${z.iana}|${z.name}`).join("\n");

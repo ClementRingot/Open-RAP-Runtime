@@ -293,6 +293,16 @@ Available released classes: JSON (`/ui2/cl_json`, `xco_cp_json`), encodings, dat
 background processing (`cl_bgmc_process_factory`) and e-mail (`cl_bcs_mail_message`)
 ([D41](DECISIONS.md)), HTTP client and OData client proxy ([REMOTE_APIS.md](REMOTE_APIS.md)).
 
+**Time zones** ([D131](DECISIONS.md)). As on SAP BTP, the system time zone is UTC (`sy-datum`,
+`sy-uzeit`, `GET TIME STAMP`, the administrative fields) and each user has their own: the
+`zoneinfo` claim of the identity provider (an IANA name such as `Europe/Paris`), else the variable
+`USER_TIME_ZONE` (`CET`, `Europe/Paris`), else UTC. It is a key of I_TimeZone: `sy-zonlo`,
+`cl_abap_context_info=>get_user_time_zone( )`, `xco_cp_time=>time_zone->user`, with `sy-datlo` and
+`sy-timlo` the date and time of the user, `$session.user_timezone` and `$session.user_date` in the
+views. `CONVERT TIME STAMP … TIME ZONE` follows the rules of the SAP time zones (`EST` with the
+daylight saving time of New York). The generated UI shows the dates and times
+(`Edm.DateTimeOffset`) in the time zone of the user; without one, in that of the browser.
+
 ### The `rapt/` configuration
 
 | File | Content | Decision |
@@ -688,6 +698,7 @@ and `rapt floorplan`: `--launchpad <file>` (another launchpad) and `--no-launchp
 | `SEED` | — | `auto`: initial data on the first start |
 | `AUTH_MODE` | `none` | `oidc`: bearer tokens and browser sessions |
 | `DEV_USER`, `DEV_ROLES`, `DEV_ATTRIBUTES` | — | development user |
+| `USER_TIME_ZONE` | UTC | time zone of the users whose token has no `zoneinfo` claim (and of the development user): a SAP key of I_TimeZone (`CET`) or an IANA name (`Europe/Paris`) (D131) |
 | `DEV_OAUTH`, `DEV_OAUTH_CLIENTS` | `on` in `rapt dev` | development OAuth 2.0 server under `/oauth` (D60) |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_AUDIENCE`, `OIDC_REQUIRED_ROLE` | — | identity provider |
 | `OIDC_MCP_SCOPES` | — | scopes the MCP clients ask for, in the metadata of `/mcp` (D113) |
