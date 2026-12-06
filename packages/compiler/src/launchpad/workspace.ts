@@ -11,6 +11,7 @@ import path from "node:path";
 import { buildUiLayout } from "../gen/ui/layout.js";
 import { loadProject } from "../input/project.js";
 import { buildModel } from "../ir/builder.js";
+import { semanticObjectOf } from "../authoring/freestyle.js";
 
 export const LAUNCHPAD_FILE = "launchpad.json";
 export const DEFAULT_LAUNCHPAD_TITLE = "Launchpad";
@@ -184,8 +185,11 @@ export function registerApp(projectDir: string, options: RegisterOptions = {}): 
   const webappTile = (appId: string): Entry | undefined => {
     const webapp = options.webapp;
     if (webapp === undefined) return undefined;
-    const semantic = webapp.name.replace(/(^|-)([a-z0-9])/g, (_m, _d: string, c: string) => c.toUpperCase()).replace(/^[^A-Za-z]+/, "") || "App";
-    return { title: webapp.title, app: appId, webapp: webapp.name, intent: uniqueIntent(semantic, "display"), icon: webapp.icon ?? "sap-icon://web-cam" };
+    const semantic = semanticObjectOf(webapp.name);
+    // D132: the first inbound of its manifest.json, when no other tile has it
+    const inbound = model.webapps?.find((w) => w.name === webapp.name)?.inbounds?.[0]?.intent;
+    const intent = inbound !== undefined && !intents.has(inbound) ? inbound : uniqueIntent(semantic, "display");
+    return { title: webapp.title, app: appId, webapp: webapp.name, intent, icon: webapp.icon ?? "sap-icon://web-cam" };
   };
   let id = slug(path.basename(root));
   if (!ID.test(id)) id = slug(model.service.name);

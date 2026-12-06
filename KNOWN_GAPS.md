@@ -140,7 +140,7 @@ What the project deliberately leaves out; the planned work is in
 
 | Gap | Status |
 |---|---|
-| Navigation between applications from an application (CrossApplicationNavigation, intent links in an Object Page) | Not planned: intents are opened from the launchpad (`/#…`, `/go/…`). |
+| Intent-based navigation of the generated UI (D132) | The buttons of the list report and of the object page header, the links of the tables, forms and cards; not in the toolbars of the tables of an object page. A semantic object alone opens its first application (SAP Fiori elements lists them in a popover). The context is passed in the address (no `sap-xapp-state`): long for a big instance; without a selected row, the filter values of the list report are not passed. `semanticObjectBinding` with `localElement` only (no `localParameter`, `localConstant`), no `@Consumption.semanticObjectMapping` nor `UI.Hidden` path on a button. No `CrossApplicationNavigation` service for the code of a freestyle application: it navigates by `/go/<intent>`. |
 | Intent parameters (D128) | The key or the semantic key of one instance opens it; the other parameters fill filter fields only (`=` values; no range, no `sap-xapp-state`, no parameter mapping of the target mappings); parameters on a page other than the start page are ignored. |
 | Application loaded full page, not in a container of the shell | Accepted: one application per page; the shell bar is shown by the application. |
 | Personalization (groups and tiles of the user), notifications, enterprise search | Not planned. Spaces and pages are supported (D48). |

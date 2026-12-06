@@ -473,6 +473,43 @@ Then:
   (manifest version 2, `minUI5Version` 1.136); for an older SAPUI5 system, lower `minUI5Version`
   and set `_version` to `1.65.0`.
 
+### Opening an application from the generated UI (intent-based navigation)
+
+A generated application opens another application of the launchpad (a freestyle application, the
+generated UI of another service, an external one) as SAP Fiori elements does, with the standard
+annotations ([D132](DECISIONS.md)), so the same sources give the same buttons and links on SAP:
+
+```cds
+  @UI: { lineItem:       [ { position: 10 },
+                           { type: #FOR_INTENT_BASED_NAVIGATION, semanticObject: 'TravelPlanner',
+                             semanticObjectAction: 'display', label: 'Plan Travel', requiresContext: true,
+                             semanticObjectBinding: [ { localElement: 'TravelID', element: 'Trip' } ] } ],
+         identification: [ { position: 10 },
+                           { type: #FOR_INTENT_BASED_NAVIGATION, semanticObject: 'TravelPlanner',
+                             semanticObjectAction: 'display', label: 'Plan Travel' } ] }
+  TravelID;
+
+  @Consumption.semanticObject: 'Agency'
+  @UI.lineItem: [ { position: 20, type: #WITH_INTENT_BASED_NAVIGATION, semanticObjectAction: 'display' } ]
+  AgencyID;
+```
+
+- `#FOR_INTENT_BASED_NAVIGATION` is a button: in the toolbar of the list report (`lineItem`,
+  enabled with a selected row when `requiresContext: true`) or in the header of the object page
+  (`identification`). `#WITH_INTENT_BASED_NAVIGATION` is a link on the value of the element; an
+  element with `@Consumption.semanticObject` alone is a link to the first application of its
+  semantic object. Without a semantic object (in the entry or on the element), CDS023.
+- The intent `SemanticObject-action` is resolved by the launchpad of the user: a button is shown,
+  and a link enabled, only when one of their tiles has that intent (as SAP Fiori elements hides
+  what the user cannot open). Standalone, without a launchpad, they stay hidden.
+- The application opens with the properties of the row or of the instance as parameters
+  (`?TravelID=…&AgencyID=…`, renamed by `semanticObjectBinding`), which a generated application
+  reads as its intent parameters (D128) and a freestyle one from its address.
+- A freestyle application declares its intents as on SAP, in `sap.app.crossNavigation.inbounds`
+  of its manifest.json (`rapt freestyle` writes `<Name>-display`): `rapt dev` gives it a tile for
+  each one, and a tile of `launchpad.json` with `"webapp"` and no `"intent"` takes the first one
+  (WAPP005 for an inbound without semantic object or action).
+
 ### Checking the SAPUI5 code with the UI5 linter
 
 The [UI5 linter](https://github.com/UI5/linter) of SAP finds the deprecated APIs, the global

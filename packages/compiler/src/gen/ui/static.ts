@@ -214,6 +214,24 @@ export const COMPONENT = `sap.ui.define([
           .catch(function () { return undefined; });
       };
       fnJson("/launchpad/config").then(function (oLaunchpad) {
+        // the intents of the applications of the user (D132): the buttons and links of
+        // intent-based navigation are shown for them only
+        var aTargets = [];
+        var mIntents = {};
+        var fnId = function (sText) { return sText.replace(/[^A-Za-z0-9_]/g, "_"); };
+        ((oLaunchpad && oLaunchpad.groups) || []).forEach(function (oGroup) {
+          (oGroup.tiles || []).forEach(function (oTile) {
+            var sIntent = String(oTile.intent || "").split("?")[0];
+            var iDash = sIntent.indexOf("-");
+            if (iDash > 0 && oTile.target) {
+              aTargets.push({ intent: sIntent, target: oTile.target, external: !!oTile.external });
+              mIntents[fnId(sIntent.slice(0, iDash) + "_" + sIntent.slice(iDash + 1))] = true;
+              mIntents[fnId(sIntent.slice(0, iDash))] = true;
+            }
+          });
+        });
+        oUi.setProperty("/intentTargets", aTargets);
+        oUi.setProperty("/intents", mIntents);
         if (oLaunchpad && oLaunchpad.user) {
           oUi.setProperty("/shell", { title: sTitle, launchpad: oLaunchpad.title, home: oLaunchpad.home || "/", logo: oLaunchpad.logo || "", user: oLaunchpad.user, logout: oLaunchpad.logout || "" });
           return;
@@ -379,6 +397,9 @@ export const SUPPORT = `sap.ui.define([
     return String(n).padStart(2, "0");
   }
 
+  /** The draft state of an instance, not a parameter of an intent (D132). */
+  var DRAFT_PROPERTIES = ["IsActiveEntity", "HasActiveEntity", "HasDraftEntity", "DraftUUID"];
+
   var support = {
     /**
      * The extensions of a page (D126), as the flexible programming model of SAP Fiori elements: the
@@ -466,6 +487,58 @@ export const SUPPORT = `sap.ui.define([
         }
         fn.call(oState.api, oContext, aSelected);
       });
+    },
+
+    /**
+     * Intent-based navigation (D132), as SAP Fiori elements does it: to the application of the
+     * launchpad for the semantic object and the action of the button or the link (none: the first
+     * application of the semantic object), with the properties of the contexts as parameters of
+     * the intent (the semantic object mapping renames them), in a new window for an external one.
+     */
+    navigateByIntent: function (oController, oSource, aContexts) {
+      var oUi = oController.getOwnerComponent().getModel("ui");
+      var sObject = oSource.data("semanticObject");
+      var sAction = oSource.data("action") || "";
+      var mMapping = {};
+      String(oSource.data("mapping") || "").split(",").forEach(function (sPair) {
+        var i = sPair.indexOf(":");
+        if (i > 0) {
+          mMapping[sPair.slice(0, i)] = sPair.slice(i + 1);
+        }
+      });
+      var oTarget = (oUi.getProperty("/intentTargets") || []).find(function (t) {
+        return sAction ? t.intent === sObject + "-" + sAction : t.intent.indexOf(sObject + "-") === 0;
+      });
+      if (!oTarget) {
+        return undefined;
+      }
+      var oParameters = new URLSearchParams();
+      var mSeen = {};
+      (aContexts || []).forEach(function (oContext) {
+        var oData = (oContext && oContext.getObject()) || {};
+        Object.keys(oData).forEach(function (sName) {
+          var vValue = oData[sName];
+          // the properties of the instance: neither annotations, controls, navigations nor draft state
+          if (sName.indexOf("@") >= 0 || sName.indexOf("__") === 0 || DRAFT_PROPERTIES.indexOf(sName) >= 0 || vValue === null || vValue === undefined || typeof vValue === "object") {
+            return;
+          }
+          var sParameter = mMapping[sName] || sName;
+          if (!mSeen[sParameter + "=" + vValue]) {
+            mSeen[sParameter + "=" + vValue] = true;
+            oParameters.append(sParameter, String(vValue));
+          }
+        });
+      });
+      var sQuery = oParameters.toString();
+      var iHash = oTarget.target.indexOf("#");
+      var sBase = iHash < 0 ? oTarget.target : oTarget.target.slice(0, iHash);
+      var sUrl = sBase + (sQuery ? (sBase.indexOf("?") < 0 ? "?" : "&") + sQuery : "") + (iHash < 0 ? "" : oTarget.target.slice(iHash));
+      if (oTarget.external) {
+        window.open(sUrl, "_blank", "noopener");
+      } else {
+        window.location.assign(sUrl);
+      }
+      return sUrl;
     },
 
     page: function (oController, sSet) {
@@ -1671,6 +1744,13 @@ export const OVERVIEW_CONTROLLER = `sap.ui.define([
   var oNumber = NumberFormat.getFloatInstance({ style: "short", maxFractionDigits: 1 });
 
   return Controller.extend("rapt.app.controller.Overview", {
+    /** Intent-based navigation (D132): a link of a card, with its row. */
+    onIntentNavigation: function (oEvent) {
+      var oSource = oEvent.getSource();
+      var oContext = oSource.getBindingContext();
+      support.navigateByIntent(this, oSource, oContext ? [oContext] : []);
+    },
+
     /** The avatar in the title of the page, standalone (D116): the menu of the user. */
     onUserMenu: function (oEvent) {
       this.getOwnerComponent().openUserMenu(oEvent.getSource());
@@ -2506,6 +2586,13 @@ export const LIST_CONTROLLER = `sap.ui.define([
       support.extensionAction(this._oExtension, oEvent);
     },
 
+    /** Intent-based navigation (D132): a button of the toolbar (the selected row), a link of a row. */
+    onIntentNavigation: function (oEvent) {
+      var oSource = oEvent.getSource();
+      var oContext = oSource.getBindingContext();
+      support.navigateByIntent(this, oSource, oContext ? [oContext] : this.byId("table").getSelectedContexts());
+    },
+
     onItemPress: function (oEvent) {
       var oContext = oEvent.getSource().getBindingContext();
       this.getOwnerComponent().getRouter().navTo(this._sSet + "Object", { key: support.keyOf(oContext.getPath()) });
@@ -2901,6 +2988,13 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
     /** A custom action of the header (D126). */
     onExtensionAction: function (oEvent) {
       support.extensionAction(this._oExtension, oEvent);
+    },
+
+    /** Intent-based navigation (D132): a button of the header, a link of the instance or of a row. */
+    onIntentNavigation: function (oEvent) {
+      var oSource = oEvent.getSource();
+      var oContext = oSource.getBindingContext() || this.getView().getBindingContext();
+      support.navigateByIntent(this, oSource, oContext ? [oContext] : []);
     },
 
     _back: function () {

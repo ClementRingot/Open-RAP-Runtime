@@ -29,6 +29,7 @@ export interface Page {
   on(event: string, listener: (value: unknown) => void): void;
   screenshot(options: { path: string; fullPage?: boolean }): Promise<unknown>;
   waitForTimeout(ms: number): Promise<void>;
+  url(): string;
 }
 export interface Browser {
   newPage(options?: { viewport?: { width: number; height: number }; timezoneId?: string }): Promise<Page>;

@@ -11,6 +11,7 @@ import {
   findEntity,
   getAnnotation,
   getArray,
+  intentNavigation,
   type FieldModel,
   type Model,
   recursiveHierarchyName,
@@ -102,6 +103,29 @@ function checkUi(ui: UiConfigModel, service: ServiceModel, diagnostics: Diagnost
   return ui;
 }
 
+/**
+ * The intent-based navigation of the UI annotations (D132) needs a semantic object: in the entry,
+ * else `@Consumption.semanticObject` on the element (CDS023, the entry is left out).
+ */
+function checkIntentNavigation(service: ServiceModel, entities: EntityResolver, diagnostics: Diagnostics): void {
+  for (const set of service.entitySets) {
+    const entity = entities.resolve(set.entity);
+    for (const field of entity?.fields ?? []) {
+      for (const path of ["UI.lineItem", "UI.identification", "UI.fieldGroup"]) {
+        for (const entry of getArray(field.annotations, path) ?? []) {
+          if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+            continue;
+          }
+          const navigation = intentNavigation(field.annotations, entry);
+          if (navigation !== undefined && navigation.semanticObject === "") {
+            diagnostics.warning("CDS023", `${entity?.name ?? set.entity}.${field.name}: @${path} of type ${navigation.kind === "button" ? "#FOR_INTENT_BASED_NAVIGATION" : "#WITH_INTENT_BASED_NAVIGATION"} without semanticObject (nor @Consumption.semanticObject on the element): the navigation is left out`, field.src);
+          }
+        }
+      }
+    }
+  }
+}
+
 export function buildModel(project: Project, options: BuildOptions = {}): BuildResult {
   const diagnostics = new Diagnostics();
   for (const issue of project.issues) {
@@ -123,6 +147,7 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
   const queue: string[] = [];
   if (service.webApi !== true) {
     addValueHelps(service, entities, diagnostics); // a Web API has no value helps (D60)
+    checkIntentNavigation(service, entities, diagnostics);
   }
   const exposed = new Set(service.entitySets.map((s) => s.entity.toUpperCase()));
   for (const set of service.entitySets) {

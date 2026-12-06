@@ -16,6 +16,7 @@ import {
   getAnnotation,
   valueHelpOf,
   getArray,
+  intentNavigation,
   HIERARCHY_PROPERTIES,
   OPERATION_CONTROL,
   operationControlTypeName,
@@ -372,6 +373,9 @@ class CsdlBuilder {
       if (getAnnotation(a, "UI.multiLineText") === true) children.push(annotation("UI.MultiLineText"));
       if (getAnnotation(a, "Semantics.email.address") === true) children.push(annotation("Communication.IsEmailAddress"));
       if (getAnnotation(a, "Semantics.telephone.type") !== undefined) children.push(annotation("Communication.IsPhoneNumber"));
+      // D132: the semantic object of the element, its links to the applications of the launchpad
+      const semanticObject = str(getAnnotation(a, "Consumption.semanticObject"));
+      if (semanticObject !== undefined && semanticObject.trim() !== "") children.push(annotation("Common.SemanticObject", { String: semanticObject.trim() }));
       const filterDefault = getAnnotation(a, "Consumption.filter.defaultValue");
       if (typeof filterDefault === "string" || typeof filterDefault === "number") children.push(annotation("Common.FilterDefaultValue", { String: String(filterDefault) }));
       if (property.immutable) children.push(annotation("Core.Immutable"));
@@ -490,6 +494,39 @@ class CsdlBuilder {
             label === undefined ? undefined : pv("Label", { String: label }),
             pv("InvocationGrouping", { EnumMember: `UI.OperationGroupingType/${enumName(grouping)}` }),
             entry["inline"] === true ? pv("Inline", { Bool: true }) : undefined,
+            importanceAnnotation,
+            hidden,
+          ),
+        );
+        continue;
+      }
+      // D132: intent-based navigation, a button or a link to an application of the launchpad
+      const navigation = intentNavigation(entity.fields.find((f) => f.name === field)?.annotations, entry);
+      if (navigation !== undefined) {
+        if (navigation.semanticObject === "") {
+          continue; // CDS023
+        }
+        const mapping =
+          navigation.mapping.length === 0
+            ? undefined
+            : pv(
+                "Mapping",
+                {},
+                collection(
+                  ...navigation.mapping.map((m) =>
+                    record("Common.SemanticObjectMappingType", pv("LocalProperty", { PropertyPath: m.local }), pv("SemanticObjectProperty", { String: m.target })),
+                  ),
+                ),
+              );
+        result.push(
+          record(
+            navigation.kind === "button" ? "UI.DataFieldForIntentBasedNavigation" : "UI.DataFieldWithIntentBasedNavigation",
+            navigation.kind === "link" ? pv("Value", { Path: field }) : undefined,
+            label === undefined ? undefined : pv("Label", { String: label }),
+            pv("SemanticObject", { String: navigation.semanticObject }),
+            navigation.action === undefined ? undefined : pv("Action", { String: navigation.action }),
+            navigation.kind === "button" && navigation.requiresContext ? pv("RequiresContext", { Bool: true }) : undefined,
+            mapping,
             importanceAnnotation,
             hidden,
           ),

@@ -464,9 +464,13 @@ export function devLaunchpadModel(model: Model, mcp: boolean): LaunchpadModel {
     ...(mcp ? [tile({ id: "mcp", title: "MCP server", subtitle: "Tools for AI agents", info: "/mcp", icon: "sap-icon://da", target: "/docs/index.html#/page/mcp" })] : []),
   ];
   // the freestyle applications of the project (D125)
-  const webapps = (model.webapps ?? []).map((w) =>
-    tile({ id: `webapp-${w.name}`, title: w.title, subtitle: w.description ?? "Freestyle application", info: `webapps/${w.name}`, icon: "sap-icon://web-cam", target: w.path }),
-  );
+  // (a tile for each inbound of its manifest.json, its intent: the intent-based navigation of the generated UI, D132)
+  const webapps = (model.webapps ?? []).flatMap((w) => {
+    const base = { title: w.title, subtitle: w.description ?? "Freestyle application", info: `webapps/${w.name}`, icon: "sap-icon://web-cam", target: w.path };
+    return w.inbounds === undefined
+      ? [tile({ id: `webapp-${w.name}`, ...base })]
+      : w.inbounds.map((inbound, index) => tile({ ...base, id: `webapp-${w.name}${index === 0 ? "" : `-${index + 1}`}`, title: inbound.title ?? w.title, intent: inbound.intent }));
+  });
   const sections = [
     { title: "Application", tiles: [...(webApi && webapps.length > 0 ? [] : [application]), ...webapps] },
     { title: "Development tools", tiles: tools },

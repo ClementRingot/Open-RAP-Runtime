@@ -4,7 +4,7 @@
  * (sap.uxap.ObjectPageLayout, header actions, forms and child tables).
  */
 
-import { GENERAL_SECTION, type UiAction, type UiCard, type UiField, type UiLayout, type UiPage, type UiPageExtension, type UiPosition, type UiSection, type UiTable } from "./layout.js";
+import { GENERAL_SECTION, type UiAction, type UiCard, type UiField, type UiIntent, type UiLayout, type UiPage, type UiPageExtension, type UiPosition, type UiSection, type UiTable } from "./layout.js";
 
 const esc = (s: string): string => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
@@ -89,6 +89,10 @@ function displayControl(field: UiField, extra: string): string {
     default:
       break;
   }
+  if (field.link?.kind === "intent") {
+    // D132: enabled when the launchpad of the user has an application for the intent
+    return `<Link${extra} text="${valueText(field)}" press=".onIntentNavigation" enabled="${esc(`{= %{ui>/intents/${field.link.intent.id}} === true }`)}">${intentData(field.link.intent)}</Link>`;
+  }
   if (field.link !== undefined) {
     const href =
       field.link.kind === "url" ? `{${field.link.url ?? field.property}}` : esc(`{= ${field.link.kind === "email" ? "'mailto:'" : "'tel:'"} + \${${field.property}} }`);
@@ -167,6 +171,24 @@ function actionButton(action: UiAction, owner: string, scope: "object" | "list" 
           : ` enabled="{ui>/${owner}Selected}"`;
   return `<Button id="${esc(`${owner}Action_${idOf(action.name)}`)}" text="${esc(action.label)}" press="${press}"${enabled}>
             <customData><core:CustomData key="action" value="${esc(action.name)}"/><core:CustomData key="scope" value="${scope}"/><core:CustomData key="owner" value="${esc(owner)}"/></customData>
+          </Button>`;
+}
+
+/** The intent of a button or a link (D132), read by support.navigateByIntent. */
+function intentData(intent: UiIntent): string {
+  const mapping = intent.mapping.map((m) => `${m.local}:${m.target}`).join(",");
+  return `<customData><core:CustomData key="semanticObject" value="${esc(intent.semanticObject)}"/>${intent.action === undefined ? "" : `<core:CustomData key="action" value="${esc(intent.action)}"/>`}${mapping === "" ? "" : `<core:CustomData key="mapping" value="${esc(mapping)}"/>`}</customData>`;
+}
+
+/**
+ * A button of intent-based navigation (D132): shown when the launchpad of the user has an
+ * application for the intent, as SAP Fiori elements hides it otherwise; in the list report,
+ * enabled with a selected row when it requires a context.
+ */
+function intentButton(intent: UiIntent, owner: "table" | "object"): string {
+  const enabled = owner === "object" ? ` enabled="${esc("{= !${ui>/editMode} }")}"` : intent.requiresContext ? ` enabled="{ui>/tableSelected}"` : "";
+  return `<Button id="${esc(`${owner}Intent_${intent.id}`)}" text="${esc(intent.label)}" press=".onIntentNavigation" visible="${esc(`{= %{ui>/intents/${intent.id}} === true }`)}"${enabled}${owner === "table" ? ' type="Transparent"' : ""}>
+            ${intentData(intent)}
           </Button>`;
 }
 
@@ -341,6 +363,7 @@ function listReport(page: UiPage): string {
             ${table.insertable ? `<Button id="create" text="{i18n>create}" type="Transparent" press=".onCreate" visible="${esc(`{= %{ui>/permissions/${page.set}/create} !== false }`)}"/>` : ""}
             ${table.deletable ? `<Button id="delete" text="{i18n>delete}" type="Transparent" press=".onDelete" enabled="{ui>/tableSelected}"/>` : ""}
             ${table.actions.map((a) => actionButton(a, "table", "list")).join("\n            ")}
+            ${(table.intents ?? []).map((i) => intentButton(i, "table")).join("\n            ")}
             ${(extension?.actions ?? []).map((a) => extensionButton(a, "table")).join("\n            ")}
             <Button id="tableSettings" icon="sap-icon://action-settings" tooltip="{i18n>tableSettings}" type="Transparent" press=".onTableSettings"/>
             ${viewSwitch}
@@ -592,6 +615,7 @@ function objectPage(page: UiPage, layout: UiLayout): string {
           ${edit}
           ${remove}
           ${page.actions.map((a) => actionButton(a, "object", "object")).join("\n          ")}
+          ${(page.intents ?? []).map((i) => intentButton(i, "object")).join("\n          ")}
           ${(page.extensions?.objectPage?.actions ?? []).map((a) => extensionButton(a, "object")).join("\n          ")}
         </uxap:actions>
         <uxap:navigationActions>${USER_AVATAR}</uxap:navigationActions>

@@ -37,6 +37,7 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | CDS020 | error | Table entity element: `null` key, key after a non-key element, `abap.string` or `abap.rawstring` without `null` (D55) |
 | CDS021 | error | Element of a CDS enumerated type in an exposed entity: SAP does not expose enumerated types in RAP OData services. In `enhanced` mode, OData enumeration type (D55) |
 | CDS022 | error | Invalid calculated element: type that cannot be derived (`NULL` alone, calculation on a string: add a `CAST`), unknown type in a `CAST`, number of arguments of a function, circular or unknown `$projection` reference, calculated element that is a key or has no alias (D67); a CDS hierarchy that SAP refuses: source not a view entity, hierarchy association not a self association, START WHERE missing for a non-numeric parent, SIBLINGS ORDER BY missing, DEPTH without ORPHANS IGNORE, CYCLES BREAKUP without MULTIPLE PARENTS ALLOWED; an OData recursive hierarchy without node element or parent association (D108) |
+| CDS023 | warning | Intent-based navigation (`#FOR_INTENT_BASED_NAVIGATION`, `#WITH_INTENT_BASED_NAVIGATION` in `@UI.lineItem`, `@UI.identification`, `@UI.fieldGroup`) without `semanticObject` nor `@Consumption.semanticObject` on the element: left out (D132) |
 | TYPE001 | error | Unreadable CDS type source (`.drty.acds`), or name different from the one of the file (D55) |
 | TYPE002 | error | CDS type based on an unknown type (D55) |
 | TYPE003 | error | Wrong CDS enumerated type: base type (`abap.int1`, `int2`, `int4`, `char(1..8)`, `numc(1..8)`), not exactly one `initial` constant, value outside the base type, duplicate constants or values (D55) |
@@ -134,6 +135,7 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | WAPP002 | warning | Freestyle application: an OData data source of its manifest.json is not the service of the project, which the application does not serve (D125) |
 | WAPP003 | warning | Freestyle application without index.html, the page rapt dev and the launchpad open (D125) |
 | WAPP004 | warning | Freestyle application: a library of `sap.ui5/dependencies/libs` (not lazy) that the application does not serve (it serves sap.ui.core, sap.m, sap.f, sap.uxap, sap.ui.layout, sap.ui.unified, sap.ui.table, sap.ui.fl of OpenUI5) (D125) |
+| WAPP005 | warning | Freestyle application: an inbound of `sap.app.crossNavigation` without `semanticObject` or `action` (letters, digits and `_`): left out of the intents of its tiles (D132) |
 | UI5L001 | error, warning | `rapt ui5lint`: a finding of the UI5 linter in a freestyle application or an extension, its rule in parentheses (severity of the linter) (D130) |
 | UI5L002 | warning, info | `rapt ui5lint`: the UI5 linter is not installed (`npm install --save-dev @ui5/linter`), or the project has neither freestyle application nor extension (info) (D130) |
 | UI5L003 | error | `rapt ui5lint`: the UI5 linter failed on a folder (its message) (D130) |

@@ -3478,3 +3478,48 @@ _The issues moved to the repository itself once public: see D74._
   STAMP` with `EST` in summer and `sy-zonlo`; `user_timezone`, `user_date`; `$timeZone`; the time
   zone of the generated UI in Chromium, the browser in another time zone); `cds-session.test.ts`
   (UTC without a time zone of the user).
+
+## D132 — Intent-based navigation in the generated UI
+
+- **Context**: a Fiori elements application that needs one more screen opens a freestyle
+  application, or another application of the launchpad, by intent-based navigation: standard UI
+  annotations, which SAP Fiori elements turns into buttons and links resolved by the launchpad. The
+  generated UI had none (KNOWN_GAPS: "navigation between applications … not planned"), and the
+  extensions of D126, which could have done it, are not portable to SAP (enhanced mode). Without
+  it, a project needing a small extra screen had no standard way to reach it.
+- **Decision**:
+  - the compiler reads, in `@UI.lineItem`, `@UI.identification` and `@UI.fieldGroup`, the entries
+    of type `#FOR_INTENT_BASED_NAVIGATION` and `#WITH_INTENT_BASED_NAVIGATION` with
+    `semanticObject` (else the `@Consumption.semanticObject` of the element), `semanticObjectAction`,
+    `label`, `requiresContext` (false by default, as in SAP Fiori elements) and
+    `semanticObjectBinding` (`localElement` → `element`), `packages/model/src/intents.ts`; CDS023
+    when the semantic object is missing;
+  - the CSDL has, as on SAP BTP, `UI.DataFieldForIntentBasedNavigation` and
+    `UI.DataFieldWithIntentBasedNavigation` (`SemanticObject`, `Action`, `Label`, `RequiresContext`,
+    `Mapping` of `Common.SemanticObjectMappingType`) and `Common.SemanticObject` on the property;
+  - the generated UI: the buttons in the toolbar of the list report (enabled with a selected row
+    when they require a context) and in the header of the object page; the links on the values in
+    the tables, forms and cards (`#WITH_INTENT_BASED_NAVIGATION`, or `@Consumption.semanticObject`
+    alone: the first application of the semantic object);
+  - the intents are resolved by the launchpad: the Component reads the tiles of the user from
+    `/launchpad/config` (the launchpad, or the development launchpad of `rapt dev`); a button is
+    shown and a link enabled only for an intent of a tile, as SAP Fiori elements hides an intent
+    the user cannot open; standalone, they stay hidden. The navigation opens the target of the tile
+    (a new window for an external one) with the properties of the context as parameters in its
+    query (renamed by the mapping; neither annotations, navigations nor draft state), which a
+    generated application reads as intent parameters (D128);
+  - a freestyle application declares its intents in `sap.app.crossNavigation.inbounds` of its
+    manifest.json, as on SAP (WAPP005 for an inbound without semantic object or action):
+    `rapt freestyle` writes one (`<Name>-display`), `rapt dev` gives a tile for each, and a tile of
+    `launchpad.json` with `"webapp"` and no `"intent"` takes the first one, as does
+    `rapt launchpad add`.
+- **Why**: rule 1 of AGENTS.md: the standard annotations, the same buttons and links once the
+  sources are on SAP, and a freestyle application in place of an extension for the screen Fiori
+  elements does not give. The parameters in the address follow the launchpad of D37 (`/go/…?…`);
+  `sap-xapp-state` would need a state service of the launchpad.
+- **Tests**: `compiler/test/intent-navigation.test.ts` (the CSDL, layout.json and the views;
+  CDS023; the inbounds, WAPP005 and the tiles of `rapt dev`; the inbound written by
+  `rapt freestyle`); `runtime/test/ui-intent-navigation.test.ts` (Chromium: the list report button
+  disabled without a selected row, then opening its application with the mapped parameter; a
+  link disabled without an application of its intent, another one opening the first application
+  of its semantic object, the hash of the target kept; the button of the object page).

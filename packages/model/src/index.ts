@@ -8,3 +8,4 @@ export * from "./launchpad.js";
 export * from "./value-help.js";
 export * from "./mcp.js";
 export * from "./time-zones.js";
+export * from "./intents.js";

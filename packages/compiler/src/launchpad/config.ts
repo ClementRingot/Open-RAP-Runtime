@@ -292,7 +292,8 @@ export function resolveLaunchpad(file: string, diagnostics: Diagnostics, options
         diagnostics.error("LPD001", `tile ${t + 1} of ${title} needs a title`, at);
         continue;
       }
-      const intent = text(tile.intent);
+      // D132: else the first inbound of the freestyle application (sap.app.crossNavigation)
+      const intent = text(tile.intent) ?? (webapp === undefined || tile.intent !== undefined ? undefined : app?.model?.webapps?.find((w) => w.name === webapp)?.inbounds?.[0]?.intent);
       if (tile.intent !== undefined && (intent === undefined || !INTENT.test(intent))) {
         diagnostics.error("LPD004", `tile ${name}: the intent is SemanticObject-action (found ${JSON.stringify(tile.intent)})`, at);
         continue;

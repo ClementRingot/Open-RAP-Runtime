@@ -61,7 +61,7 @@ export function newFreestyleApp(source: string, name: string | undefined, option
   const module = name.replace(/-/g, "");
   const id = options.namespace === undefined ? module : `${options.namespace}.${module}`;
   const files: Array<[string, string]> = [
-    ["manifest.json", manifest(id, model)],
+    ["manifest.json", manifest(id, model, semanticObjectOf(name))],
     ["Component.js", component(id)],
     ["index.html", indexHtml(id, title)],
     ["model/models.js", MODELS],
@@ -80,7 +80,12 @@ export function newFreestyleApp(source: string, name: string | undefined, option
   return { ok: true, root, name, dir, files: files.map(([f]) => `${WEBAPPS_FOLDER}/${name}/${f}`), title, id };
 }
 
-function manifest(id: string, model: Model): string {
+/** The semantic object of a freestyle application: its folder name, `travel-planner` → `TravelPlanner`. */
+export function semanticObjectOf(name: string): string {
+  return name.replace(/(^|-)([a-z0-9])/g, (_m, _d: string, c: string) => c.toUpperCase()).replace(/^[^A-Za-z]+/, "") || "App";
+}
+
+function manifest(id: string, model: Model, semanticObject: string): string {
   return `${JSON.stringify(
     {
       _version: "2.0.0",
@@ -92,6 +97,12 @@ function manifest(id: string, model: Model): string {
         title: "{{appTitle}}",
         description: "{{appDescription}}",
         dataSources: { mainService: { uri: model.service.path, type: "OData", settings: { annotations: [], odataVersion: "4.0" } } },
+        // D132: its intent in the launchpad, as the SAP Fiori tools write it
+        crossNavigation: {
+          inbounds: {
+            [`${semanticObject}-display`]: { semanticObject, action: "display", title: "{{appTitle}}", signature: { parameters: {}, additionalParameters: "allowed" } },
+          },
+        },
       },
       "sap.ui": { technology: "UI5", icons: { icon: "", favIcon: "", phone: "", "phone@2": "", tablet: "", "tablet@2": "" }, deviceTypes: { desktop: true, tablet: true, phone: true } },
       "sap.ui5": {

@@ -259,6 +259,7 @@ dependent ETag, remote APIs.
 | Messages (errors, success) | ✅ | `MessageBox`, `MessageToast`, `MessagePopover`. |
 | Buttons according to the authorizations of the user | ✅ | Create hidden without the global create authorization (`$permissions`); Edit, Delete, actions and creation of children disabled per instance (`__EntityControl`, `__OperationControl`, D36). Test `ui-authorizations.test.ts`. |
 | Freestyle SAPUI5 applications written by hand (`webapps/<name>/`, a project of the SAP Fiori tools included), next to the generated UI; `rapt freestyle` (the *Basic* template of the SAP Fiori tools) | ✅ | Checked (WAPP001 to WAPP004), copied to `ui/webapps/<name>/` with the OpenUI5 resources next to it, a tile of `rapt dev` and of the launchpad (`"webapp"`, LPD012) (D125). |
+| Intent-based navigation: `#FOR_INTENT_BASED_NAVIGATION` (buttons of the list report and of the object page header), `#WITH_INTENT_BASED_NAVIGATION` and `@Consumption.semanticObject` (links), `requiresContext`, `semanticObjectBinding` | ✅ | `UI.DataFieldForIntentBasedNavigation`, `UI.DataFieldWithIntentBasedNavigation`, `Common.SemanticObject` as on SAP BTP; shown for the intents of the launchpad of the user; the properties of the context as parameters (D132); CDS023. |
 | Extensions of the generated UI as in the flexible programming model (enhanced mode, not portable to SAP Fiori elements): custom sections, columns and actions, controller extension (`ext/`, `ui.extensions`) | ✅ | `template`, `position` (`placement`, `anchor`), `press`; a subset of the extension API (D126); UIX001 to UIX003; UIX004 in standard mode. |
 | Texts of the generated UI and of the launchpad in English and French, after the language of the browser | ✅ | `i18n/i18n.properties`, `i18n_fr.properties`; the controls of OpenUI5 with their own message bundles (D127). Other languages: not yet. |
 | Worklist, Analytical List Page, Overview Page, Form entry floorplans | ✅ | `ui` of `rapt/config.json`, written by `rapt floorplan` or the VS Code command (D61), which asks for it before generating the application (D66); `@UI.chart` charts in SVG, `@UI.selectionVariant` tabs (D53). |
@@ -283,12 +284,13 @@ dependent ETag, remote APIs.
 | Development launchpad (`rapt dev`): application, documentation, `$metadata`, MCP | ✅ | D49. |
 | Launchpad of the workspace in development (`rapt launchpad dev`, *RAP: Start the launchpad*): every application rebuilt on save, behind the launchpad | ✅ | D75; LPD010. |
 | Web APIs never in the launchpad: not added, their tiles left out | ✅ | D76; LPD011. |
-| Tiles of freestyle applications (`"app"` and `"webapp"`), same origin and session | ✅ | D125; LPD012; added by `rapt freestyle`. |
+| Tiles of freestyle applications (`"app"` and `"webapp"`), same origin and session | ✅ | D125; LPD012; added by `rapt freestyle`; their intents from `sap.app.crossNavigation.inbounds` (D132, WAPP005). |
 | UI5 linter (`rapt ui5lint`, VS Code, `rapt_ui5lint`) on the freestyle applications and the extensions; manifests of version 2 | ✅ | The linter of the user (not shipped: `@sapui5/types` under the SAP Developer License); UI5L001 to UI5L003; the code rapt writes gives no finding (D130, `ui5lint.test.ts`). |
 | One "Launchpad" per workspace, applications added when they are created (`rapt new`, `rapt floorplan`, `rapt launchpad add`) | ✅ | D69; idempotent, `--launchpad`, `--no-launchpad`. |
 | Applications built with the launchpad from their sources (`source`); deployment of the complete launchpad or of one application alone | ✅ | D69; `out/launchpad/apps/<id>`, LPD009. |
 | Intent parameters: an instance opened by its key or `@ObjectModel.semanticKey`, otherwise the filter bar filled; `parameters` of a tile | ✅ | D128; LPD013. |
-| Personalization by the user, notifications, navigation between applications from an application | ❌ | See KNOWN_GAPS. |
+| Navigation between applications from the generated UI (intent-based navigation) | ✅ | D132. |
+| Personalization by the user, notifications, navigation services of the launchpad in a freestyle application (`sap.ushell`) | ❌ | See KNOWN_GAPS. |
 
 ## Generated application and operations
 

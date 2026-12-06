@@ -18,9 +18,17 @@ import type { Project } from "../input/project.js";
 export const WEBAPPS_FOLDER = "webapps";
 
 const NAME = /^[a-z][a-z0-9-]*$/;
+/** A semantic object or an action of an intent (the intents of the launchpad, D37). */
+const NAVIGATION_NAME = /^[A-Za-z][A-Za-z0-9_]*$/;
 
 interface Manifest {
-  "sap.app"?: { id?: unknown; title?: unknown; description?: unknown; dataSources?: Record<string, { uri?: unknown; type?: unknown }> };
+  "sap.app"?: {
+    id?: unknown;
+    title?: unknown;
+    description?: unknown;
+    dataSources?: Record<string, { uri?: unknown; type?: unknown }>;
+    crossNavigation?: { inbounds?: Record<string, { semanticObject?: unknown; action?: unknown; title?: unknown } | null> };
+  };
   "sap.ui5"?: { dependencies?: { libs?: Record<string, { lazy?: unknown } | undefined> } };
 }
 
@@ -123,7 +131,28 @@ export function loadWebapps(project: Project, service: ServiceModel, diagnostics
       diagnostics.warning("WAPP003", `${relative}: no index.html, the page rapt dev and the launchpad open (the SAP Fiori tools and rapt freestyle write one)`, at);
     }
     const description = manifestText(sapApp?.description, app);
-    webapps.push({ name, id, title: manifestText(sapApp?.title, app) ?? name, ...(description === undefined ? {} : { description }), path: webappPath(name) });
+    // D132: the navigation targets of the application, as in the SAP Fiori launchpad
+    const inbounds: NonNullable<WebappModel["inbounds"]> = [];
+    for (const [key, inbound] of Object.entries(sapApp?.crossNavigation?.inbounds ?? {})) {
+      const semanticObject = inbound?.semanticObject;
+      const action = inbound?.action;
+      if (typeof semanticObject !== "string" || !NAVIGATION_NAME.test(semanticObject) || typeof action !== "string" || !NAVIGATION_NAME.test(action)) {
+        diagnostics.warning("WAPP005", `manifest.json: the inbound ${key} of sap.app.crossNavigation needs a semanticObject and an action (letters, digits and _), found ${JSON.stringify(semanticObject)} and ${JSON.stringify(action)}: it is left out`, at);
+        continue;
+      }
+      const title = manifestText(inbound?.title, app);
+      if (!inbounds.some((i) => i.intent === `${semanticObject}-${action}`)) {
+        inbounds.push({ intent: `${semanticObject}-${action}`, ...(title === undefined ? {} : { title }) });
+      }
+    }
+    webapps.push({
+      name,
+      id,
+      title: manifestText(sapApp?.title, app) ?? name,
+      ...(description === undefined ? {} : { description }),
+      path: webappPath(name),
+      ...(inbounds.length === 0 ? {} : { inbounds }),
+    });
   }
   return webapps;
 }

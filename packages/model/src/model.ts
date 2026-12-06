@@ -171,6 +171,11 @@ export interface WebappModel {
   description?: string;
   /** The page that starts it, relative to the application: `/ui/webapps/<name>/index.html`. */
   path: string;
+  /**
+   * The intents of `sap.app.crossNavigation.inbounds` of its manifest.json (D132), the navigation
+   * targets of the launchpad: `Travel-plan`, with the title of the inbound when it has one.
+   */
+  inbounds?: Array<{ intent: string; title?: string }>;
 }
 
 /** The path of a freestyle application in its application (D125). */
