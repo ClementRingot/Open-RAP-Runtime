@@ -844,7 +844,8 @@ function frameworkTables(model: Model): string {
   const changeDocuments = model.services?.changeDocuments === true;
   const events = model.services?.events === true;
   const jobs = model.services?.jobs === true;
-  if (!numberRanges && !applicationLog && !background && !mail && !changeDocuments && !events && !jobs) {
+  const notifications = model.services?.notifications === true;
+  if (!numberRanges && !applicationLog && !background && !mail && !changeDocuments && !events && !jobs && !notifications) {
     return "";
   }
   const literal = (value: string): string => `'${value.replace(/'/g, "''")}'`;
@@ -963,6 +964,30 @@ CREATE TABLE IF NOT EXISTS "rapt_application_log_item" (
   "finished_at" timestamptz,
   PRIMARY KEY ("job_name", "job_count")
 );`);
+  }
+  if (notifications) {
+    // D137: the launchpad notifications of /iwngw/cl_notification_api, one row per recipient
+    parts.push(`CREATE TABLE IF NOT EXISTS "rapt_notification" (
+  "id" uuid PRIMARY KEY,
+  "provider_id" text NOT NULL,
+  "notification_id" text NOT NULL,
+  "type_key" text NOT NULL,
+  "type_version" text NOT NULL DEFAULT '',
+  "priority" text NOT NULL DEFAULT 'NEUTRAL',
+  "recipient" text NOT NULL,
+  "actor_id" text NOT NULL DEFAULT '',
+  "actor_type" text NOT NULL DEFAULT '',
+  "actor_display_text" text NOT NULL DEFAULT '',
+  "actor_image_url" text NOT NULL DEFAULT '',
+  "parameters" jsonb NOT NULL DEFAULT '[]',
+  "navigation_target_object" text NOT NULL DEFAULT '',
+  "navigation_target_action" text NOT NULL DEFAULT '',
+  "navigation_parameters" jsonb NOT NULL DEFAULT '[]',
+  "is_read" boolean NOT NULL DEFAULT false,
+  "created_at" timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS "rapt_notification_recipient" ON "rapt_notification" ("recipient", "created_at");
+CREATE INDEX IF NOT EXISTS "rapt_notification_provider" ON "rapt_notification" ("provider_id", "notification_id");`);
   }
   if (changeDocuments) {
     // D119: the change documents of the managed runtime, as CDHDR (header) and CDPOS (items)

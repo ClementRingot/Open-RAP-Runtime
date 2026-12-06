@@ -62,7 +62,7 @@ export function loadNumberRanges(project: Project, diagnostics: Diagnostics): Nu
 }
 
 /** The services with tables of their own the ABAP of the project uses (D40, D41). */
-export function usedServices(project: Project): { numberRanges?: boolean; applicationLog?: boolean; background?: boolean; mail?: boolean; changeDocuments?: boolean; events?: boolean; jobs?: boolean } | undefined {
+export function usedServices(project: Project): { numberRanges?: boolean; applicationLog?: boolean; background?: boolean; mail?: boolean; changeDocuments?: boolean; events?: boolean; jobs?: boolean; notifications?: boolean } | undefined {
   const code = project.files
     .filter((f) => (f.type === "CLAS" || f.type === "INTF") && f.extension.endsWith("abap"))
     .map((f) => f.content.toLowerCase())
@@ -76,6 +76,8 @@ export function usedServices(project: Project): { numberRanges?: boolean; applic
     changeDocuments: code.includes("cl_chdo_read_tools"),
     // D135: the application jobs scheduled by cl_apj_rt_api
     jobs: code.includes("cl_apj_rt_api"),
+    // D137: the launchpad notifications of /iwngw/cl_notification_api and their providers
+    notifications: code.includes("/iwngw/cl_notification_api") || code.includes("/iwngw/if_notif_provider"),
   };
   const used = Object.fromEntries(Object.entries(services).filter(([, value]) => value));
   return Object.keys(used).length === 0 ? undefined : used;

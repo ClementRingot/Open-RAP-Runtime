@@ -123,8 +123,9 @@ export const LAUNCHPAD_CONTROLLER = `sap.ui.define([
   "sap/m/Text",
   "sap/m/Button",
   "sap/m/ResponsivePopover",
-  "rapt/launchpad/controller/texts"
-], function (Controller, GenericTile, TileContent, NumericContent, ImageContent, Title, FlexBox, VBox, Text, Button, ResponsivePopover, texts) {
+  "rapt/launchpad/controller/texts",
+  "rapt/launchpad/controller/notifications"
+], function (Controller, GenericTile, TileContent, NumericContent, ImageContent, Title, FlexBox, VBox, Text, Button, ResponsivePopover, texts, notifications) {
   "use strict";
 
   var INTENT = /^([A-Za-z][A-Za-z0-9_]*-[A-Za-z][A-Za-z0-9_]*)(\\?.*)?$/;
@@ -180,6 +181,8 @@ export const LAUNCHPAD_CONTROLLER = `sap.ui.define([
           }
           that._render();
           that._loadCounts();
+          // D137: the bell of the notifications of the applications of the user
+          notifications.attach(that.byId("shellBar"), oConfig);
           // D98: the counts read again when the launchpad is shown again, and every refresh seconds
           document.addEventListener("visibilitychange", function () {
             if (document.visibilityState === "visible") {

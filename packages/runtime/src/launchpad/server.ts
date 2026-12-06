@@ -50,6 +50,8 @@ export interface LaunchpadView {
   groups: ViewGroup[];
   /** The spaces and pages of the user (D48): one space of one page when launchpad.json has groups only. */
   spaces: Array<{ id: string; title: string; pages: Array<{ id: string; title: string; groups: ViewGroup[] }> }>;
+  /** D137: the notifications of the applications of the user (`<service path>$notifications`), for the bell. */
+  notifications: string[];
 }
 
 type ViewGroup = { title: string; tiles: Array<Omit<LaunchpadTile, "roles" | "app">> };
@@ -57,7 +59,7 @@ type ViewGroup = { title: string; tiles: Array<Omit<LaunchpadTile, "roles" | "ap
 /** The tiles a user sees; the groups without such a tile are left out. */
 export function launchpadView(config: LaunchpadModel, user: User, logout: string | undefined): LaunchpadView {
   const name = user.name ?? user.id;
-  const view: LaunchpadView = { title: config.title, home: "/", logo: "/ui/logo.svg", user: { id: user.id, name, initials: initials(name) }, groups: [], spaces: [] };
+  const view: LaunchpadView = { title: config.title, home: "/", logo: "/ui/logo.svg", user: { id: user.id, name, initials: initials(name) }, groups: [], spaces: [], notifications: [] };
   if (logout !== undefined) {
     view.logout = logout;
   }
@@ -76,6 +78,9 @@ export function launchpadView(config: LaunchpadModel, user: User, logout: string
       view.groups.push(...pages.flatMap((page) => page.groups));
     }
   }
+  // the applications with notifications of which the user sees a tile
+  const visibleApps = new Set(spaces.flatMap((space) => (tileVisible(space, user.roles) ? space.pages.flatMap((page) => page.sections.flatMap((section) => section.tiles.filter((t) => tileVisible(t, user.roles)).map((t) => t.app))) : [])));
+  view.notifications = config.apps.filter((a) => a.notifications === true && visibleApps.has(a.id) && a.servicePaths[0] !== undefined).map((a) => `${a.servicePaths[0]}$notifications`);
   return view;
 }
 

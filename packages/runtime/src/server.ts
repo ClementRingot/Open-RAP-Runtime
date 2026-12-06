@@ -116,7 +116,7 @@ export async function start(options: StartOptions): Promise<RunningServer> {
     authorizations,
     ...(env["SESSION_SECRET"] === undefined ? {} : { csrfSecret: env["SESSION_SECRET"] }),
     ...(existsSync(uiDir) && env["UI"] !== "off" ? { ui: { dir: uiDir, resourcesFrom: dir, bundle: env["UI_BUNDLE"] !== "off", ...(home === undefined ? {} : { home }) } } : {}),
-    ...(devLaunchpad === undefined ? {} : { extend: (instance, services) => registerDevLaunchpad(instance, { dir, config: devLaunchpad, authenticator: services.authenticator }) }),
+    ...(devLaunchpad === undefined ? {} : { extend: (instance, services) => registerDevLaunchpad(instance, { dir, config: devLaunchpad, authenticator: services.authenticator, ...(model.services?.notifications === true ? { notifications: `${model.service.path}$notifications` } : {}) }) }),
     ...(mcp === undefined ? {} : { mcp }),
   });
   let url = publicUrl;

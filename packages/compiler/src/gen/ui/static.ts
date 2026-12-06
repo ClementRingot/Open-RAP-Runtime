@@ -138,12 +138,27 @@ export const APP_VIEW = `<mvc:View controllerName="rapt.app.controller.App" xmln
 `;
 
 export const APP_CONTROLLER = `sap.ui.define([
-  "sap/ui/core/mvc/Controller"
-], function (Controller) {
+  "sap/ui/core/mvc/Controller",
+  "rapt/app/controller/notifications"
+], function (Controller, notifications) {
   "use strict";
 
   /** The shell bar of the launchpad the application is served behind (D37). */
   return Controller.extend("rapt.app.controller.App", {
+    onInit: function () {
+      // D137: the bell of the notifications, once the configuration of the launchpad is read
+      var that = this;
+      var oUi = this.getOwnerComponent().getModel("ui");
+      var fnAttach = function () {
+        var oShell = oUi.getProperty("/shell");
+        if (oShell && oShell.config) {
+          notifications.attach(that.byId("shellBar"), oShell.config);
+        }
+      };
+      oUi.bindProperty("/shell").attachChange(fnAttach);
+      fnAttach();
+    },
+
     onHome: function () {
       window.location.assign(this.getView().getModel("ui").getProperty("/shell/home") || "/");
     },
@@ -233,7 +248,7 @@ export const COMPONENT = `sap.ui.define([
         oUi.setProperty("/intentTargets", aTargets);
         oUi.setProperty("/intents", mIntents);
         if (oLaunchpad && oLaunchpad.user) {
-          oUi.setProperty("/shell", { title: sTitle, launchpad: oLaunchpad.title, home: oLaunchpad.home || "/", logo: oLaunchpad.logo || "", user: oLaunchpad.user, logout: oLaunchpad.logout || "" });
+          oUi.setProperty("/shell", { title: sTitle, launchpad: oLaunchpad.title, home: oLaunchpad.home || "/", logo: oLaunchpad.logo || "", user: oLaunchpad.user, logout: oLaunchpad.logout || "", config: { notifications: oLaunchpad.notifications || [], groups: oLaunchpad.groups || [] } });
           return;
         }
         // standalone with browser sessions (D115): no shell bar, the avatar and the user menu

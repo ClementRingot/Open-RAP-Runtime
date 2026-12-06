@@ -36,6 +36,7 @@ import { checkAuthorityChecks, loadAuthorizations } from "./authorizations.js";
 import { loadNumberRanges, usedServices } from "./number-ranges.js";
 import { abaplintRegistry, attachHandlers, syntaxCheck } from "./handlers.js";
 import { loadJobCatalogs, loadJobTemplates } from "./jobs.js";
+import { loadNotificationProviders } from "./notifications.js";
 import { loadMailTemplates } from "./mail-templates.js";
 import { findEventHandlers, loadEventBindings } from "./events.js";
 import { selectService, type ServiceOptions } from "./service.js";
@@ -368,6 +369,16 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
       syntaxCheck(project, registry, [...new Set(catalogs.map((c) => c.className))], diagnostics);
     }
   }
+  // D137: the notification providers of the launchpad notifications
+  let notifications: Model["notifications"];
+  if (services?.notifications === true) {
+    const registry = abaplintRegistry(project);
+    const providers = loadNotificationProviders(project, registry, diagnostics);
+    notifications = { providers };
+    if (providers.length > 0) {
+      syntaxCheck(project, registry, [...new Set(providers.map((p) => p.className))], diagnostics);
+    }
+  }
   // query classes of the custom entities (D43)
   const queryClasses = [...required.values()].filter((e) => e.kind === "custom" && e.queryClass !== undefined);
   for (const entity of queryClasses) {
@@ -455,6 +466,7 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
     ...(services === undefined ? {} : { services }),
     ...(events === undefined ? {} : { events }),
     ...(jobs === undefined ? {} : { jobs }),
+    ...(notifications === undefined ? {} : { notifications }),
     ...(mailTemplates === undefined || mailTemplates.length === 0 ? {} : { mailTemplates }),
   };
   const enumTypes = dictionary.cdsTypeEntries().flatMap((t) => (t.info.enum === undefined ? [] : [t.info.enum]));

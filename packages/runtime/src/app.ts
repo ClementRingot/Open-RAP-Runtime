@@ -25,6 +25,7 @@ import { BUSINESS_USER_TABLE, BusinessUsers } from "./auth/business-users.js";
 import { AbapUsers } from "./auth/abap-users.js";
 import type { Kysely } from "kysely";
 import { startJobScheduler } from "./abap/jobs.js";
+import { Notifications } from "./abap/notifications.js";
 
 export interface AppOptions {
   model: Model;
@@ -106,6 +107,8 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
     });
     app.addHook("onClose", async () => stop());
   }
+  // D137: the launchpad notifications of the users, read and acted on by the bell of the shell bar
+  const notifications = options.rap !== undefined && options.db !== undefined && options.model.services?.notifications === true ? new Notifications(options.rap, options.db as unknown as Kysely<unknown>) : undefined;
   const servicePath = options.model.service.path;
   handler.setServicePath(servicePath);
   const authenticator = new Authenticator(options.auth ?? { mode: "none" });
@@ -222,6 +225,35 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
           return send(reply, { status: 400, headers: json, body: JSON.stringify({ error: error.message }) });
         }
         throw error;
+      }
+    }
+    if (odataRequest.path === "$notifications" && notifications !== undefined && (request.method === "GET" || request.method === "POST")) {
+      const json = { "Content-Type": "application/json", "Cache-Control": "no-store", ...extra };
+      if (request.method === "GET") {
+        return send(reply, { status: 200, headers: json, body: JSON.stringify(await notifications.list(user, ctx.language)) });
+      }
+      let body: { operation?: unknown; id?: unknown; action?: unknown };
+      try {
+        body = JSON.parse(odataRequest.body ?? "{}") as typeof body;
+      } catch {
+        body = {};
+      }
+      const id = typeof body.id === "string" && body.id !== "" ? body.id : undefined;
+      const bad = (message: string): FastifyReply => send(reply, { status: 400, headers: json, body: JSON.stringify({ error: message }) });
+      switch (body.operation) {
+        case "read":
+          await notifications.markRead(user, id);
+          return send(reply, { status: 204, headers: extra });
+        case "dismiss":
+          if (id === undefined) return bad("the id of the notification is required");
+          return send(reply, (await notifications.dismiss(user, id)) ? { status: 204, headers: extra } : { status: 404, headers: json, body: JSON.stringify({ error: `no notification ${id}` }) });
+        case "action": {
+          if (id === undefined || typeof body.action !== "string" || body.action === "") return bad("the id of the notification and the action are required");
+          const result = await notifications.action(user, ctx.language, id, body.action);
+          return send(reply, { status: result.status, headers: json, body: JSON.stringify({ success: result.success, message: result.message }) });
+        }
+        default:
+          return bad('the operation is "read", "dismiss" or "action"');
       }
     }
     const response = await withReader(user, () => handler.handle(odataRequest, ctx), ctx.language);

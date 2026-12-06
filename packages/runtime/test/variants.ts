@@ -921,3 +921,128 @@ export function attachmentVariant(): Record<string, string | ((content: string) 
       ]),
   };
 }
+
+const NOTIFICATION_PROVIDER = `CLASS zcl_rt_travel_notif DEFINITION PUBLIC FINAL CREATE PUBLIC.
+  PUBLIC SECTION.
+    INTERFACES /iwngw/if_notif_provider.
+ENDCLASS.
+
+CLASS zcl_rt_travel_notif IMPLEMENTATION.
+  METHOD /iwngw/if_notif_provider~get_notification_type.
+    es_notification_type-type_key = iv_type_key.
+    es_notification_type-version = iv_type_version.
+    IF iv_type_key = 'TravelAccepted'.
+      et_notification_action = VALUE #( ( action_key = 'Confirm' nature = /iwngw/if_notif_provider=>gcs_action_natures-positive )
+                                        ( action_key = 'Fail' nature = /iwngw/if_notif_provider=>gcs_action_natures-negative ) ).
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD /iwngw/if_notif_provider~get_notification_type_text.
+    IF iv_type_key = 'TravelReminder'.
+      es_type_text-template_sensitive = 'Reminder for {travel_id}'.
+      RETURN.
+    ENDIF.
+    IF iv_language = 'F'.
+      es_type_text-template_sensitive = 'Voyage {travel_id} accepté'.
+      et_action_text = VALUE #( ( action_key = 'Confirm' display_text = 'Confirmer' ) ( action_key = 'Fail' display_text = 'Échouer' ) ).
+    ELSE.
+      es_type_text-template_public = 'A travel was accepted'.
+      es_type_text-template_sensitive = 'Travel {travel_id} accepted'.
+      es_type_text-description = 'By {agency}'.
+      et_action_text = VALUE #( ( action_key = 'Confirm' display_text = 'Confirm' ) ( action_key = 'Fail' display_text = 'Fail' ) ).
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD /iwngw/if_notif_provider~get_notification_parameters.
+    et_parameter = VALUE #( ( name = 'travel_id' value = 'the provider' type = /iwngw/if_notif_provider=>gcs_parameter_types-type_string ) ).
+  ENDMETHOD.
+
+  METHOD /iwngw/if_notif_provider~handle_action.
+    DATA description TYPE string.
+    description = SWITCH #( iv_action_key WHEN 'Confirm' THEN 'Confirmed' ELSE 'Failed' ).
+    MODIFY ENTITIES OF zrt_r_travel
+      ENTITY Travel
+        UPDATE FIELDS ( Description )
+        WITH VALUE #( ( TravelUUID = iv_notification_id Description = description ) ).
+    IF iv_action_key = 'Confirm'.
+      TRY.
+          /iwngw/cl_notification_api=>delete_notifications(
+            iv_provider_id     = 'ZRT_TRAVEL'
+            it_notification_id = VALUE #( ( id = iv_notification_id type_key = 'TravelReminder' ) ) ).
+        CATCH /iwngw/cx_notification_api.
+          RETURN.
+      ENDTRY.
+      es_result-success = abap_true.
+      es_result-delete_on_return = abap_true.
+      es_result-action_msg_txt = 'Travel confirmed'.
+    ELSE.
+      es_result-success = abap_false.
+      es_result-action_msg_txt = 'The travel cannot fail'.
+    ENDIF.
+  ENDMETHOD.
+ENDCLASS.
+`;
+
+const NOTIFICATION_PROVIDER_XML = `<?xml version="1.0" encoding="utf-8"?>
+<abapGit version="v1.0.0" serializer="LCL_OBJECT_CLAS" serializer_version="v1.0.0">
+ <asx:abap xmlns:asx="http://www.sap.com/abapxml" version="1.0">
+  <asx:values>
+   <VSEOCLASS>
+    <CLSNAME>ZCL_RT_TRAVEL_NOTIF</CLSNAME>
+    <LANGU>E</LANGU>
+    <DESCRIPT>Notification provider</DESCRIPT>
+    <STATE>1</STATE>
+    <CLSCCINCL>X</CLSCCINCL>
+    <FIXPT>X</FIXPT>
+    <UNICODE>X</UNICODE>
+   </VSEOCLASS>
+  </asx:values>
+ </asx:abap>
+</abapGit>
+`;
+
+const NOTIFY = `
+    READ ENTITIES OF zrt_r_travel IN LOCAL MODE
+      ENTITY Travel
+        FIELDS ( TravelID AgencyID ) WITH CORRESPONDING #( keys )
+      RESULT DATA(notified).
+    TRY.
+        /iwngw/cl_notification_api=>create_notifications(
+          iv_provider_id  = 'ZRT_TRAVEL'
+          it_notification = VALUE #( FOR n IN notified
+            ( id                       = n-TravelUUID
+              type_key                 = 'TravelAccepted'
+              type_version             = '1'
+              priority                 = /iwngw/if_notif_provider=>gcs_priorities-high
+              actor_id                 = sy-uname
+              actor_display_text       = 'Agency'
+              recipients               = VALUE #( ( id = sy-uname ) )
+              parameters               = VALUE #( ( language = 'E' parameters = VALUE #( ( name = 'travel_id' value = n-TravelID ) ( name = 'agency' value = n-AgencyID ) ) )
+                                                  ( language = 'F' parameters = VALUE #( ( name = 'travel_id' value = |No { n-TravelID }| ) ) ) )
+              navigation_target_object = 'Travel'
+              navigation_target_action = 'manage'
+              navigation_parameters    = VALUE #( ( name = 'TravelID' value = n-TravelID ) ) ) ) ).
+        /iwngw/cl_notification_api=>create_notifications(
+          iv_provider_id  = 'ZRT_TRAVEL'
+          it_notification = VALUE #( FOR n IN notified
+            ( id = n-TravelUUID type_key = 'TravelReminder' recipients = VALUE #( ( id = sy-uname ) ) ) ) ).
+        /iwngw/cl_notification_api=>create_notifications(
+          iv_provider_id  = 'ZRT_NOTHING'
+          it_notification = VALUE #( ( id = '01' type_key = 'X' recipients = VALUE #( ( id = sy-uname ) ) ) ) ).
+      CATCH /iwngw/cx_notification_api INTO DATA(notification_error).
+        APPEND VALUE #( %msg = new_message_with_text( severity = if_abap_behv_message=>severity-warning text = notification_error->get_text( ) ) ) TO reported-travel.
+    ENDTRY.
+`;
+
+/**
+ * D137: acceptTravel notifies its user (/iwngw/cl_notification_api) with the provider
+ * ZCL_RT_TRAVEL_NOTIF, registered as ZRT_TRAVEL; an unknown provider gives a warning.
+ */
+export function notificationsVariant(): Record<string, string | ((content: string) => string)> {
+  return {
+    [ABP]: (c) => edit(c, [["  ENDMETHOD.\n\n  METHOD deductDiscount.", `${NOTIFY}  ENDMETHOD.\n\n  METHOD deductDiscount.`]]),
+    "zcl_rt_travel_notif.clas.abap": NOTIFICATION_PROVIDER,
+    "zcl_rt_travel_notif.clas.xml": NOTIFICATION_PROVIDER_XML,
+    "../rapt/notification-providers.json": JSON.stringify({ ZRT_TRAVEL: "ZCL_RT_TRAVEL_NOTIF" }),
+  };
+}

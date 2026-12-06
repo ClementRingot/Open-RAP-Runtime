@@ -105,6 +105,13 @@ export const APP_TEXTS: Record<string, UiText> = {
   discardThisDraft: { en: "Discard this draft?", fr: "Rejeter ce brouillon ?" },
   objectCreated: { en: "Object created", fr: "Objet créé" },
   changesSaved: { en: "Changes saved", fr: "Modifications sauvegardées" },
+  // D137: the bell of the shell bar
+  notifications: { en: "Notifications", fr: "Notifications" },
+  noNotifications: { en: "No notifications", fr: "Aucune notification" },
+  markAllAsRead: { en: "Mark All as Read", fr: "Tout marquer comme lu" },
+  notificationActionDone: { en: "Done", fr: "Effectué" },
+  notificationActionFailed: { en: "The action failed", fr: "L'action a échoué" },
+  noApplicationForNotification: { en: "No application of the launchpad for this notification", fr: "Aucune application du launchpad pour cette notification" },
 };
 
 /** The texts of the launchpad (`rapt.launchpad`). */
@@ -117,6 +124,12 @@ export const LAUNCHPAD_TEXTS: Record<string, UiText> = {
   noApplicationForIntent: { en: "No application of the launchpad for the intent {0}", fr: "Aucune application du launchpad pour l'intention {0}" },
   noAppMatches: { en: "No app matches the search.", fr: "Aucune application ne correspond à la recherche." },
   noAppAssigned: { en: "No application is assigned to your roles.", fr: "Aucune application n'est attribuée à vos rôles." },
+  notifications: APP_TEXTS["notifications"] as UiText,
+  noNotifications: APP_TEXTS["noNotifications"] as UiText,
+  markAllAsRead: APP_TEXTS["markAllAsRead"] as UiText,
+  notificationActionDone: APP_TEXTS["notificationActionDone"] as UiText,
+  notificationActionFailed: APP_TEXTS["notificationActionFailed"] as UiText,
+  noApplicationForNotification: APP_TEXTS["noApplicationForNotification"] as UiText,
 };
 
 /** The languages of the texts: "" (English, the fallback) and "fr". */

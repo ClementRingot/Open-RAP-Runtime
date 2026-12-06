@@ -12,7 +12,7 @@ import type { Authenticator } from "../auth/auth.js";
 import { registerUiFolder } from "../ui/plugin.js";
 import { launchpadView } from "./server.js";
 
-export function registerDevLaunchpad(app: FastifyInstance, options: { dir: string; config: LaunchpadModel; authenticator: Authenticator }): void {
+export function registerDevLaunchpad(app: FastifyInstance, options: { dir: string; config: LaunchpadModel; authenticator: Authenticator; notifications?: string }): void {
   registerUiFolder(app, "home", path.join(options.dir, "home"), options.dir);
   registerUiFolder(app, "docs", path.join(options.dir, "docs"), options.dir);
   app.get("/launchpad/config", async (request, reply) => {
@@ -21,6 +21,7 @@ export function registerDevLaunchpad(app: FastifyInstance, options: { dir: strin
       return reply.status(401).send({ error: "authentication required" });
     }
     const view = launchpadView(options.config, user, undefined);
-    return reply.header("Cache-Control", "no-store").send({ ...view, home: "/", logo: "/home/logo.svg" });
+    // D137: the notifications of the application itself
+    return reply.header("Cache-Control", "no-store").send({ ...view, home: "/", logo: "/home/logo.svg", notifications: options.notifications === undefined ? [] : [options.notifications] });
   });
 }

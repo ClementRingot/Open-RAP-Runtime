@@ -14,6 +14,8 @@ export interface LaunchpadApp {
   url: string;
   /** The service roots of the application (`/sap/opu/odata4/…/`), forwarded to it unchanged. */
   servicePaths: string[];
+  /** D137: the application has launchpad notifications (`<service path>$notifications`). */
+  notifications?: boolean;
 }
 
 export interface LaunchpadTile {

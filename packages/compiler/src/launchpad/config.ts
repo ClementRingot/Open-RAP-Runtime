@@ -405,7 +405,7 @@ export function resolveLaunchpad(file: string, diagnostics: Diagnostics, options
   const claims = [...new Set([...apps.flatMap((a) => authorizationClaims(a.model?.authorizations)), ...extra])].sort();
   const model: LaunchpadModel = {
     title: text(source.title) ?? "Launchpad",
-    apps: apps.map((a) => ({ id: a.id, title: a.title, url: a.url, servicePaths: a.servicePaths })),
+    apps: apps.map((a) => ({ id: a.id, title: a.title, url: a.url, servicePaths: a.servicePaths, ...(a.model?.services?.notifications === true ? { notifications: true } : {}) })),
     groups,
     ...(spaces === undefined ? {} : { spaces }),
     claims,

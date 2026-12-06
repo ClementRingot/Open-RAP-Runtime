@@ -103,6 +103,7 @@ my-project/
     seed.json, seed.sql        initial data of rapt dev
     authorizations.json        roles → authorizations (authorization objects)
     number-ranges.json         number range intervals
+    notification-providers.json  notification provider IDs → classes
     mcp.json                   MCP tools and their descriptions
   .rapt/                       build of rapt dev (ignored by git)
 ```
@@ -326,6 +327,28 @@ cl_smtg_email_templ_renderer=>create_instance( iv_template_id = 'ZRT_TRAVEL_ACCE
 mail->send( ).
 ```
 
+**Launchpad notifications** ([D137](DECISIONS.md)). A notification provider, a class implementing
+`/iwngw/if_notif_provider`, gives the texts (placeholders `{name}`), the parameters and the actions
+of its notification types, by language; `rapt/notification-providers.json` registers it under a
+provider ID (`{ "ZRT_TRAVEL": "ZCL_RT_TRAVEL_NOTIF" }`; else the name of the class), as
+/IWNGW/BEP_NPREG does on SAP. The code creates the notifications with the LUW:
+
+```abap
+/iwngw/cl_notification_api=>create_notifications(
+  iv_provider_id  = 'ZRT_TRAVEL'
+  it_notification = VALUE #( ( id = travel-TravelUUID type_key = 'TravelAccepted' type_version = '1'
+                               recipients = VALUE #( ( id = travel-CreatedBy ) )
+                               parameters = VALUE #( ( language = 'E' parameters = VALUE #( ( name = 'travel_id' value = travel-TravelID ) ) ) )
+                               navigation_target_object = 'Travel' navigation_target_action = 'manage'
+                               navigation_parameters = VALUE #( ( name = 'TravelID' value = travel-TravelID ) ) ) ) ).
+```
+
+The bell of the shell bar of the launchpad (and of an application opened behind it) lists the
+notifications of the user, in their language: pressed, one opens the application of its intent;
+its buttons call `handle_action` of the provider; closed, it is dismissed. The application answers
+them at `<service path>$notifications`. These `/IWNGW/` objects are a classic API of S/4HANA, not
+released in ABAP Cloud ([KNOWN_GAPS.md](../KNOWN_GAPS.md)).
+
 **Application jobs** ([D135](DECISIONS.md)). A job catalog entry (`<name>.sajc.json`, the abapGit
 file of an SAJC) names the class of the job and its parameters; a job template
 (`<name>.sajt.json`, an SAJT) gives their values. The class implements `if_apj_rt_run` (its public
@@ -368,6 +391,7 @@ daylight saving time of New York). The generated UI shows the dates and times
 | `seed.sql` | data in SQL | [D42](DECISIONS.md) |
 | `authorizations.json` | roles of the IdP → authorization objects and values (`{claim:agency}`: value read from the token) | [D34](DECISIONS.md) |
 | `number-ranges.json` | intervals of `cl_numberrange_runtime` (required in `standard` mode: `cx_nr_object_not_found` otherwise, D97) | [D40](DECISIONS.md) |
+| `notification-providers.json` | provider IDs of `/iwngw/cl_notification_api` → classes implementing `/iwngw/if_notif_provider` (else a class is registered under its own name) | [D137](DECISIONS.md) |
 | `mcp.json` | MCP tools and their descriptions | [D47](DECISIONS.md) |
 
 ## 6. The generated UI

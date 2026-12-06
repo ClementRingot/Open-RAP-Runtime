@@ -203,6 +203,9 @@ const EXCEPTIONS: FrameworkSource[] = [
   textRoot("cx_bcs_mail", "cx_static_check"),
   textRoot("cx_apj_rt", "cx_static_check"),
   textRoot("cx_smtg_email_common", "cx_static_check"),
+  // D137: the launchpad notifications (namespace /iwngw/: #iwngw# in the file names)
+  { ...textRoot("/iwngw/cx_notif_provider", "cx_static_check"), fileName: "#iwngw#cx_notif_provider.clas.abap" },
+  { ...textRoot("/iwngw/cx_notification_api", "cx_static_check"), fileName: "#iwngw#cx_notification_api.clas.abap" },
   textRoot("cx_apj_rt_run", "cx_static_check"),
   textRoot("cx_apj_rt_content", "cx_static_check"),
   exception("cx_bali_not_possible", "cx_bali_runtime"),
@@ -3781,6 +3784,285 @@ CLASS cl_smtg_email_templ_renderer IMPLEMENTATION.
 ENDCLASS.
 `;
 
+const IWNGW_IF_NOTIF_PROVIDER = `INTERFACE /iwngw/if_notif_provider PUBLIC.
+  TYPES: BEGIN OF ty_s_notification_type_id,
+           type_key TYPE c LENGTH 32,
+           version  TYPE c LENGTH 32,
+         END OF ty_s_notification_type_id.
+  TYPES: BEGIN OF ty_s_notification_type,
+           type_key         TYPE c LENGTH 32,
+           version          TYPE c LENGTH 32,
+           is_groupable     TYPE abap_bool,
+           is_email_enabled TYPE abap_bool,
+           is_email_default TYPE abap_bool,
+         END OF ty_s_notification_type.
+  TYPES ty_t_notification_type TYPE STANDARD TABLE OF ty_s_notification_type WITH DEFAULT KEY.
+  TYPES: BEGIN OF ty_s_notification_action,
+           action_key TYPE c LENGTH 32,
+           nature     TYPE c LENGTH 20,
+         END OF ty_s_notification_action.
+  TYPES ty_t_notification_action TYPE STANDARD TABLE OF ty_s_notification_action WITH DEFAULT KEY.
+  TYPES: BEGIN OF ty_s_notification_type_text,
+           template_public    TYPE string,
+           template_sensitive TYPE string,
+           template_grouped   TYPE string,
+           description        TYPE string,
+           subtitle           TYPE string,
+         END OF ty_s_notification_type_text.
+  TYPES: BEGIN OF ty_s_notification_action_text,
+           action_key           TYPE c LENGTH 32,
+           display_text         TYPE string,
+           display_text_grouped TYPE string,
+         END OF ty_s_notification_action_text.
+  TYPES ty_t_notification_action_text TYPE STANDARD TABLE OF ty_s_notification_action_text WITH DEFAULT KEY.
+  TYPES: BEGIN OF ty_s_notification_parameter,
+           name         TYPE string,
+           value        TYPE string,
+           type         TYPE string,
+           is_sensitive TYPE abap_bool,
+         END OF ty_s_notification_parameter.
+  TYPES ty_t_notification_parameter TYPE STANDARD TABLE OF ty_s_notification_parameter WITH DEFAULT KEY.
+  TYPES: BEGIN OF ty_s_notification_param_bundle,
+           language   TYPE spras,
+           parameters TYPE ty_t_notification_parameter,
+         END OF ty_s_notification_param_bundle.
+  TYPES ty_t_notification_param_bundle TYPE STANDARD TABLE OF ty_s_notification_param_bundle WITH DEFAULT KEY.
+  TYPES: BEGIN OF ty_s_notification_recipient,
+           id TYPE syuname,
+         END OF ty_s_notification_recipient.
+  TYPES ty_t_notification_recipient TYPE STANDARD TABLE OF ty_s_notification_recipient WITH DEFAULT KEY.
+  TYPES: BEGIN OF ty_s_navigation_parameter,
+           name  TYPE string,
+           value TYPE string,
+         END OF ty_s_navigation_parameter.
+  TYPES ty_t_navigation_parameter TYPE STANDARD TABLE OF ty_s_navigation_parameter WITH DEFAULT KEY.
+  TYPES: BEGIN OF ty_s_notification,
+           id                       TYPE sysuuid_x16,
+           type_key                 TYPE c LENGTH 32,
+           type_version             TYPE c LENGTH 32,
+           priority                 TYPE c LENGTH 20,
+           actor_id                 TYPE string,
+           actor_type               TYPE string,
+           actor_display_text       TYPE string,
+           actor_image_url          TYPE string,
+           recipients               TYPE ty_t_notification_recipient,
+           parameters               TYPE ty_t_notification_param_bundle,
+           navigation_target_object TYPE string,
+           navigation_target_action TYPE string,
+           navigation_parameters    TYPE ty_t_navigation_parameter,
+         END OF ty_s_notification.
+  TYPES ty_t_notification TYPE STANDARD TABLE OF ty_s_notification WITH DEFAULT KEY.
+  TYPES: BEGIN OF ty_s_notification_id,
+           id           TYPE sysuuid_x16,
+           type_key     TYPE c LENGTH 32,
+           type_version TYPE c LENGTH 32,
+         END OF ty_s_notification_id.
+  TYPES ty_t_notification_id TYPE STANDARD TABLE OF ty_s_notification_id WITH DEFAULT KEY.
+  TYPES: BEGIN OF ty_s_notification_actn_result,
+           success          TYPE abap_bool,
+           action_msg_txt   TYPE string,
+           delete_on_return TYPE abap_bool,
+         END OF ty_s_notification_actn_result.
+  CONSTANTS: BEGIN OF gcs_action_natures,
+               positive TYPE c LENGTH 20 VALUE 'POSITIVE',
+               negative TYPE c LENGTH 20 VALUE 'NEGATIVE',
+             END OF gcs_action_natures.
+  CONSTANTS: BEGIN OF gcs_priorities,
+               high    TYPE c LENGTH 20 VALUE 'HIGH',
+               medium  TYPE c LENGTH 20 VALUE 'MEDIUM',
+               low     TYPE c LENGTH 20 VALUE 'LOW',
+               neutral TYPE c LENGTH 20 VALUE 'NEUTRAL',
+             END OF gcs_priorities.
+  CONSTANTS: BEGIN OF gcs_parameter_types,
+               type_string   TYPE c LENGTH 20 VALUE 'Edm.String',
+               type_boolean  TYPE c LENGTH 20 VALUE 'Edm.Boolean',
+               type_int      TYPE c LENGTH 20 VALUE 'Edm.Int32',
+               type_decimal  TYPE c LENGTH 20 VALUE 'Edm.Decimal',
+               type_datetime TYPE c LENGTH 20 VALUE 'Edm.DateTime',
+             END OF gcs_parameter_types.
+  CONSTANTS: BEGIN OF gcs_parameter_reserved_names,
+               group_count TYPE c LENGTH 20 VALUE '_group_count',
+             END OF gcs_parameter_reserved_names.
+  CLASS-METHODS get_notification_type
+    IMPORTING iv_type_key             TYPE ty_s_notification_type_id-type_key
+              iv_type_version         TYPE ty_s_notification_type_id-version
+    EXPORTING es_notification_type   TYPE ty_s_notification_type
+              et_notification_action TYPE ty_t_notification_action
+    RAISING   /iwngw/cx_notif_provider.
+  CLASS-METHODS get_notification_type_text
+    IMPORTING iv_type_key     TYPE ty_s_notification_type_id-type_key
+              iv_type_version TYPE ty_s_notification_type_id-version
+              iv_language     TYPE spras
+    EXPORTING es_type_text    TYPE ty_s_notification_type_text
+              et_action_text  TYPE ty_t_notification_action_text
+    RAISING   /iwngw/cx_notif_provider.
+  CLASS-METHODS get_notification_parameters
+    IMPORTING iv_notification_id TYPE ty_s_notification-id
+              iv_type_key        TYPE ty_s_notification_type_id-type_key
+              iv_type_version    TYPE ty_s_notification_type_id-version
+              iv_language        TYPE spras
+    EXPORTING et_parameter       TYPE ty_t_notification_parameter
+    RAISING   /iwngw/cx_notif_provider.
+  CLASS-METHODS handle_action
+    IMPORTING iv_notification_id TYPE ty_s_notification-id
+              iv_type_key        TYPE ty_s_notification_type_id-type_key
+              iv_type_version    TYPE ty_s_notification_type_id-version
+              iv_action_key      TYPE ty_s_notification_action-action_key
+    EXPORTING es_result          TYPE ty_s_notification_actn_result
+    RAISING   /iwngw/cx_notif_provider.
+ENDINTERFACE.
+`;
+
+const IWNGW_CL_NOTIFICATION_API = `CLASS /iwngw/cl_notification_api DEFINITION PUBLIC FINAL CREATE PRIVATE.
+  PUBLIC SECTION.
+    "! Creates the notifications of a provider for their recipients, with the LUW (D137).
+    CLASS-METHODS create_notifications
+      IMPORTING iv_provider_id  TYPE csequence
+                it_notification TYPE /iwngw/if_notif_provider=>ty_t_notification
+      RAISING   /iwngw/cx_notification_api.
+    "! Deletes the notifications of a provider by their IDs (and type, when given).
+    CLASS-METHODS delete_notifications
+      IMPORTING iv_provider_id     TYPE csequence
+                it_notification_id TYPE /iwngw/if_notif_provider=>ty_t_notification_id
+      RAISING   /iwngw/cx_notification_api.
+    "! Nothing to clear: the texts are read from the provider each time.
+    CLASS-METHODS cache_cleanup
+      IMPORTING iv_provider_id TYPE csequence OPTIONAL.
+ENDCLASS.
+
+CLASS /iwngw/cl_notification_api IMPLEMENTATION.
+  METHOD create_notifications.
+    DATA error TYPE string.
+    zrap_eml=>ntf_create( EXPORTING provider = CONV string( iv_provider_id ) notifications = it_notification IMPORTING error = error ).
+    IF error IS NOT INITIAL.
+      RAISE EXCEPTION NEW /iwngw/cx_notification_api( zrap_text = error ).
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD delete_notifications.
+    DATA error TYPE string.
+    zrap_eml=>ntf_delete( EXPORTING provider = CONV string( iv_provider_id ) ids = it_notification_id IMPORTING error = error ).
+    IF error IS NOT INITIAL.
+      RAISE EXCEPTION NEW /iwngw/cx_notification_api( zrap_text = error ).
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD cache_cleanup.
+    RETURN.
+  ENDMETHOD.
+ENDCLASS.
+`;
+
+const ZRAP_CL_NTF_PROVIDER = `CLASS zrap_cl_ntf_provider DEFINITION PUBLIC FINAL CREATE PRIVATE.
+  PUBLIC SECTION.
+    TYPES: BEGIN OF ty_action,
+             action_key           TYPE string,
+             nature               TYPE string,
+             display_text         TYPE string,
+             display_text_grouped TYPE string,
+           END OF ty_action.
+    TYPES tt_action TYPE STANDARD TABLE OF ty_action WITH DEFAULT KEY.
+    TYPES: BEGIN OF ty_description,
+             text         TYPE /iwngw/if_notif_provider=>ty_s_notification_type_text,
+             is_groupable TYPE abap_bool,
+             actions      TYPE tt_action,
+           END OF ty_description.
+    "! The texts and the actions of a notification type, in a language (the runtime calls it).
+    CLASS-METHODS zrap_describe
+      IMPORTING class_name    TYPE string
+                type_key      TYPE string
+                type_version  TYPE string
+                language      TYPE spras
+      RETURNING VALUE(result) TYPE ty_description
+      RAISING   /iwngw/cx_notif_provider.
+    "! The parameters of a notification created without them.
+    CLASS-METHODS zrap_parameters
+      IMPORTING class_name    TYPE string
+                id            TYPE string
+                type_key      TYPE string
+                type_version  TYPE string
+                language      TYPE spras
+      RETURNING VALUE(result) TYPE /iwngw/if_notif_provider=>ty_t_notification_parameter
+      RAISING   /iwngw/cx_notif_provider.
+    "! An action of a notification, chosen by its recipient.
+    CLASS-METHODS zrap_action
+      IMPORTING class_name    TYPE string
+                id            TYPE string
+                type_key      TYPE string
+                type_version  TYPE string
+                action_key    TYPE string
+      RETURNING VALUE(result) TYPE /iwngw/if_notif_provider=>ty_s_notification_actn_result
+      RAISING   /iwngw/cx_notif_provider.
+ENDCLASS.
+
+CLASS zrap_cl_ntf_provider IMPLEMENTATION.
+  METHOD zrap_describe.
+    DATA key TYPE /iwngw/if_notif_provider=>ty_s_notification_type_id-type_key.
+    DATA version TYPE /iwngw/if_notif_provider=>ty_s_notification_type_id-version.
+    DATA type TYPE /iwngw/if_notif_provider=>ty_s_notification_type.
+    DATA actions TYPE /iwngw/if_notif_provider=>ty_t_notification_action.
+    DATA texts TYPE /iwngw/if_notif_provider=>ty_t_notification_action_text.
+    DATA text TYPE /iwngw/if_notif_provider=>ty_s_notification_action_text.
+    key = type_key.
+    version = type_version.
+    CALL METHOD (class_name)=>('/IWNGW/IF_NOTIF_PROVIDER~GET_NOTIFICATION_TYPE')
+      EXPORTING iv_type_key            = key
+                iv_type_version        = version
+      IMPORTING es_notification_type   = type
+                et_notification_action = actions.
+    CALL METHOD (class_name)=>('/IWNGW/IF_NOTIF_PROVIDER~GET_NOTIFICATION_TYPE_TEXT')
+      EXPORTING iv_type_key     = key
+                iv_type_version = version
+                iv_language     = language
+      IMPORTING es_type_text    = result-text
+                et_action_text  = texts.
+    result-is_groupable = type-is_groupable.
+    LOOP AT actions INTO DATA(action).
+      READ TABLE texts INTO text WITH KEY action_key = action-action_key.
+      IF sy-subrc <> 0.
+        CLEAR text.
+      ENDIF.
+      APPEND VALUE #( action_key           = condense( CONV string( action-action_key ) )
+                      nature               = condense( CONV string( action-nature ) )
+                      display_text         = text-display_text
+                      display_text_grouped = text-display_text_grouped ) TO result-actions.
+    ENDLOOP.
+  ENDMETHOD.
+
+  METHOD zrap_parameters.
+    DATA notification_id TYPE /iwngw/if_notif_provider=>ty_s_notification-id.
+    DATA key TYPE /iwngw/if_notif_provider=>ty_s_notification_type_id-type_key.
+    DATA version TYPE /iwngw/if_notif_provider=>ty_s_notification_type_id-version.
+    notification_id = id.
+    key = type_key.
+    version = type_version.
+    CALL METHOD (class_name)=>('/IWNGW/IF_NOTIF_PROVIDER~GET_NOTIFICATION_PARAMETERS')
+      EXPORTING iv_notification_id = notification_id
+                iv_type_key        = key
+                iv_type_version    = version
+                iv_language        = language
+      IMPORTING et_parameter       = result.
+  ENDMETHOD.
+
+  METHOD zrap_action.
+    DATA notification_id TYPE /iwngw/if_notif_provider=>ty_s_notification-id.
+    DATA key TYPE /iwngw/if_notif_provider=>ty_s_notification_type_id-type_key.
+    DATA version TYPE /iwngw/if_notif_provider=>ty_s_notification_type_id-version.
+    DATA action TYPE /iwngw/if_notif_provider=>ty_s_notification_action-action_key.
+    notification_id = id.
+    key = type_key.
+    version = type_version.
+    action = action_key.
+    CALL METHOD (class_name)=>('/IWNGW/IF_NOTIF_PROVIDER~HANDLE_ACTION')
+      EXPORTING iv_notification_id = notification_id
+                iv_type_key        = key
+                iv_type_version    = version
+                iv_action_key      = action
+      IMPORTING es_result          = result.
+  ENDMETHOD.
+ENDCLASS.
+`;
+
 const CL_BGMC_PROCESS_FACTORY = `CLASS cl_bgmc_process_factory DEFINITION PUBLIC FINAL CREATE PRIVATE.
   PUBLIC SECTION.
     CLASS-METHODS get_default
@@ -4347,6 +4629,15 @@ export const UTILS_KERNEL_DEFINITIONS = `    "! /ui2/cl_json and xco_cp_json: mo
                 body_html TYPE string
                 body_text TYPE string
                 error     TYPE string.
+    "! Launchpad notifications (D137): created for their recipients with the LUW, deleted.
+    CLASS-METHODS ntf_create
+      IMPORTING provider      TYPE string
+                notifications TYPE ANY TABLE
+      EXPORTING error         TYPE string.
+    CLASS-METHODS ntf_delete
+      IMPORTING provider TYPE string
+                ids      TYPE ANY TABLE
+      EXPORTING error    TYPE string.
     CLASS-METHODS apj_runtime_info
       EXPORTING ev_jobname       TYPE string
                 ev_jobcount      TYPE string
@@ -4402,12 +4693,14 @@ export const UTILS_KERNEL_METHODS = [
   "apj_values",
   "smtg_check",
   "smtg_render",
+  "ntf_create",
+  "ntf_delete",
 ];
 
 export const UTILS_KERNEL_IMPLEMENTATIONS = UTILS_KERNEL_METHODS.map((m) => `  METHOD ${m}.\n  ENDMETHOD.\n`).join("\n");
 
 const clas = (name: string, source: string): FrameworkSource => ({ fileName: `${name.replace(/\//g, "#")}.clas.abap`, source });
-const intf = (name: string, source: string): FrameworkSource => ({ fileName: `${name}.intf.abap`, source });
+const intf = (name: string, source: string): FrameworkSource => ({ fileName: `${name.replace(/\//g, "#")}.intf.abap`, source });
 
 /** The utilities, given to the transpiler only when a project uses them (frameworkClosure). */
 export const UTILS_FRAMEWORK_SOURCES: FrameworkSource[] = [
@@ -4503,6 +4796,9 @@ export const UTILS_FRAMEWORK_SOURCES: FrameworkSource[] = [
   intf("if_smtg_email_template", IF_SMTG_EMAIL_TEMPLATE),
   intf("if_smtg_email_templ_renderer", IF_SMTG_EMAIL_TEMPL_RENDERER),
   clas("cl_smtg_email_templ_renderer", CL_SMTG_EMAIL_TEMPL_RENDERER),
+  intf("/iwngw/if_notif_provider", IWNGW_IF_NOTIF_PROVIDER),
+  clas("/iwngw/cl_notification_api", IWNGW_CL_NOTIFICATION_API),
+  clas("zrap_cl_ntf_provider", ZRAP_CL_NTF_PROVIDER),
 ];
 
 /** Name of the object of a framework file: `/ui2/cl_json` for `#ui2#cl_json.clas.abap`. */

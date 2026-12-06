@@ -31,6 +31,7 @@ export interface Page {
   screenshot(options: { path: string; fullPage?: boolean }): Promise<unknown>;
   waitForTimeout(ms: number): Promise<void>;
   url(): string;
+  waitForURL(url: RegExp, options?: { timeout?: number }): Promise<void>;
 }
 export interface Browser {
   newPage(options?: { viewport?: { width: number; height: number }; timezoneId?: string }): Promise<Page>;
