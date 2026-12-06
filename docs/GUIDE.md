@@ -567,6 +567,16 @@ separately. The content is organized in groups, or in **spaces and pages** ([D48
 }
 ```
 
+**Intent parameters** ([D128](DECISIONS.md)): as in SAP Fiori elements, the parameters given to
+an application open one instance or fill its filter bar. `/go/Travel-manage?TravelID=00000002`
+(or `/#Travel-manage?TravelID=00000002`, or `/apps/travel/ui/index.html?TravelID=00000002`) opens
+the object page of that travel when the parameters give the key of the entity set, or its
+`@ObjectModel.semanticKey`; otherwise the parameters that are filter fields fill the filter bar,
+over the default variant (`?OverallStatus=O&CustomerID=1`). A tile gives fixed ones with
+`parameters`: `{ "title": "Open Travels", "app": "travel", "intent": "Travel-manageOpen",
+"parameters": { "OverallStatus": "O" } }` (LPD013 when malformed). A freestyle application
+(D125) reads them from its own address.
+
 **The launchpad in development** ([D75](DECISIONS.md)): `rapt launchpad dev launchpad.json`
 starts `rapt dev` for each application with sources (`source`), each on the port of its `url`
 (`http://localhost:8081/`…), and the launchpad in front of them on `http://localhost:8090/`

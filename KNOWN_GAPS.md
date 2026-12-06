@@ -140,7 +140,7 @@ What the project deliberately leaves out; the planned work is in
 | Gap | Status |
 |---|---|
 | Navigation between applications from an application (CrossApplicationNavigation, intent links in an Object Page) | Not planned: intents are opened from the launchpad (`/#…`, `/go/…`). |
-| Intent parameters passed in the query string, which the generated UI does not use (no direct opening of an instance) | Gap. |
+| Intent parameters (D128) | The key or the semantic key of one instance opens it; the other parameters fill filter fields only (`=` values; no range, no `sap-xapp-state`, no parameter mapping of the target mappings); parameters on a page other than the start page are ignored. |
 | Application loaded full page, not in a container of the shell | Accepted: one application per page; the shell bar is shown by the application. |
 | Personalization (groups and tiles of the user), notifications, enterprise search | Not planned. Spaces and pages are supported (D48). |
 | Pages of a space: drop-down list above the sections | Accepted: SAP shows them in the menu of the tab of the space. |

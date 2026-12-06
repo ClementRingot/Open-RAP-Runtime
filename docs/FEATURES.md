@@ -285,6 +285,7 @@ dependent ETag, remote APIs.
 | Tiles of freestyle applications (`"app"` and `"webapp"`), same origin and session | ✅ | D125; LPD012; added by `rapt freestyle`. |
 | One "Launchpad" per workspace, applications added when they are created (`rapt new`, `rapt floorplan`, `rapt launchpad add`) | ✅ | D69; idempotent, `--launchpad`, `--no-launchpad`. |
 | Applications built with the launchpad from their sources (`source`); deployment of the complete launchpad or of one application alone | ✅ | D69; `out/launchpad/apps/<id>`, LPD009. |
+| Intent parameters: an instance opened by its key or `@ObjectModel.semanticKey`, otherwise the filter bar filled; `parameters` of a tile | ✅ | D128; LPD013. |
 | Personalization by the user, notifications, navigation between applications from an application | ❌ | See KNOWN_GAPS. |
 
 ## Generated application and operations

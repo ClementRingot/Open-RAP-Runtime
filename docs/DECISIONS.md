@@ -3317,3 +3317,32 @@ _The issues moved to the repository itself once public: see D74._
   every key the views and the controllers use defined, the operators, no English text left in the
   views, the bundle awaited, the launchpad); checked in Chromium with the `en-US` and `fr-FR`
   locales.
+
+## D128 — Intent parameters in the generated UI
+
+- **Context**: the launchpad (D37) passes the query string of an intent to its application
+  (`/go/Travel-manage?TravelID=2`, `#Travel-manage?…`), but the generated UI ignored it: a link
+  could not open one travel, nor a tile show the open travels only. In SAP Fiori elements, the
+  parameters of the navigation fill the filter bar of the list report, and those giving the key
+  of one instance open its object page directly.
+- **Decision**:
+  - the component reads the parameters of its address once, when the application opens on its
+    start page (no route in the address), leaving out those of UI5 (`sap-…`);
+  - the start list report, once its default variant applied, opens the object page of one
+    instance (replacing the history entry) when the parameters give each property of the key
+    (`IsActiveEntity` aside) or of `@ObjectModel.semanticKey` once (`layout.json` gives it per
+    page): it reads the instance with `$filter` and `$top`; a draft and its active instance count
+    as one, the active one; no instance or several: the parameters are filters;
+  - the other parameters that are filter fields of the page (shown or in *Adapt Filters*) fill
+    the filter bar with `=` conditions (the value of a boolean or an enumeration), over the default
+    variant, which shows as modified; the unknown ones are ignored;
+  - a tile of `launchpad.json` gives fixed parameters with `parameters` (names and text, number or
+    boolean values), added to its target, then followed by those of the intent (LPD013 when
+    malformed).
+- **Why**: the behavior of SAP Fiori elements, which an SAP user expects from a link or a tile,
+  without a new notation: the address keeps the names of the properties. Reading the parameters
+  once only keeps the back navigation and the variants of the user as they are.
+- **Tests**: `compiler/test/intent-parameters.test.ts` (the semantic key in the layout, the
+  generated code that reads the parameters once, opens an instance or fills the filters, the
+  parameters of the tiles and LPD013); checked in Chromium: `?TravelID=…` with a semantic key
+  opens the travel, `?CustomerID=1` fills the filter, an unknown key gives an empty filtered list.

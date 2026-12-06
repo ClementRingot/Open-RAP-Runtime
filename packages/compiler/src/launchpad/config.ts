@@ -60,6 +60,8 @@ interface TileSource {
   app?: unknown;
   /** A freestyle application of the application (D125): the folder name in webapps/. */
   webapp?: unknown;
+  /** D128: the parameters of the intent, given to the application (filters, or the key of an instance). */
+  parameters?: unknown;
   url?: unknown;
   count?: unknown;
   /** D98: refresh interval of the count, in seconds. */
@@ -313,7 +315,14 @@ export function resolveLaunchpad(file: string, diagnostics: Diagnostics, options
         id = `${slug(text(tile.id) ?? intent ?? tileTitle)}-${n}`;
       }
       ids.add(id);
-      const target = app === undefined ? (url as string) : `/apps/${app.id}${webapp === undefined ? "/ui/index.html" : webappPath(webapp)}`;
+      const parameters = tile.parameters;
+      if (parameters !== undefined && (typeof parameters !== "object" || parameters === null || Array.isArray(parameters) || Object.entries(parameters).some(([k, v]) => k === "" || !["string", "number", "boolean"].includes(typeof v)))) {
+        diagnostics.error("LPD013", `tile ${name}: parameters is an object of names and values (text, number or boolean): { "OverallStatus": "O" }`, at);
+        continue;
+      }
+      const query = parameters === undefined ? "" : Object.entries(parameters as Record<string, string | number | boolean>).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`).join("&");
+      const base = app === undefined ? (url as string) : `/apps/${app.id}${webapp === undefined ? "/ui/index.html" : webappPath(webapp)}`;
+      const target = query === "" ? base : `${base}${base.includes("?") ? "&" : "?"}${query}`;
       const resolved: LaunchpadTile = { id, title: tileTitle, target, external: !target.startsWith("/"), roles: tileRoles };
       const optional: Array<["subtitle" | "info" | "icon", unknown]> = [
         ["subtitle", tile.subtitle],

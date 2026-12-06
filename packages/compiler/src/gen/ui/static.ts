@@ -176,6 +176,18 @@ export const COMPONENT = `sap.ui.define([
       var oUi = new JSONModel({ editMode: false, createMode: false, draft: false, busy: false, tableSelected: false, childSelected: false, permissions: {}, user: undefined, collab: { users: [] } });
       var that = this;
       this._aUserCallbacks = [];
+      // the parameters of the intent the application was opened with (D128): ?TravelID=2, read
+      // once by the start page when the application opens on it (no route in the address)
+      this._mStartup = {};
+      var sHash = window.location.hash || "";
+      if (sHash === "" || sHash === "#" || sHash === "#/") {
+        var mStartup = this._mStartup;
+        new URLSearchParams(window.location.search).forEach(function (sValue, sName) {
+          if (sName.indexOf("sap-") !== 0) {
+            (mStartup[sName] = mStartup[sName] || []).push(sValue);
+          }
+        });
+      }
       this.setModel(oUi, "ui");
       this.setModel(Messaging.getMessageModel(), "message");
       // the creations the user may perform (global authorization): Create is hidden otherwise
@@ -265,6 +277,13 @@ export const COMPONENT = `sap.ui.define([
         this._oUserMenu.setModel(oUi, "ui");
       }
       this._oUserMenu.openBy(oOpener);
+    },
+
+    /** The parameters of the intent, once (D128): { name: [values] }. */
+    takeStartupParameters: function () {
+      var mStartup = this._mStartup || {};
+      this._mStartup = {};
+      return mStartup;
     },
 
     /** Calls back with the user once known (from $permissions). */
@@ -1832,7 +1851,76 @@ export const LIST_CONTROLLER = `sap.ui.define([
         if (sDefault !== STANDARD || that._bFilterDefaults) {
           that._selectVariant(sDefault);
         }
+        that._startup();
       });
+    },
+
+    /**
+     * The parameters of the intent the application was opened with (D128), as the list report of
+     * SAP Fiori elements: the key or the semantic key of one instance opens its object page; the
+     * other parameters that are filter fields fill the filter bar, over the default variant.
+     */
+    _startup: function () {
+      var oComponent = this.getOwnerComponent();
+      if (oComponent.getModel("layout").getProperty("/start") !== this._sSet) {
+        return;
+      }
+      var mParams = oComponent.takeStartupParameters();
+      if (Object.keys(mParams).length === 0) {
+        return;
+      }
+      var oPage = this._page();
+      var that = this;
+      var fnCovers = function (aProperties) {
+        return aProperties.length > 0 && aProperties.every(function (p) { return mParams[p] && mParams[p].length === 1; });
+      };
+      var aTechnical = oPage.keys.filter(function (k) { return k !== "IsActiveEntity"; });
+      var aKey = fnCovers(aTechnical) ? aTechnical : fnCovers(oPage.semanticKey || []) ? oPage.semanticKey : null;
+      if (!aKey) {
+        this._startupFilters(mParams);
+        return;
+      }
+      var sFilter = aKey.map(function (p) {
+        var sEdm = oPage.fields[p] ? oPage.fields[p].edm : "Edm.String";
+        var sValue = mParams[p][0];
+        return p + " eq " + (sEdm === "Edm.String" ? "'" + sValue.replace(/'/g, "''") + "'" : sValue);
+      }).join(" and ");
+      var aSelect = oPage.keys.slice();
+      fetch(this._service() + this._sSet + "?$top=3&$select=" + encodeURIComponent(aSelect.join(",")) + "&$filter=" + encodeURIComponent(sFilter), { credentials: "same-origin", headers: { accept: "application/json" } })
+        .then(function (oResponse) { return oResponse.ok ? oResponse.json() : { value: [] }; })
+        .catch(function () { return { value: [] }; })
+        .then(function (oData) {
+          var aRows = oData.value || [];
+          // a draft and its active instance are one instance: the active one
+          var aActive = aRows.filter(function (r) { return r.IsActiveEntity !== false; });
+          var oRow = aActive.length === 1 ? aActive[0] : aRows.length === 1 ? aRows[0] : null;
+          if (oRow) {
+            oComponent.getRouter().navTo(that._sSet + "Object", { key: support.keyPredicate(oPage, oRow) }, true);
+          } else {
+            that._startupFilters(mParams);
+          }
+        });
+    },
+
+    /** The parameters of the intent that are filter fields, in the filter bar (D128). */
+    _startupFilters: function (mParams) {
+      var oState = this._state();
+      var bAny = false;
+      Object.keys(mParams).forEach(function (sName) {
+        var oField = this._field(sName);
+        if (!oField) {
+          return;
+        }
+        bAny = true;
+        oState.filters[sName] = oField.kind === "boolean" || oField.kind === "enum" ? mParams[sName][0] : mParams[sName].map(function (v) { return "=" + v; });
+        if (oState.visible.indexOf(sName) < 0) {
+          oState.visible.push(sName);
+        }
+      }, this);
+      if (bAny) {
+        this._applyState(oState);
+        this._oLr.setProperty("/modified", true);
+      }
     },
 
     _page: function () {

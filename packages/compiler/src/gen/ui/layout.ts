@@ -175,6 +175,8 @@ export interface UiPage {
   typeName: string;
   typeNamePlural: string;
   keys: string[];
+  /** `@ObjectModel.semanticKey`: with the technical key, the intent parameters that open an instance (D128). */
+  semanticKey?: string[];
   title?: string;
   description?: string;
   /** List report of a root entity set. */
@@ -539,6 +541,8 @@ class LayoutBuilder {
       charts: this.charts(type, entity),
       selectionVariants: this.selectionVariants(entity),
     };
+    const semanticKey = (getArray(entity.annotations, "ObjectModel.semanticKey") ?? []).map(str).filter((k): k is string => k !== undefined && type.properties.some((p) => p.name === k));
+    if (semanticKey.length > 0) page.semanticKey = semanticKey;
     const title = isObject(header) ? value(header["title"]) : undefined;
     const description = isObject(header) ? value(header["description"]) : undefined;
     if (title !== undefined) page.title = title;

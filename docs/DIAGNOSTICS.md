@@ -118,6 +118,7 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | LPD010 | error / warning | `rapt launchpad dev`: application without a local `url` with a port, port taken by another application or by the launchpad, no application with sources (errors); application without sources, not started (warning) (D75) |
 | LPD011 | warning | Tile of an application that is an OData V4 - Web API (no UI): the tile is left out (D76) |
 | LPD012 | error | Tile with `webapp` without `app`, or naming a freestyle application the application does not have (D125) |
+| LPD013 | error | Tile `parameters` that is not an object of names and text, number or boolean values (D128) |
 | SEED001 | error | Unreadable or malformed `rapt/seed.json` (object table → array of rows expected) |
 | SEED002 | error | `rapt/seed.json`: table or field unknown to the application |
 | NR001 | error | Unreadable or malformed `rapt/number-ranges.json`: object longer than 10 characters, interval longer than 2 characters, non-numeric or inverted bounds |
