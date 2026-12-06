@@ -72,7 +72,7 @@ export function formatDevEvent(event: DevEvent): { line: string; error: boolean 
     case "failed":
       return { line: event.running ? "rapt dev: build failed, the previous build keeps running" : "rapt dev: build failed, waiting for changes", error: false };
     case "database-reset":
-      return { line: "rapt dev: the database schema changed, the development database is reset", error: false };
+      return { line: "rapt dev: the tables could not be adjusted to the new schema, the development database is reset", error: false };
     case "ready":
       return { line: `rapt dev: ready at ${event.url}`, error: false };
     case "fe-check":
@@ -203,8 +203,13 @@ export class DevSession {
     }
     this.linkNodeModules(runtimeNodeModules);
     writeFileSync(path.join(this.outDir, "dev-server.mjs"), devServer(pathToFileURL(path.join(this.runtimeDir!, "dist", "index.js")).href));
-    this.resetDatabaseOnSchemaChange();
-    if (!(await this.startServer())) {
+    const schemaChanged = this.schemaChanged();
+    let started = await this.startServer();
+    if (!started && schemaChanged && this.resetDatabase()) {
+      // the tables could not be adjusted (a new key on rows, a type without conversion)
+      started = await this.startServer();
+    }
+    if (!started) {
       this.model = undefined;
       this.emit({ type: "server-failed" });
       return { ok: false, diagnostics };
@@ -350,20 +355,27 @@ export class DevSession {
     return url !== undefined && url !== "" ? undefined : path.join(this.outDir, "data");
   }
 
-  /** The PGlite database is dropped when the schema changed (development data). */
-  private resetDatabaseOnSchemaChange(): void {
-    const dir = this.pgliteDir;
-    if (dir === undefined) {
-      return;
-    }
+  /**
+   * Whether the schema changed since the previous start: the server adjusts the tables
+   * (SCHEMA=convert, D140), and the development database is dropped only when it cannot.
+   */
+  private schemaChanged(): boolean {
     const schema = readFileSync(path.join(this.outDir, "db", "schema.sql"), "utf8");
     const stamp = path.join(this.outDir, SCHEMA_STAMP);
     const previous = existsSync(stamp) ? readFileSync(stamp, "utf8") : undefined;
-    if (existsSync(dir) && previous !== schema) {
-      this.emit({ type: "database-reset" });
-      rmSync(dir, { recursive: true, force: true });
-    }
     writeFileSync(stamp, schema);
+    return previous !== undefined && previous !== schema;
+  }
+
+  /** Drops the PGlite database (development data); false with DATABASE_URL. */
+  private resetDatabase(): boolean {
+    const dir = this.pgliteDir;
+    if (dir === undefined || !existsSync(dir)) {
+      return false;
+    }
+    this.emit({ type: "database-reset" });
+    rmSync(dir, { recursive: true, force: true });
+    return true;
   }
 
   private startServer(): Promise<boolean> {
@@ -379,6 +391,8 @@ export class DevSession {
       DEV_OAUTH: this.env["DEV_OAUTH"] ?? "on",
       // seed data of rapt/seed.json, rapt/seed.sql at the first start (D42)
       SEED: this.env["SEED"] ?? "auto",
+      // development data: the tables are adjusted even when data is lost (D140)
+      SCHEMA: this.env["SCHEMA"] ?? "convert",
       ...(dir === undefined ? {} : { PGLITE_DIR: dir }),
     };
     const child = spawn(process.execPath, [path.join(this.outDir, "dev-server.mjs")], { cwd: this.outDir, env, stdio: ["ignore", "pipe", "pipe", "ipc"] });

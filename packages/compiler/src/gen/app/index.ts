@@ -215,7 +215,8 @@ PUBLIC_URL=http://localhost:8080/
 LOG_LEVEL=info
 # PostgreSQL, or PGLITE_DIR=./data for an embedded database (development, npm install with optional dependencies)
 DATABASE_URL=postgres://app:app@localhost:5432/app
-# SCHEMA=skip to manage the schema yourself (db/schema.sql)
+# apply: create and adjust the tables (refuses a loss of data); convert: also with a loss of data;
+# skip: manage the schema yourself (db/schema.sql)
 SCHEMA=apply
 # auto: load db/seed.json and db/seed.sql (rapt/seed.json, rapt/seed.sql) when the tables are empty
 # SEED=auto
@@ -328,7 +329,7 @@ ${authorizationsSection(model)}${destinations.length === 0 ? "" : destinationsSe
 | Folder | Content |
 |---|---|
 | \`model/model.json\` | intermediate representation read by the runtime |
-| \`db/schema.sql\` | PostgreSQL tables and views (applied at start-up unless \`SCHEMA=skip\`) |
+| \`db/schema.sql\` | PostgreSQL tables and views (applied at start-up, existing tables adjusted, unless \`SCHEMA=skip\`) |
 | \`odata/metadata.xml\` | \`$metadata\` of the service |
 | \`abap/\` | transpiled behavior pool; \`abap/src/\` holds the ABAP given to the transpiler |
 | \`ui/\` | OpenUI5 application |

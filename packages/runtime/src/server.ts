@@ -81,8 +81,14 @@ export async function start(options: StartOptions): Promise<RunningServer> {
       : new Authorizations(authorizationsFromJson(JSON.parse(readFileSync(path.resolve(file), "utf8")), model.authorizations?.objects ?? []));
   const auth = authFromEnvironment(env, publicUrl, authorizations.claims());
   const db = options.db ?? (await databaseFromEnvironment(env));
-  if ((env["SCHEMA"] ?? "apply") !== "skip") {
-    await applySchema(db, readFileSync(path.join(dir, "db", "schema.sql"), "utf8"));
+  // SCHEMA: apply (adjusts the tables, refuses a loss of data), convert (also with a loss of data,
+  // as a table conversion on SAP), skip (the schema is managed separately) (D140)
+  const schemaMode = env["SCHEMA"] ?? "apply";
+  if (schemaMode !== "skip") {
+    if (schemaMode !== "apply" && schemaMode !== "convert") {
+      throw new Error(`SCHEMA=${schemaMode}: apply, convert or skip`);
+    }
+    await applySchema(db, readFileSync(path.join(dir, "db", "schema.sql"), "utf8"), { convert: schemaMode === "convert", log: (line) => process.stderr.write(`${line}\n`) });
   }
   if (env["SEED"] === "auto") {
     const rows = await applySeed(db, model, dir);

@@ -688,7 +688,8 @@ rapt dev my-project [--port 8080] [--host 0.0.0.0] [--mode enhanced]
 - `http://localhost:8080/`: the **development launchpad** — the application (with the number of
   its instances), the **documentation** (this documentation, with search), the `$metadata` and,
   with `rapt/mcp.json`, the MCP server ([D49](DECISIONS.md)).
-- Data kept between builds; database reset when the schema changes.
+- Data kept between builds: the tables are adjusted when the schema changes (`SCHEMA=convert`,
+  [D140](DECISIONS.md)); the database is reset only when they cannot be.
 - No sign-in (`AUTH_MODE=none`); `DEV_ROLES` and `DEV_ATTRIBUTES` simulate a user and their
   authorizations.
 
@@ -843,6 +844,15 @@ In VS Code, *Build the application…* asks which one.
   (`--check` in CI).
 - Deployment (Docker, SAP BTP Cloud Foundry, local network, HTTPS): [DEPLOYMENT.md](DEPLOYMENT.md).
 
+**A new version on a database with data** ([D140](DECISIONS.md)). At start-up, the application
+adjusts the tables that exist to `db/schema.sql`, as the activation of a changed table adjusts
+the database on SAP: a new field gets its initial value, a longer type keeps the values (NUMC: with
+leading zeros), a changed key is rebuilt, and the views are recreated, all in one transaction
+(each change on the log: `schema: zrt_travel.note: new column character varying(20)`). A change
+that may lose data (a field removed, a shorter or other type: a table conversion on SAP) stops
+the start with the list of such changes; `SCHEMA=convert` applies them. The tables of removed
+objects are kept.
+
 The folder of a generated application:
 
 ```
@@ -893,7 +903,7 @@ and `rapt floorplan`: `--launchpad <file>` (another launchpad) and `--no-launchp
 | `PUBLIC_URL` | `http://localhost:<PORT>/` | public address (OIDC); Cloud Foundry route |
 | `DATABASE_URL`, `DATABASE_CA` | — | PostgreSQL and certificate; bound Cloud Foundry service |
 | `PGLITE_DIR` | — | embedded database (development) |
-| `SCHEMA` | `apply` | `skip`: schema managed separately |
+| `SCHEMA` | `apply` | `apply`: creates the tables and adjusts those that exist, refusing a loss of data; `convert`: also with a loss of data (a dropped column, a narrowed type); `skip`: schema managed separately (D140) |
 | `SEED` | — | `auto`: initial data on the first start |
 | `AUTH_MODE` | `none` | `oidc`: bearer tokens and browser sessions |
 | `DEV_USER`, `DEV_ROLES`, `DEV_ATTRIBUTES` | — | development user |

@@ -653,7 +653,8 @@ correspond to points 1 to 13 of §11 of PLAN.md. The milestones M1 to M6 are tho
     format of `rapt check`.
   - **Database**: PGlite in `.rapt/dev/data`, kept between builds. The applied schema is
     remembered; when it changes, the database is deleted and created again (development data, no
-    migration). With `DATABASE_URL`, the given database is used as is.
+    migration). With `DATABASE_URL`, the given database is used as is. Since D140, the tables are
+    adjusted (`SCHEMA=convert`) and the database is deleted only when they cannot be.
   - **Watching**: one `fs.watch` per folder, not the recursive mode. On Linux, the recursive mode
     of Node.js loses the files replaced by a rename, which most editors do on save. Folders
     starting with a dot and `node_modules` are ignored, except `.abapgit.xml`.
@@ -3853,3 +3854,48 @@ _The issues moved to the repository itself once public: see D74._
   areas of `$admin` by catalog without the service, `ADMIN_ROLE`); `runtime/test/admin.test.ts`
   (the administration apps and the tiles of the launchpad by catalog).
 
+## D140 — Adjustment of the database to a new schema
+
+- **Context**: `db/schema.sql` created what was missing (`CREATE TABLE IF NOT EXISTS`): a new
+  version of an application on a database with data kept its old tables, a new field of a table
+  was missing and the views failed. `rapt dev` deleted the development database at each change of
+  the schema. On SAP, the activation of a changed database table adjusts the database (the
+  database utility): a new field is added with its initial value, a longer field keeps its values,
+  and a change that needs a table conversion (a field removed, a shorter or other type, a changed
+  key) converts the data, losing what no longer fits.
+- **Decision**: at start-up, before the script, the runtime adjusts the tables that exist
+  (`runtime/src/db/migration.ts`), in the same transaction as the script:
+  - the `CREATE TABLE` statements of the script are run in a scratch schema
+    (`rapt_schema_next`, dropped at once), and its tables are compared with those of the
+    database (columns, `format_type`, `NOT NULL`, defaults, primary key): the description of the
+    new schema is the one PostgreSQL gives, for the tables of the BO, the draft tables and the
+    framework tables alike;
+  - a new column is added with its default, the initial value of its type (a new key column gets
+    the initial value of its type, then no default); a changed type is converted
+    (`USING column::type`; NUMC, recognized by its default of zeros: right-aligned digits with
+    leading zeros); a changed default or `NOT NULL` is set (the `NULL` values take the default);
+    a removed column is dropped; a changed primary key is dropped (with the foreign keys on it,
+    which the script adds again) and added after the columns;
+  - the views that depend on a changed table are dropped first: the script recreates those of
+    the application (CDS views, draft views, ABAP SQL schema);
+  - a change that may lose data (a dropped column, a type that does not keep every value: shorter,
+    fewer digits or decimals, another kind) is a conversion: with `SCHEMA=apply` (the default) the
+    start stops with the list of such changes and nothing is changed; `SCHEMA=convert` applies
+    them, as SAP does; `SCHEMA=skip` leaves the database to its administrator;
+  - each change is written on the log (`schema: <table>.<column>: …`); a change PostgreSQL
+    refuses (a new key on duplicate rows, a type without conversion) stops the start with its
+    description;
+  - the tables of the database that the schema no longer has are kept;
+  - `rapt dev` starts the server with `SCHEMA=convert` (development data) and deletes the
+    development database only when the tables cannot be adjusted.
+  - The same in the `standard` and `enhanced` modes.
+- **Why**: rule 1 of AGENTS.md: a changed table is adjusted as on SAP, and the conversion that may
+  lose data is the one of the database utility. Comparing with what PostgreSQL creates, rather
+  than with a description kept by the compiler, adjusts the databases of every earlier version,
+  without a table of versions, and covers each table of the script. The conversion is refused by
+  default because a production database has no transport to look at: the operator sees the list
+  and decides.
+- **Tests**: `runtime/test/migration.test.ts` (new columns and wider types with the data and the
+  views kept, NUMC, a conversion refused then applied, a changed primary key with a new key
+  column, the fixture with a longer and a new field read through the ABAP SQL schema);
+  `compiler/test/dev.test.ts` (a schema change in `rapt dev` keeps the data).
