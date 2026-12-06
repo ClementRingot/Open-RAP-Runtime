@@ -3840,7 +3840,10 @@ _The issues moved to the repository itself once public: see D74._
     ABAP sources.
 - **Why**: rule 1 of AGENTS.md: the access is defined as on SAP, with the same three levels (IAM
   app, business catalog, business role), and a project moved to SAP BTP has its IAM apps and
-  catalogs written down. The administrator of the identity provider assigns business roles, as
+  catalogs written down. On SAP, the IAM apps and catalogs are development objects that stay in
+  the system and travel with its transports, not in an abapGit repository (neither abapGit nor the
+  ABAP file formats serialize them), and the business roles are configuration of the tenant:
+  `rapt/authorizations.json` holds that state of the system, next to the sources. The administrator of the identity provider assigns business roles, as
   the administrator of SAP does, and the administration apps are given one by one.
 - **Tests**: `compiler/test/catalogs.test.ts` (the authorizations of the IAM apps given to the
   roles, AUTH005 to AUTH007, a file without catalogs, the functions of the model, the tiles of
