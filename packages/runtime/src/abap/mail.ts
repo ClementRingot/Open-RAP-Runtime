@@ -38,12 +38,15 @@ export function installMail(kernel: AbapData, runtime: RapRuntime): void {
       const binary = abapString(c["is_binary"]) !== "";
       return {
         main: abapString(c["main"]) !== "",
+        // D136: the plain text of a mail whose main part is HTML
+        alternative: c["alternative"] !== undefined && abapString(c["alternative"]) !== "",
         contentType: abapString(c["content_type"]) || "text/plain",
         filename: abapString(c["filename"]),
         content: binary ? Buffer.from(String(c["binary"].get()), "hex") : String(c["text"].get()),
       };
     });
     const main = parts.find((p) => p.main);
+    const alternative = parts.find((p) => p.alternative);
     const subject = abapString(input?.["subject"]);
     const replyTo = abapString(input?.["reply_to"]);
     const to = (kind: string): string[] => recipients.filter((r) => r.kind === kind).map((r) => r.address);
@@ -55,8 +58,8 @@ export function installMail(kernel: AbapData, runtime: RapRuntime): void {
       bcc: to("B"),
       subject,
       ...(replyTo === "" ? {} : { replyTo }),
-      ...(main === undefined ? {} : /html/i.test(main.contentType) ? { html: main.content } : { text: main.content }),
-      attachments: parts.filter((p) => !p.main).map((p) => ({ content: p.content, contentType: p.contentType, ...(p.filename === "" ? {} : { filename: p.filename }) })),
+      ...(main === undefined ? {} : /html/i.test(main.contentType) ? { html: main.content, ...(alternative === undefined ? {} : { text: alternative.content }) } : { text: main.content }),
+      attachments: parts.filter((p) => !p.main && !p.alternative).map((p) => ({ content: p.content, contentType: p.contentType, ...(p.filename === "" ? {} : { filename: p.filename }) })),
     });
     const raw = Buffer.isBuffer(composed.message) ? composed.message : Buffer.from(String(composed.message));
     const id = randomUUID().replace(/-/g, "").toUpperCase();

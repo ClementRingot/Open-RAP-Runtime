@@ -3654,3 +3654,39 @@ _The issues moved to the repository itself once public: see D74._
   values of the template and those given, reads its status and saves its EML change, the next run
   of its chain is scheduled; the second fails with cx_apj_rt_content; cancel_job; a rolled back
   LUW schedules nothing; the periodicity across the change to summer time).
+
+## D136 — E-mail templates
+
+- **Context**: the mails of a management application (an accepted order, a reminder) have a
+  layout and texts that change without code. On SAP BTP, an e-mail template (SMTG, created in ADT
+  or the *Maintain Email Templates* app) has a CDS view, a subject, an HTML and a plain text by
+  language, with placeholders that are elements of the view; `cl_smtg_email_templ_renderer` fills
+  them with the row of the keys and puts them into a `cl_bcs_mail_message`. Here the mails were
+  composed in the code only (D41).
+- **Decision**:
+  - the templates `<name>.smtg.xml`, as abapGit serializes them (LCL_OBJECT_SMTG): HEADER (`ID`,
+    `CDS_VIEW`, `IS_PLAINTEXT_AUTO_GENERATED`), HEADER_T (the description), CONTENT (by language
+    `LANGU`: `SUBJECT`, `BODY_HTML`, `BODY_TEXT`); the CDS view joins the model (its view in the
+    ABAP SQL schema). The placeholders are `{{Element}}`; SMTG001 for a malformed template (no
+    view, no content), SMTG002 for an unknown view, SMTG003 for a placeholder that is not an
+    element of the view;
+  - the clean-room API: `if_smtg_email_template` (`tyt_template_keys`: name, value),
+    `if_smtg_email_templ_renderer` (`render`, `render_email_message`),
+    `cl_smtg_email_templ_renderer=>create_instance( iv_template_id )`, `cx_smtg_email_common`;
+  - the rendering reads the row of the view whose elements have the values of `it_data_key` (as
+    the ABAP code sees them; a UUID with or without hyphens), in the language asked, else the first
+    of the template; the values are escaped in the HTML; dates YYYY-MM-DD, times HH:MM:SS, time
+    stamps YYYY-MM-DD HH:MM:SS (UTC); with `IS_PLAINTEXT_AUTO_GENERATED`, the plain text is made
+    from the HTML when the template has none. No data for the keys, an unknown key element or
+    template are `cx_smtg_email_common`;
+  - `render_email_message` sets the subject and the HTML body of the mail, its plain text as the
+    alternative (multipart/alternative); the mail is sent as any other (D41).
+- **Why**: rule 1 of AGENTS.md: the templates and the calls of SAP BTP run as they are; the
+  abapGit serialization is the file of the projects (AFF has only the header of an SMTG, its
+  content being kept elsewhere).
+- **Tests**: `compiler/test/mail-templates.test.ts` (a template in the model, its view in the model,
+  the placeholders by their element names; SMTG001, SMTG002, SMTG003 with the line of the
+  placeholder); `runtime/test/mail-templates.test.ts` (an action renders a template into a mail:
+  subject, escaped HTML and plain text with the values of the travel, in English and in French; an
+  unknown template is cx_smtg_email_common; the formatting of the values).
+

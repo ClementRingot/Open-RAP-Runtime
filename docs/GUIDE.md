@@ -311,6 +311,21 @@ event binding (`<name>.evtb.json`, the abapGit file of an EVTB) sends each insta
 CloudEvent to `EVENTS_URL`. The events stay in the table `rapt_event` (state, delivery, error).
 Raising outside the late save phase is the runtime error `BEHAVIOR_ILLEGAL_STATEMENT`, as on SAP.
 
+**E-mail templates** ([D136](DECISIONS.md)). An e-mail template (`<name>.smtg.xml`, the abapGit
+file of an SMTG) has a CDS view and, by language, a subject, an HTML and a plain text whose
+placeholders `{{Element}}` are elements of the view. `cl_smtg_email_templ_renderer` fills them
+with the row of the keys and puts them into a mail:
+
+```abap
+DATA(mail) = cl_bcs_mail_message=>create_instance( ).
+mail->add_recipient( customer_mail ).
+cl_smtg_email_templ_renderer=>create_instance( iv_template_id = 'ZRT_TRAVEL_ACCEPTED' )->render_email_message(
+  io_message  = mail
+  iv_language = sy-langu
+  it_data_key = VALUE #( ( name = 'TravelUUID' value = travel-TravelUUID ) ) ).
+mail->send( ).
+```
+
 **Application jobs** ([D135](DECISIONS.md)). A job catalog entry (`<name>.sajc.json`, the abapGit
 file of an SAJC) names the class of the job and its parameters; a job template
 (`<name>.sajt.json`, an SAJT) gives their values. The class implements `if_apj_rt_run` (its public

@@ -135,6 +135,9 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | UIX004 | error | `ui.extensions` in standard mode: the extensions of the generated UI need the enhanced mode, as they are not the flexible programming model of SAP Fiori elements (D126); write a freestyle application instead |
 | EVTB001 | error | Unreadable or malformed event binding (`<name>.evtb.json`): `producerNamespace`, `boName`, `boOperation` or `events` missing (D134) |
 | EVTB002 | error | Event binding of an event that no entity of a managed BDEF of the service defines (D134) |
+| SMTG001 | error | Unreadable e-mail template (`<name>.smtg.xml`), or one without a CDS view (HEADER-CDS_VIEW) or without content (D136) |
+| SMTG002 | error | E-mail template of an unknown CDS view (D136) |
+| SMTG003 | error | E-mail template: a placeholder `{{Element}}` that is not an element of its CDS view (D136) |
 | SAJC001 | error | Unreadable application job catalog entry (`<name>.sajc.json`), or one without a class (`generalInformation.className`) (D135) |
 | SAJC002 | error | Job catalog entry of a class missing from the sources, or of a class that implements neither `if_apj_rt_run` nor `if_apj_rt_exec_object` (D135) |
 | SAJC003 | error | Job catalog entry: a parameter that is not a public attribute of an `if_apj_rt_run` class, or a selname longer than 8 characters (D135) |

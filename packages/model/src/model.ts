@@ -151,6 +151,8 @@ export interface Model {
   numberRanges?: NumberRangeIntervalModel[];
   /** Services of the clean-room framework the behavior pools use, with tables of their own (D40). */
   services?: { numberRanges?: boolean; applicationLog?: boolean; background?: boolean; mail?: boolean; changeDocuments?: boolean; events?: boolean; jobs?: boolean };
+  /** D136: the e-mail templates (SMTG) of the project. */
+  mailTemplates?: MailTemplateModel[];
   /** D135: the application job catalog entries (SAJC) and templates (SAJT) of the project. */
   jobs?: { catalogs: JobCatalogModel[]; templates: JobTemplateModel[] };
   /** D134: the local consumers of the RAP business events and the event bindings. */
@@ -799,6 +801,29 @@ export interface EventBindingModel {
   bdef: string;
   entity: string;
   event: string;
+}
+
+// ---------------------------------------------------------------------------------------------
+// E-mail templates (D136)
+
+/** The texts of an e-mail template in one language: `{{Element}}` are the placeholders. */
+export interface MailTemplateContentModel {
+  /** The one-character ABAP language (E, D, F…). */
+  language: string;
+  subject: string;
+  html: string;
+  text: string;
+}
+
+/** An e-mail template (`<name>.smtg.xml`): a CDS view gives the values of its placeholders. */
+export interface MailTemplateModel {
+  name: string;
+  cdsView: string;
+  description?: string;
+  /** The plain text is made from the HTML when a content has none. */
+  plainTextFromHtml?: boolean;
+  contents: MailTemplateContentModel[];
+  src?: SourceRef;
 }
 
 // ---------------------------------------------------------------------------------------------

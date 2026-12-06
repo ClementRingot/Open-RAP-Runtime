@@ -202,6 +202,7 @@ const EXCEPTIONS: FrameworkSource[] = [
   textRoot("cx_bgmc_operation", "cx_static_check"),
   textRoot("cx_bcs_mail", "cx_static_check"),
   textRoot("cx_apj_rt", "cx_static_check"),
+  textRoot("cx_smtg_email_common", "cx_static_check"),
   textRoot("cx_apj_rt_run", "cx_static_check"),
   textRoot("cx_apj_rt_content", "cx_static_check"),
   exception("cx_bali_not_possible", "cx_bali_runtime"),
@@ -3702,6 +3703,84 @@ CLASS zrap_cl_apj_runner IMPLEMENTATION.
 ENDCLASS.
 `;
 
+// ------------------------------------------------------------------------------ e-mail templates (D136)
+
+const IF_SMTG_EMAIL_TEMPLATE = `INTERFACE if_smtg_email_template PUBLIC.
+  TYPES: BEGIN OF ty_template_key,
+           name  TYPE string,
+           value TYPE string,
+         END OF ty_template_key.
+  TYPES tyt_template_keys TYPE STANDARD TABLE OF ty_template_key WITH DEFAULT KEY.
+ENDINTERFACE.
+`;
+
+const IF_SMTG_EMAIL_TEMPL_RENDERER = `INTERFACE if_smtg_email_templ_renderer PUBLIC.
+  "! Renders the template with the values of its CDS view for the keys: subject, HTML, plain text.
+  METHODS render
+    IMPORTING iv_language   TYPE spras DEFAULT sy-langu
+              it_data_key   TYPE if_smtg_email_template=>tyt_template_keys
+    EXPORTING ev_subject    TYPE string
+              ev_body_html  TYPE string
+              ev_body_text  TYPE string
+    RAISING   cx_smtg_email_common.
+  "! Renders the template into a mail: its subject, its HTML body and its plain text.
+  METHODS render_email_message
+    IMPORTING io_message  TYPE REF TO cl_bcs_mail_message
+              iv_language TYPE spras DEFAULT sy-langu
+              it_data_key TYPE if_smtg_email_template=>tyt_template_keys
+    RAISING   cx_smtg_email_common cx_bcs_mail.
+ENDINTERFACE.
+`;
+
+const CL_SMTG_EMAIL_TEMPL_RENDERER = `CLASS cl_smtg_email_templ_renderer DEFINITION PUBLIC FINAL CREATE PRIVATE.
+  PUBLIC SECTION.
+    INTERFACES if_smtg_email_templ_renderer.
+    CLASS-METHODS create_instance
+      IMPORTING iv_template_id     TYPE csequence
+      RETURNING VALUE(ro_instance) TYPE REF TO if_smtg_email_templ_renderer
+      RAISING   cx_smtg_email_common.
+  PRIVATE SECTION.
+    DATA template TYPE string.
+ENDCLASS.
+
+CLASS cl_smtg_email_templ_renderer IMPLEMENTATION.
+  METHOD create_instance.
+    DATA error TYPE string.
+    DATA(renderer) = NEW cl_smtg_email_templ_renderer( ).
+    renderer->template = to_upper( condense( iv_template_id ) ).
+    zrap_eml=>smtg_check( EXPORTING template = renderer->template IMPORTING error = error ).
+    IF error IS NOT INITIAL.
+      RAISE EXCEPTION NEW cx_smtg_email_common( zrap_text = error ).
+    ENDIF.
+    ro_instance = renderer.
+  ENDMETHOD.
+
+  METHOD if_smtg_email_templ_renderer~render.
+    DATA error TYPE string.
+    zrap_eml=>smtg_render( EXPORTING template = template language = iv_language keys = it_data_key
+                           IMPORTING subject = ev_subject body_html = ev_body_html body_text = ev_body_text error = error ).
+    IF error IS NOT INITIAL.
+      RAISE EXCEPTION NEW cx_smtg_email_common( zrap_text = error ).
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD if_smtg_email_templ_renderer~render_email_message.
+    DATA subject TYPE string.
+    DATA html TYPE string.
+    DATA text TYPE string.
+    if_smtg_email_templ_renderer~render( EXPORTING iv_language = iv_language it_data_key = it_data_key
+                                         IMPORTING ev_subject = subject ev_body_html = html ev_body_text = text ).
+    io_message->set_subject( subject ).
+    IF html IS NOT INITIAL.
+      io_message->set_main( cl_bcs_mail_textpart=>create_text_html( html ) ).
+      io_message->zrap_set_alternative( text ).
+    ELSE.
+      io_message->set_main( cl_bcs_mail_textpart=>create_text_plain( text ) ).
+    ENDIF.
+  ENDMETHOD.
+ENDCLASS.
+`;
+
 const CL_BGMC_PROCESS_FACTORY = `CLASS cl_bgmc_process_factory DEFINITION PUBLIC FINAL CREATE PRIVATE.
   PUBLIC SECTION.
     CLASS-METHODS get_default
@@ -3868,7 +3947,11 @@ const CL_BCS_MAIL_MESSAGE = `CLASS cl_bcs_mail_message DEFINITION PUBLIC FINAL C
              text         TYPE string,
              binary       TYPE xstring,
              is_binary    TYPE abap_bool,
+             alternative  TYPE abap_bool,
            END OF zrap_ty_part.
+    "! D136: the plain text of a mail whose main part is HTML (multipart/alternative).
+    METHODS zrap_set_alternative
+      IMPORTING iv_text TYPE string.
   PRIVATE SECTION.
     DATA sender TYPE string.
     DATA reply_to TYPE string.
@@ -3918,6 +4001,13 @@ CLASS cl_bcs_mail_message IMPLEMENTATION.
 
   METHOD add_attachment.
     APPEND part( part = io_attachment main = abap_false ) TO parts.
+  ENDMETHOD.
+
+  METHOD zrap_set_alternative.
+    DELETE parts WHERE alternative = abap_true.
+    IF iv_text IS NOT INITIAL.
+      APPEND VALUE #( content_type = \`text/plain\` text = iv_text alternative = abap_true ) TO parts.
+    ENDIF.
   ENDMETHOD.
 
   METHOD send.
@@ -4245,6 +4335,18 @@ export const UTILS_KERNEL_DEFINITIONS = `    "! /ui2/cl_json and xco_cp_json: mo
       EXPORTING error    TYPE string.
     CLASS-METHODS apj_values
       CHANGING values TYPE ANY TABLE.
+    "! E-mail templates (D136): whether the template exists; its texts rendered for the keys.
+    CLASS-METHODS smtg_check
+      IMPORTING template TYPE string
+      EXPORTING error    TYPE string.
+    CLASS-METHODS smtg_render
+      IMPORTING template  TYPE string
+                language  TYPE spras
+                keys      TYPE ANY TABLE
+      EXPORTING subject   TYPE string
+                body_html TYPE string
+                body_text TYPE string
+                error     TYPE string.
     CLASS-METHODS apj_runtime_info
       EXPORTING ev_jobname       TYPE string
                 ev_jobcount      TYPE string
@@ -4298,6 +4400,8 @@ export const UTILS_KERNEL_METHODS = [
   "apj_cancel",
   "apj_runtime_info",
   "apj_values",
+  "smtg_check",
+  "smtg_render",
 ];
 
 export const UTILS_KERNEL_IMPLEMENTATIONS = UTILS_KERNEL_METHODS.map((m) => `  METHOD ${m}.\n  ENDMETHOD.\n`).join("\n");
@@ -4396,6 +4500,9 @@ export const UTILS_FRAMEWORK_SOURCES: FrameworkSource[] = [
   clas("cl_bcs_mail_textpart", CL_BCS_MAIL_TEXTPART),
   clas("cl_bcs_mail_binarypart", CL_BCS_MAIL_BINARYPART),
   clas("cl_bcs_mail_message", CL_BCS_MAIL_MESSAGE),
+  intf("if_smtg_email_template", IF_SMTG_EMAIL_TEMPLATE),
+  intf("if_smtg_email_templ_renderer", IF_SMTG_EMAIL_TEMPL_RENDERER),
+  clas("cl_smtg_email_templ_renderer", CL_SMTG_EMAIL_TEMPL_RENDERER),
 ];
 
 /** Name of the object of a framework file: `/ui2/cl_json` for `#ui2#cl_json.clas.abap`. */

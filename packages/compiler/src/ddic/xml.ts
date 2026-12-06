@@ -2,6 +2,14 @@
 
 import { XMLParser } from "fast-xml-parser";
 
+/** The e-mail templates (D136): their HTML bodies keep their spaces. */
+const rawParser = new XMLParser({
+  ignoreAttributes: true,
+  parseTagValue: false,
+  trimValues: false,
+  isArray: (name) => name === "item",
+});
+
 const parser = new XMLParser({
   ignoreAttributes: true,
   parseTagValue: false,
@@ -295,4 +303,51 @@ export function readSrvbXml(xml: string): SrvbXml {
     if (m?.[1] !== undefined) result.serviceDefinition = m[1];
   }
   return result;
+}
+
+export interface SmtgXml {
+  name: string;
+  cdsView: string;
+  plainTextFromHtml: boolean;
+  description?: string;
+  contents: Array<{ language: string; subject: string; html: string; text: string }>;
+}
+
+/** The first of the tags of an object that has a value. */
+function first(o: XmlObject | undefined, tags: string[]): string {
+  for (const tag of tags) {
+    const value = str(o?.[tag]);
+    if (value !== undefined && value.trim() !== "") {
+      return value;
+    }
+  }
+  return "";
+}
+
+/**
+ * An e-mail template as abapGit serializes it (`<name>.smtg.xml`, LCL_OBJECT_SMTG): HEADER (the
+ * CDS view), HEADER_T (the descriptions) and CONTENT (subject, HTML and plain text by language).
+ */
+export function readSmtgXml(xml: string): SmtgXml | undefined {
+  const doc = rawParser.parse(xml) as XmlObject;
+  const root = (doc["abapGit"] ?? doc) as XmlObject;
+  const smtg = ((root["asx:abap"] as XmlObject | undefined)?.["asx:values"] as XmlObject | undefined)?.["SMTG"] as XmlObject | undefined;
+  if (smtg === undefined) {
+    return undefined;
+  }
+  const header = smtg["HEADER"] as XmlObject | undefined;
+  const items = (tag: string): XmlObject[] => ((smtg[tag] as XmlObject | undefined)?.["item"] as XmlObject[] | undefined) ?? [];
+  const description = first(items("HEADER_T")[0], ["DESCRIPTION", "TEMPLATE_DESCRIPTION", "TEXT"]).trim();
+  return {
+    name: first(header, ["ID", "TEMPLATE_ID"]).trim(),
+    cdsView: first(header, ["CDS_VIEW", "CDS_VIEW_NAME", "CDS_ENTITY"]).trim(),
+    plainTextFromHtml: ["X", "TRUE"].includes(first(header, ["IS_PLAINTEXT_AUTO_GENERATED", "IS_PLAINTEXT_AUTO_GEN", "TEXT_AUTO_GENERATED"]).trim().toUpperCase()),
+    ...(description === "" ? {} : { description }),
+    contents: items("CONTENT").map((item) => ({
+      language: first(item, ["LANGU", "LANGUAGE", "SPRAS"]).trim(),
+      subject: first(item, ["SUBJECT", "EMAIL_SUBJECT"]).trim(),
+      html: first(item, ["BODY_HTML", "HTML", "CONTENT_HTML"]),
+      text: first(item, ["BODY_TEXT", "BODY_PLAIN_TEXT", "TEXT", "CONTENT_TEXT"]),
+    })),
+  };
 }

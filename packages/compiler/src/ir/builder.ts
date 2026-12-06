@@ -20,6 +20,7 @@ import {
   type ServiceModel,
   type UiConfigModel,
   type TableModel,
+  type MailTemplateModel,
 } from "@open-rap/model";
 import { parseBdef } from "../bdef/parser.js";
 import type { BdefAst } from "../bdef/ast.js";
@@ -35,6 +36,7 @@ import { checkAuthorityChecks, loadAuthorizations } from "./authorizations.js";
 import { loadNumberRanges, usedServices } from "./number-ranges.js";
 import { abaplintRegistry, attachHandlers, syntaxCheck } from "./handlers.js";
 import { loadJobCatalogs, loadJobTemplates } from "./jobs.js";
+import { loadMailTemplates } from "./mail-templates.js";
 import { findEventHandlers, loadEventBindings } from "./events.js";
 import { selectService, type ServiceOptions } from "./service.js";
 import { loadConfig } from "./config.js";
@@ -228,6 +230,21 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
     for (const association of entity.associations) {
       if (association.kind === "association" && !exposed.has(association.target.toUpperCase()) && association.src?.file.startsWith(STANDARD_FOLDER) !== true) {
         diagnostics.info("SRVD006", `${entity.name}.${association.name}: target ${association.target} is not exposed, the navigation is omitted`, association.src);
+      }
+    }
+  }
+
+  // D136: the e-mail templates and their CDS views, read by cl_smtg_email_templ_renderer
+  let mailTemplates: MailTemplateModel[] | undefined;
+  if (project.files.some((f) => f.type === "SMTG" && f.extension === "xml")) {
+    mailTemplates = loadMailTemplates(project, (name) => entities.resolve(name), diagnostics);
+    for (const template of mailTemplates) {
+      let name: string | undefined = template.cdsView;
+      while (name !== undefined && !required.has(name.toUpperCase())) {
+        const entity = entities.resolve(name);
+        if (entity === undefined) break;
+        required.set(name.toUpperCase(), entity);
+        name = entity.kind === "projection" || entity.kind === "view" ? entity.source : undefined;
       }
     }
   }
@@ -438,6 +455,7 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
     ...(services === undefined ? {} : { services }),
     ...(events === undefined ? {} : { events }),
     ...(jobs === undefined ? {} : { jobs }),
+    ...(mailTemplates === undefined || mailTemplates.length === 0 ? {} : { mailTemplates }),
   };
   const enumTypes = dictionary.cdsTypeEntries().flatMap((t) => (t.info.enum === undefined ? [] : [t.info.enum]));
   if (enumTypes.length > 0) {
