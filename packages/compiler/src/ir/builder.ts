@@ -34,6 +34,8 @@ import { loadNumberRanges, usedServices } from "./number-ranges.js";
 import { abaplintRegistry, attachHandlers, syntaxCheck } from "./handlers.js";
 import { selectService, type ServiceOptions } from "./service.js";
 import { loadConfig } from "./config.js";
+import { loadWebapps } from "./webapps.js";
+import { checkExtensions } from "./ui-extensions.js";
 
 export interface BuildOptions extends ServiceOptions {
   /** Mode of the project, overriding rapt/config.json (D45): standard or enhanced. */
@@ -370,6 +372,13 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
   const accessControls = loadAccessControls(project, model, authorizations, diagnostics);
   if (accessControls.length > 0) {
     model.accessControls = accessControls;
+  }
+  // the extensions of the generated UI (D126)
+  checkExtensions(project, model, diagnostics);
+  // the freestyle applications of the project (D125)
+  const webapps = loadWebapps(project, model.service, diagnostics);
+  if (webapps.length > 0) {
+    model.webapps = webapps;
   }
   return diagnostics.hasErrors() ? { diagnostics, model } : { diagnostics, model };
 }

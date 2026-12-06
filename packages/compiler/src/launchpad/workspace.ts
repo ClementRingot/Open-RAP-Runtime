@@ -31,6 +31,11 @@ export interface RegisterOptions {
   launchpad?: string;
   /** The service definition of the application (projects with several). */
   service?: string;
+  /**
+   * A freestyle application of the project (D125) to open from a tile of its own: the application
+   * is added when it is missing (even a Web API: the freestyle application is its UI), then the tile.
+   */
+  webapp?: { name: string; title: string; icon?: string };
 }
 
 export interface RegisterResult {
@@ -166,9 +171,22 @@ export function registerApp(projectDir: string, options: RegisterOptions = {}): 
   if (model === undefined) {
     return { file, created: false, added: false, error: `${root}: no application to add to the launchpad (a service definition is needed; rapt check ${root})` };
   }
-  if (model.service.webApi === true) {
+  if (model.service.webApi === true && options.webapp === undefined) {
     return { file, created: false, added: false, webApi: true };
   }
+  const intents = new Set(tilesOf(source).map((t) => t["intent"]));
+  const uniqueIntent = (semantic: string, action: string): string => {
+    let intent = `${semantic}-${action}`;
+    for (let n = 2; intents.has(intent); n++) intent = `${semantic}${n}-${action}`;
+    return intent;
+  };
+  // the tile of a freestyle application (D125): its folder name as semantic object, "display"
+  const webappTile = (appId: string): Entry | undefined => {
+    const webapp = options.webapp;
+    if (webapp === undefined) return undefined;
+    const semantic = webapp.name.replace(/(^|-)([a-z0-9])/g, (_m, _d: string, c: string) => c.toUpperCase()).replace(/^[^A-Za-z]+/, "") || "App";
+    return { title: webapp.title, app: appId, webapp: webapp.name, intent: uniqueIntent(semantic, "display"), icon: webapp.icon ?? "sap-icon://web-cam" };
+  };
   let id = slug(path.basename(root));
   if (!ID.test(id)) id = slug(model.service.name);
   if (!ID.test(id)) id = "app";
@@ -176,7 +194,14 @@ export function registerApp(projectDir: string, options: RegisterOptions = {}): 
   const existing = already ?? sameId;
   if (existing !== undefined) {
     const url = typeof existing["url"] === "string" ? existing["url"] : "";
-    return { file, created: false, added: false, app: { id: String(existing["id"]), source: typeof existing["source"] === "string" ? existing["source"] : relative, url } };
+    const found = { id: String(existing["id"]), source: typeof existing["source"] === "string" ? existing["source"] : relative, url };
+    const tile = webappTile(found.id);
+    if (tile === undefined || tilesOf(source).some((t) => t["app"] === found.id && t["webapp"] === tile["webapp"])) {
+      return { file, created: false, added: false, app: found };
+    }
+    defaultTiles(source).push(tile);
+    writeFileSync(file, `${JSON.stringify(source, null, 2)}\n`);
+    return { file, created: false, added: true, app: found, tile };
   }
   const ids = new Set(apps.map((a) => a["id"]));
   const stem = id;
@@ -188,14 +213,20 @@ export function registerApp(projectDir: string, options: RegisterOptions = {}): 
   while (ports.has(port) || port === LAUNCHPAD_PORT) port++;
   const app: NonNullable<RegisterResult["app"]> = { id, source: relative, url: `http://localhost:${port}/`, ...(options.service === undefined ? {} : { service: options.service }) };
 
+  const freestyle = webappTile(id);
+  if (freestyle !== undefined) {
+    (source.apps as unknown[]).push(app);
+    defaultTiles(source).push(freestyle);
+    mkdirSync(base, { recursive: true });
+    writeFileSync(file, `${JSON.stringify(source, null, 2)}\n`);
+    return { file, created: !location.exists, added: true, app, tile: freestyle };
+  }
   const layout = buildUiLayout(model);
   const start = layout.pages.find((p) => p.set === layout.start);
   const floorplan = layout.overview === undefined ? (start?.floorplan ?? "listReport") : "listReport";
   const { action, icon } = ACTIONS[floorplan] ?? (ACTIONS["listReport"] as { action: string; icon: string });
   const semantic = (start?.set ?? model.service.name).replace(/[^A-Za-z0-9_]/g, "_").replace(/^[^A-Za-z]+/, "") || "App";
-  const intents = new Set(tilesOf(source).map((t) => t["intent"]));
-  let intent = `${semantic}-${action}`;
-  for (let n = 2; intents.has(intent); n++) intent = `${semantic}${n}-${action}`;
+  const intent = uniqueIntent(semantic, action);
   const tile: Entry = { title: layout.title, app: id, intent, icon };
   if (start?.list !== undefined && floorplan !== "formEntry") tile["count"] = start.set;
 

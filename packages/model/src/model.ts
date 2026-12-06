@@ -52,6 +52,65 @@ export interface UiConfigModel {
   floorplans?: Record<string, Floorplan>;
   /** An Overview Page as start page. */
   overview?: { title: string; cards: OverviewCardModel[] };
+  /** Extensions of the generated pages, by entity set (D126), as the flexible programming model of SAP Fiori elements. */
+  extensions?: Record<string, UiEntitySetExtensions>;
+}
+
+/**
+ * Where an extension goes (D126), as in the manifest of SAP Fiori elements: before or after an
+ * anchor (the id of a `@UI.facet`, the property of a column, the key of another extension); without
+ * an anchor, at the end (After) or at the start (Before).
+ */
+export interface UiExtensionPosition {
+  placement: "Before" | "After";
+  anchor?: string;
+}
+
+/**
+ * Paths of the extension files, relative to the project and without extension (`ext/fragment/X`
+ * for `ext/fragment/X.fragment.xml`, `ext/controller/X` for `ext/controller/X.js`); copied to the
+ * `ui/ext/` folder of the application, module `rapt/app/ext/…`.
+ */
+export interface UiCustomSection {
+  key: string;
+  title: string;
+  /** An XML fragment, bound to the instance of the page. */
+  template: string;
+  position?: UiExtensionPosition;
+}
+
+export interface UiCustomColumn {
+  key: string;
+  header: string;
+  /** An XML fragment, bound to the row. */
+  template: string;
+  width?: string;
+  position?: UiExtensionPosition;
+}
+
+export interface UiCustomAction {
+  key: string;
+  text: string;
+  /** `ext/controller/Module.method`: called with the ExtensionAPI as `this`, the context and the selected contexts. */
+  press: string;
+  /** List report: enabled when a row is selected. */
+  requiresSelection?: boolean;
+}
+
+export interface UiPageExtensions {
+  /** Object page: sections of their own. */
+  sections?: UiCustomSection[];
+  /** List report: columns of their own. */
+  columns?: UiCustomColumn[];
+  /** Buttons of the header (object page) or of the table toolbar (list report). */
+  actions?: UiCustomAction[];
+  /** A controller extension: a module whose `onInit` and `onAfterBinding(oContext)` the page calls. */
+  controller?: string;
+}
+
+export interface UiEntitySetExtensions {
+  listReport?: UiPageExtensions;
+  objectPage?: UiPageExtensions;
 }
 
 /**
@@ -92,6 +151,31 @@ export interface Model {
   numberRanges?: NumberRangeIntervalModel[];
   /** Services of the clean-room framework the behavior pools use, with tables of their own (D40). */
   services?: { numberRanges?: boolean; applicationLog?: boolean; background?: boolean; mail?: boolean; changeDocuments?: boolean };
+  /** Freestyle OpenUI5 applications of the project (D125): `webapps/<name>/`, served at `/ui/webapps/<name>/`. */
+  webapps?: WebappModel[];
+}
+
+/**
+ * A freestyle OpenUI5 application written by hand (D125), next to the generated UI: the folder
+ * `webapps/<name>/` of the project (a UI5 `webapp`: manifest.json, Component.js…), copied as it
+ * is to `ui/webapps/<name>/` of the generated application.
+ */
+export interface WebappModel {
+  /** Folder name: lower-case letters, digits and "-". */
+  name: string;
+  /** `sap.app.id` of its manifest.json. */
+  id: string;
+  /** `sap.app.title` of its manifest.json (else the name). */
+  title: string;
+  /** `sap.app.description`, when given. */
+  description?: string;
+  /** The page that starts it, relative to the application: `/ui/webapps/<name>/index.html`. */
+  path: string;
+}
+
+/** The path of a freestyle application in its application (D125). */
+export function webappPath(name: string): string {
+  return `/ui/webapps/${name}/index.html`;
 }
 
 // ---------------------------------------------------------------------------------------------

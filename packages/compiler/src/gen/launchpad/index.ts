@@ -29,7 +29,8 @@ export interface LaunchpadOptions {
 export interface LaunchpadResult {
   diagnostics: Diagnostics;
   model?: LaunchpadModel;
-  files: Array<{ path: string; content: string }>;
+  /** `data`: the bytes of a binary file of an application (D125), written instead of `content`. */
+  files: Array<{ path: string; content: string; data?: Buffer }>;
 }
 
 const SERVER = `#!/usr/bin/env node
@@ -322,7 +323,7 @@ export async function buildLaunchpad(file: string, options: LaunchpadOptions & {
   const base = path.dirname(path.resolve(file));
   const outDir = path.resolve(options.outDir);
   const built = new Map<string, BuiltApp>();
-  const files: Array<{ path: string; content: string }> = [];
+  const files: Array<{ path: string; content: string; data?: Buffer }> = [];
   const apps: LaunchpadBuildResult["apps"] = [];
   for (const entry of entries as Array<Record<string, unknown> | null>) {
     const id = entry?.["id"];
@@ -356,7 +357,7 @@ export async function buildLaunchpad(file: string, options: LaunchpadOptions & {
       // an application without UI (Web API)
     }
     built.set(id, { dir: path.join(outDir, "apps", id), model: result.model, ...(title === undefined ? {} : { title }) });
-    files.push(...result.files.map((f) => ({ path: `apps/${id}/${f.path}`, content: f.content })));
+    files.push(...result.files.map((f) => ({ ...f, path: `apps/${id}/${f.path}` })));
     apps.push({ id, source: dir, out: path.join(outDir, "apps", id), files: result.files.length });
   }
   const launchpad = generateLaunchpad(file, { ...options, built });

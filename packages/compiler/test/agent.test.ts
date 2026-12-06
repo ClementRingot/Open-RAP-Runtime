@@ -32,6 +32,7 @@ describe("rapt agent", () => {
       "rapt_generate",
       "rapt_new_business_object",
       "rapt_floorplan",
+      "rapt_freestyle",
       "rapt_abapgit",
       "rapt_docs_search",
       "rapt_docs_read",
@@ -57,6 +58,8 @@ describe("rapt agent", () => {
     const plans = await call(server, "rapt_floorplan");
     expect(plans?.structuredContent).toMatchObject({ sets: [{ set: "Order", floorplan: "listReport", chosen: false }] });
     expect((await call(server, "rapt_floorplan", { entitySet: "Order", floorplan: "worklist" }))?.structuredContent).toMatchObject({ file: "rapt/config.json", floorplan: "worklist", launchpad: { added: false } });
+    // a freestyle application (D125), and its tile next to the one of the application
+    expect((await call(server, "rapt_freestyle", { name: "orders" }))?.structuredContent).toMatchObject({ ok: true, name: "orders", template: "list", set: "Order", launchpad: { added: true, tile: { webapp: "orders" } } });
     expect((await call(server, "rapt_abapgit", { check: true }))?.structuredContent).toMatchObject({ written: [] });
   }, 120_000);
 

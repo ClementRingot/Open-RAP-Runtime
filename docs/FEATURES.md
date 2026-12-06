@@ -257,6 +257,8 @@ dependent ETag, remote APIs.
 | Read-only fields, mandatory fields, fields editable on create only | ✅ | From the field characteristics of the BDEF. |
 | Messages (errors, success) | ✅ | `MessageBox`, `MessageToast`, `MessagePopover`. |
 | Buttons according to the authorizations of the user | ✅ | Create hidden without the global create authorization (`$permissions`); Edit, Delete, actions and creation of children disabled per instance (`__EntityControl`, `__OperationControl`, D36). Test `ui-authorizations.test.ts`. |
+| Freestyle OpenUI5 applications written by hand (`webapps/<name>/`), next to the generated UI; `rapt freestyle` (list, planning calendar) | ✅ | Checked (WAPP001 to WAPP003), copied to `ui/webapps/<name>/`, a tile of `rapt dev` and of the launchpad (`"webapp"`, LPD012) (D125). |
+| Extensions of the generated UI as in the flexible programming model: custom sections, columns and actions, controller extension (`ext/`, `ui.extensions`) | ✅ | `template`, `position` (`placement`, `anchor`), `press`; a subset of the extension API (D126); UIX001 to UIX003. |
 | Worklist, Analytical List Page, Overview Page, Form entry floorplans | ✅ | `ui` of `rapt/config.json`, written by `rapt floorplan` or the VS Code command (D61), which asks for it before generating the application (D66); `@UI.chart` charts in SVG, `@UI.selectionVariant` tabs (D53). |
 | Draft in the UI: creation and editing in a draft, fields saved, Save / Discard, editing status in the list | ✅ | D54; as in Fiori Elements: *Editing Status* filter (with `SiblingEntity`, D81), draft of the user instead of the active instance, *Locked by X*, `DraftIndicator`, *Keep Draft* / *Discard Draft* (D58). |
 | Collaborative draft (`with collaborative draft`, `draft action Share`) | ✅ | Users of the draft, invitation, joining with Edit, refresh every 5 s (D59). |
@@ -279,6 +281,7 @@ dependent ETag, remote APIs.
 | Development launchpad (`rapt dev`): application, documentation, `$metadata`, MCP | ✅ | D49. |
 | Launchpad of the workspace in development (`rapt launchpad dev`, *RAP: Start the launchpad*): every application rebuilt on save, behind the launchpad | ✅ | D75; LPD010. |
 | Web APIs never in the launchpad: not added, their tiles left out | ✅ | D76; LPD011. |
+| Tiles of freestyle applications (`"app"` and `"webapp"`), same origin and session | ✅ | D125; LPD012; added by `rapt freestyle`. |
 | One "Launchpad" per workspace, applications added when they are created (`rapt new`, `rapt floorplan`, `rapt launchpad add`) | ✅ | D69; idempotent, `--launchpad`, `--no-launchpad`. |
 | Applications built with the launchpad from their sources (`source`); deployment of the complete launchpad or of one application alone | ✅ | D69; `out/launchpad/apps/<id>`, LPD009. |
 | Personalization by the user, notifications, navigation between applications from an application | ❌ | See KNOWN_GAPS. |

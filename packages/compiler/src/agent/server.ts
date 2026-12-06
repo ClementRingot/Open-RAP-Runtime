@@ -18,6 +18,7 @@ import path from "node:path";
 import { generateAbapGitFiles } from "../authoring/abapgit.js";
 import { FLOORPLAN_CATALOG, OBJECT_CATALOG } from "../authoring/catalog.js";
 import { floorplans } from "../authoring/floorplan.js";
+import { FREESTYLE_TEMPLATES, newFreestyleApp } from "../authoring/freestyle.js";
 import { generateObject } from "../authoring/generate.js";
 import { newBusinessObject } from "../authoring/new.js";
 import { generateApplication } from "../build.js";
@@ -245,6 +246,35 @@ export class AgentServer {
           // as rapt floorplan: the application is created once its floorplan is chosen (D69)
           const launchpad = "file" in result && args["launchpad"] !== false ? registerApp(result.root) : undefined;
           return { ...result, root: this.relative(result.root), ...(launchpad === undefined ? {} : { launchpad: { ...launchpad, file: this.relative(launchpad.file) } }) };
+        },
+      },
+      {
+        name: "rapt_freestyle",
+        title: "Start a freestyle application",
+        description:
+          "Writes, once, the start of a freestyle OpenUI5 application in webapps/<name>/ of the project (D125), for a screen no floorplan gives: list (a table) or calendar (the instances on a planning calendar, moved by drag and drop, on two date properties). The folder is then ordinary UI5 code to edit (views, controllers, i18n); it uses the OData V4 service of the project, so the rules of the business object still apply. Adds its tile to the launchpad of the workspace.",
+        inputSchema: {
+          type: "object",
+          required: ["name"],
+          properties: {
+            project: PROJECT,
+            name: { type: "string", description: "Folder name: lower-case letters, digits and -." },
+            template: { type: "string", enum: FREESTYLE_TEMPLATES.map((t) => t.template) },
+            entitySet: { type: "string", description: "Default: the first root entity set." },
+            title: { type: "string" },
+            start: { type: "string", description: "calendar: the property of the start (Edm.Date or Edm.DateTimeOffset)." },
+            end: { type: "string", description: "calendar: the property of the end." },
+            text: { type: "string", description: "calendar: the property of the title of an appointment." },
+            launchpad: { type: "boolean", description: "Add the tile to the launchpad of the workspace (default true)." },
+          },
+        },
+        run: (args) => {
+          const options = Object.fromEntries((["template", "title", "start", "end", "text"] as const).flatMap((k) => (str(args, k) === undefined ? [] : [[k, str(args, k) as string]])));
+          const set = str(args, "entitySet");
+          const result = newFreestyleApp(this.project(args), str(args, "name"), { ...options, ...(set === undefined ? {} : { set }) });
+          if (!result.ok) throw new ToolError(result.error);
+          const launchpad = args["launchpad"] === false ? undefined : registerApp(result.root, { webapp: { name: result.name, title: result.title, icon: result.template === "calendar" ? "sap-icon://appointment" : "sap-icon://list" } });
+          return { ...result, root: this.relative(result.root), dir: this.relative(result.dir), ...(launchpad === undefined ? {} : { launchpad: { ...launchpad, file: this.relative(launchpad.file) } }), next: "edit the views and controllers; the user opens it from rapt dev" };
         },
       },
       {

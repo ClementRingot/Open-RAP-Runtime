@@ -23,7 +23,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { authorizationClaims, LAUNCHPAD_RESERVED_PATHS, type LaunchpadApp, type LaunchpadGroup, type LaunchpadModel, type LaunchpadPage, type LaunchpadSpace, type LaunchpadTile, type Model } from "@open-rap/model";
+import { authorizationClaims, LAUNCHPAD_RESERVED_PATHS, webappPath, type LaunchpadApp, type LaunchpadGroup, type LaunchpadModel, type LaunchpadPage, type LaunchpadSpace, type LaunchpadTile, type Model } from "@open-rap/model";
 import type { Diagnostics, Location } from "../diagnostics.js";
 
 interface AppSource {
@@ -58,6 +58,8 @@ interface TileSource {
   icon?: unknown;
   intent?: unknown;
   app?: unknown;
+  /** A freestyle application of the application (D125): the folder name in webapps/. */
+  webapp?: unknown;
   url?: unknown;
   count?: unknown;
   /** D98: refresh interval of the count, in seconds. */
@@ -265,12 +267,25 @@ export function resolveLaunchpad(file: string, diagnostics: Diagnostics, options
         diagnostics.error("LPD002", `tile ${name}: give either app (an application of the launchpad) or url`, at);
         continue;
       }
-      if (app?.model?.service.webApi === true) {
+      const webapp = text(tile.webapp);
+      if (tile.webapp !== undefined) {
+        // a freestyle application of the application (D125)
+        if (webapp === undefined || app === undefined) {
+          diagnostics.error("LPD012", `tile ${name}: webapp is the name of a freestyle application (webapps/<name>/) of the application given by app`, at);
+          continue;
+        }
+        if (app.model !== undefined && !(app.model.webapps ?? []).some((w) => w.name === webapp)) {
+          const known = (app.model.webapps ?? []).map((w) => w.name);
+          diagnostics.error("LPD012", `tile ${name}: the application ${app.id} has no freestyle application ${webapp} (${known.length === 0 ? "none: add a folder webapps/<name>/ to its sources, or run rapt freestyle" : known.join(", ")})`, at);
+          continue;
+        }
+      }
+      if (app?.model?.service.webApi === true && webapp === undefined) {
         // an OData V4 - Web API has no UI to open (D76): the tile is left out
         diagnostics.warning("LPD011", `tile ${name}: the application ${app.id} is an OData V4 - Web API (${app.model.service.binding}), without UI; the tile is left out (remove it, or give ${app.id} a UI binding)`, at);
         continue;
       }
-      const tileTitle = text(tile.title) ?? app?.title;
+      const tileTitle = text(tile.title) ?? (webapp === undefined ? undefined : app?.model?.webapps?.find((w) => w.name === webapp)?.title) ?? app?.title;
       if (tileTitle === undefined) {
         diagnostics.error("LPD001", `tile ${t + 1} of ${title} needs a title`, at);
         continue;
@@ -298,7 +313,7 @@ export function resolveLaunchpad(file: string, diagnostics: Diagnostics, options
         id = `${slug(text(tile.id) ?? intent ?? tileTitle)}-${n}`;
       }
       ids.add(id);
-      const target = app === undefined ? (url as string) : `/apps/${app.id}/ui/index.html`;
+      const target = app === undefined ? (url as string) : `/apps/${app.id}${webapp === undefined ? "/ui/index.html" : webappPath(webapp)}`;
       const resolved: LaunchpadTile = { id, title: tileTitle, target, external: !target.startsWith("/"), roles: tileRoles };
       const optional: Array<["subtitle" | "info" | "icon", unknown]> = [
         ["subtitle", tile.subtitle],

@@ -99,6 +99,8 @@ export async function start(options: StartOptions): Promise<RunningServer> {
   // the development launchpad of rapt dev (D49): home/launchpad.json of the development build
   const devFile = path.join(dir, "home", "launchpad.json");
   const devLaunchpad = existsSync(devFile) && env["DEV_LAUNCHPAD"] !== "off" ? (JSON.parse(readFileSync(devFile, "utf8")) as LaunchpadModel) : undefined;
+  // `/`: the development launchpad, else the generated UI, else (a Web API) its first freestyle application (D125)
+  const home = devLaunchpad !== undefined ? "/home/index.html" : existsSync(path.join(uiDir, "index.html")) ? undefined : model.webapps?.[0]?.path;
   const mcpFile = path.join(dir, "mcp", "tools.json");
   const mcp = existsSync(mcpFile) && env["MCP"] !== "off" ? (JSON.parse(readFileSync(mcpFile, "utf8")) as McpToolsModel) : undefined;
   const devClients = env["DEV_OAUTH_CLIENTS"];
@@ -113,7 +115,7 @@ export async function start(options: StartOptions): Promise<RunningServer> {
     ...(rap === undefined ? {} : { rap }),
     authorizations,
     ...(env["SESSION_SECRET"] === undefined ? {} : { csrfSecret: env["SESSION_SECRET"] }),
-    ...(existsSync(uiDir) && env["UI"] !== "off" ? { ui: { dir: uiDir, resourcesFrom: dir, ...(devLaunchpad === undefined ? {} : { home: "/home/index.html" }) } } : {}),
+    ...(existsSync(uiDir) && env["UI"] !== "off" ? { ui: { dir: uiDir, resourcesFrom: dir, ...(home === undefined ? {} : { home }) } } : {}),
     ...(devLaunchpad === undefined ? {} : { extend: (instance, services) => registerDevLaunchpad(instance, { dir, config: devLaunchpad, authenticator: services.authenticator }) }),
     ...(mcp === undefined ? {} : { mcp }),
   });

@@ -38,6 +38,7 @@ nothing else to install), then in the command palette (`Ctrl+Shift+P`):
 | *RAP: New complete business object…* | `rapt new`: a complete managed BO (table, CDS, BDEF, behavior pool, service, binding), with initial data; possible in an empty folder. It first asks what the service is for: a Fiori application (UI) or a Web API for other systems ([D76](DECISIONS.md)) |
 | *RAP: New RAP object…* | create object by object with the wizard, like *New ABAP Repository Object* of ADT: the types by category (Dictionary, Core Data Services, Behavior, Business Services, Source Code Library), a filter, a description, the fields of the type (source object, exposed entities, binding type…) |
 | *RAP: Choose the floorplan of the application…* | `rapt floorplan`: List Report, Worklist, Analytical List Page or Form Entry, with what each one needs; asked anyway before the first generation |
+| *RAP: New freestyle application…* | `rapt freestyle`: a hand-written OpenUI5 screen in `webapps/<name>/` (list or planning calendar to start from), with its tile in the launchpad ([D125](DECISIONS.md)) |
 | *RAP: Show the intermediate representation* | `rapt ir`: the model (`model.json`) in an editor |
 | *RAP: Build the launchpad (all the applications)…* | `rapt launchpad`: the launchpad of the workspace and all its applications ([D69](DECISIONS.md)) |
 | *RAP: Start rapt dev* | builds, starts and opens the development launchpad; restarts on each save |
@@ -372,6 +373,76 @@ chosen. Both write `rapt/config.json` (the List Report too, once chosen):
 | `formEntry` | the Object Page, for creation only |
 | `overview` | `kpi`, `list`, `table`, `chart` cards of `rapt/config.json` |
 
+### Extending the generated UI: custom sections, columns and actions
+
+As with the flexible programming model of SAP Fiori elements, a page keeps its floorplan and gets
+blocks written by hand ([D126](DECISIONS.md)): XML fragments and JavaScript modules in the `ext/`
+folder of the project, placed by `ui.extensions` of `rapt/config.json`, with the names of the
+manifest of SAP Fiori elements.
+
+```json
+{ "ui": { "extensions": { "Travel": {
+  "objectPage": {
+    "sections": { "Planning": { "title": "Planning", "template": "ext/fragment/Planning",
+                                "position": { "placement": "After", "anchor": "Dates" } } },
+    "actions": { "print": { "text": "Print", "press": "ext/controller/Travel.print" } },
+    "controller": "ext/controller/TravelObjectPage"
+  },
+  "listReport": {
+    "columns": { "Days": { "header": "Days", "template": "ext/fragment/Days", "width": "6rem",
+                           "position": { "placement": "After", "anchor": "TravelID" } } },
+    "actions": { "export": { "text": "Export", "press": "ext/controller/Travel.exportCsv",
+                             "requiresSelection": true } }
+  }
+} } } }
+```
+
+```
+ext/fragment/Planning.fragment.xml   <core:FragmentDefinition>, bound to the instance
+ext/fragment/Days.fragment.xml       the cell of the column: one root control, bound to the row
+ext/controller/Travel.js             sap.ui.define: { print: function (oContext, aSelected) {…} }
+ext/controller/TravelObjectPage.js   sap.ui.define: { onInit: function () {…}, onAfterBinding: function (oContext) {…} }
+```
+
+- `anchor`: the id of a facet (`@UI.facet`, nested ones included) for a section, the property of a
+  line item for a column, or the key of another extension; without `anchor`, `Before` places at
+  the start and `After` at the end.
+- In a handler and in the controller extension, `this` is the extension API: `getView()`,
+  `getModel(name)`, `byId(id)`, `getBindingContext()`, `getSelectedContexts()`, `isEditMode()`,
+  `refresh()`, `invokeAction(name, context, parameters)` (an action of the service; a promise).
+- An action of an object page is disabled while editing; with `requiresSelection`, one of a list
+  report needs a selected row.
+- The compiler checks the settings (UIX001), the files of `ext/` (UIX002) and the anchors (UIX003).
+- The same fragments and modules fit, with few changes, in the `webapp/ext/` folder of a Fiori
+  elements application on SAP; the extension API of Open RAP Runtime is a subset of the one of SAP.
+
+### Freestyle applications
+
+When no floorplan fits (a planning calendar, a counter screen on a tablet…), write the screen as a
+freestyle OpenUI5 application, as one writes a freestyle SAPUI5 application next to a RAP service on
+SAP ([D125](DECISIONS.md)). It lives in the project, in `webapps/<name>/` (a UI5 `webapp`:
+manifest.json, Component.js, views, controllers, i18n), and uses the OData V4 service of the project:
+the rules of the business object (validations, authorizations, locks) still apply.
+
+```sh
+rapt freestyle . planning --template calendar --set Travel --title "Planning"   # a planning calendar
+rapt freestyle . counter                                                         # a list, to start from
+```
+
+`rapt freestyle` writes the folder once (it is then your code) and adds a tile to the launchpad of
+the workspace. The `calendar` template shows the instances on a `sap.m.SinglePlanningCalendar`, on
+two date properties (`--start`, `--end`) and a text (`--text`); moving or resizing an appointment
+changes the instance, and an error of the business object puts it back.
+
+- `rapt dev` and `rapt build` copy the folder to `ui/webapps/<name>/`: the page is
+  `/ui/webapps/<name>/index.html`, with a tile on the development launchpad; each save reloads it.
+- In `launchpad.json`, a tile opens it with `"webapp"`: `{ "title": "Planning", "app": "travel",
+  "webapp": "planning", "intent": "Planning-display" }` (same origin and same sign-on as the
+  generated UI).
+- The compiler checks the manifest.json (WAPP001), warns about a data source that is not the
+  service of the project (WAPP002) and about a missing index.html (WAPP003).
+- OpenUI5 only (no SAPUI5 library): the same folder runs on SAPUI5 next to the service on SAP.
+
 ## 7. Developing: `rapt dev`
 
 ```sh
@@ -543,6 +614,7 @@ Dockerfile, docker-compose.yml, keycloak/, manifest.yml   container, PostgreSQL,
 | `rapt new <src> <Entity> [--prefix ZRT] [--description …] [--binding-type webapi]` | complete BO, added to the launchpad of the workspace; with `--binding-type webapi`, a Web API (no UI, not in the launchpad) |
 | `rapt generate <src> <type> <name> [--from X] [--for Y] [--expose A,B] [--root]` | one object |
 | `rapt floorplan <src> [<EntitySet> <floorplan>]` | floorplan of a root entity set; the application is added to the launchpad |
+| `rapt freestyle <src> <name> [--set <Set>] [--template list\|calendar]` | the start of a freestyle OpenUI5 application in `webapps/<name>/`, and its tile in the launchpad (D125) |
 | `rapt abapgit <src> [--check]` | missing abapGit XML files; `--suffix XYZ --out <dir>`: a renamed copy for a shared SAP system (§7) |
 | `rapt conformance compare <src> --sap <metadata.xml> [--suffix XYZ] [--out f]` | differences between the `$metadata` of the service and the one SAP BTP generated for the same sources ([D90](DECISIONS.md)) |
 | `rapt mcp <src>` | MCP tools (`rapt/mcp.json`) |
@@ -650,6 +722,7 @@ An agent uses rapt in either of two ways ([D64](DECISIONS.md)):
 | `rapt_object_types` | the object types of `rapt_generate` and the floorplans |
 | `rapt_generate`, `rapt_new_business_object` | create an object, or a complete business object |
 | `rapt_floorplan`, `rapt_abapgit` | floorplan of the UI, abapGit XML files |
+| `rapt_freestyle` | the start of a freestyle OpenUI5 application (`webapps/<name>/`, D125), for a screen no floorplan gives |
 | `rapt_docs_search`, `rapt_docs_read` | the documentation of Open RAP Runtime (this guide, codes, annotations, known gaps…) |
 
 Then:

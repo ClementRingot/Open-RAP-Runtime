@@ -117,12 +117,19 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | LPD009 | error | Malformed `source` application (not a path, or with `build`), folder not found, or application that does not build with the launchpad (D69) |
 | LPD010 | error / warning | `rapt launchpad dev`: application without a local `url` with a port, port taken by another application or by the launchpad, no application with sources (errors); application without sources, not started (warning) (D75) |
 | LPD011 | warning | Tile of an application that is an OData V4 - Web API (no UI): the tile is left out (D76) |
+| LPD012 | error | Tile with `webapp` without `app`, or naming a freestyle application the application does not have (D125) |
 | SEED001 | error | Unreadable or malformed `rapt/seed.json` (object table → array of rows expected) |
 | SEED002 | error | `rapt/seed.json`: table or field unknown to the application |
 | NR001 | error | Unreadable or malformed `rapt/number-ranges.json`: object longer than 10 characters, interval longer than 2 characters, non-numeric or inverted bounds |
 | CFG001 | error | Unreadable `rapt/config.json`, or unknown mode (`standard` or `enhanced`), in the file or `--mode` (D45) |
 | CFG002 | warning | Unknown setting in `rapt/config.json`, ignored |
 | CFG003 | error | Malformed `ui` of `rapt/config.json`: unknown floorplan, incomplete Overview Page card, entity set missing from the service (D53) |
+| UIX001 | error | Malformed `ui.extensions` of `rapt/config.json` (key, `template`, `press`, `position`, unknown setting), entity set without a page in the service, `listReport` of a child entity set, extensions of a Web API (D126) |
+| UIX002 | error | `ui.extensions`: a fragment (`.fragment.xml`) or a module (`.js`) missing from the `ext/` folder of the project (D126) |
+| UIX003 | warning | `ui.extensions`: unknown `anchor` (no such section, column or extension); placed at the start or the end (D126) |
 | MCP001 | error | Unreadable or malformed `rapt/mcp.json` (D47) |
+| WAPP001 | error | Freestyle application (`webapps/<name>/`): folder name not made of lower-case letters, digits and `-`, no or unreadable manifest.json, `sap.app.id` missing or used twice (D125) |
+| WAPP002 | warning | Freestyle application: an OData data source of its manifest.json is not the service of the project, which the application does not serve (D125) |
+| WAPP003 | warning | Freestyle application without index.html, the page rapt dev and the launchpad open (D125) |
 | MCP002 | warning | `rapt/mcp.json` describes a tool the service no longer has: run `rapt mcp` again |
 | APP001 | error | Runtime packages not found (`dist/` not built) for the generated application: `--runtime <folder>` or `pnpm build` |

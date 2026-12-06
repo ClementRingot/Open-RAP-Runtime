@@ -3201,3 +3201,87 @@ _The issues moved to the repository itself once public: see D74._
   none, the OAuth 1.0 reference request of the Twitter documentation, a signed request with its
   query), `runtime/test/http-client.test.ts` (the values of `_CLIENT_AUTH`),
   `compiler/test/app-scaffold.test.ts`.
+
+## D125 — Freestyle OpenUI5 applications
+
+- **Context**: SAP Fiori elements has no floorplan for every need (a planning calendar, a counter
+  screen on a tablet…); on SAP, such a screen is a freestyle SAPUI5 application on the OData V4
+  service of the business object, next to the Fiori elements application. The generated UI of
+  Open RAP Runtime (D10) is driven by annotations only: a hand-written screen had nowhere to live,
+  and a tile could only open it through an external URL, outside the single origin and the single
+  sign-on of the launchpad (D37).
+- **Decision**:
+  - a project may hold freestyle applications in `webapps/<name>/` (lower-case letters, digits,
+    `-`): each one a UI5 `webapp` folder (manifest.json, Component.js, views, controllers, i18n…),
+    the user's own code, never written again by rapt;
+  - the compiler checks its manifest.json (`sap.app.id`, unique), warns when an OData data source
+    is not the service of the project (WAPP002, the application does not serve it) or when
+    index.html is missing (WAPP003), and describes it in `model.json` (`webapps`: name, id, title
+    and description of the manifest, `{{key}}` resolved from i18n/i18n.properties, path);
+  - `rapt build` and `rapt dev` copy the folder as it is (binary files included) to
+    `ui/webapps/<name>/`: the application serves it at `/ui/webapps/<name>/index.html`, its
+    OpenUI5 resources at `/resources/` (`../../../resources/sap-ui-core.js` from index.html), its
+    service at its own path. Behind a launchpad, the same page is
+    `/apps/<id>/ui/webapps/<name>/index.html`: same origin, same session, no new route;
+  - a tile of `launchpad.json` opens it: `{ "app": "<id>", "webapp": "<name>" }` (LPD012 when
+    the application has no such freestyle application); its title defaults to the one of the
+    manifest; a Web API (D76) may have one, the tile is then kept;
+  - the development launchpad of `rapt dev` (D49) shows a tile per freestyle application; the
+    root of a Web API without generated UI opens its first freestyle application;
+  - `rapt freestyle <src> <name> [--set <Set>] [--template list|calendar]` writes the start of
+    one, once (an existing folder is refused), and adds its tile to the launchpad of the
+    workspace (D69; `--no-launchpad`). The `calendar` template is a
+    `sap.m.SinglePlanningCalendar` on two date properties (`--start`, `--end`, the first two of
+    type `Edm.Date` or `Edm.DateTimeOffset` by default) and a text (`--text`): drag and drop and
+    resize change the instance by `PATCH`; the validations of the business object decide, an
+    error puts the appointment back. English and French texts.
+- **Why**: the screen stays an ordinary UI5 application, the same folder runs on SAPUI5 next to
+  the service on SAP (OpenUI5 is a subset of SAPUI5); its business rules stay in the RAP layer,
+  since it changes the business object through the service only. A generated "planning
+  floorplan" would have been an invention of Open RAP Runtime, without an SAP annotation behind it,
+  and never as flexible as the user's own code.
+- **Tests**: `compiler/test/freestyle.test.ts` (the model, the copy with a binary file, the
+  diagnostics WAPP001 to WAPP003, the development launchpad, `rapt freestyle` list and calendar
+  and its refusals, the tiles of the workspace launchpad, LPD012).
+
+## D126 — Extensions of the generated UI (flexible programming model)
+
+- **Context**: on SAP, a Fiori elements application is extended without leaving its floorplan:
+  custom sections of an object page, custom columns of a table, custom actions and a controller
+  extension, written as XML fragments and JavaScript modules and placed by the manifest
+  (`template`, `position` with `placement` and `anchor`, `press`), the *flexible programming
+  model*. The generated UI of Open RAP Runtime (D10) had no such entry point: a screen that needed
+  one more block had to become a freestyle application (D125) as a whole.
+- **Decision**:
+  - the extension files live in the `ext/` folder of the project (the user's own code: XML
+    fragments `*.fragment.xml`, JavaScript modules `sap.ui.define`); `rapt build` and `rapt dev`
+    copy it to `ui/ext/`, where the application loads them as `rapt/app/ext/…` (modules) and
+    `rapt.app.ext.…` (fragments);
+  - `ui.extensions` of `rapt/config.json` places them, with the vocabulary of the manifest of
+    SAP Fiori elements, per entity set: `objectPage` (`sections`, `actions`, `controller`) and
+    `listReport` (`columns`, `actions`, `controller`; root entity sets only). A section or a column
+    has a `template` (`ext/fragment/X`, without `.fragment.xml`) and an optional `position`
+    (`placement` `Before` or `After`, `anchor`: the id of a facet, nested ones included, the
+    property of a line item, or the key of another extension; without anchor, at the start or the
+    end); an action has a `text` and a `press` (`ext/controller/Module.function`), and
+    `requiresSelection` in a list report;
+  - the handler of an action is called as in SAP Fiori elements, `this` being the extension API,
+    with the context (the instance, or the first selected row) and the selected contexts. The
+    extension API offers `getView`, `getModel`, `byId`, `getBindingContext`,
+    `getSelectedContexts`, `isEditMode`, `refresh` and `invokeAction(name, context, parameters)`;
+    the controller extension, a module with `onInit` and `onAfterBinding(context)`, gets the same
+    `this`;
+  - the compiler checks it: UIX001 for malformed settings, a Web API, an unknown entity set or a
+    list report of a child entity set; UIX002 for a fragment or a module missing from `ext/`;
+    UIX003 (warning) for an unknown anchor, the extension being then placed at the start or the
+    end;
+  - pages without extensions are generated exactly as before.
+- **Why**: the same concepts, the same names and the same files as on SAP: a developer who knows
+  the flexible programming model needs nothing new, and a fragment or a handler can be moved to
+  the `webapp/ext/` folder of a Fiori elements application with few changes (the extension API
+  of Open RAP Runtime is a small subset of the `ExtensionAPI` of SAP Fiori elements, which stays
+  proprietary). The generated views keep their ids, so the browser tests and the extensions
+  do not depend on each other.
+- **Tests**: `compiler/test/ui-extensions.test.ts` (placement of sections, columns and actions in
+  the views, `layout.json`, the copy of `ext/`, UIX001 to UIX003, the placement rules, the views
+  unchanged without extensions).

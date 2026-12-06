@@ -463,8 +463,12 @@ export function devLaunchpadModel(model: Model, mcp: boolean): LaunchpadModel {
     tile({ id: "oauth", title: "OAuth 2.0 (development)", subtitle: "Client credentials, PKCE", info: "/oauth", icon: "sap-icon://locked", target: "/oauth/.well-known/openid-configuration", external: true }),
     ...(mcp ? [tile({ id: "mcp", title: "MCP server", subtitle: "Tools for AI agents", info: "/mcp", icon: "sap-icon://da", target: "/docs/index.html#/page/mcp" })] : []),
   ];
+  // the freestyle applications of the project (D125)
+  const webapps = (model.webapps ?? []).map((w) =>
+    tile({ id: `webapp-${w.name}`, title: w.title, subtitle: w.description ?? "Freestyle application", info: `webapps/${w.name}`, icon: "sap-icon://web-cam", target: w.path }),
+  );
   const sections = [
-    { title: "Application", tiles: [application] },
+    { title: "Application", tiles: [...(webApi && webapps.length > 0 ? [] : [application]), ...webapps] },
     { title: "Development tools", tiles: tools },
   ];
   return {

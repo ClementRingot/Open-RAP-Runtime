@@ -22,6 +22,7 @@ import {
   type ODataEntityType,
   type ODataOperation,
   type ODataService,
+  type UiPageExtensions,
   type ValueHelp,
 } from "@open-rap/model";
 import { allowedFilterExpressions } from "../csdl.js";
@@ -197,6 +198,22 @@ export interface UiPage {
   fields: Record<string, UiField>;
   /** Header facets: data points and field groups (D57). */
   headerFacets?: UiHeaderFacet[];
+  /** Extensions of the list report and of the object page (D126), from rapt/config.json. */
+  extensions?: { listReport?: UiPageExtension; objectPage?: UiPageExtension };
+}
+
+/** Where an extension goes (D126). */
+export type UiPosition = { placement: "Before" | "After"; anchor?: string };
+
+/**
+ * The extensions of a page (D126), resolved for the generated UI: XML fragments by name
+ * (`rapt.app.ext.fragment.X`), modules by path (`rapt/app/ext/controller/X`).
+ */
+export interface UiPageExtension {
+  sections?: Array<{ key: string; title: string; fragment: string; position?: UiPosition }>;
+  columns?: Array<{ key: string; header: string; fragment: string; width?: string; position?: UiPosition }>;
+  actions?: Array<{ key: string; text: string; module: string; method: string; requiresSelection?: boolean }>;
+  controller?: string;
 }
 
 export interface UiLayout {
@@ -525,6 +542,12 @@ class LayoutBuilder {
     if (description !== undefined) page.description = description;
     const headerFacets = this.headerFacets(type, entity);
     if (headerFacets.length > 0) page.headerFacets = headerFacets;
+    const extensions = this.model.ui?.extensions?.[set];
+    if (extensions !== undefined) {
+      const listReport = extensions.listReport === undefined || !entity.root ? undefined : pageExtension(extensions.listReport);
+      const objectPage = extensions.objectPage === undefined ? undefined : pageExtension(extensions.objectPage);
+      page.extensions = { ...(listReport === undefined ? {} : { listReport }), ...(objectPage === undefined ? {} : { objectPage }) };
+    }
     if (entity.root) {
       const table = this.table(set);
       if (table !== undefined) {
@@ -689,6 +712,24 @@ class LayoutBuilder {
       .filter((f): f is UiField => f !== undefined);
     return [{ id: "General", label: "General Information", kind: "form", fields }];
   }
+}
+
+/** `ext/fragment/X` → the fragment `rapt.app.ext.fragment.X`, the module `rapt/app/ext/fragment/X` (D126). */
+const fragmentName = (file: string): string => `rapt.app.${file.replace(/\//g, ".")}`;
+const moduleName = (file: string): string => `rapt/app/${file}`;
+
+function pageExtension(ext: UiPageExtensions): UiPageExtension {
+  const result: UiPageExtension = {};
+  if (ext.sections !== undefined) result.sections = ext.sections.map((s) => ({ key: s.key, title: s.title, fragment: fragmentName(s.template), ...(s.position === undefined ? {} : { position: s.position }) }));
+  if (ext.columns !== undefined) result.columns = ext.columns.map((c) => ({ key: c.key, header: c.header, fragment: fragmentName(c.template), ...(c.width === undefined ? {} : { width: c.width }), ...(c.position === undefined ? {} : { position: c.position }) }));
+  if (ext.actions !== undefined) {
+    result.actions = ext.actions.map((a) => {
+      const dot = a.press.lastIndexOf(".");
+      return { key: a.key, text: a.text, module: moduleName(a.press.slice(0, dot)), method: a.press.slice(dot + 1), ...(a.requiresSelection === true ? { requiresSelection: true } : {}) };
+    });
+  }
+  if (ext.controller !== undefined) result.controller = moduleName(ext.controller);
+  return result;
 }
 
 export function buildUiLayout(model: Model): UiLayout {

@@ -18,6 +18,7 @@ import path from "node:path";
 import type { Floorplan, OverviewCardModel, ProjectMode, UiConfigModel } from "@open-rap/model";
 import type { Diagnostics } from "../diagnostics.js";
 import type { Project } from "../input/project.js";
+import { readExtensions } from "./ui-extensions.js";
 
 export const CONFIG_FILE = "rapt/config.json";
 
@@ -84,6 +85,10 @@ function readUi(value: unknown, diagnostics: Diagnostics, at: { file: string; li
         cards.push(result);
       }
       ui.overview = { title: typeof overview.title === "string" ? overview.title : "Overview", cards };
+    } else if (name === "extensions") {
+      // the flexible programming model of the generated UI (D126)
+      const extensions = readExtensions(item, diagnostics, at);
+      if (extensions !== undefined) ui.extensions = extensions;
     } else {
       diagnostics.warning("CFG002", `${CONFIG_FILE}: unknown setting ui.${name} ignored`, at);
     }

@@ -10,6 +10,7 @@ import { draftTableFiles } from "./authoring/draft-tables.js";
 import { generateObject, OBJECT_KINDS } from "./authoring/generate.js";
 import { FLOORPLAN_CATALOG, OBJECT_CATALOG } from "./authoring/catalog.js";
 import { floorplans } from "./authoring/floorplan.js";
+import { FREESTYLE_TEMPLATES, newFreestyleApp } from "./authoring/freestyle.js";
 import { serveAgent } from "./agent/server.js";
 import { writeMcpFile } from "./authoring/mcp.js";
 import { newBusinessObject } from "./authoring/new.js";
@@ -55,6 +56,9 @@ Usage:
   rapt floorplan <src> [<EntitySet> <fp>]       the floorplan of the UI of each root entity set: listReport,
                                                  worklist, analyticalListPage or formEntry (rapt/config.json);
                                                  choosing one adds the application to the launchpad
+  rapt freestyle <src> <name> [--set <Set>]      write the start of a freestyle OpenUI5 application, written by hand
+                 [--template list|calendar]     afterwards, in <src>/webapps/<name>/ (D125), on the service of the
+                                                 project; adds its tile to the launchpad of the workspace
   rapt conformance compare <src> --sap <file>    compare the $metadata of the service with the one SAP BTP generated
                                                  for the same sources (D90); --suffix XYZ: the suffix of the objects
                                                  on SAP (rapt abapgit --suffix), --out <file>: the report (Markdown)
@@ -85,6 +89,12 @@ Options:
   --expose <A,B>     rapt generate service: the exposed entities
   --root             rapt generate view: a root view entity
   --type <t>         rapt generate dataelement, domain: the built-in type (abap.char(10))
+  --set <EntitySet>  rapt freestyle: the entity set of the application (default: the first root entity set)
+  --template <t>     rapt freestyle: list (default) or calendar
+  --title <t>        rapt freestyle: the title of the application
+  --start, --end, --text <property>
+                     rapt freestyle --template calendar: the start, end and title of an appointment
+                     (default: the first two date properties, the first string property)
   --check            report the missing XML files without writing them, exit code 1 if any (rapt abapgit)
   --launchpad <file> the launchpad.json of rapt new, rapt floorplan, rapt launchpad add (default: the nearest
                      in the folder of the project or above, else <parent of the project>/launchpad.json)
@@ -138,6 +148,12 @@ export async function main(argv: string[]): Promise<number> {
         "warnings-as-errors": { type: "boolean" },
         suffix: { type: "string" },
         sap: { type: "string" },
+        set: { type: "string" },
+        template: { type: "string" },
+        title: { type: "string" },
+        start: { type: "string" },
+        end: { type: "string" },
+        text: { type: "string" },
         help: { type: "boolean", short: "h" },
       },
     });
@@ -179,6 +195,9 @@ export async function main(argv: string[]): Promise<number> {
   }
   if (command === "floorplan") {
     return floorplanCommand(source, parsed.positionals[2], parsed.positionals[3], parsed.values, parsed.values["json"] === true);
+  }
+  if (command === "freestyle") {
+    return freestyleCommand(source, parsed.positionals[2], parsed.values, parsed.values["json"] === true);
   }
   if (command === "generate") {
     return generateCommand(source, parsed.positionals[2], parsed.positionals[3], parsed.values, parsed.values["json"] === true);
@@ -435,6 +454,30 @@ function floorplanCommand(source: string, set: string | undefined, floorplan: st
   return 0;
 }
 
+/** `rapt freestyle <src> <name>` (D125): the start of a freestyle application, and its tile in the launchpad. */
+function freestyleCommand(source: string, name: string | undefined, values: Record<string, unknown>, json: boolean): number {
+  const option = (key: string): Record<string, string> => (typeof values[key] === "string" ? { [key]: values[key] as string } : {});
+  const result = newFreestyleApp(source, name, { ...option("set"), ...option("template"), ...option("title"), ...option("start"), ...option("end"), ...option("text"), ...option("service") });
+  const launchpad =
+    result.ok && values["no-launchpad"] !== true
+      ? registerApp(result.root, {
+          ...(typeof values["launchpad"] === "string" ? { launchpad: values["launchpad"] } : {}),
+          ...(typeof values["service"] === "string" ? { service: values["service"] } : {}),
+          webapp: { name: result.name, title: result.title, icon: result.template === "calendar" ? "sap-icon://appointment" : "sap-icon://list" },
+        })
+      : undefined;
+  if (json) {
+    process.stdout.write(`${JSON.stringify({ command: "freestyle", ...result, templates: FREESTYLE_TEMPLATES, ...(launchpad === undefined ? {} : { launchpad }) })}\n`);
+    return result.ok ? 0 : 1;
+  }
+  if (!result.ok) {
+    process.stderr.write(`${result.error}\n`);
+    return 1;
+  }
+  process.stdout.write(`${result.files.join("\n")}\n${result.title}: ${result.template} on ${result.set}, at /ui/webapps/${result.name}/index.html (rapt dev)\n${launchpadLine(launchpad)}`);
+  return 0;
+}
+
 function generateCommand(source: string, kind: string | undefined, name: string | undefined, values: Record<string, unknown>, json: boolean): number {
   if (kind === undefined && json) {
     // the catalog of the objects, for the creation wizard of the VS Code extension (D61)
@@ -518,6 +561,7 @@ function launchpadLine(result: RegisterResult | undefined): string {
   if (result.error !== undefined) return `launchpad: not added (${result.error})\n`;
   if (result.webApi === true) return `launchpad: not added, the project is an OData V4 - Web API (no UI)\n`;
   if (!result.added) return `launchpad: ${result.app?.id ?? "the application"} already in ${result.file}\n`;
+  if (typeof result.tile?.["webapp"] === "string") return `launchpad: tile ${String(result.tile["title"])} (${result.app?.id ?? ""}) added to ${result.file}${result.created ? " (created)" : ""}\n`;
   return `launchpad: ${result.app?.id ?? ""} added to ${result.file}${result.created ? " (created)" : ""}\n`;
 }
 

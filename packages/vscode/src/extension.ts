@@ -524,6 +524,42 @@ async function floorplan(root: string): Promise<void> {
   }
 }
 
+/** "New freestyle application…" (D125): a name, a template, an entity set; the folder is opened. */
+async function freestyle(root: string): Promise<void> {
+  const answer = await floorplans(root);
+  if (answer === undefined) return;
+  const template = await vscode.window.showQuickPick(
+    [
+      { label: "List", description: "list", detail: "A table of the entity set: the simplest start." },
+      { label: "Calendar", description: "calendar", detail: "The instances on a planning calendar, moved by drag and drop (two date properties)." },
+    ],
+    { title: `RAP: new freestyle application of ${appName(root)}`, placeHolder: "What does the screen start from?" },
+  );
+  if (template === undefined) return;
+  const set = answer.sets.length <= 1 ? answer.sets[0]?.set : (await vscode.window.showQuickPick(answer.sets.map((s) => s.set), { title: "RAP: new freestyle application", placeHolder: "Entity set" }));
+  if (set === undefined && answer.sets.length > 1) return;
+  const name = await vscode.window.showInputBox({
+    title: "RAP: new freestyle application",
+    prompt: "Folder name, in webapps/ (lower-case letters, digits and -)",
+    value: template.description === "calendar" ? "planning" : "screen",
+    validateInput: (v) => (/^[a-z][a-z0-9-]*$/.test(v) ? undefined : "lower-case letters, digits and -, starting with a letter"),
+  });
+  if (name === undefined) return;
+  try {
+    const result = await runJson<{ ok: boolean; error?: string; files?: string[]; launchpad?: LaunchpadAddResult }>(cli(), ["freestyle", root, name, "--template", template.description, ...(set === undefined ? [] : ["--set", set]), ...launchpadArgs()], root);
+    if (!result.ok) {
+      void vscode.window.showErrorMessage(`RAP: ${result.error ?? "failed"}`);
+      return;
+    }
+    output.appendLine(`rapt freestyle ${name}: ${(result.files ?? []).join(", ")}`);
+    notifyLaunchpad(result.launchpad);
+    await vscode.window.showTextDocument(vscode.Uri.file(path.join(root, "webapps", name, "view", "Main.view.xml")));
+    void vscode.window.showInformationMessage(`RAP: freestyle application ${name} written in webapps/${name}.${devCovers(root) ? "" : " Start rapt dev to open it."}`);
+  } catch (e) {
+    cliFailed(e as Error);
+  }
+}
+
 type FloorplanAnswer = { sets: Array<{ set: string; floorplan: string; chosen?: boolean }>; floorplans: Array<{ floorplan: string; label: string; description: string; needs: string }>; webApi?: boolean };
 
 async function floorplans(root: string): Promise<FloorplanAnswer | undefined> {
@@ -1047,6 +1083,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("rapt.mcp", withProject(mcp)),
     vscode.commands.registerCommand("rapt.newObject", withProject((root) => newObject(root))),
     vscode.commands.registerCommand("rapt.floorplan", withProject(floorplan)),
+    vscode.commands.registerCommand("rapt.freestyle", withProject(freestyle)),
     vscode.commands.registerCommand("rapt.ir", withProject(showIr)),
     vscode.commands.registerCommand("rapt.launchpad", launchpad),
     vscode.commands.registerCommand("rapt.launchpadDev", launchpadDevStart),

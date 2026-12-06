@@ -317,6 +317,94 @@ export const SUPPORT = `sap.ui.define([
   }
 
   var support = {
+    /**
+     * The extensions of a page (D126), as the flexible programming model of SAP Fiori elements: the
+     * ExtensionAPI given to the controller extension and to the handlers of the custom actions,
+     * the controller extension loaded (onInit, then onAfterBinding on each instance shown).
+     */
+    extend: function (oController, sKind) {
+      var oPage = support.page(oController, oController._sSet);
+      var oExt = (oPage.extensions || {})[sKind];
+      if (!oExt) {
+        return undefined;
+      }
+      var oView = oController.getView();
+      var oApi = {
+        getView: function () { return oView; },
+        getModel: function (sName) { return oView.getModel(sName); },
+        byId: function (sId) { return oView.byId(sId); },
+        getBindingContext: function () { return oView.getBindingContext(); },
+        getSelectedContexts: function () {
+          var oTable = oView.byId("table");
+          return oTable && oTable.getSelectedContexts ? oTable.getSelectedContexts() : [];
+        },
+        isEditMode: function () { return !!oView.getModel("ui").getProperty("/editMode"); },
+        /** The instance again (object page) or the list (list report). */
+        refresh: function () {
+          var oBinding = oView.getElementBinding() || (oView.byId("table") && oView.byId("table").getBinding("items"));
+          if (oBinding) {
+            oBinding.refresh();
+          }
+        },
+        /** An action of the service on a context (bound) or on the service (unbound): resolves its result. */
+        invokeAction: function (sName, oContext, mParameters) {
+          var sNamespace = oView.getModel("layout").getProperty("/namespace");
+          var oAction = oView.getModel().bindContext((oContext ? sNamespace + "." : "/") + sName + "(...)", oContext || undefined);
+          Object.keys(mParameters || {}).forEach(function (sKey) { oAction.setParameter(sKey, mParameters[sKey]); });
+          return oAction.invoke("$auto").then(function (oResult) {
+            oController.getOwnerComponent().markStale();
+            return oResult;
+          });
+        }
+      };
+      var oState = { api: oApi, config: oExt, module: undefined, context: undefined, ready: undefined };
+      if (oExt.controller) {
+        oState.ready = new Promise(function (resolve) {
+          sap.ui.require([oExt.controller], function (oModule) {
+            oState.module = oModule || {};
+            if (typeof oState.module.onInit === "function") {
+              oState.module.onInit.call(oApi);
+            }
+            resolve();
+          }, function () { resolve(); });
+        });
+      }
+      return oState;
+    },
+
+    /** The instance shown by an object page with extensions (D126): onAfterBinding(oContext). */
+    extensionBound: function (oState, oContext) {
+      if (!oState || !oState.ready) {
+        return;
+      }
+      oState.ready.then(function () {
+        if (oState.module && typeof oState.module.onAfterBinding === "function") {
+          oState.module.onAfterBinding.call(oState.api, oContext);
+        }
+      });
+    },
+
+    /**
+     * A custom action (D126): its handler, called as in SAP Fiori elements with the ExtensionAPI as
+     * this, the context (the instance, or the first selected row) and the selected contexts.
+     */
+    extensionAction: function (oState, oEvent) {
+      var sKey = oEvent.getSource().data("extension");
+      var oAction = oState && (oState.config.actions || []).find(function (a) { return a.key === sKey; });
+      if (!oAction) {
+        return;
+      }
+      var aSelected = oState.api.getSelectedContexts();
+      var oContext = oState.api.getBindingContext() || aSelected[0];
+      sap.ui.require([oAction.module], function (oModule) {
+        var fn = oModule && oModule[oAction.method];
+        if (typeof fn !== "function") {
+          throw new Error(oAction.module + " has no function " + oAction.method);
+        }
+        fn.call(oState.api, oContext, aSelected);
+      });
+    },
+
     page: function (oController, sSet) {
       return oController.getOwnerComponent().getModel("layout").getProperty("/pages").find(function (p) {
         return p.set === sSet;
@@ -1666,6 +1754,8 @@ export const LIST_CONTROLLER = `sap.ui.define([
 
     onInit: function () {
       this._sSet = this.byId("page").data("set");
+      // the extensions of the page (D126): the controller extension, the custom actions
+      this._oExtension = support.extend(this, "listReport");
       var oPage = this._page();
       var oVisible = {};
       oPage.list.filterFields.forEach(function (f) {
@@ -2276,6 +2366,11 @@ export const LIST_CONTROLLER = `sap.ui.define([
       this.getView().getModel("ui").setProperty("/tableSelected", !!this.byId("table").getSelectedItem());
     },
 
+    /** A custom action of the table toolbar (D126). */
+    onExtensionAction: function (oEvent) {
+      support.extensionAction(this._oExtension, oEvent);
+    },
+
     onItemPress: function (oEvent) {
       var oContext = oEvent.getSource().getBindingContext();
       this.getOwnerComponent().getRouter().navTo(this._sSet + "Object", { key: support.keyOf(oContext.getPath()) });
@@ -2444,6 +2539,8 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
 
     onInit: function () {
       this._sSet = this.byId("page").data("set");
+      // the extensions of the page (D126): the controller extension, the custom actions
+      this._oExtension = support.extend(this, "objectPage");
       var oRouter = this.getOwnerComponent().getRouter();
       oRouter.getRoute(this._sSet + "Object").attachPatternMatched(this._onObjectMatched, this);
       var oNew = oRouter.getRoute(this._sSet + "New");
@@ -2589,6 +2686,7 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
         path: "/" + this._sSet + "(" + sKey + ")",
         parameters: { $$updateGroupId: bDraft ? "$auto" : "changes" }
       });
+      support.extensionBound(this._oExtension, this.getView().getBindingContext());
       this._stopCollab();
       if (bDraft) {
         // each change is saved in the draft: "Saving draft..." then "Draft saved" (D58)
@@ -2660,7 +2758,13 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
       Messaging.removeAllMessages();
       this.getView().unbindElement();
       this.getView().setBindingContext(oContext);
+      support.extensionBound(this._oExtension, oContext);
       this._mode(true, true);
+    },
+
+    /** A custom action of the header (D126). */
+    onExtensionAction: function (oEvent) {
+      support.extensionAction(this._oExtension, oEvent);
     },
 
     _back: function () {

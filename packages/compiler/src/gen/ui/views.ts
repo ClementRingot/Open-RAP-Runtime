@@ -4,7 +4,7 @@
  * (sap.uxap.ObjectPageLayout, header actions, forms and child tables).
  */
 
-import type { UiAction, UiCard, UiField, UiLayout, UiPage, UiSection, UiTable } from "./layout.js";
+import type { UiAction, UiCard, UiField, UiLayout, UiPage, UiPageExtension, UiPosition, UiSection, UiTable } from "./layout.js";
 
 const esc = (s: string): string => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
@@ -187,6 +187,33 @@ function columns(table: UiTable): string {
     .join("\n            ");
 }
 
+/**
+ * Places the extensions among the generated items (D126), as SAP Fiori elements does: before or
+ * after their anchor (a generated item or an extension placed before), else at the end (After)
+ * or at the start (Before).
+ */
+export function place<T>(items: Array<{ id: string; item: T }>, extensions: Array<{ id: string; item: T; position?: UiPosition }>): T[] {
+  const result = [...items];
+  for (const extension of extensions) {
+    const placement = extension.position?.placement ?? "After";
+    const index = extension.position?.anchor === undefined ? -1 : result.findIndex((r) => r.id === extension.position?.anchor);
+    const at = index < 0 ? (placement === "Before" ? 0 : result.length) : placement === "Before" ? index : index + 1;
+    result.splice(at, 0, { id: extension.id, item: extension.item });
+  }
+  return result.map((r) => r.item);
+}
+
+/** An XML fragment of the project (D126), in a view: its controls get the id of the view as prefix. */
+const fragment = (name: string): string => `<core:Fragment fragmentName="${esc(name)}" type="XML"/>`;
+
+/** A custom action (D126): its handler is read from the layout by its key. */
+function extensionButton(action: NonNullable<UiPageExtension["actions"]>[number], owner: "object" | "table"): string {
+  const enabled = owner === "object" ? ` enabled="${esc("{= !${ui>/editMode} }")}"` : action.requiresSelection === true ? ` enabled="{ui>/tableSelected}"` : "";
+  return `<Button id="${esc(`${owner}Ext_${idOf(action.key)}`)}" text="${esc(action.text)}" press=".onExtensionAction"${enabled}${owner === "table" ? ' type="Transparent"' : ""}>
+            <customData><core:CustomData key="extension" value="${esc(action.key)}"/></customData>
+          </Button>`;
+}
+
 /** The control of a filter field: conditions (tokens) with their value help dialog (D68), or yes/no. */
 function filterControl(f: UiField): string {
   const controlId = `filter_${idOf(f.property)}`;
@@ -272,6 +299,16 @@ function listReport(page: UiPage): string {
               </items>
             </SegmentedButton>`;
   const toolbarSearch = worklist && list.searchable ? `<SearchField id="search" width="14rem" search=".onSearch"/>` : "";
+  // the columns of the line item and the custom columns (D126), each with its cell
+  const extension = page.extensions?.listReport;
+  const columnsAndCells = place(
+    table.columns.map((c, i) => ({ id: c.property, item: { column: listColumns({ ...table, columns: [c] }), cell: display(table.columns[i] as UiField) } })),
+    (extension?.columns ?? []).map((c) => ({
+      id: c.key,
+      item: { column: `<Column id="${esc(`${idOf(table.set)}Col_ext_${idOf(c.key)}`)}"${c.width === undefined ? "" : ` width="${esc(c.width)}"`}><Text text="${esc(c.header)}"/></Column>`, cell: fragment(c.fragment) },
+      ...(c.position === undefined ? {} : { position: c.position }),
+    })),
+  );
   return `<mvc:View controllerName="rapt.app.controller.List" xmlns:mvc="sap.ui.core.mvc" xmlns="sap.m" xmlns:f="sap.f" xmlns:core="sap.ui.core" xmlns:rapt="rapt.app.controller">
   <f:DynamicPage id="page" toggleHeaderOnTitleClick="true" headerPinned="false">
     <f:customData><core:CustomData key="set" value="${esc(page.set)}"/><core:CustomData key="floorplan" value="${page.floorplan}"/></f:customData>
@@ -304,18 +341,19 @@ function listReport(page: UiPage): string {
             ${table.insertable ? `<Button id="create" text="Create" type="Transparent" press=".onCreate" visible="${esc(`{= %{ui>/permissions/${page.set}/create} !== false }`)}"/>` : ""}
             ${table.deletable ? `<Button id="delete" text="Delete" type="Transparent" press=".onDelete" enabled="{ui>/tableSelected}"/>` : ""}
             ${table.actions.map((a) => actionButton(a, "table", "list")).join("\n            ")}
+            ${(extension?.actions ?? []).map((a) => extensionButton(a, "table")).join("\n            ")}
             <Button id="tableSettings" icon="sap-icon://action-settings" tooltip="Table settings" type="Transparent" press=".onTableSettings"/>
             ${viewSwitch}
           </OverflowToolbar>
         </headerToolbar>
         <columns>
-            ${listColumns(table)}
+            ${columnsAndCells.map((c) => c.column).join("\n            ")}
             ${page.draft === undefined ? "" : `<Column id="${esc(idOf(table.set))}Col_EditingStatus" width="8rem"><Text text="Editing Status"/></Column>`}
         </columns>
         <items>
           <ColumnListItem type="Navigation" press=".onItemPress">
             <cells>
-              ${table.columns.map(display).join("\n              ")}
+              ${columnsAndCells.map((c) => c.cell).join("\n              ")}
               ${page.draft === undefined ? "" : `<ObjectMarker type="${esc("{= %{IsActiveEntity} ? 'LockedBy' : 'Draft' }")}" additionalInfo="${esc("{= %{IsActiveEntity} ? %{DraftAdministrativeData/InProcessByUser} : '' }")}" visible="${esc("{= !%{IsActiveEntity} || %{HasDraftEntity} }")}"/>`}
             </cells>
           </ColumnListItem>
@@ -445,6 +483,25 @@ function section(s: UiSection): string {
     </uxap:ObjectPageSection>`;
 }
 
+/** The anchor of a custom section: a section nested in a collection facet stands for that collection (D126). */
+function topLevel(page: UiPage, position: UiPosition): UiPosition {
+  const parent = page.sections.find((s) => s.kind === "collection" && s.sections.some((inner) => inner.id === position.anchor));
+  return parent === undefined ? position : { ...position, anchor: parent.id };
+}
+
+/** A custom section (D126): a sub-section whose block is the fragment, bound to the instance. */
+function customSection(c: NonNullable<UiPageExtension["sections"]>[number]): string {
+  return `<uxap:ObjectPageSection id="section_ext_${idOf(c.key)}" title="${esc(c.title)}" titleUppercase="false">
+      <uxap:subSections>
+        <uxap:ObjectPageSubSection id="sub_ext_${idOf(c.key)}" title="${esc(c.title)}" showTitle="false">
+          <uxap:blocks>
+            ${fragment(c.fragment)}
+          </uxap:blocks>
+        </uxap:ObjectPageSubSection>
+      </uxap:subSections>
+    </uxap:ObjectPageSection>`;
+}
+
 /** Breadcrumbs of an object page: the list report, then the parent object (back). */
 function breadcrumbs(page: UiPage, layout: UiLayout): string {
   const start = layout.pages.find((p) => p.set === layout.start);
@@ -530,13 +587,17 @@ function objectPage(page: UiPage, layout: UiLayout): string {
           ${edit}
           ${remove}
           ${page.actions.map((a) => actionButton(a, "object", "object")).join("\n          ")}
+          ${(page.extensions?.objectPage?.actions ?? []).map((a) => extensionButton(a, "object")).join("\n          ")}
         </uxap:actions>
         <uxap:navigationActions>${USER_AVATAR}</uxap:navigationActions>
       </uxap:ObjectPageDynamicHeaderTitle>
     </uxap:headerTitle>
     ${headerContent(page)}
     <uxap:sections>
-    ${page.sections.map(section).join("\n    ")}
+    ${place(
+      page.sections.map((s) => ({ id: s.id, item: section(s) })),
+      (page.extensions?.objectPage?.sections ?? []).map((c) => ({ id: c.key, item: customSection(c), ...(c.position === undefined ? {} : { position: topLevel(page, c.position) }) })),
+    ).join("\n    ")}
     </uxap:sections>
     <uxap:footer>
       <OverflowToolbar>
