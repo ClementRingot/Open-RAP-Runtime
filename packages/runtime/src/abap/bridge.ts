@@ -10,7 +10,9 @@ import { abapName, ianaTimeZone, type HandlerRef, type FieldModel } from "@open-
 import { userTimeZone, type User } from "../auth/user.js";
 import type { BoEntity, BoModel } from "../rap/bo.js";
 import { FAIL_CAUSES, Responses, type FailedOperation, type Message, type ReportedEntry, type Row, type Severity } from "../rap/types.js";
-import { installTimeZones } from "./time-zones.js";
+import { installTimeZones, localDateTime } from "./time-zones.js";
+
+export { localDateTime };
 import { abapGlobal, abapString, appendRow, component, getAbapValue, isFlagOn, rowsOf, setAbapValue, setFlag, type AbapData } from "./convert.js";
 
 /** Imports the transpiled modules (`abap/init.mjs` sets the global `abap` object). */
@@ -25,20 +27,6 @@ export const LANGUAGES: Record<string, string> = { en: "E", de: "D", fr: "F", es
 /** The one-character ABAP language of a language tag (`en` → `E`, D103). */
 export function abapLanguage(language: string): string {
   return LANGUAGES[language.slice(0, 2).toLowerCase()] ?? "E";
-}
-
-/**
- * The date and time of a moment in a time zone of I_TimeZone (D131): `YYYYMMDD`, `HHMMSS`. A key
- * outside the table is UTC.
- */
-export function localDateTime(now: Date, timeZone: string): { date: string; time: string } {
-  const iana = ianaTimeZone(timeZone) ?? "Etc/UTC";
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat("en-US", { timeZone: iana, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" })
-      .formatToParts(now)
-      .map((p) => [p.type, p.value]),
-  );
-  return { date: `${parts["year"] ?? ""}${parts["month"] ?? ""}${parts["day"] ?? ""}`, time: `${parts["hour"] ?? ""}${parts["minute"] ?? ""}${parts["second"] ?? ""}` };
 }
 
 /**

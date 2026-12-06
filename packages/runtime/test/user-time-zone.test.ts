@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Authenticator } from "../src/auth/auth.js";
 import { authFromEnvironment } from "../src/auth/environment.js";
 import { localDateTime } from "../src/abap/bridge.js";
+import { abapGlobal } from "../src/abap/convert.js";
 import { chromium, ROWS, type Browser } from "./browser.js";
 import { edit, fixtureApp, generatedVariant, SERVICE, writableApp, type TestApp } from "./helpers.js";
 
@@ -113,6 +114,25 @@ describe("the time zone of the user (D131)", () => {
     expect(datlo).toBe(local);
     expect([dats(before, "UTC"), dats(new Date(), "UTC")]).toContain(utc);
     expect(datum).toBe(utc);
+  });
+
+  it("is sy-datlo after GET TIME, and GET TIME STAMP changes no system field", () => {
+    const field = (value: string): { get: () => string; set: (v: unknown) => void; value: string } => {
+      const f = { value, get: () => f.value, set: (v: unknown) => { f.value = String(v); } };
+      return f;
+    };
+    const fields = { datum: field("19990101"), uzeit: field("000000"), datlo: field("19990101"), timlo: field("000000"), zonlo: field("JAPAN ") };
+    const sy = { get: () => fields };
+    const statements = abapGlobal().statements as { getTime: (options: unknown) => void };
+    statements.getTime({ sy, stamp: field("0") });
+    expect([fields.datum.value, fields.uzeit.value, fields.datlo.value, fields.timlo.value]).toEqual(["19990101", "000000", "19990101", "000000"]);
+    const before = new Date();
+    statements.getTime({ sy });
+    expect([dats(before, "UTC"), dats(new Date(), "UTC")]).toContain(fields.datum.value);
+    expect([dats(before, "JAPAN"), dats(new Date(), "JAPAN")]).toContain(fields.datlo.value);
+    // Japan is nine hours ahead of UTC
+    const hours = (time: string): number => Number(time.slice(0, 2));
+    expect((hours(fields.timlo.value) - hours(fields.uzeit.value) + 24) % 24).toBe(9);
   });
 
   it("is $session.user_timezone, and user_date the date of the user", async () => {
