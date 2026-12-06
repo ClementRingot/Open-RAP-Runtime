@@ -21,11 +21,11 @@ const NAME = /^[a-z][a-z0-9-]*$/;
 
 interface Manifest {
   "sap.app"?: { id?: unknown; title?: unknown; description?: unknown; dataSources?: Record<string, { uri?: unknown; type?: unknown }> };
-  "sap.ui5"?: { flexEnabled?: unknown; dependencies?: { libs?: Record<string, { lazy?: unknown } | undefined> } };
+  "sap.ui5"?: { dependencies?: { libs?: Record<string, { lazy?: unknown } | undefined> } };
 }
 
 /** The OpenUI5 libraries the application serves (OPENUI5_LIBRARIES of the runtime, ui/resources.ts). */
-const SERVED_LIBRARIES = new Set(["sap.ui.core", "sap.m", "sap.f", "sap.uxap", "sap.ui.layout", "sap.ui.unified"]);
+const SERVED_LIBRARIES = new Set(["sap.ui.core", "sap.m", "sap.f", "sap.uxap", "sap.ui.layout", "sap.ui.unified", "sap.ui.table", "sap.ui.fl"]);
 
 /** The `{{key}}` of a manifest text, resolved from i18n/i18n.properties when it is there. */
 function manifestText(value: unknown, dir: string): string | undefined {
@@ -115,10 +115,9 @@ export function loadWebapps(project: Project, service: ServiceModel, diagnostics
     const libraries = Object.entries(manifest?.["sap.ui5"]?.dependencies?.libs ?? {})
       .filter(([, settings]) => settings?.lazy !== true)
       .map(([library]) => library)
-      .concat(manifest?.["sap.ui5"]?.flexEnabled === true ? ["sap.ui.fl (flexEnabled)"] : [])
       .filter((library) => !SERVED_LIBRARIES.has(library));
     if (libraries.length > 0) {
-      diagnostics.warning("WAPP004", `manifest.json: ${libraries.join(", ")} not served by the application, which serves ${[...SERVED_LIBRARIES].join(", ")} of OpenUI5 (set flexEnabled to false; a library of SAPUI5 only does not run on OpenUI5)`, at);
+      diagnostics.warning("WAPP004", `manifest.json: ${libraries.join(", ")} not served by the application, which serves ${[...SERVED_LIBRARIES].join(", ")} of OpenUI5 (a library of SAPUI5 only does not run on OpenUI5)`, at);
     }
     if (!existsSync(path.join(app, "index.html"))) {
       diagnostics.warning("WAPP003", `${relative}: no index.html, the page rapt dev and the launchpad open (the SAP Fiori tools and rapt freestyle write one)`, at);

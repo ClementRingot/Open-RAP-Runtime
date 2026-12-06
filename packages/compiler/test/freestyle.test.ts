@@ -106,9 +106,9 @@ describe("freestyle applications (D125)", () => {
 
   it("warns about libraries the application does not serve", () => {
     const dir = project();
-    webapp(dir, "planning", { "sap.app": { id: "z.planning", dataSources: {} }, "sap.ui5": { flexEnabled: true, dependencies: { libs: { "sap.m": {}, "sap.ui.table": {}, "sap.ui.comp": { lazy: true } } } } }, { "index.html": "" });
+    webapp(dir, "planning", { "sap.app": { id: "z.planning", dataSources: {} }, "sap.ui5": { flexEnabled: true, dependencies: { libs: { "sap.m": {}, "sap.ui.table": {}, "sap.ui.fl": {}, "sap.ui.comp": {}, "sap.suite.ui.microchart": { lazy: true } } } } }, { "index.html": "" });
     const { diagnostics } = buildModel(loadProject(dir));
-    expect(diagnostics.items.filter((d) => d.code === "WAPP004").map((d) => d.message)).toEqual([expect.stringMatching(/^manifest\.json: sap\.ui\.table, sap\.ui\.fl \(flexEnabled\) not served/)]);
+    expect(diagnostics.items.filter((d) => d.code === "WAPP004").map((d) => d.message)).toEqual([expect.stringMatching(/^manifest\.json: sap\.ui\.comp not served/)]);
   });
 
   it("are tiles of the development launchpad", () => {

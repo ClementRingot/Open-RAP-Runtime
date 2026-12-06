@@ -60,6 +60,7 @@ for its tests.
 | Package | Version | License | Use | Checked on |
 |---|---|---|---|---|
 | `@openui5/sap.ui.core`, `sap.m`, `sap.f`, `sap.uxap`, `sap.ui.layout`, `sap.ui.unified` | 1.154.0 | Apache-2.0 | OpenUI5 libraries of the UI | 2026-11-30 |
+| `@openui5/sap.ui.table`, `sap.ui.fl` | 1.154.0 | Apache-2.0 | OpenUI5 libraries of the freestyle applications (D125): tables, `flexEnabled` | 2026-12-06 |
 | `@openui5/themelib_sap_horizon` | 1.154.0 | Apache-2.0 | SAP Horizon theme | 2026-11-30 |
 | `less-openui5` | 0.12.0 | Apache-2.0 | Compilation of the themes on the first request (D27) | 2026-11-30 |
 

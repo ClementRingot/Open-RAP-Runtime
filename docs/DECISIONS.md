@@ -3217,8 +3217,10 @@ _The issues moved to the repository itself once public: see D74._
     code, never written again by rapt;
   - the compiler checks its manifest.json (`sap.app.id`, unique: WAPP001), warns when an OData data
     source is not the service of the project (WAPP002, the application does not serve it), when
-    index.html is missing (WAPP003), when a library of `sap.ui5/dependencies/libs` (not lazy) or
-    `flexEnabled` (sap.ui.fl) is not among the OpenUI5 libraries the application serves (WAPP004),
+    index.html is missing (WAPP003), when a library of `sap.ui5/dependencies/libs` (not lazy) is not
+    among the OpenUI5 libraries the application serves (WAPP004): those of the generated UI, and
+    `sap.ui.table` and `sap.ui.fl` (`flexEnabled`, set by the SAP Fiori tools) for these
+    applications,
     and describes it in `model.json` (`webapps`: name, id, title and description of the
     manifest, `{{key}}` resolved from i18n/i18n.properties, path);
   - `rapt build` and `rapt dev` copy the `webapp` folder as it is (binary files included) to

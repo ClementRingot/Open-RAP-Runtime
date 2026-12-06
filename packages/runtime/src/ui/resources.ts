@@ -15,6 +15,9 @@ export const OPENUI5_LIBRARIES = [
   "@openui5/sap.uxap",
   "@openui5/sap.ui.layout",
   "@openui5/sap.ui.unified",
+  // for the freestyle applications (D125): sap.ui.table, and sap.ui.fl of flexEnabled
+  "@openui5/sap.ui.table",
+  "@openui5/sap.ui.fl",
   "@openui5/themelib_sap_horizon",
 ];
 

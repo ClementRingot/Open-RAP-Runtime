@@ -448,7 +448,7 @@ Then:
 - The compiler checks the manifest.json (WAPP001), warns about a data source that is not the
   service of the project (WAPP002), a missing index.html (WAPP003), and a library the application
   does not serve (WAPP004): it serves `sap.ui.core`, `sap.m`, `sap.f`, `sap.uxap`,
-  `sap.ui.layout` and `sap.ui.unified` of OpenUI5; set `flexEnabled` to `false`.
+  `sap.ui.layout`, `sap.ui.unified`, `sap.ui.table` and `sap.ui.fl` (`flexEnabled`) of OpenUI5.
 - OpenUI5 only (no library of SAPUI5 alone): the same `webapp` runs on SAPUI5 next to the service
   on SAP, deployed with the SAP Fiori tools.
 

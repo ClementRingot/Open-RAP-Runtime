@@ -132,6 +132,6 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | WAPP001 | error | Freestyle application (`webapps/<name>/`, or its `webapp/` folder): folder name not made of lower-case letters, digits and `-`, no or unreadable manifest.json, `sap.app.id` missing or used twice (D125) |
 | WAPP002 | warning | Freestyle application: an OData data source of its manifest.json is not the service of the project, which the application does not serve (D125) |
 | WAPP003 | warning | Freestyle application without index.html, the page rapt dev and the launchpad open (D125) |
-| WAPP004 | warning | Freestyle application: a library of `sap.ui5/dependencies/libs` (not lazy), or `flexEnabled` (sap.ui.fl), that the application does not serve (it serves sap.ui.core, sap.m, sap.f, sap.uxap, sap.ui.layout, sap.ui.unified of OpenUI5) (D125) |
+| WAPP004 | warning | Freestyle application: a library of `sap.ui5/dependencies/libs` (not lazy) that the application does not serve (it serves sap.ui.core, sap.m, sap.f, sap.uxap, sap.ui.layout, sap.ui.unified, sap.ui.table, sap.ui.fl of OpenUI5) (D125) |
 | MCP002 | warning | `rapt/mcp.json` describes a tool the service no longer has: run `rapt mcp` again |
 | APP001 | error | Runtime packages not found (`dist/` not built) for the generated application: `--runtime <folder>` or `pnpm build` |

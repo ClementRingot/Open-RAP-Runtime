@@ -19,7 +19,7 @@ describe("OpenUI5 resources", () => {
     expect(resource?.type).toBe("application/json; charset=utf-8");
     const info = JSON.parse(String(resource?.body)) as { version: string; libraries: { name: string; version: string }[] };
     expect(info.version).toBe(CORE_VERSION);
-    expect(info.libraries.map((l) => l.name)).toEqual(["sap.ui.core", "sap.m", "sap.f", "sap.uxap", "sap.ui.layout", "sap.ui.unified", "themelib_sap_horizon"]);
+    expect(info.libraries.map((l) => l.name)).toEqual(["sap.ui.core", "sap.m", "sap.f", "sap.uxap", "sap.ui.layout", "sap.ui.unified", "sap.ui.table", "sap.ui.fl", "themelib_sap_horizon"]);
     expect(info.libraries.every((l) => l.version === CORE_VERSION)).toBe(true);
   });
 
