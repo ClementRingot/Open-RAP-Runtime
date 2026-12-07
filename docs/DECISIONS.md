@@ -2671,7 +2671,7 @@ _The issues moved to the repository itself once public: see D74._
   - OData: the response of a create, its `Location` and the parts of a changeset are rendered with
     the final keys.
   - Not yet: late numbering in a draft BO (BDEF002; SAP needs the key `DRAFTUUID` in the draft
-    table), `CONVERT KEY`. Different from SAP: during the interaction phase the key fields hold the
+    table). `CONVERT KEY` came with D150. Different from SAP: during the interaction phase the key fields hold the
     preliminary values instead of initial ones.
 - **Tests**: `ir.test.ts` (the model, BDEF032 on a child without late numbering, ABP002 without
   `adjust_numbers`); `rap-late-numbering.test.ts` (a deep create numbered by `adjust_numbers`, the
@@ -4249,3 +4249,46 @@ _The issues moved to the repository itself once public: see D74._
   stay the place for the details, the tutorial links to them rather than repeating them.
 - **Tests**: `compiler/test/docs.test.ts` (the page after the README, on the website, its links to
   pages of the site).
+
+## D150 — Fidelity gaps: the ALPHA conversion exit, CONVERT KEY, `$value` of an entity
+
+- **Context**: three differences with SAP were left in KNOWN_GAPS.md. A domain with the conversion
+  exit ALPHA (customer, material or document numbers in CHAR fields) was exchanged in its internal
+  format: `0000004711` where SAP's OData gives and takes `4711`. `CONVERT KEY` (late numbering,
+  D109) did not compile, nor `COMMIT ENTITIES BEGIN … END` around it. `$value` on an entity
+  answered that media entities were not supported, as if a source could make one.
+- **Decision**:
+  - ALPHA: the exit of a local domain (`CONVEXIT` of the abapGit XML) goes with the type of the
+    data element (`AbapType.conversionExit`) and of the fields typed with it, and the Edm type
+    of the property is flagged (`alpha`). At the OData boundary, as SAP's OData does: on output
+    the leading zeros of a number are removed (CONVERSION_EXIT_ALPHA_OUTPUT), on input a value
+    made of digits is right-aligned with zeros to the length of the field
+    (CONVERSION_EXIT_ALPHA_INPUT): request bodies, key predicates and `$filter` literals; the
+    keys of the links (`Location`, navigation) are written without the zeros. ABAP code, the
+    database, the backups and the change documents keep the internal format. Applied in both
+    modes: SAP's RAP services accept ALPHA (and ISOLA, CUNIT; other exits are refused when the
+    service is published). Another exit, or ALPHA on a domain other than CHAR, is warning
+    DDIC012 on the domain, its values exchanged as stored.
+  - `CONVERT KEY OF entity FROM [TEMPORARY] pre_key TO final_key`: the final key that
+    `adjust_numbers` gave to the instance of the `%pid` (with `TEMPORARY`: of the `%pre`, `%pid`
+    or the preliminary key `%tmp`), into a key structure (an inline declaration is typed
+    `STRUCTURE FOR KEY`) or the field of a single key. Allowed, as on SAP, in the saver methods
+    (the late save phase) and in a transaction owner between `COMMIT ENTITIES BEGIN` (the save,
+    with `RESPONSE OF`) and `COMMIT ENTITIES END`; elsewhere a runtime error. An entity without
+    late numbering is ABP006; a dynamic name `(name)`, ABP005. A preliminary key the save did not
+    number leaves the target initial. Found while testing it: the saver methods switched the
+    writing right of an uncontrolled background operation off for the rest of the operation; it
+    is now restored.
+  - `$value` of an entity: 400, saying that an entity of a RAP service is not a media entity and
+    that its streams are stream properties (D133). Late numbering in a draft BO stays BDEF002
+    (KNOWN_GAPS.md).
+- **Why**: these are the behaviors of SAP in `standard` mode (rule 1): an application with ALPHA
+  numbers shows them as on SAP, and the code of a transaction owner with late numbering compiles
+  and runs unchanged.
+- **Tests**: `compiler/test/ir.test.ts` (the exit carried to the type, DDIC012); `compiler/test/
+  abap-generate.test.ts` (the parser of `CONVERT KEY` and `COMMIT ENTITIES BEGIN`/`END`, ABP006);
+  `runtime/test/values.test.ts` (ALPHA in and out); `runtime/test/alpha-conversion.test.ts` (a
+  CHAR(6) agency with ALPHA: read, `$filter` in both formats, written with zeros, a value that is
+  not a number); `runtime/test/rap-late-numbering.test.ts` (a background operation converting the
+  keys of two creations, with and without `TEMPORARY`); `runtime/test/odata-write.test.ts`
+  (`$value` of an entity).

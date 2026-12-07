@@ -336,7 +336,8 @@ export class ODataHandler {
     if (raw) segments = segments.slice(0, -1);
     const last = segments[segments.length - 1];
     if (last?.kind !== "navigation" || last.key !== undefined || segments.length < 2) {
-      if (raw) throw badRequest("$value applies to a property of an entity (media entities are not supported)");
+      // D150: an entity of a RAP service is not a media entity (HasStream): its streams are stream properties (D133)
+      if (raw) throw badRequest("$value applies to a property of an entity: an entity of a RAP service is not a media entity, its streams are stream properties");
       return undefined;
     }
     const owner = await this.resolve(segments.slice(0, -1));

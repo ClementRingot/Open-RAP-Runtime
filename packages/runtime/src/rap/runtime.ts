@@ -39,6 +39,8 @@ export interface BackgroundLuw {
   rolledBack: boolean;
   /** The responses of the last COMMIT ENTITIES, for RESPONSE OF. */
   responses?: Responses;
+  /** D150: between COMMIT ENTITIES BEGIN and COMMIT ENTITIES END (CONVERT KEY is allowed). */
+  commitBlock?: boolean;
 }
 
 export interface LuwContext {

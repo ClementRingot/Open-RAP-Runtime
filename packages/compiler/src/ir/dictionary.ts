@@ -58,6 +58,19 @@ export class Dictionary {
       const xml = readDomaXml(file.content);
       if (xml !== undefined) {
         this.domains.set(xml.name.toUpperCase(), { xml, file });
+        const exit = xml.conversionExit?.toUpperCase();
+        if (exit !== undefined && !(exit === "ALPHA" && xml.dataType.toUpperCase() === "CHAR")) {
+          // D150: ALPHA on a CHAR domain is applied at the OData boundary; another exit is not
+          const index = file.content.indexOf("<CONVEXIT>");
+          const line = index < 0 ? 1 : file.content.slice(0, index).split("\n").length;
+          diagnostics.warning(
+            "DDIC012",
+            exit === "ALPHA"
+              ? `domain ${xml.name}: the conversion exit ALPHA is applied to a CHAR domain only; the values of type ${xml.dataType} are exchanged as stored`
+              : `domain ${xml.name}: the conversion exit ${exit} is not applied (ALPHA only); the values are exchanged in their internal format`,
+            { file: file.path, line, column: 1 },
+          );
+        }
       }
     }
     for (const file of filesOfType(project, "CHDO").filter((f) => f.extension === "xml")) {
@@ -267,6 +280,9 @@ export class Dictionary {
       const type: AbapType = { kind, dataElement: upper };
       if (length !== undefined && length > 0) {
         type.length = length;
+      }
+      if (xml.domain !== undefined && kind === "char" && this.domains.get(xml.domain.toUpperCase())?.xml.conversionExit?.toUpperCase() === "ALPHA") {
+        type.conversionExit = "ALPHA";
       }
       if (decimals !== undefined && decimals > 0) {
         type.decimals = decimals;

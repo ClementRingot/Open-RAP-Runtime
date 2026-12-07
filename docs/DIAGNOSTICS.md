@@ -49,6 +49,7 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | DDIC005 | info | Table of the project left out of the database (it cannot be built and no entity uses it) |
 | DDIC010 | error | Unreadable table definition |
 | DDIC011 | error | Unreadable change document object (`.chdo.xml` without `CHDO`) (D119) |
+| DDIC012 | warning | Conversion exit of a domain that is not applied: an exit other than ALPHA, or ALPHA on a type other than CHAR (D150) |
 | TABL001 | error | Error in the source of a table (`.tabl.astabl`): syntax, unknown type, name different from the one of the file, table without a key |
 | TABL002 | warning | Construct of the source of a table not carried over to the abapGit XML (foreign key) |
 | BDEF001 | error | BDEF syntax error |

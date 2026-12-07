@@ -420,7 +420,17 @@ const ZRAP_EML = `CLASS zrap_eml DEFINITION PUBLIC ABSTRACT FINAL.
                 rows          TYPE ANY TABLE
       CHANGING  result        TYPE ANY TABLE OPTIONAL.
     CLASS-METHODS commit
-      IMPORTING simulation TYPE abap_bool DEFAULT abap_false.
+      IMPORTING simulation TYPE abap_bool DEFAULT abap_false
+                begin      TYPE abap_bool DEFAULT abap_false.
+    "! COMMIT ENTITIES END (D150).
+    CLASS-METHODS commit_end.
+    "! CONVERT KEY OF entity FROM [TEMPORARY] pre TO key (D150).
+    CLASS-METHODS convert_key
+      IMPORTING bdef      TYPE string
+                entity    TYPE string
+                temporary TYPE abap_bool DEFAULT abap_false
+                pre       TYPE any
+      CHANGING  key       TYPE any.
     CLASS-METHODS commit_response
       IMPORTING bdef     TYPE string
       CHANGING  failed   TYPE any OPTIONAL
@@ -489,6 +499,12 @@ CLASS zrap_eml IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD commit.
+  ENDMETHOD.
+
+  METHOD commit_end.
+  ENDMETHOD.
+
+  METHOD convert_key.
   ENDMETHOD.
 
   METHOD commit_response.

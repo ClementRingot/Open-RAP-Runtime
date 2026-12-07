@@ -242,6 +242,14 @@ in `standard` mode, CDS021; in `enhanced` mode, the `$metadata` has an `EnumType
 carries the name of the member (`"Status": "OPEN"`) and `$filter=Status eq 'OPEN'` works.
 Complete example: `fixtures/table-entity`.
 
+#### Conversion exit ALPHA ([D150](DECISIONS.md))
+
+A CHAR domain with the conversion exit ALPHA (`<CONVEXIT>ALPHA</CONVEXIT>` in its `.doma.xml`)
+behaves as in SAP's OData: the database and the ABAP code keep the internal value with its
+leading zeros (`0000004711`), the service gives `4711` and takes `4711` as well as `0000004711`,
+in the payloads, the keys and `$filter`. A value that is not a number is kept as written. The
+other conversion exits are not applied (warning DDIC012).
+
 ### SAP standard views
 
 `I_Currency`, `I_UnitOfMeasure`, `I_Country`, `I_Language`, `I_Region`, `I_TimeZone` and their
@@ -303,6 +311,24 @@ and `rapt_change_document_item`; the behavior pool reads them with
 In the enhanced mode, the object page of the master has a *Change History* section that lists them
 (date, user, object, field, old and new values; [D146](DECISIONS.md)); `"ui": { "changeHistory":
 false }` in `rapt/config.json` removes it.
+
+**Late numbering** ([D109](DECISIONS.md)): `late numbering` on the entities of a managed BO
+without draft; the saver class redefines `adjust_numbers`, which gives the final keys in the late
+save phase, and the OData responses carry them. A transaction owner (a background operation, an
+application job) reads the final keys of its creations with `CONVERT KEY`
+([D150](DECISIONS.md)), between `COMMIT ENTITIES BEGIN` and `COMMIT ENTITIES END`, as on SAP:
+
+```abap
+MODIFY ENTITIES OF zr_order ENTITY Order
+  CREATE FIELDS ( Description ) WITH VALUE #( ( %cid = 'O1' Description = 'New' ) )
+  MAPPED DATA(mapped).
+COMMIT ENTITIES BEGIN.
+CONVERT KEY OF zr_order FROM mapped-order[ 1 ]-%pid TO DATA(final_key).
+COMMIT ENTITIES END.
+```
+
+`FROM TEMPORARY VALUE #( %pid = … %tmp = … )` converts a `%pre`; the saver methods of another BO
+use `CONVERT KEY` without the `COMMIT ENTITIES` block.
 
 ### Behavior pool (ABAP)
 

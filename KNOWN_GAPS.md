@@ -55,7 +55,7 @@ What the project deliberately leaves out; the planned work is in
 | Unmanaged save: database constraints | No child → parent foreign key (the BDEF has no persistent table): `save_modified` deletes the children (`delete` contains them). |
 | EML on a projection BDEF (`MODIFY ENTITIES OF zc_travel`) | Diagnostic ABP007: use the base BDEF. |
 | `MODIFY ENTITIES OPERATIONS` (dynamic EML), `RELATING TO`, `AUGMENTING`, `COMMIT ENTITIES RESPONSES`, `GET PERMISSIONS`, `SET LOCKS` | Diagnostics ABP005/ABP007. |
-| Late numbering (D109) | Managed BOs without draft: `adjust_numbers` gives the final keys in the late save phase. Not yet: in a draft BO (BDEF002), `CONVERT KEY`. Until then the key fields of a created instance hold preliminary values (initial on SAP, with the `%pid`). |
+| Late numbering (D109) | Managed BOs without draft: `adjust_numbers` gives the final keys in the late save phase; `CONVERT KEY` gives them in the saver methods and between `COMMIT ENTITIES BEGIN` and `END` (D150), where a preliminary key without final key leaves the target initial. Not yet: in a draft BO (BDEF002: SAP needs the key `DRAFTUUID` in its draft table). Until then the key fields of a created instance hold preliminary values (initial on SAP, with the `%pid`). |
 | `COMMIT ENTITIES` and `ROLLBACK ENTITIES` in a handler | Runtime error, as in RAP. |
 | Responses of an EML statement | Replace the content of the given `FAILED`/`REPORTED`/`MAPPED` targets; `sy-subrc` is 4 when `failed` is not empty (convention, not documented by SAP). |
 | Seventh decimal of the generated `TIMESTAMPL`s | The runtime generates them to the microsecond (D8). |
@@ -101,7 +101,7 @@ What the project deliberately leaves out; the planned work is in
 | Table entities: `SOURCE_TYPE` of the abapGit XML written by `rapt abapgit` | `T`, derived from the documentation: to check on the first import; ADT rewrites the XML on activation. |
 | Enumerated types: `CAST( x AS enum )`, constant `Type.#CONST` in a view, `cl_abap_enumdescr` | Not handled: only the `CAST`s to an `abap.xxx` type or a data element are supported (D67). In the behavior pool, an ABAP enumerated object converted to text gives the name of its constant (D80); a CDS enumerated type is its base value. |
 | Enumerated types exposed in OData | Refused in `standard` mode as on SAP (CDS021); `EnumType` in `enhanced` mode only. |
-| Conversion exits (ALPHA…), ISO conversion of the languages | Not handled |
+| Conversion exits (D150) | ALPHA on a CHAR domain only, at the OData boundary (payloads, keys, `$filter` literals). ISOLA (the ISO code of a language: the fields of type LANG keep their one-letter key), CUNIT (the ISO code of a unit) and the other exits are not applied, with a warning DDIC012; `$search` compares the text with the internal value (with its leading zeros). |
 
 ## Database
 
@@ -118,7 +118,8 @@ What the project deliberately leaves out; the planned work is in
 | Gap | Status |
 |---|---|
 | `lt`/`le` comparisons on an initial date: in ABAP `00000000` is lower than any date; here the initial value is `NULL` and no comparison keeps it (OData semantics of `null`). | Accepted |
-| `$value` of a media entity (`@OData.mediaEntity`: stream properties only, D133); `any`/`all` on a path of several navigations or on a custom entity; nested `$expand` of a custom entity, deeper than 5 levels | 501 or 400 response |
+| `$value` of an entity (a media entity, `HasStream`) | No source makes an entity a media entity: the large objects of a RAP BO are stream properties (`@Semantics.largeObject`, D133), whose `$value` works. 400 response, with this reason (D150). |
+| `any`/`all` on a path of several navigations or on a custom entity; nested `$expand` of a custom entity, deeper than 5 levels | 501 or 400 response |
 | JSON batch (D120): `if` conditions of a request; references to the ETag (`if-match: $<id>`) or to a value of the response body (`$<id>/<path>` in an expression) of a previous request; asynchronous batch. The requests run one after the other, in their order (no parallel processing). | Like SAP, which leaves them out: 424 Failed Dependency for a request with `if` (and its whole atomicity group); a reference is not resolved: `$<id>` is read as an ETag value or a literal. |
 | `$apply` (D52): transformations other than `filter`, `groupby`, `aggregate` (`topcount`, `compute`, `concat`…), transformation after a grouping, `@Aggregation` annotation | 501 response; the aggregates are on the properties of the type, without hierarchy. |
 | Enumeration literals (D55): a single member (`Ns.Type'A'`, no `'A,B'` flags), `has` operator | The first member is taken; `has`: 400. |

@@ -1159,8 +1159,27 @@ function emlCode(statement: EmlStatement, context: RewriteContext): string {
   if (statement.kind === "rollback") {
     return `${KERNEL}=>rollback( ).`;
   }
+  if (statement.kind === "commitEnd") {
+    return `${KERNEL}=>commit_end( ).`;
+  }
+  if (statement.kind === "convertKey") {
+    // D150: the final key of a %pid (or of a %pre with TEMPORARY), known after adjust_numbers
+    const resolved = resolvePath(catalog, statement.entity, undefined);
+    if (resolved.association !== undefined || resolved.action !== undefined) {
+      throw new RewriteError("ABP005", `CONVERT KEY OF names an entity: ${statement.entity.str}`, statement.entity);
+    }
+    const entity = resolved.entity;
+    if (entity.behavior.lateNumbering === undefined) {
+      throw new RewriteError("ABP006", `CONVERT KEY OF ${statement.entity.str}: the entity has no late numbering`, statement.entity);
+    }
+    const key = target(statement.to, entity.bdef.iface, derivedType.key(entity.index));
+    // `FROM TEMPORARY VALUE #( %pid = … %tmp = … )`: the # is the %pre of the entity
+    const pre = statement.temporary ? source(statement.from, entity.bdef.iface, `ts_e${entity.index}_pre`) : joinTokens(statement.from.tokens);
+    const exporting = ` EXPORTING bdef = ${literal(entity.bdef.behavior.name)} entity = ${literal(entity.behavior.entity)}${statement.temporary ? " temporary = abap_true" : ""} pre = ${pre}`;
+    return [...declarations, `${KERNEL}=>convert_key(${exporting} CHANGING key = ${key} ).`].join(" ");
+  }
   if (statement.kind === "commit") {
-    calls.push(`${KERNEL}=>commit(${statement.simulation ? " simulation = abap_true " : " "}).`);
+    calls.push(`${KERNEL}=>commit(${statement.simulation ? " simulation = abap_true" : ""}${statement.begin === true ? " begin = abap_true" : ""} ).`);
     for (const response of statement.responses) {
       const bdef = catalog.bdef(response.bdef.str);
       if (bdef === undefined) {

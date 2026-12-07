@@ -1,4 +1,5 @@
-import { findEntity, findEntityBehavior, getAnnotation, type Model } from "@open-rap/model";
+import { edmTypeOf, findEntity, findEntityBehavior, getAnnotation, type Model } from "@open-rap/model";
+import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { Diagnostics, formatDiagnostic, type Diagnostic } from "../src/diagnostics.js";
 import { loadProject } from "../src/input/project.js";
@@ -421,6 +422,30 @@ describe("calculated elements (D67)", () => {
     expect(errors(changeDocuments(master, "changedocuments master ( ZRT_TRAVEL_CD )\n"))).toEqual(["BDEF035 57:1 ZRT_R_Booking: a RAP BO has at most one change documents master entity (ZRT_R_Travel is one)"]);
     expect(errors(changeDocuments(master, "", { strict: false }))).toEqual(["BDEF035 8:1 change documents need BDEF strict mode (strict or strict ( 2 ))"]);
     expect(errors(changeDocuments("changedocuments master for persistent tables ( ZRT_TRAVEL_CD )\n"))).toEqual(["BDEF035 9:24 ZRT_R_Travel: changedocuments master for persistent tables is not available in ABAP Cloud"]);
+  });
+
+  it("carries the ALPHA conversion exit of a domain and warns on another exit (D150)", () => {
+    const doma = (name: string, type: string, exit: string) =>
+      `<?xml version="1.0" encoding="utf-8"?>\n<abapGit version="v1.0.0">\n <asx:abap xmlns:asx="http://www.sap.com/abapxml" version="1.0">\n  <asx:values>\n   <DD01V>\n    <DOMNAME>${name}</DOMNAME>\n    <DATATYPE>${type}</DATATYPE>\n    <LENG>000010</LENG>\n    <CONVEXIT>${exit}</CONVEXIT>\n   </DD01V>\n  </asx:values>\n </asx:abap>\n</abapGit>\n`;
+    const dtel = (name: string, domain: string) =>
+      `<?xml version="1.0" encoding="utf-8"?>\n<abapGit version="v1.0.0">\n <asx:abap xmlns:asx="http://www.sap.com/abapxml" version="1.0">\n  <asx:values>\n   <DD04V>\n    <ROLLNAME>${name}</ROLLNAME>\n    <DOMNAME>${domain}</DOMNAME>\n   </DD04V>\n  </asx:values>\n </asx:abap>\n</abapGit>\n`;
+    const variant = fixtureVariant({
+      "zrt_alpha.doma.xml": doma("ZRT_ALPHA", "CHAR", "ALPHA"),
+      "zrt_matn1.doma.xml": doma("ZRT_MATN1", "CHAR", "MATN1"),
+      "zrt_alphanum.doma.xml": doma("ZRT_ALPHANUM", "NUMC", "ALPHA"),
+      "zrt_alpha_id.dtel.xml": dtel("ZRT_ALPHA_ID", "ZRT_ALPHA"),
+      "zrt_matn1_id.dtel.xml": dtel("ZRT_MATN1_ID", "ZRT_MATN1"),
+    });
+    const diagnostics = new Diagnostics();
+    const dictionary = new Dictionary(loadProject(variant.dir), diagnostics);
+    variant.cleanup();
+    expect(dictionary.dataElement("ZRT_ALPHA_ID")?.type).toEqual({ kind: "char", length: 10, dataElement: "ZRT_ALPHA_ID", conversionExit: "ALPHA" });
+    expect(dictionary.dataElement("ZRT_MATN1_ID")?.type).toEqual({ kind: "char", length: 10, dataElement: "ZRT_MATN1_ID" });
+    expect(diagnostics.items.map((d) => `${d.code} ${d.severity} ${path.basename(d.file ?? "")}:${d.line ?? 0} ${d.message}`).sort()).toEqual([
+      "DDIC012 warning zrt_alphanum.doma.xml:9 domain ZRT_ALPHANUM: the conversion exit ALPHA is applied to a CHAR domain only; the values of type NUMC are exchanged as stored",
+      "DDIC012 warning zrt_matn1.doma.xml:9 domain ZRT_MATN1: the conversion exit MATN1 is not applied (ALPHA only); the values are exchanged in their internal format",
+    ]);
+    expect(edmTypeOf({ kind: "char", length: 10, conversionExit: "ALPHA" })).toEqual({ type: "Edm.String", maxLength: 10, alpha: true });
   });
 
   it("checks late numbering as SAP (D109)", () => {
