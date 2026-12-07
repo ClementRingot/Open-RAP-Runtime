@@ -59,7 +59,7 @@ The sections below use the provisional numbers, unless they say "final".
 | D87 | D109 (part) | Late numbering (without draft) | 4 |
 | D88 | D110 (part) | Complete EML (`%is_draft` done) | 4 |
 | D89 | — | Business events, change documents, extensions, attachments | 4 |
-| D90 | D117 (part) | Exact decimal numbers and `TIMESTAMPL` (`+`, `-`, `*`, `MOD` exact by the abaplint runtime) | 4 |
+| D90 | D117, D125 (part) | Exact decimal numbers and `TIMESTAMPL` (`+`, `-`, `*`, `MOD`, `/` exact by the abaplint runtime) | 4 |
 | D91 | — | Catchable SQL errors in ABAP | 3 |
 | D92 | — | Conversion exits, currency decimals and currency conversion | 4 |
 | D93 | — | Real-time collaborative draft | 7 |
@@ -124,7 +124,8 @@ The sections below use the provisional numbers, unless they say "final".
   classic SQL writes and `DELETE dbtab FROM @wa` by the kernel, typed aggregates, `SELECT …
   ENDSELECT` with a field list, `int8` loop bounds, enumerated objects as text. No upstream issue
   (decision of the maintainer). The packed arithmetic of the runtime is exact for `+`, `-`, `*`
-  and `MOD` since `@abaplint/runtime` 2.14.41 (final D117); the division stays a known gap.
+  and `MOD` since `@abaplint/runtime` 2.14.41 (final D117), and for the division since 2.14.46
+  (final D125).
 
 ## Phase 1: transactional Fiori elements
 
@@ -187,9 +188,8 @@ The sections below use the provisional numbers, unless they say "final".
   `extensible` and extensions merged in the IR; `Edm.Stream` attachments with `$value`.
 - **Exact decimals (D90).** The classic SQL writes from a work area or a table are exact (final D80);
   the abaplint runtime computes `+`, `-`, `*` and `MOD` of packed numbers exactly since 2.14.41
-  (final D117). `UPDATE … SET` and the packed division (JavaScript numbers) are left: an exact
-  division would need a decimal operand rewriting of every expression, to weigh. The seventh
-  decimal of `TIMESTAMPL` stays lost.
+  (final D117), and the division since 2.14.46 (final D125), without a rewriting of our own.
+  `UPDATE … SET` is left. The seventh decimal of `TIMESTAMPL` stays lost.
 
 ## Phase 5: standard layer
 

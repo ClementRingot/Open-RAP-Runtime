@@ -123,7 +123,7 @@ dependent ETag, remote APIs.
 | Existence check `SELECT SINGLE @abap_true … INTO @DATA(x)`, `MAX`/`MIN`/`SUM`/`AVG`/`COUNT` in an inline declaration | ✅ | Declared by the rewriting pass (abaplint does not type them, D80). |
 | Other literals, aggregates or expressions in an inline declaration | ❌ | Diagnostic ABP009: declare the target. |
 | `SELECT … ENDSELECT` | ✅ | With a field list: read into a table, then `LOOP AT` (D80); ABP007 for an inline target, a list of targets, `PACKAGE SIZE`. |
-| Arithmetic of packed numbers (`p`) beyond 15 significant digits | 🟡 | `+`, `-`, `*`, `MOD` between `p`, `i` and `int8` exact (abaplint runtime 2.14.41, D117); the division goes through JavaScript numbers (KNOWN_GAPS.md). Test `rap-variant-sql-writes.test.ts`. |
+| Arithmetic of packed numbers (`p`) beyond 15 significant digits | ✅ | `+`, `-`, `*`, `MOD` between `p`, `i` and `int8` exact (abaplint runtime 2.14.41, D117), the division too, rounded half away from zero to the decimals of the target (2.14.46, D125); calculation type `f` with an `f` operand, as on SAP. Test `rap-variant-sql-writes.test.ts`. |
 | `OPEN CURSOR`, `FETCH NEXT CURSOR` | 🟡 | Not ABAP Cloud (refused by the check, as on SAP); supported by the runtime. |
 | Types of the CDS entities in the ABP (`DATA ls TYPE zr_travel`) | ✅ | "Shadow" tables (D19, D26). |
 | `MESSAGE … INTO` | ✅ | Texts of the message classes of the project. |
