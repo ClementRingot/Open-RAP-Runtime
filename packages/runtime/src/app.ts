@@ -22,6 +22,7 @@ import { RapWriteHandler } from "./odata/write.js";
 import type { RapRuntime } from "./rap/runtime.js";
 import { registerUi, type UiOptions } from "./ui/plugin.js";
 import { UiVariants, VariantError } from "./ui/variants.js";
+import { exportDisposition, exportTarget, exportWorkbook, parseExportRequest, readExportRows } from "./ui/export.js";
 import { BUSINESS_USER_TABLE, BusinessUsers } from "./auth/business-users.js";
 import { AbapUsers } from "./auth/abap-users.js";
 import type { Kysely } from "kysely";
@@ -287,6 +288,24 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
         default:
           return bad('the operation is "read", "dismiss" or "action"');
       }
+    }
+    if (odataRequest.path === "$export" && request.method === "POST") {
+      // D143: export to spreadsheet, the rows of a table of the UI with its query and the rights of the user
+      const json = { "Content-Type": "application/json", "Cache-Control": "no-store", ...extra };
+      const parsed = parseExportRequest(odataRequest.body);
+      const target = typeof parsed === "string" ? undefined : exportTarget(parsed.url, servicePath);
+      if (typeof parsed === "string" || target === undefined) {
+        return send(reply, errorResponse(new ODataError(400, "BAD_REQUEST", typeof parsed === "string" ? parsed : "url is a collection of the service"), ieee754));
+      }
+      const read = await readExportRows((query) => withReader(user, () => handler.handle({ method: "GET", path: target.path, query, headers: { ...headers, accept: "application/json" } }, { ...ctx, ieee754: false }), ctx.language), target.query);
+      if ("error" in read) {
+        return send(reply, { status: read.error.status, headers: json, ...(read.error.body === undefined ? {} : { body: read.error.body }) });
+      }
+      return send(reply, {
+        status: 200,
+        headers: { "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": exportDisposition(parsed.fileName), "Cache-Control": "no-store", ...extra },
+        body: exportWorkbook(parsed, read.rows),
+      });
     }
     const response = await withReader(user, () => handler.handle(odataRequest, ctx), ctx.language);
     response.headers = { ...response.headers, ...extra };

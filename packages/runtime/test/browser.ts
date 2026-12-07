@@ -32,6 +32,11 @@ export interface Page {
   waitForTimeout(ms: number): Promise<void>;
   url(): string;
   waitForURL(url: RegExp, options?: { timeout?: number }): Promise<void>;
+  waitForEvent(event: "download", options?: { timeout?: number }): Promise<Download>;
+}
+export interface Download {
+  suggestedFilename(): string;
+  path(): Promise<string | null>;
 }
 export interface Browser {
   newPage(options?: { viewport?: { width: number; height: number }; timezoneId?: string }): Promise<Page>;

@@ -1954,8 +1954,9 @@ export const LIST_CONTROLLER = `sap.ui.define([
   "rapt/app/controller/filters",
   "rapt/app/controller/conditions",
   "rapt/app/controller/variants",
+  "rapt/app/controller/export",
   "rapt/app/controller/texts"
-], function (Controller, Filter, Sorter, JSONModel, MessageBox, MessageToast, Token, SelectDialog, StandardListItem, P13nPopup, SelectionPanel, SortPanel, support, filters, conditions, variants, texts) {
+], function (Controller, Filter, Sorter, JSONModel, MessageBox, MessageToast, Token, SelectDialog, StandardListItem, P13nPopup, SelectionPanel, SortPanel, support, filters, conditions, variants, exporter, texts) {
   "use strict";
 
   function id(sName) {
@@ -2647,6 +2648,56 @@ export const LIST_CONTROLLER = `sap.ui.define([
       var oBinding = this.byId("table").getBinding("items");
       var bKnown = oBinding && oBinding.isLengthFinal();
       this._oLr.setProperty("/tableTitle", bKnown ? sPlural + " (" + iTotal + ")" : sPlural);
+      this._oLr.setProperty("/count", bKnown ? iTotal : undefined);
+    },
+
+    /** Export to spreadsheet (D143): the visible columns, the rows of the filters. */
+    onExport: function () {
+      this._export(false);
+    },
+
+    onExportMenu: function (oEvent) {
+      this._export(oEvent.getParameter("item").data("exportAs") === "true");
+    },
+
+    _export: function (bAs) {
+      var oPage = this._page();
+      var oColumns = this._oLr.getProperty("/columns") || {};
+      var oTable = this.byId("table");
+      var aColumns = exporter.columns(oTable, oPage.list.table.columns, this._sSet, function (f) {
+        return oColumns[f.property] !== false;
+      });
+      var mSettings = { title: oPage.typeNamePlural, fileName: oPage.typeNamePlural };
+      if (bAs) {
+        exporter.exportAs(this.getView(), oTable, aColumns, mSettings, this._exportFilters.bind(this));
+      } else {
+        exporter.run(oTable, aColumns, mSettings);
+      }
+    },
+
+    /** The filter settings of an export: the search, then each filter field with a value. */
+    _exportFilters: function () {
+      var that = this;
+      var aRows = [];
+      var oSearch = this.byId("search");
+      if (oSearch && oSearch.getValue()) {
+        aRows.push({ label: texts("search"), value: oSearch.getValue() });
+      }
+      var oEditing = this.byId("filter_EditingStatus");
+      if (oEditing && oEditing.getSelectedKey()) {
+        aRows.push({ label: texts("editingStatus"), value: oEditing.getSelectedItem().getText() });
+      }
+      this._page().list.filterFields.forEach(function (f) {
+        var oControl = that.byId("filter_" + id(f.property));
+        if (!oControl) {
+          return;
+        }
+        var sValue = oControl.getTokens ? oControl.getTokens().map(function (t) { return t.getText(); }).join("; ") : (oControl.getSelectedKey() ? oControl.getSelectedItem().getText() : "");
+        if (sValue) {
+          aRows.push({ label: f.label, value: sValue });
+        }
+      });
+      return aRows;
     },
 
     onSelectionChange: function () {
@@ -2747,6 +2798,169 @@ export const LIST_CONTROLLER = `sap.ui.define([
  * The views (variants) of a user: saved by the service (`$variants`, a table of the database,
  * per user), in the local storage of the browser when the service does not keep them.
  */
+/**
+ * Export to spreadsheet (D143): the rows of a table, with its filters, search and sort order
+ * (`requestDownloadUrl` of its list binding), its visible columns, their labels and types, written
+ * to an .xlsx file by the service (`$export`); "Export As..." asks for the file name and whether
+ * to include the filter settings, as the export of SAP Fiori elements.
+ */
+export const EXPORT = `sap.ui.define([
+  "sap/m/Dialog",
+  "sap/m/Button",
+  "sap/m/Label",
+  "sap/m/Input",
+  "sap/m/CheckBox",
+  "sap/m/VBox",
+  "sap/m/MessageBox",
+  "sap/m/MessageToast",
+  "sap/base/i18n/Localization",
+  "rapt/app/controller/texts"
+], function (Dialog, Button, Label, Input, CheckBox, VBox, MessageBox, MessageToast, Localization, texts) {
+  "use strict";
+
+  var TYPES = { integer: "number", decimal: "number", amount: "number", date: "date", datetime: "datetime", time: "time", boolean: "boolean" };
+
+  /** The CSRF token of the service: the one of the model, else fetched. */
+  function token(oModel, sService) {
+    var sToken = (oModel.getHttpHeaders(true) || {})["X-CSRF-Token"];
+    return sToken ? Promise.resolve(sToken) : fetch(sService, { method: "HEAD", credentials: "same-origin", headers: { "X-CSRF-Token": "Fetch" } }).then(function (oResponse) {
+      return oResponse.headers.get("X-CSRF-Token") || "";
+    });
+  }
+
+  /** The message of an OData error, else the text of the response. */
+  function errorText(sText) {
+    try {
+      var oError = JSON.parse(sText).error;
+      return (oError && (oError.message || oError)) || sText;
+    } catch (e) {
+      return sText;
+    }
+  }
+
+  /** Saves a file in the browser. */
+  function save(oBlob, sName) {
+    var oLink = document.createElement("a");
+    var sUrl = URL.createObjectURL(oBlob);
+    oLink.href = sUrl;
+    oLink.download = sName;
+    oLink.style.display = "none";
+    document.body.appendChild(oLink);
+    oLink.click();
+    document.body.removeChild(oLink);
+    setTimeout(function () {
+      URL.revokeObjectURL(sUrl);
+    }, 1000);
+  }
+
+  var exporter = {
+    /** The columns of an export: the fields shown, their type, decimals, unit, text and values. */
+    columns: function (oTable, aFields, sSet, fnVisible) {
+      var oMeta = oTable.getModel().getMetaModel();
+      return aFields.filter(function (f) {
+        return f.kind !== "stream" && (!fnVisible || fnVisible(f));
+      }).map(function (f) {
+        var oColumn = { label: f.label, property: f.property, type: TYPES[f.kind] || "string" };
+        if (oColumn.type === "number") {
+          var vScale = oMeta.getObject("/" + sSet + "/" + f.property + "/$Scale");
+          if (typeof vScale === "number") {
+            oColumn.scale = vScale;
+          } else if (f.kind === "integer" || (f.edm === "Edm.Decimal" && vScale === undefined)) {
+            oColumn.scale = 0;
+          }
+          if (f.unit) {
+            oColumn.unit = f.unit;
+          }
+        }
+        if (f.text) {
+          oColumn.text = f.text.property;
+          oColumn.arrangement = f.text.arrangement;
+        }
+        if (f.options) {
+          oColumn.options = {};
+          f.options.forEach(function (o) {
+            oColumn.options[o.key] = o.text;
+          });
+        }
+        return oColumn;
+      });
+    },
+
+    /**
+     * Exports the rows of a table. mSettings: title (of the sheet), fileName, filters (the filter
+     * settings, [{ label, value }], included when asked for).
+     */
+    run: function (oTable, aColumns, mSettings) {
+      var oModel = oTable.getModel();
+      var sService = oModel.getServiceUrl();
+      var sFileName = mSettings.fileName || mSettings.title;
+      oTable.setBusy(true);
+      return oTable.getBinding("items").requestDownloadUrl().then(function (sUrl) {
+        var sFull = sUrl.charAt(0) === "/" || sUrl.indexOf("://") > 0 ? sUrl : sService + sUrl;
+        return token(oModel, sService).then(function (sToken) {
+          var oBody = { url: sFull, title: mSettings.title, fileName: sFileName, columns: aColumns, timeZone: Localization.getTimezone(), yes: texts("yes"), no: texts("no") };
+          if (mSettings.filters) {
+            oBody.filters = { title: texts("filters"), rows: mSettings.filters };
+          }
+          return fetch(sService + "$export", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "content-type": "application/json", accept: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/json", "X-CSRF-Token": sToken },
+            body: JSON.stringify(oBody)
+          });
+        });
+      }).then(function (oResponse) {
+        if (!oResponse.ok) {
+          return oResponse.text().then(function (sText) {
+            throw new Error(errorText(sText) || oResponse.statusText);
+          });
+        }
+        return oResponse.blob().then(function (oBlob) {
+          save(oBlob, sFileName + ".xlsx");
+          oTable.setBusy(false);
+          MessageToast.show(texts("exportFinished"));
+        });
+      }).then(null, function (oError) {
+        oTable.setBusy(false);
+        MessageBox.error(texts("exportFailed", [oError && oError.message ? oError.message : String(oError)]));
+      });
+    },
+
+    /** "Export As...": the file name, the filter settings, then the export. */
+    exportAs: function (oView, oTable, aColumns, mSettings, fnFilters) {
+      var oFileName = new Input("exportFileName", { value: mSettings.fileName || mSettings.title, width: "100%" });
+      var oFilters = new CheckBox("exportIncludeFilters", { text: texts("includeFilterSettings"), visible: !!fnFilters });
+      var oDialog = new Dialog("exportAsDialog", {
+        title: texts("exportAs"),
+        contentWidth: "24rem",
+        content: [new VBox({ items: [new Label({ text: texts("fileName"), labelFor: oFileName }), oFileName, oFilters] }).addStyleClass("sapUiSmallMargin")],
+        beginButton: new Button("exportConfirm", {
+          text: texts("export"),
+          type: "Emphasized",
+          press: function () {
+            var sName = oFileName.getValue().trim();
+            var mRun = { title: mSettings.title, fileName: sName || mSettings.fileName || mSettings.title };
+            if (fnFilters && oFilters.getSelected()) {
+              mRun.filters = fnFilters();
+            }
+            oDialog.close();
+            exporter.run(oTable, aColumns, mRun);
+          }
+        }),
+        endButton: new Button({ text: texts("cancel"), press: function () { oDialog.close(); } }),
+        afterClose: function () {
+          oDialog.destroy();
+        }
+      });
+      oView.addDependent(oDialog);
+      oDialog.open();
+    }
+  };
+
+  return exporter;
+});
+`;
+
 export const VARIANTS = `sap.ui.define([], function () {
   "use strict";
 
@@ -2827,8 +3041,9 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
   "sap/m/Input",
   "sap/m/Label",
   "sap/m/VBox",
+  "rapt/app/controller/export",
   "rapt/app/controller/texts"
-], function (Controller, Messaging, MessageBox, MessageToast, MessagePopover, MessageItem, History, support, Dialog, Button, Input, Label, VBox, texts) {
+], function (Controller, Messaging, MessageBox, MessageToast, MessagePopover, MessageItem, History, support, Dialog, Button, Input, Label, VBox, exporter, texts) {
   "use strict";
 
   return Controller.extend("rapt.app.controller.Object", {
@@ -3398,6 +3613,41 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
       if (oItem) {
         oItem.getBindingContext().delete(this._ui().getProperty("/draft") ? "$auto" : "changes");
         this._ui().setProperty("/childSelected", false);
+      }
+    },
+
+    /** Export to spreadsheet of a child table (D143). */
+    onExportChild: function (oEvent) {
+      this._exportChild(oEvent.getSource(), false);
+    },
+
+    onExportChildMenu: function (oEvent) {
+      this._exportChild(oEvent.getSource().getParent(), oEvent.getParameter("item").data("exportAs") === "true");
+    },
+
+    _exportChild: function (oButton, bAs) {
+      var sSection = oButton.data("section");
+      var oTable = this.byId(oButton.data("table"));
+      var find = function (aSections) {
+        for (var i = 0; i < aSections.length; i++) {
+          var oSection = aSections[i];
+          var oFound = oSection.id === sSection && oSection.kind === "table" ? oSection : oSection.sections ? find(oSection.sections) : undefined;
+          if (oFound) {
+            return oFound;
+          }
+        }
+        return undefined;
+      };
+      var oSection = find(this._page().sections || []);
+      if (!oSection) {
+        return;
+      }
+      var aColumns = exporter.columns(oTable, oSection.table.columns, oSection.table.set);
+      var mSettings = { title: oSection.label, fileName: oSection.label };
+      if (bAs) {
+        exporter.exportAs(this.getView(), oTable, aColumns, mSettings);
+      } else {
+        exporter.run(oTable, aColumns, mSettings);
       }
     },
 

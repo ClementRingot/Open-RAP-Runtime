@@ -3988,3 +3988,38 @@ _The issues moved to the repository itself once public: see D74._
   service); `runtime/test/ui-users.test.ts` (the tile, the list, a user created with its
   temporary password, locked); `compiler/test/launchpad.test.ts`, `compiler/test/ui-texts.test.ts`
   (the files, the docker-compose profile, the texts).
+
+## D143 — Export to spreadsheet
+
+- **Context**: the tables of SAP Fiori elements have an *Export* button (the spreadsheet icon): the
+  rows of the filters, the visible columns, an `.xlsx` file; *Export As...* asks for the file
+  name and the filter settings. It is `sap.ui.export`, a library of SAPUI5 that OpenUI5 does not
+  have.
+- **Decision**: the same button in the generated UI, the file written by the service:
+  - the toolbar of the List Report and of the tables of the Object Page (in display mode) has a
+    split button *Export* (`sap-icon://excel-attachment`, before the table settings), its menu
+    *Export* and *Export As...* (file name, *Include filter settings*); disabled on an empty list;
+  - the controller (`controller/export.js`) takes the query of the table from its list binding
+    (`requestDownloadUrl`: filters, search, sort order, `$select`/`$expand` of the cells) and its
+    visible columns from the layout (label, kind, unit, text and arrangement, values of an
+    enumeration; the decimals from `$Scale` of the metadata), and posts them to `$export`, under
+    the service path like `$variants` (D51);
+  - `$export` (`runtime/src/ui/export.ts`) reads the rows through the OData handler, with the
+    user, the DCL (D35) and the catalogs (D139) of the request, page by page (5,000 rows), at
+    most 100,000 (413 beyond), only under the service; the errors of the query are its answer;
+  - the cells (`runtime/src/ui/xlsx.ts`, SpreadsheetML written by hand, deflated with
+    `node:zlib`): numbers with their decimals and, in the format of the cell, their currency or
+    unit; dates, times and instants as Excel dates (instants in the time zone of the user, D131);
+    true and false as Yes and No in the language of the user; a value with its text as the
+    arrangement shows it (`Text (ID)`…), an enumeration as the text of its value; a bold, frozen
+    header with an auto filter; the filter settings in a second sheet;
+  - in the `standard` mode: it is the behavior of SAP Fiori elements.
+- **Why**: the rows of a table are often more than the browser has loaded (growing list): the
+  server reads them all, with the rights of the user, without a second query language. A small
+  writer of SpreadsheetML (about 200 lines) rather than a dependency: the format of the export is
+  fixed and small.
+- **Tests**: `runtime/test/export.test.ts` (the parts of the workbook, the cells of each type, the
+  time zone, the texts, the URL of the rows, the paging and its limit, `$export` of a list and of
+  a navigation, its refusals); `runtime/test/rap-authorizations.test.ts` (an agent exports the
+  travels of their agency only); `runtime/test/ui-export.test.ts` (browser: Export, Export As
+  with the filter settings, a child table); `compiler/test/ui.test.ts` (the buttons and the module).

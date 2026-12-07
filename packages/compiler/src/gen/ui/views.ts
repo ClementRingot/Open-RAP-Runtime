@@ -258,6 +258,17 @@ function extensionButton(action: NonNullable<UiPageExtension["actions"]>[number]
           </Button>`;
 }
 
+/**
+ * The export of a table to a spreadsheet (D143), as in SAP Fiori elements: a split button, Export
+ * at once, or "Export As..." with the file name and the filter settings.
+ */
+function exportButton(id: string, press: string, menu: string, extra: string, data = ""): string {
+  return `<MenuButton id="${id}" icon="sap-icon://excel-attachment" tooltip="{i18n>exportToSpreadsheet}" buttonMode="Split" useDefaultActionOnly="true" defaultAction="${press}" type="Transparent" ${extra}>
+            ${data}
+            <menu><Menu itemSelected="${menu}"><MenuItem id="${id}MenuExport" text="{i18n>export}"/><MenuItem id="${id}MenuExportAs" text="{i18n>exportAs}"><customData><core:CustomData key="exportAs" value="true"/></customData></MenuItem></Menu></menu>
+          </MenuButton>`;
+}
+
 /** The control of a filter field: conditions (tokens) with their value help dialog (D68), or yes/no. */
 function filterControl(f: UiField): string {
   const controlId = `filter_${idOf(f.property)}`;
@@ -387,6 +398,7 @@ function listReport(page: UiPage): string {
             ${table.actions.map((a) => actionButton(a, "table", "list")).join("\n            ")}
             ${(table.intents ?? []).map((i) => intentButton(i, "table")).join("\n            ")}
             ${(extension?.actions ?? []).map((a) => extensionButton(a, "table")).join("\n            ")}
+            ${exportButton("export", ".onExport", ".onExportMenu", "enabled=\"{= ${lr>/count} !== 0 }\"")}
             <Button id="tableSettings" icon="sap-icon://action-settings" tooltip="{i18n>tableSettings}" type="Transparent" press=".onTableSettings"/>
             ${viewSwitch}
           </OverflowToolbar>
@@ -495,6 +507,7 @@ function childTable(section: Extract<UiSection, { kind: "table" }>): string {
                   <ToolbarSpacer/>
                   ${table.insertable ? `<Button id="${id}_create" text="{i18n>create}" type="Transparent" press=".onCreateChild" visible="{ui>/editMode}"><customData><core:CustomData key="table" value="${id}"/></customData></Button>` : ""}
                   ${table.deletable ? `<Button id="${id}_delete" text="{i18n>delete}" type="Transparent" press=".onDeleteChild" visible="{ui>/editMode}" enabled="{ui>/childSelected}"><customData><core:CustomData key="table" value="${id}"/></customData></Button>` : ""}
+                  ${exportButton(`${id}_export`, ".onExportChild", ".onExportChildMenu", `visible="{= !\${ui>/editMode} }"`, `<customData><core:CustomData key="table" value="${id}"/><core:CustomData key="section" value="${esc(section.id)}"/></customData>`)}
                 </OverflowToolbar>
               </headerToolbar>
               <columns>

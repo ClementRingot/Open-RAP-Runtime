@@ -467,6 +467,12 @@ The List Report and the Object Page follow the `@UI` annotations: `headerInfo`, 
   filters, the visible columns and the sorting under a name, choose the default view. They are
   saved per user in the database of the application ([D51](DECISIONS.md)).
 - **Table settings** (gear icon): visible columns, sorting.
+- **Export to spreadsheet** (the spreadsheet icon of the toolbar of the List Report and of the
+  tables of the Object Page, [D143](DECISIONS.md)): an `.xlsx` file of the rows of the filters,
+  the search and the sorting, with the visible columns and their labels; numbers, amounts (their
+  currency), dates and times (in the time zone of the user) are cells of their type. *Export
+  As...* asks for the file name and can add a sheet with the filter settings. At most 100,000
+  rows; the rows are read with the rights of the user.
 - **Object Page**: edit, create, delete, actions (parameter dialog), editable tables of the
   compositions, value helps, breadcrumbs, messages of the BO.
 - The buttons follow the authorizations and the feature control of the user.

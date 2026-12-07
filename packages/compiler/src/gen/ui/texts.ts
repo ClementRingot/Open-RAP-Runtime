@@ -81,6 +81,15 @@ export const APP_TEXTS: Record<string, UiText> = {
   chart: { en: "Chart", fr: "Graphique" },
   table: { en: "Table", fr: "Tableau" },
   tableSettings: { en: "Table settings", fr: "Paramètres du tableau" },
+  // D143: export to spreadsheet
+  export: { en: "Export", fr: "Exporter" },
+  exportAs: { en: "Export As...", fr: "Exporter sous..." },
+  exportToSpreadsheet: { en: "Export to Spreadsheet", fr: "Exporter vers le tableur" },
+  fileName: { en: "File Name", fr: "Nom du fichier" },
+  includeFilterSettings: { en: "Include filter settings", fr: "Inclure les paramètres de filtre" },
+  filters: { en: "Filters", fr: "Filtres" },
+  exportFinished: { en: "The export is finished.", fr: "L'export est terminé." },
+  exportFailed: { en: "The export failed: {0}", fr: "L'export a échoué : {0}" },
   deleteObject: { en: "Delete this object?", fr: "Supprimer cet objet ?" },
   objectDeleted: { en: "Object deleted", fr: "Objet supprimé" },
   // object page

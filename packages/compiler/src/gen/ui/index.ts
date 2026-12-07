@@ -2,7 +2,7 @@
 
 import type { Model } from "@open-rap/model";
 import { buildUiLayout } from "./layout.js";
-import { APP_CONTROLLER, APP_VIEW, CHART, COMPONENT, CONDITIONS, FILTERS, indexHtml, LIST_CONTROLLER, manifest, OBJECT_CONTROLLER, OVERVIEW_CONTROLLER, STYLE, SUPPORT, VARIANTS } from "./static.js";
+import { APP_CONTROLLER, APP_VIEW, CHART, COMPONENT, CONDITIONS, EXPORT, FILTERS, indexHtml, LIST_CONTROLLER, manifest, OBJECT_CONTROLLER, OVERVIEW_CONTROLLER, STYLE, SUPPORT, VARIANTS } from "./static.js";
 import { notificationsModule } from "./notifications.js";
 import { APP_TEXTS, i18nFiles, textsModule } from "./texts.js";
 import { views } from "./views.js";
@@ -24,6 +24,7 @@ export function generateUi(model: Model): Array<{ path: string; content: string 
     { path: "controller/filters.js", content: FILTERS },
     { path: "controller/conditions.js", content: CONDITIONS },
     { path: "controller/variants.js", content: VARIANTS },
+    { path: "controller/export.js", content: EXPORT },
     { path: "controller/Chart.js", content: CHART },
     { path: "controller/texts.js", content: textsModule("rapt.app") },
     { path: "controller/notifications.js", content: notificationsModule("rapt.app") },
