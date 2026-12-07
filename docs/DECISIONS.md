@@ -4229,3 +4229,23 @@ _The issues moved to the repository itself once public: see D74._
   `runtime/test/management-template.test.ts` (the seed data with the names of the customers,
   numbering, a draft order with its items, prices and total, activation, confirmation, the
   validations, printing by the ADS of a test server); `vscode/test/rapt.test.ts` (the arguments).
+
+## D149 — A tutorial from zero to production
+
+- **Context**: the guide is a reference, section by section (sources, UI, launchpad, shipping,
+  variables), and DEPLOYMENT.md details the servers; neither follows one application from the
+  first command to users working in it. What a newcomer needs in between (the checks before SAP,
+  the sign-in, authorizations, real data, backups, a new version) is spread over a dozen
+  decisions (D42, D50, D140 to D145, D148).
+- **Decision**: `docs/TUTORIAL.md`, *From zero to production*, the second page of the
+  documentation (after the README, before the guide, in `rapt dev` and on the website): eight
+  steps on the application of `rapt new --template management` (D148): install, create, develop
+  with a change of the sources, check (`rapt check --warnings-as-errors`, `rapt abapgit --check`),
+  build, run on a server with the built-in identity provider (D142) and what to settle before
+  real users (authorizations, HTTPS, printing, the identity provider of the company), operate
+  (import, backup, a new version and its schema), import into SAP. Each command and each output
+  shown was run on the generated application; the README and the guide link to it.
+- **Why**: one path, short and true, is the fastest way to trust the tool; the reference pages
+  stay the place for the details, the tutorial links to them rather than repeating them.
+- **Tests**: `compiler/test/docs.test.ts` (the page after the README, on the website, its links to
+  pages of the site).

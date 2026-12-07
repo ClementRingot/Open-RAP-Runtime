@@ -41,6 +41,7 @@ rapt dev my-project                         # http://localhost:8080/ — rebuilt
 
 Or start from a complete sales management application (customers, products, sales orders with
 items in draft, numbering, status, print, export): `rapt new sales --template management`.
+[From zero to production](docs/TUTORIAL.md) follows it to a server with users, then to SAP.
 
 ![Development launchpad](docs/images/dev-launchpad.png)
 

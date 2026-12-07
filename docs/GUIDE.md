@@ -91,7 +91,9 @@ criticality), an Overview Page, a print form (*Print*: the PDF is kept in the or
 data; the lists export to spreadsheets. `--prefix` renames every object (Z or Y and at most 3 more
 characters, for the number range objects); `--mode enhanced` writes the print form as an HTML
 template the application renders without the Adobe Document Services. Its `README.md` lists the
-steps on SAP (number range objects, form template, service binding).
+steps on SAP (number range objects, form template, service binding). [From zero to
+production](TUTORIAL.md) follows it from the first `rapt dev` to a server with users and their
+data, then to SAP.
 
 Install it with `npm install -g @open-rap/cli` (Node.js 22): the package installs the `rapt`
 command with everything it needs (runtime, OpenUI5, PGlite) ([D65](DECISIONS.md)). Without a

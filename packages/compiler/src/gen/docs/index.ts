@@ -22,7 +22,7 @@ export interface DocPage {
 }
 
 /** The order of the pages; the others follow, by name. */
-const ORDER = ["README.md", "GUIDE.md", "FEATURES.md", "ANNOTATIONS.md", "DIAGNOSTICS.md", "DEPLOYMENT.md", "MCP.md", "UTILITIES.md", "REMOTE_APIS.md", "KNOWN_GAPS.md", "ROADMAP.md", "AGENTS.md", "DECISIONS.md", "PLAN.md"];
+const ORDER = ["README.md", "TUTORIAL.md", "GUIDE.md", "FEATURES.md", "ANNOTATIONS.md", "DIAGNOSTICS.md", "DEPLOYMENT.md", "MCP.md", "UTILITIES.md", "REMOTE_APIS.md", "KNOWN_GAPS.md", "ROADMAP.md", "AGENTS.md", "DECISIONS.md", "PLAN.md"];
 
 /** The folder of the documentation: copied next to the compiled compiler, or that of the repository. */
 export function documentationDir(): string | undefined {
