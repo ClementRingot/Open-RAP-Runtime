@@ -11,3 +11,4 @@ export * from "./mcp.js";
 export * from "./time-zones.js";
 export * from "./intents.js";
 export * from "./media.js";
+export * from "./form-template.js";

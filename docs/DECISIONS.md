@@ -4062,3 +4062,57 @@ _The issues moved to the repository itself once public: see D74._
   imported back); `runtime/test/import-draft.test.ts` (the draft variant: activation, a refused
   row leaving no draft, an update and a child through Edit and Activate);
   `compiler/test/app-scaffold.test.ts` (the npm script, the README).
+
+## D145 — Print forms
+
+- **Context**: business documents (a travel confirmation, an invoice) are printed from the data of
+  a BO. In the ABAP environment of SAP BTP, a print form is a form object (its data provider and
+  an XDP layout designed in Adobe LiveCycle Designer); the RAP data services for print forms
+  (`cl_fp_fdp_services`) read the data of a service definition, which needs no binding, as XML;
+  `cl_fp_form_reader` reads the layout of a form; `cl_fp_ads_util=>render_pdf` sends both to the
+  Adobe Document Services (the SAP Forms Service by Adobe), which return the PDF. The XFA format of
+  the layouts is Adobe's: no library under a permissive license renders it.
+- **Decision**:
+  - the standard mode keeps the classes of SAP, with their public signatures
+    (`gen/abap/framework-utils.ts`, kernel `runtime/src/abap/forms.ts`):
+    - `cl_fp_fdp_services=>get_instance( iv_service_definition iv_root_node iv_max_depth )` gives
+      an `if_fp_fdp_api` on a service definition of the sources: the service definitions other
+      than the served one are form data providers (`model.formDataProviders`, their entities join
+      the model); the root node is `iv_root_node`, else the entity of
+      `@ObjectModel.leadingEntity.name`, else the only (root) entity; `get_keys` gives its key
+      elements (upper case, with their type in `data_type`); `read_to_xml`/`read_to_xml_v2` read
+      the instance of the keys in the ABAP SQL schema, then the instances of its compositions
+      and associations to the other exposed entities (no cycle, `iv_max_depth` levels), as XML
+      (`<Form>`, the element of the entity set of the root node, its elements, an element named
+      after the association for each instance); `get_xsd`/`get_xsd_v2` give the XML schema of
+      that data; errors are `cx_fp_fdp_error`;
+    - a form is the folder `forms/<NAME>/` of the project, as a form object: `form.json`
+      (`dataProvider`, `fontEmbed`, `dataOptimized`) and `layout.xdp`; `cl_fp_form_reader`
+      (`create_form_reader`, `get_layout`, `get_fdp_name`, `get_font_embed`,
+      `get_data_optimized`, `cx_fp_form_reader`) reads it from the model (`model.forms`);
+    - `cl_fp_ads_util=>render_pdf` POSTs the layout and the data (base64) to the REST API of the
+      SAP Forms Service by Adobe, `/v1/adsRender/pdf` of the destination `ADS`
+      (`DESTINATION_ADS_URL` and its OAuth 2.0 client, D122), with the locale (`DE` →
+      `de_DE`) and `TraceLevel`; `ev_pdf` is the decoded `fileContent`, `ev_pages` its pages;
+      an error is `cx_fp_ads_util`; `render_4_pq` raises it (no print queues);
+  - the enhanced mode adds templates of the application: `forms/<NAME>/layout.html`, HTML with
+    placeholders on the XML of the data (`{{Element}}`, `{{_Assoc.Element}}`, `{{#each _Assoc}}`,
+    `{{#if Element}}…{{else}}…{{/if}}`; `model/src/form-template.ts`), rendered by
+    `render_pdf` itself into a PDF written by the application (`runtime/src/forms/`: headings,
+    paragraphs, lists, tables split over pages with their header rows repeated, `header` and
+    `footer` with `{{page}}` and `{{pages}}`, A4 or letter, the standard fonts Helvetica in
+    WinAnsi): the same ABAP code prints with or without ADS;
+  - FORM001 to FORM004 check the forms; an HTML template in the standard mode is FORM003.
+- **Why**: the code of the behavior pools is the code of SAP: a form printed on SAP prints here
+  with the same calls, through the same service of SAP BTP. The application cannot render XFA, so
+  the standard mode passes it through rather than approximate it; the enhanced mode gives the
+  projects without ADS a way to print, with templates written as HTML (known by everyone, readable
+  in a browser) and no dependency (the PDF writer is a few hundred lines). The XML is read from the
+  ABAP SQL schema, as the e-mail templates (D136), so that a form reads any view of the sources.
+- **Tests**: `compiler/test/forms.test.ts` (the form data providers and their entities in the
+  model, the forms, FORM001 to FORM004, the framework classes in the closure);
+  `runtime/test/forms.test.ts` (an action reads the XML of a travel and its bookings and its XSD,
+  renders an HTML template into a PDF, sends an XDP layout to the ADS of a server of the test
+  with its locale and trace level, `cx_fp_form_reader` for an unknown form; the templates:
+  placeholders, blocks, checks, a table over several pages, the page sizes, the parser, WinAnsi
+  and the widths, the values of the XML, the locales).

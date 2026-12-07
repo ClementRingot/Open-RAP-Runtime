@@ -153,6 +153,10 @@ export interface Model {
   services?: { numberRanges?: boolean; applicationLog?: boolean; background?: boolean; mail?: boolean; changeDocuments?: boolean; events?: boolean; jobs?: boolean; notifications?: boolean };
   /** D136: the e-mail templates (SMTG) of the project. */
   mailTemplates?: MailTemplateModel[];
+  /** D145: the service definitions without binding the print forms read their data from (cl_fp_fdp_services). */
+  formDataProviders?: FormDataProviderModel[];
+  /** D145: the print forms of the project (`forms/<NAME>/`), read by cl_fp_form_reader. */
+  forms?: FormModel[];
   /** D135: the application job catalog entries (SAJC) and templates (SAJT) of the project. */
   jobs?: { catalogs: JobCatalogModel[]; templates: JobTemplateModel[] };
   /** D134: the local consumers of the RAP business events and the event bindings. */
@@ -848,6 +852,38 @@ export interface MailTemplateModel {
   plainTextFromHtml?: boolean;
   contents: MailTemplateContentModel[];
   src?: SourceRef;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Print forms (D145)
+
+/**
+ * A service definition without binding read by the RAP data services for print forms
+ * (cl_fp_fdp_services): its exposed entities, the root node the data starts from.
+ */
+export interface FormDataProviderModel {
+  /** Service definition name, upper case. */
+  name: string;
+  /** `@ObjectModel.leadingEntity.name` of the service definition: the CDS entity of the root node. */
+  leadingEntity?: string;
+  entitySets: Array<{ name: string; entity: string }>;
+}
+
+/**
+ * A print form (`forms/<NAME>/`): its layout, an XDP template of Adobe LiveCycle Designer
+ * rendered by the Adobe Document Services, or (enhanced mode) an HTML template of its own
+ * rendered by the application.
+ */
+export interface FormModel {
+  /** Form name, upper case. */
+  name: string;
+  /** The service definition of its data (`dataProvider` of form.json), upper case. */
+  dataProvider?: string;
+  fontEmbed?: boolean;
+  dataOptimized?: boolean;
+  layoutKind: "xdp" | "html";
+  /** The layout, as text. */
+  layout: string;
 }
 
 // ---------------------------------------------------------------------------------------------

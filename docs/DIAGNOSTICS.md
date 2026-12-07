@@ -142,6 +142,10 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | SMTG001 | error | Unreadable e-mail template (`<name>.smtg.xml`), or one without a CDS view (HEADER-CDS_VIEW) or without content (D136) |
 | SMTG002 | error | E-mail template of an unknown CDS view (D136) |
 | SMTG003 | error | E-mail template: a placeholder `{{Element}}` that is not an element of its CDS view (D136) |
+| FORM001 | error, warning | Print form (`forms/<NAME>/`): a folder name that is not a form name, a `form.json` that is not JSON (an unknown setting: warning), no layout or two, a `layout.xdp` that is not an XDP template (D145) |
+| FORM002 | error | Print form: a data provider (`dataProvider` of `form.json`) that is not a service definition of the sources (D145) |
+| FORM003 | error | Print form: an HTML template of the application (`layout.html`) in the standard mode, where a form has an XDP layout rendered by the Adobe Document Services (D145) |
+| FORM004 | error | Print form: an HTML template whose blocks (`{{#each}}`, `{{#if}}`, `{{else}}`) are not balanced (D145) |
 | SAJC001 | error | Unreadable application job catalog entry (`<name>.sajc.json`), or one without a class (`generalInformation.className`) (D135) |
 | SAJC002 | error | Job catalog entry of a class missing from the sources, or of a class that implements neither `if_apj_rt_run` nor `if_apj_rt_exec_object` (D135) |
 | SAJC003 | error | Job catalog entry: a parameter that is not a public attribute of an `if_apj_rt_run` class, or a selname longer than 8 characters (D135) |

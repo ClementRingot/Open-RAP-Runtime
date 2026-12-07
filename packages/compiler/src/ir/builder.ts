@@ -41,6 +41,7 @@ import { findEventHandlers, loadEventBindings } from "./events.js";
 import { selectService, type ServiceOptions } from "./service.js";
 import { loadConfig } from "./config.js";
 import { loadWebapps } from "./webapps.js";
+import { loadFormDataProviders, loadForms } from "./forms.js";
 import { checkExtensions } from "./ui-extensions.js";
 
 export interface BuildOptions extends ServiceOptions {
@@ -245,6 +246,24 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
         if (entity === undefined) break;
         required.set(name.toUpperCase(), entity);
         name = entity.kind === "projection" || entity.kind === "view" ? entity.source : undefined;
+      }
+    }
+  }
+
+  // D145: the service definitions without binding, read by the RAP data services for print
+  // forms: their entities, the ones they reach by their associations, and their sources
+  const formDataProviders = loadFormDataProviders(project, service.name, (name) => entities.resolve(name));
+  for (const provider of formDataProviders) {
+    const pending = provider.entitySets.map((s) => s.entity);
+    while (pending.length > 0) {
+      const name = pending.shift() as string;
+      if (required.has(name.toUpperCase())) continue;
+      const entity = entities.resolve(name);
+      if (entity === undefined) continue;
+      required.set(name.toUpperCase(), entity);
+      if (entity.source !== undefined && (entity.kind === "projection" || entity.kind === "view")) pending.push(entity.source);
+      for (const association of entity.associations) {
+        if (association.kind !== "association" || provider.entitySets.some((s) => same(s.entity, association.target))) pending.push(association.target);
       }
     }
   }
@@ -477,6 +496,14 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
   const webapps = loadWebapps(project, model.service, diagnostics);
   if (webapps.length > 0) {
     model.webapps = webapps;
+  }
+  // D145: the form data providers and the print forms
+  if (formDataProviders.length > 0) {
+    model.formDataProviders = formDataProviders;
+  }
+  const forms = loadForms(project, config.mode, [service.name, ...formDataProviders.map((p) => p.name)], diagnostics);
+  if (forms.length > 0) {
+    model.forms = forms;
   }
   return diagnostics.hasErrors() ? { diagnostics, model } : { diagnostics, model };
 }

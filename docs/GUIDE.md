@@ -326,6 +326,42 @@ cl_smtg_email_templ_renderer=>create_instance( iv_template_id = 'ZRT_TRAVEL_ACCE
 mail->send( ).
 ```
 
+**Print forms** ([D145](DECISIONS.md)). As on SAP BTP, the data of a form comes from a service
+definition without binding (the RAP data services for print forms), the layout from a form of the
+project, and `cl_fp_ads_util` renders the PDF:
+
+```abap
+DATA(fdp) = cl_fp_fdp_services=>get_instance( iv_service_definition = 'ZRT_FP_TRAVEL' ).
+DATA(keys) = fdp->get_keys( ).
+keys[ name = 'TRAVELUUID' ]-value = travel-TravelUUID.
+DATA(xml) = fdp->read_to_xml( keys ).
+DATA(form) = cl_fp_form_reader=>create_form_reader( 'ZRT_TRAVEL_SHEET' ).
+cl_fp_ads_util=>render_pdf( EXPORTING iv_xml_data = xml iv_xdp_layout = form->get_layout( ) iv_locale = 'en_US'
+                            IMPORTING ev_pdf = pdf ).
+```
+
+A form is the folder `forms/<NAME>/` of the project: `form.json` (`{"dataProvider":
+"ZRT_FP_TRAVEL"}`) and its layout. `layout.xdp`, designed in Adobe LiveCycle Designer with the
+schema of `get_xsd( )`, is rendered by the SAP Forms Service by Adobe of the destination `ADS`
+(`DESTINATION_ADS_URL`, the URL of its REST API, with `DESTINATION_ADS_TOKEN_URL`, `_CLIENT_ID` and
+`_CLIENT_SECRET` from its service key). In the enhanced mode, `layout.html` is a template the
+application renders itself, without ADS:
+
+```html
+<body>
+  <header align="right">Travel sheet</header>
+  <h1>Travel {{TravelID}}</h1>
+  <table>
+    <tr><th>Booking</th><th align="right">Price</th></tr>
+    {{#each _Booking}}<tr><td>{{BookingID}}</td><td align="right">{{FlightPrice}} {{CurrencyCode}}</td></tr>{{/each}}
+  </table>
+  <footer align="center">Page {{page}} of {{pages}}</footer>
+</body>
+```
+
+The PDF is usually kept in an attachment element of the BO (`@Semantics.largeObject`), which the
+UI downloads.
+
 **Launchpad notifications** ([D137](DECISIONS.md)). As on SAP BTP, the code publishes them to the
 notification service of SAP Build Work Zone with the HTTP client, through the destination
 `SAP_Notifications`: first the notification type (once: its templates by language, with
@@ -959,6 +995,7 @@ and `rapt floorplan`: `--launchpad <file>` (another launchpad) and `--no-launchp
 | `DESTINATION_<NAME>_TOKEN_URL`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_CLIENT_AUTH`, `_SCOPE`, `_TOKEN_PARAMS` | `_CLIENT_AUTH`: `basic` | OAuth 2.0 client credentials of a remote API (D122) |
 | `DESTINATION_<NAME>_CLIENT_CERT`, `_CLIENT_KEY`, `_CLIENT_KEY_PASSPHRASE`, `_CA`, `_CLIENT_KEY_ID` | — | X.509 client certificate, certificate authority of the server, `kid` of a client assertion (D124) |
 | `DESTINATION_<NAME>_OAUTH1_CONSUMER_KEY`, `_CONSUMER_SECRET`, `_TOKEN`, `_TOKEN_SECRET`, `_SIGNATURE_METHOD`, `_REALM` | `HMAC-SHA1` | OAuth 1.0 of a remote API (D124) |
+| `DESTINATION_ADS_URL` (and the OAuth 2.0 variables of the destination `ADS`) | — | the REST API of the SAP Forms Service by Adobe, which renders the XDP layouts of the print forms (D145) |
 | `DESTINATION_<NAME>_REFRESH_TOKEN` | — | OAuth 2.0 refresh token of a remote API, replaced in the database (encrypted) when the provider rotates it (D123) |
 | `MAIL_SMTP_URL`, `MAIL_FROM` | — | e-mails |
 | `EVENTS_URL`, `EVENTS_SOURCE`, `EVENTS_AUTHORIZATION` | —, `/default/open-rap-runtime` | RAP business events with an event binding: the URL the CloudEvents are POSTed to, their `source`, the Authorization header sent (D134) |

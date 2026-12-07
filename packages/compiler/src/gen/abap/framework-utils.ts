@@ -203,6 +203,9 @@ const EXCEPTIONS: FrameworkSource[] = [
   textRoot("cx_bcs_mail", "cx_static_check"),
   textRoot("cx_apj_rt", "cx_static_check"),
   textRoot("cx_smtg_email_common", "cx_static_check"),
+  textRoot("cx_fp_fdp_error", "cx_static_check"),
+  textRoot("cx_fp_form_reader", "cx_static_check"),
+  textRoot("cx_fp_ads_util", "cx_static_check"),
   textRoot("cx_apj_rt_run", "cx_static_check"),
   textRoot("cx_apj_rt_content", "cx_static_check"),
   exception("cx_bali_not_possible", "cx_bali_runtime"),
@@ -3781,6 +3784,221 @@ CLASS cl_smtg_email_templ_renderer IMPLEMENTATION.
 ENDCLASS.
 `;
 
+// ------------------------------------------------------------------------------ print forms (D145)
+
+const IF_FP_FDP_API = `INTERFACE if_fp_fdp_api PUBLIC.
+  TYPES ty_service_definition TYPE c LENGTH 30.
+  TYPES: BEGIN OF ty_select_key,
+           name      TYPE string,
+           value     TYPE string,
+           data_type TYPE string,
+         END OF ty_select_key.
+  TYPES tt_select_keys TYPE STANDARD TABLE OF ty_select_key WITH DEFAULT KEY.
+  "! The key elements of the root node, without values.
+  METHODS get_keys
+    RETURNING VALUE(rt_keys) TYPE tt_select_keys
+    RAISING   cx_fp_fdp_error.
+  "! The data of the instance of the keys, as XML.
+  METHODS read_to_xml
+    IMPORTING it_select     TYPE tt_select_keys
+    RETURNING VALUE(rv_xml) TYPE xstring
+    RAISING   cx_fp_fdp_error.
+  METHODS read_to_xml_v2
+    IMPORTING it_select     TYPE tt_select_keys
+              it_select_add TYPE tt_select_keys OPTIONAL
+              iv_language   TYPE spras OPTIONAL
+    RETURNING VALUE(rv_xml) TYPE xstring
+    RAISING   cx_fp_fdp_error.
+  "! The XML schema of the data, for the design of a layout.
+  METHODS get_xsd
+    RETURNING VALUE(rv_xsd) TYPE xstring
+    RAISING   cx_fp_fdp_error.
+  METHODS get_xsd_v2
+    RETURNING VALUE(rv_xml) TYPE xstring
+    RAISING   cx_fp_fdp_error.
+ENDINTERFACE.
+`;
+
+const CL_FP_FDP_SERVICES = `CLASS cl_fp_fdp_services DEFINITION PUBLIC FINAL CREATE PRIVATE.
+  PUBLIC SECTION.
+    INTERFACES if_fp_fdp_api.
+    "! The RAP data services for print forms of a service definition (it needs no binding).
+    CLASS-METHODS get_instance
+      IMPORTING iv_service_definition TYPE csequence
+                iv_root_node          TYPE csequence OPTIONAL
+                iv_max_depth          TYPE i OPTIONAL
+      RETURNING VALUE(ro_instance)    TYPE REF TO if_fp_fdp_api
+      RAISING   cx_fp_fdp_error.
+  PRIVATE SECTION.
+    DATA service TYPE string.
+    DATA node TYPE string.
+    DATA max_depth TYPE i.
+    METHODS read
+      IMPORTING keys       TYPE if_fp_fdp_api=>tt_select_keys
+                language   TYPE spras
+                schema     TYPE abap_bool
+      RETURNING VALUE(xml) TYPE xstring
+      RAISING   cx_fp_fdp_error.
+ENDCLASS.
+
+CLASS cl_fp_fdp_services IMPLEMENTATION.
+  METHOD get_instance.
+    DATA error TYPE string.
+    DATA root TYPE string.
+    DATA(instance) = NEW cl_fp_fdp_services( ).
+    instance->service = to_upper( condense( iv_service_definition ) ).
+    root = to_upper( condense( iv_root_node ) ).
+    instance->max_depth = iv_max_depth.
+    zrap_eml=>fdp_open( EXPORTING service = instance->service root = root IMPORTING node = instance->node error = error ).
+    IF error IS NOT INITIAL.
+      RAISE EXCEPTION NEW cx_fp_fdp_error( zrap_text = error ).
+    ENDIF.
+    ro_instance = instance.
+  ENDMETHOD.
+
+  METHOD if_fp_fdp_api~get_keys.
+    zrap_eml=>fdp_keys( EXPORTING service = service node = node CHANGING keys = rt_keys ).
+  ENDMETHOD.
+
+  METHOD if_fp_fdp_api~read_to_xml.
+    rv_xml = read( keys = it_select language = sy-langu schema = abap_false ).
+  ENDMETHOD.
+
+  METHOD if_fp_fdp_api~read_to_xml_v2.
+    DATA keys TYPE if_fp_fdp_api=>tt_select_keys.
+    DATA language TYPE spras.
+    keys = it_select.
+    APPEND LINES OF it_select_add TO keys.
+    language = iv_language.
+    IF language IS INITIAL.
+      language = sy-langu.
+    ENDIF.
+    rv_xml = read( keys = keys language = language schema = abap_false ).
+  ENDMETHOD.
+
+  METHOD if_fp_fdp_api~get_xsd.
+    DATA keys TYPE if_fp_fdp_api=>tt_select_keys.
+    rv_xsd = read( keys = keys language = sy-langu schema = abap_true ).
+  ENDMETHOD.
+
+  METHOD if_fp_fdp_api~get_xsd_v2.
+    DATA keys TYPE if_fp_fdp_api=>tt_select_keys.
+    rv_xml = read( keys = keys language = sy-langu schema = abap_true ).
+  ENDMETHOD.
+
+  METHOD read.
+    DATA error TYPE string.
+    zrap_eml=>fdp_read( EXPORTING service = service node = node max_depth = max_depth keys = keys language = language schema = schema
+                        IMPORTING xml = xml error = error ).
+    IF error IS NOT INITIAL.
+      RAISE EXCEPTION NEW cx_fp_fdp_error( zrap_text = error ).
+    ENDIF.
+  ENDMETHOD.
+ENDCLASS.
+`;
+
+const CL_FP_FORM_READER = `CLASS cl_fp_form_reader DEFINITION PUBLIC FINAL CREATE PRIVATE.
+  PUBLIC SECTION.
+    "! The reader of a form of the system (forms/<NAME>/ of the project).
+    CLASS-METHODS create_form_reader
+      IMPORTING iv_formname      TYPE csequence
+      RETURNING VALUE(ro_reader) TYPE REF TO cl_fp_form_reader
+      RAISING   cx_fp_form_reader.
+    METHODS get_layout
+      RETURNING VALUE(rv_layout) TYPE xstring.
+    METHODS get_fdp_name
+      RETURNING VALUE(rv_fdp_name) TYPE string.
+    METHODS get_font_embed
+      RETURNING VALUE(rv_font_embed) TYPE abap_bool.
+    METHODS get_data_optimized
+      RETURNING VALUE(rv_data_optimized) TYPE abap_bool.
+  PRIVATE SECTION.
+    DATA layout TYPE xstring.
+    DATA fdp TYPE string.
+    DATA font_embed TYPE abap_bool.
+    DATA data_optimized TYPE abap_bool.
+ENDCLASS.
+
+CLASS cl_fp_form_reader IMPLEMENTATION.
+  METHOD create_form_reader.
+    DATA error TYPE string.
+    DATA name TYPE string.
+    ro_reader = NEW cl_fp_form_reader( ).
+    name = to_upper( condense( iv_formname ) ).
+    zrap_eml=>form_read( EXPORTING name = name
+                         IMPORTING layout = ro_reader->layout fdp = ro_reader->fdp font_embed = ro_reader->font_embed
+                                   data_optimized = ro_reader->data_optimized error = error ).
+    IF error IS NOT INITIAL.
+      RAISE EXCEPTION NEW cx_fp_form_reader( zrap_text = error ).
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD get_layout.
+    rv_layout = layout.
+  ENDMETHOD.
+
+  METHOD get_fdp_name.
+    rv_fdp_name = fdp.
+  ENDMETHOD.
+
+  METHOD get_font_embed.
+    rv_font_embed = font_embed.
+  ENDMETHOD.
+
+  METHOD get_data_optimized.
+    rv_data_optimized = data_optimized.
+  ENDMETHOD.
+ENDCLASS.
+`;
+
+const CL_FP_ADS_UTIL = `CLASS cl_fp_ads_util DEFINITION PUBLIC FINAL CREATE PRIVATE.
+  PUBLIC SECTION.
+    TYPES: BEGIN OF ty_gs_options,
+             trace_level TYPE i,
+           END OF ty_gs_options.
+    "! A PDF of a layout and its XML data, rendered by the Adobe Document Services (the
+    "! destination ADS), or by the application for a template of its own (enhanced mode).
+    CLASS-METHODS render_pdf
+      IMPORTING iv_xml_data      TYPE xstring
+                iv_xdp_layout    TYPE xstring
+                iv_locale        TYPE csequence
+                is_options       TYPE ty_gs_options OPTIONAL
+      EXPORTING ev_pdf           TYPE xstring
+                ev_pages         TYPE i
+                ev_trace_string  TYPE string
+      RAISING   cx_fp_ads_util.
+    CLASS-METHODS render_4_pq
+      IMPORTING iv_xml_data      TYPE xstring
+                iv_xdp_layout    TYPE xstring
+                iv_locale        TYPE csequence
+                iv_pq_name       TYPE csequence
+                is_options       TYPE ty_gs_options OPTIONAL
+      EXPORTING ev_pdl           TYPE xstring
+                ev_pages         TYPE i
+                ev_trace_string  TYPE string
+                ev_pdf_trace     TYPE xstring
+      RAISING   cx_fp_ads_util.
+ENDCLASS.
+
+CLASS cl_fp_ads_util IMPLEMENTATION.
+  METHOD render_pdf.
+    DATA error TYPE string.
+    DATA locale TYPE string.
+    locale = iv_locale.
+    zrap_eml=>ads_render( EXPORTING xml = iv_xml_data layout = iv_xdp_layout locale = locale trace_level = is_options-trace_level
+                          IMPORTING pdf = ev_pdf pages = ev_pages trace = ev_trace_string error = error ).
+    IF error IS NOT INITIAL.
+      RAISE EXCEPTION NEW cx_fp_ads_util( zrap_text = error ).
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD render_4_pq.
+    CLEAR: ev_pdl, ev_pages, ev_trace_string, ev_pdf_trace.
+    RAISE EXCEPTION NEW cx_fp_ads_util( zrap_text = |the print queue { iv_pq_name } does not exist: Open RAP Runtime has no print queues, render_pdf gives the PDF| ).
+  ENDMETHOD.
+ENDCLASS.
+`;
+
 const CL_BGMC_PROCESS_FACTORY = `CLASS cl_bgmc_process_factory DEFINITION PUBLIC FINAL CREATE PRIVATE.
   PUBLIC SECTION.
     CLASS-METHODS get_default
@@ -4351,7 +4569,43 @@ export const UTILS_KERNEL_DEFINITIONS = `    "! /ui2/cl_json and xco_cp_json: mo
       EXPORTING ev_jobname       TYPE string
                 ev_jobcount      TYPE string
                 ev_catalog_name  TYPE string
-                ev_template_name TYPE string.
+                ev_template_name TYPE string.    "! Print forms (D145): a form data provider, its keys, its data as XML (or its schema).
+    CLASS-METHODS fdp_open
+      IMPORTING service TYPE string
+                root    TYPE string
+      EXPORTING node    TYPE string
+                error   TYPE string.
+    CLASS-METHODS fdp_keys
+      IMPORTING service TYPE string
+                node    TYPE string
+      CHANGING  keys    TYPE ANY TABLE.
+    CLASS-METHODS fdp_read
+      IMPORTING service   TYPE string
+                node      TYPE string
+                max_depth TYPE i
+                keys      TYPE ANY TABLE
+                language  TYPE spras
+                schema    TYPE abap_bool
+      EXPORTING xml       TYPE xstring
+                error     TYPE string.
+    "! A form of the project: its layout and settings.
+    CLASS-METHODS form_read
+      IMPORTING name           TYPE string
+      EXPORTING layout         TYPE xstring
+                fdp            TYPE string
+                font_embed     TYPE abap_bool
+                data_optimized TYPE abap_bool
+                error          TYPE string.
+    "! A PDF of a layout and its data: by the Adobe Document Services, or a template of the application.
+    CLASS-METHODS ads_render
+      IMPORTING xml         TYPE xstring
+                layout      TYPE xstring
+                locale      TYPE string
+                trace_level TYPE i
+      EXPORTING pdf         TYPE xstring
+                pages       TYPE i
+                trace       TYPE string
+                error       TYPE string.
 `;
 
 export const UTILS_KERNEL_METHODS = [
@@ -4402,6 +4656,11 @@ export const UTILS_KERNEL_METHODS = [
   "apj_values",
   "smtg_check",
   "smtg_render",
+  "fdp_open",
+  "fdp_keys",
+  "fdp_read",
+  "form_read",
+  "ads_render",
 ];
 
 export const UTILS_KERNEL_IMPLEMENTATIONS = UTILS_KERNEL_METHODS.map((m) => `  METHOD ${m}.\n  ENDMETHOD.\n`).join("\n");
@@ -4503,6 +4762,10 @@ export const UTILS_FRAMEWORK_SOURCES: FrameworkSource[] = [
   intf("if_smtg_email_template", IF_SMTG_EMAIL_TEMPLATE),
   intf("if_smtg_email_templ_renderer", IF_SMTG_EMAIL_TEMPL_RENDERER),
   clas("cl_smtg_email_templ_renderer", CL_SMTG_EMAIL_TEMPL_RENDERER),
+  intf("if_fp_fdp_api", IF_FP_FDP_API),
+  clas("cl_fp_fdp_services", CL_FP_FDP_SERVICES),
+  clas("cl_fp_form_reader", CL_FP_FORM_READER),
+  clas("cl_fp_ads_util", CL_FP_ADS_UTIL),
 ];
 
 /** Name of the object of a framework file: `/ui2/cl_json` for `#ui2#cl_json.clas.abap`. */

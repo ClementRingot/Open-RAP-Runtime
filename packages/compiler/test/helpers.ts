@@ -32,6 +32,8 @@ export function fixtureVariant(changes: Record<string, string | null | ((content
     } else if (typeof change === "function") {
       writeFileSync(target, change(readFileSync(target, "utf8")));
     } else {
+      // a file of src/, or of the project root with "../" (forms/<NAME>/layout.xdp)
+      mkdirSync(path.dirname(target), { recursive: true });
       writeFileSync(target, change);
     }
   }

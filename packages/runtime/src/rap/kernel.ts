@@ -16,6 +16,7 @@ import { installMail } from "../abap/mail.js";
 import { installEvents } from "../abap/events.js";
 import { installJobs } from "../abap/jobs.js";
 import { installMailTemplates } from "../abap/mail-templates.js";
+import { installForms } from "../abap/forms.js";
 import { installNotifications } from "../abap/notifications.js";
 import { abapGlobal, abapString, appendRow, component, getAbapValue, rowsOf, type AbapData } from "../abap/convert.js";
 import { isInitial } from "../values.js";
@@ -297,6 +298,8 @@ export function installKernel(runtime: RapRuntime): void {
   installEvents(kernel, runtime);
   installJobs(kernel, runtime);
   installMailTemplates(kernel, runtime);
+  // print forms: cl_fp_fdp_services, cl_fp_form_reader, cl_fp_ads_util (D145)
+  installForms(kernel, runtime);
   installNotifications(kernel, runtime);
 
   // AUTHORITY-CHECK: the transpiler calls the kernel class KERNEL_AUTHORITY_CHECK (D34)
