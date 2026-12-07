@@ -58,7 +58,8 @@ Source code, issues and releases: [GitHub](https://github.com/ClementRingot/Open
 - **`rapt` in the terminal**: the integrated terminals have the `rapt` command of the extension
   (`rapt check .`, `rapt dev .`…), for you and for the AI agents that run commands.
 - **AI agents**: the agent mode of VS Code finds the MCP server of rapt (`rapt agent`): check the
-  project, create objects, set the floorplan, search the documentation of Open RAP Runtime. For
+  project, create objects, set the floorplan, test the behavior with OData requests to the
+  application built from the sources, search the documentation of Open RAP Runtime. For
   Claude Code in the terminal: `claude mcp add rapt -- rapt agent .`.
 - **RAP: Report a bug or request a feature…**: the feedback form of the website, with the
   version of the extension and the environment filled in; it opens a pre-filled issue in the

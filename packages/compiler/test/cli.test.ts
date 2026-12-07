@@ -87,6 +87,19 @@ describe("rapt CLI", () => {
     }
   });
 
+  it("ir: prints the model alone on stdout, the diagnostics on stderr", async () => {
+    // a warning (CDS007): written to stdout, it broke the JSON of `rapt ir <src> | jq`
+    const variant = fixtureVariant({ "zrt_c_booking.ddls.asddls": (c) => c.replace("@Metadata.allowExtensions: true\n", "") });
+    try {
+      expect(await main(["ir", variant.dir])).toBe(0);
+      const model = JSON.parse(out.join("")) as { service: { name: string } };
+      expect(model.service.name).toBe("ZRT_UI_TRAVEL");
+      expect(err.join("")).toContain("CDS007");
+    } finally {
+      variant.cleanup();
+    }
+  });
+
   it("prints the usage", async () => {
     expect(await main(["--help"])).toBe(0);
     expect(out.join("")).toContain("Usage:");

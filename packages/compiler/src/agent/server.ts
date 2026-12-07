@@ -13,7 +13,7 @@
  * Every path is relative to the workspace given on start; paths outside it are refused.
  */
 
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { generateAbapGitFiles } from "../authoring/abapgit.js";
 import { FLOORPLAN_CATALOG, OBJECT_CATALOG } from "../authoring/catalog.js";
@@ -21,12 +21,14 @@ import { floorplans } from "../authoring/floorplan.js";
 import { generateObject } from "../authoring/generate.js";
 import { newBusinessObject } from "../authoring/new.js";
 import { generateApplication } from "../build.js";
-import { countDiagnostics } from "../diagnostics.js";
+import { compareMetadata } from "../conformance/metadata.js";
+import { countDiagnostics, type Diagnostic } from "../diagnostics.js";
 import { documentationSources } from "../gen/docs/index.js";
 import { headingId } from "../gen/docs/markdown.js";
 import { loadProject } from "../input/project.js";
 import { registerApp } from "../launchpad/workspace.js";
 import { COMPILER_VERSION } from "../version.js";
+import { AgentPreview } from "./preview.js";
 
 /** Versions of the protocol this server speaks, the newest first. */
 const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -34,9 +36,40 @@ const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const INSTRUCTIONS = `rapt compiles RAP business objects (ABAP RESTful Application Programming Model sources in abapGit format: tables, CDS views, metadata extensions, behavior definitions, ABAP behavior pools, service definitions and bindings) into a Node.js application, without an SAP system.
 - Write the sources as in ADT; prefer rapt_generate (or rapt_new_business_object) to create objects: file names and abapGit XML are then right.
 - After each change, run rapt_check until there are no errors; each diagnostic has a code explained by rapt_docs_read({ page: "diagnostics" }).
+- Then test the behavior with rapt_request: OData requests to the application built from the sources, with its own development database (create, update, actions, reads); the determinations, validations and feature control of the behavior pool run as on SAP.
+- rapt_metadata shows the $metadata (or the model) the sources give, for one entity when you name it.
 - Stay in standard mode (as on SAP) unless the user asks for the enhanced extensions.
 - Read the documentation with rapt_docs_search and rapt_docs_read (guide, features, annotations, known gaps with their workarounds) before guessing.
-- Never edit .rapt/ (generated). To run the application, the user starts rapt dev (or the "RAP: Start rapt dev" command in VS Code).`;
+- Never edit .rapt/ (generated). To use the application in a browser, the user starts rapt dev (or the "RAP: Start rapt dev" command in VS Code).`;
+
+const SEVERITIES = ["error", "warning", "info"] as const;
+type Severity = (typeof SEVERITIES)[number];
+
+/** The diagnostics of rapt_check from the given severity up, the most severe first, at most `limit`. */
+export function selectDiagnostics(items: Diagnostic[], severity: Severity, limit: number): { shown: Diagnostic[]; omitted: number } {
+  const rank = (d: Diagnostic): number => SEVERITIES.indexOf(d.severity);
+  const kept = items.filter((d) => rank(d) <= SEVERITIES.indexOf(severity));
+  // stable: within a severity, the order of the files and lines
+  const ordered = kept.map((d, i) => ({ d, i })).sort((a, b) => rank(a.d) - rank(b.d) || a.i - b.i).map((x) => x.d);
+  const shown = ordered.slice(0, limit);
+  return { shown, omitted: items.length - shown.length };
+}
+
+/** The elements of a CSDL document about one entity type: the type, its entity set, the bound actions and functions. */
+export function csdlOfEntity(xml: string, typeName: string): string[] {
+  const escaped = typeName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const parts: string[] = [];
+  const type = new RegExp(`<EntityType Name="${escaped}"[\\s\\S]*?</EntityType>`, "i").exec(xml);
+  if (type !== null) parts.push(type[0]);
+  for (const set of xml.matchAll(/<EntitySet [^>]*?(?:\/>|>[\s\S]*?<\/EntitySet>)/g)) {
+    if (new RegExp(`EntityType="[^"]*\\.${escaped}"`, "i").test(set[0].split(">")[0] ?? "")) parts.push(set[0]);
+  }
+  for (const operation of xml.matchAll(/<(Action|Function) [^>]*IsBound="true"[\s\S]*?<\/\1>/g)) {
+    const binding = /<Parameter [^>]*Type="([^"]+)"/.exec(operation[0])?.[1] ?? "";
+    if (new RegExp(`(^|[.(])${escaped}\\)?$`, "i").test(binding)) parts.push(operation[0]);
+  }
+  return parts;
+}
 
 interface Tool {
   name: string;
@@ -103,10 +136,44 @@ function sections(markdown: string): Array<{ heading: string; id: string; level:
 
 export class AgentServer {
   private readonly tools: Tool[];
+  /** The applications of rapt_request, one per project, service and mode. */
+  private readonly previews = new Map<string, AgentPreview>();
 
-  public constructor(private readonly workspace: string) {
+  public constructor(
+    private readonly workspace: string,
+    private readonly options: { runtimeDir?: string; env?: Record<string, string | undefined> } = {},
+  ) {
     this.workspace = path.resolve(workspace);
     this.tools = this.defineTools();
+  }
+
+  /** Stops the applications of rapt_request. */
+  public async close(): Promise<void> {
+    const previews = [...this.previews.values()];
+    this.previews.clear();
+    await Promise.all(previews.map((p) => p.close()));
+  }
+
+  private preview(root: string, service: string | undefined, mode: string | undefined): AgentPreview {
+    const key = JSON.stringify([root, service ?? "", mode ?? ""]);
+    let preview = this.previews.get(key);
+    if (preview === undefined) {
+      // one application per project: another service or mode of the same project replaces it (same folder .rapt/agent)
+      for (const [other, existing] of this.previews) {
+        if (existing.root === root) {
+          void existing.close();
+          this.previews.delete(other);
+        }
+      }
+      preview = new AgentPreview(root, {
+        ...(service === undefined ? {} : { service }),
+        ...(mode === undefined ? {} : { mode }),
+        ...(this.options.runtimeDir === undefined ? {} : { runtimeDir: this.options.runtimeDir }),
+        ...(this.options.env === undefined ? {} : { env: this.options.env }),
+      });
+      this.previews.set(key, preview);
+    }
+    return preview;
   }
 
   /** The project folder of a call: given (inside the workspace), or the only one of the workspace. */
@@ -124,6 +191,16 @@ export class AgentServer {
     if (projects.length === 1 && projects[0] !== undefined) return projects[0];
     if (projects.length === 0) throw new ToolError("no RAP project in the workspace: create one with rapt_new_business_object (project: a new folder)");
     throw new ToolError(`several RAP projects, give "project": ${projects.map((p) => path.relative(this.workspace, p) || ".").join(", ")}`);
+  }
+
+  /** A path of the workspace (refused outside it). */
+  private inside(given: string): string {
+    const full = path.resolve(this.workspace, given);
+    const relative = path.relative(this.workspace, full);
+    if (relative.startsWith("..") || path.isAbsolute(relative)) {
+      throw new ToolError(`${given}: outside the workspace ${this.workspace}`);
+    }
+    return full;
   }
 
   private relative(full: string): string {
@@ -145,8 +222,17 @@ export class AgentServer {
         name: "rapt_check",
         title: "Check the project",
         description:
-          "Compiles the RAP project (CDS, BDEF, behavior pool ABAP with abaplint, service) without writing anything and returns its diagnostics: file, line, column, severity, code, message. Run it after each change until there are no errors.",
-        inputSchema: { type: "object", properties: { project: PROJECT, service: { type: "string", description: "Service definition, when the project has several." }, mode: { type: "string", enum: ["standard", "enhanced"] } } },
+          "Compiles the RAP project (CDS, BDEF, behavior pool ABAP with abaplint, service) without writing anything and returns its diagnostics: file, line, column, severity, code, message; errors first. counts has every diagnostic; by default the errors and warnings are listed, at most 50. Run it after each change until there are no errors.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            project: PROJECT,
+            service: { type: "string", description: "Service definition, when the project has several." },
+            mode: { type: "string", enum: ["standard", "enhanced"] },
+            severity: { type: "string", enum: [...SEVERITIES], description: "The least severe diagnostics listed: error, warning (default) or info (all)." },
+            limit: { type: "integer", minimum: 1, maximum: 500, description: "Most diagnostics listed (default 50)." },
+          },
+        },
         annotations: { readOnlyHint: true },
         run: async (args) => {
           const root = this.project(args);
@@ -154,7 +240,143 @@ export class AgentServer {
           const mode = str(args, "mode");
           const { diagnostics } = await generateApplication(loadProject(root), { scaffold: false, ...(service === undefined ? {} : { service }), ...(mode === undefined ? {} : { mode }) });
           const items = diagnostics.sorted().map((d) => ({ ...d, ...(d.file === undefined ? {} : { file: this.relative(path.join(root, ...d.file.split("/"))) }) }));
-          return { project: this.relative(root), ok: !diagnostics.hasErrors(), counts: countDiagnostics(items), diagnostics: items };
+          const severity = (SEVERITIES as readonly string[]).includes(str(args, "severity") ?? "") ? (str(args, "severity") as Severity) : "warning";
+          const limit = typeof args["limit"] === "number" ? Math.min(500, Math.max(1, Math.floor(args["limit"]))) : 50;
+          const { shown, omitted } = selectDiagnostics(items, severity, limit);
+          return { project: this.relative(root), ok: !diagnostics.hasErrors(), counts: countDiagnostics(items), diagnostics: shown, ...(omitted === 0 ? {} : { omitted }) };
+        },
+      },
+      {
+        name: "rapt_metadata",
+        title: "Show the service",
+        description:
+          "What the sources give, without writing anything: the OData $metadata (format csdl, the default) or the model of the compiler (format ir: entities, behaviors, tables, service). With entity (a CDS entity or an entity set, e.g. ZR_Travel or Travel): only what is about it (the entity type, its entity set and bound operations; in ir, the entity and its behavior); otherwise the whole document, which can be large.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            project: PROJECT,
+            format: { type: "string", enum: ["csdl", "ir"] },
+            entity: { type: "string", description: "A CDS entity (ZR_Travel) or an entity set (Travel)." },
+            service: { type: "string", description: "Service definition, when the project has several." },
+            mode: { type: "string", enum: ["standard", "enhanced"] },
+          },
+        },
+        annotations: { readOnlyHint: true },
+        run: async (args) => {
+          const root = this.project(args);
+          const service = str(args, "service");
+          const mode = str(args, "mode");
+          const format = str(args, "format") === "ir" ? "ir" : "csdl";
+          const result = await generateApplication(loadProject(root), { scaffold: false, ...(service === undefined ? {} : { service }), ...(mode === undefined ? {} : { mode }) });
+          const model = result.model;
+          const xml = result.files.find((f) => f.path === "odata/metadata.xml")?.content;
+          if (model === undefined || xml === undefined) {
+            throw new ToolError(`the project does not build: ${countDiagnostics(result.diagnostics.items).error} error(s), run rapt_check`);
+          }
+          const wanted = str(args, "entity");
+          if (wanted === undefined) {
+            if (format === "ir") {
+              // the transpiled ABAP (abap) is code, not the model of the sources
+              const { abap: _abap, ...rest } = model;
+              return { project: this.relative(root), format, model: rest };
+            }
+            return { project: this.relative(root), format, servicePath: model.service.path, metadata: xml };
+          }
+          const lower = wanted.toLowerCase();
+          const set = model.service.entitySets.find((s) => s.name.toLowerCase() === lower || s.entity.toLowerCase() === lower);
+          const entityName = set?.entity ?? model.entities.find((e) => e.name.toLowerCase() === lower)?.name;
+          if (entityName === undefined) {
+            throw new ToolError(`${wanted}: no such entity or entity set (entity sets: ${model.service.entitySets.map((s) => s.name).join(", ")})`);
+          }
+          if (format === "ir") {
+            const entity = model.entities.find((e) => e.name.toLowerCase() === entityName.toLowerCase());
+            const behaviors = model.behaviors.flatMap((b) => b.entities.filter((e) => e.entity.toLowerCase() === entityName.toLowerCase()).map((e) => ({ bdef: b.name, implementationType: b.implementationType, ...e })));
+            return { project: this.relative(root), format, entity, behaviors, ...(set === undefined ? {} : { entitySet: set }) };
+          }
+          if (set === undefined) {
+            throw new ToolError(`${entityName}: not exposed by the service ${model.service.name}, it has no $metadata (format ir shows it)`);
+          }
+          const typeName = /<EntitySet Name="([^"]+)" EntityType="[^"]*\.([^".]+)"/g;
+          let type: string | undefined;
+          for (const m of xml.matchAll(typeName)) {
+            if (m[1] === set.name) type = m[2];
+          }
+          return { project: this.relative(root), format, entitySet: set.name, servicePath: model.service.path, metadata: csdlOfEntity(xml, type ?? `${set.name}Type`).join("\n") };
+        },
+      },
+      {
+        name: "rapt_conformance",
+        title: "Compare with the $metadata of SAP",
+        description:
+          "Compares the $metadata the sources give with the one SAP BTP generated for the same sources (a file of the workspace, saved from the service on SAP): the facts that are the same, and each difference. suffix: the suffix of the objects on SAP when they were imported renamed (rapt abapgit --suffix).",
+        inputSchema: {
+          type: "object",
+          required: ["sap"],
+          properties: {
+            project: PROJECT,
+            sap: { type: "string", description: "The $metadata of SAP: an XML file, relative to the workspace." },
+            suffix: { type: "string" },
+            service: { type: "string" },
+            mode: { type: "string", enum: ["standard", "enhanced"] },
+            limit: { type: "integer", minimum: 1, maximum: 500, description: "Most differences listed (default 100)." },
+          },
+        },
+        annotations: { readOnlyHint: true },
+        run: async (args) => {
+          const root = this.project(args);
+          const sap = str(args, "sap");
+          if (sap === undefined) throw new ToolError("sap is required: the $metadata of SAP, an XML file of the workspace");
+          const file = this.inside(sap);
+          if (!existsSync(file)) throw new ToolError(`${sap}: no such file`);
+          const service = str(args, "service");
+          const mode = str(args, "mode");
+          const result = await generateApplication(loadProject(root), { scaffold: false, ...(service === undefined ? {} : { service }), ...(mode === undefined ? {} : { mode }) });
+          const ours = result.files.find((f) => f.path === "odata/metadata.xml")?.content;
+          if (ours === undefined) throw new ToolError("the project does not build: run rapt_check");
+          const suffix = str(args, "suffix");
+          const comparison = compareMetadata(readFileSync(file, "utf8"), ours, suffix === undefined ? {} : { suffix });
+          const limit = typeof args["limit"] === "number" ? Math.min(500, Math.max(1, Math.floor(args["limit"]))) : 100;
+          return {
+            project: this.relative(root),
+            same: comparison.same,
+            differences: comparison.differences.slice(0, limit),
+            ...(comparison.differences.length > limit ? { omitted: comparison.differences.length - limit } : {}),
+          };
+        },
+      },
+      {
+        name: "rapt_request",
+        title: "Send an OData request to the application",
+        description:
+          "Sends one HTTP request to the application built from the sources, to test its behavior: the application of rapt dev, with its own development database (seed data of rapt/seed.json), started on the first call and rebuilt when a source changed. path is relative to the service root (Travel, Travel('1')?$expand=_Booking, Travel/$count, $batch…) or absolute from the host (/ui/index.html). Writes send the CSRF token themselves. Returns the status, the useful headers (location, etag, sap-messages), the body (JSON parsed) and the logs of the server during the request; when the sources do not build, the diagnostics. reset: true empties the database first.",
+        inputSchema: {
+          type: "object",
+          required: ["path"],
+          properties: {
+            project: PROJECT,
+            method: { type: "string", enum: ["GET", "POST", "PATCH", "PUT", "DELETE", "HEAD"], description: "Default GET." },
+            path: { type: "string" },
+            body: { description: "A JSON value (sent as application/json), or a string sent as is with the content-type of headers (a $batch)." },
+            headers: { type: "object", additionalProperties: { type: "string" } },
+            reset: { type: "boolean", description: "Empty the development database (then the seed data) before the request." },
+            service: { type: "string", description: "Service definition, when the project has several." },
+            mode: { type: "string", enum: ["standard", "enhanced"] },
+          },
+        },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+        run: async (args) => {
+          const root = this.project(args);
+          const requestPath = str(args, "path");
+          if (requestPath === undefined) throw new ToolError("path is required, e.g. Travel?$top=5");
+          const preview = this.preview(root, str(args, "service"), str(args, "mode"));
+          const prepared = await preview.prepare(args["reset"] === true);
+          if (!prepared.ok) {
+            return { project: this.relative(root), ok: false, error: prepared.error, ...(prepared.counts === undefined ? {} : { counts: prepared.counts }), diagnostics: (prepared.diagnostics ?? []).slice(0, 50) };
+          }
+          const headers = typeof args["headers"] === "object" && args["headers"] !== null ? (args["headers"] as Record<string, string>) : undefined;
+          const method = str(args, "method");
+          const response = await preview.request({ path: requestPath, ...(method === undefined ? {} : { method }), ...(args["body"] === undefined ? {} : { body: args["body"] }), ...(headers === undefined ? {} : { headers }) });
+          return { project: this.relative(root), ok: true, rebuilt: prepared.built, ...response };
         },
       },
       {
@@ -406,5 +628,7 @@ export async function serveAgent(workspace: string): Promise<number> {
   });
   await new Promise<void>((resolve) => process.stdin.once("end", resolve));
   await queue;
+  // the applications of rapt_request
+  await server.close();
   return 0;
 }

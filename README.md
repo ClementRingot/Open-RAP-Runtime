@@ -97,7 +97,8 @@ rapt dev my-project                         # http://localhost:8080/ — rebuilt
 - **VS Code extension**: object creation wizard as in ADT, *RAP Objects* view, floorplan choice,
   every command of the CLI, diagnostics in the Problems tab, ABAP, CDS and BDEF highlighting;
   `rapt` in the integrated terminals.
-- **AI coding agents**: `rapt agent`, an MCP server that checks the project, creates objects and
+- **AI coding agents**: `rapt agent`, an MCP server that checks the project, creates objects,
+  sends OData requests to the application built from the sources (to test its behavior) and
   searches the documentation; registered by the extension for the agent mode of VS Code.
 
 ![Filter dialog: Search and Select, Define Conditions](docs/images/filter-dialog.png)
