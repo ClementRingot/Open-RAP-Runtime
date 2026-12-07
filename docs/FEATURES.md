@@ -308,6 +308,7 @@ dependent ETag, remote APIs.
 | Configuration by environment variables (`.env.example`) | ✅ | |
 | PostgreSQL (`DATABASE_URL`), schema applied on startup | ✅ | e2e test on PostgreSQL 16. |
 | Adjustment of the existing tables to a new schema (new, wider, converted and dropped columns, keys), conversions with a loss of data only with `SCHEMA=convert`; `rapt dev` keeps its data (D140) | ✅ | Tests `migration.test.ts`, `dev.test.ts`. |
+| Backup and restore: `node server.mjs backup [file]` / `restore <file>` (`-`: standard output and input), a logical copy of every table in one snapshot, the same for PostgreSQL and PGlite, restored into the current schema (D141) | ✅ | Test `backup.test.ts`. |
 | Embedded PGlite (`PGLITE_DIR`) for development | ✅ | e2e test: startup, data kept after a restart (D33). |
 | Multi-stage Dockerfile, `docker-compose.yml` (app + PostgreSQL) | ✅ | Image built and `docker compose up` checked (OData service, actions, UI); `docker` CI job. |
 | Keycloak profile (imported realm: client `rapt-app`, user `alice`) | ✅ | `keycloak.test.ts` against a real Keycloak: sign-in form, PKCE, session, CSRF, sign-out, bearer tokens (JWKS); in CI with the `oidc` profile of the generated docker-compose (D33). |

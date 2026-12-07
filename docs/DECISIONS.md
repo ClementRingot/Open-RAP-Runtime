@@ -3899,3 +3899,42 @@ _The issues moved to the repository itself once public: see D74._
   views kept, NUMC, a conversion refused then applied, a changed primary key with a new key
   column, the fixture with a longer and a new field read through the ABAP SQL schema);
   `compiler/test/dev.test.ts` (a schema change in `rapt dev` keeps the data).
+
+## D141 — Backup and restore of the database
+
+- **Context**: on SAP BTP, SAP backs up the database of the ABAP environment; an application of
+  Open RAP Runtime runs on a database its operator owns (a PostgreSQL server, a managed service,
+  PGlite in development), and had no way to copy its data out and back, nor to move the data of a
+  development database to a server.
+- **Decision**: two commands of the generated application, `node server.mjs backup [file]` and
+  `node server.mjs restore <file>` (`npm run backup`, `npm run restore`;
+  `runtime/src/command.ts`, `runtime/src/db/backup.ts`), on the database of the start
+  (`DATABASE_URL`, the bound service on Cloud Foundry, `PGLITE_DIR`):
+  - a backup is a logical copy of every table of the schema of the application (the tables of
+    the BO, the draft tables, the framework tables and those the runtime creates), read in one
+    read-only repeatable read transaction (one snapshot), by pages of 1000 rows in the order of
+    their storage (`ctid`), the referenced tables first;
+  - the file: gzipped JSON lines, a header (`{"format":"rapt-backup","version":1,"created":…,
+    "service":…,"tables":[…]}`), then for each table a line `{"$table":…,"columns":[…]}` and one
+    line per row. PostgreSQL writes the rows (`row_to_json`) and reads them back
+    (`json_populate_recordset`): the decimals, binaries and time stamps keep their exact form,
+    with no conversion in JavaScript;
+  - a restore applies the schema first (as the start: `SCHEMA`, D140), then, in one transaction,
+    empties the tables of the backup that the database has (`TRUNCATE … CASCADE`) and inserts
+    their rows by batches of 500, for the columns both have: a backup of an earlier version goes
+    into the tables of the current one, a new column taking its default. A table of the backup the
+    database does not have is reported and skipped; a table the backup does not have is left as
+    it is. A file that is not a backup is refused before anything changes;
+  - `-` is the standard output or input (`docker compose exec -T app node server.mjs backup - >
+    backup.jsonl.gz`, `cf ssh`);
+  - `server.mjs` without arguments starts the application as before.
+  - The same in the `standard` and `enhanced` modes: an operation of the platform, not of the
+    sources.
+- **Why**: a logical copy is the same on PostgreSQL and PGlite and across versions of the schema,
+  which `pg_dump` (a server tool, of the same major version) and a copy of the PGlite folder are
+  not; letting PostgreSQL write and read the values keeps them exact. The tools of PostgreSQL stay
+  the choice for very large databases and point-in-time recovery.
+- **Tests**: `runtime/test/backup.test.ts` (every table with the exact values, several pages,
+  the parents first, a restore that replaces the data, a backup of an earlier version restored
+  into a new column, a file that is not a backup, the commands with a PGlite folder and with
+  `-`); `compiler/test/app-scaffold.test.ts` (`server.mjs`, the npm scripts, the README).

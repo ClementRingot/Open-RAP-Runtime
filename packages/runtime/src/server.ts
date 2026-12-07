@@ -47,7 +47,7 @@ export interface RunningServer {
   close(): Promise<void>;
 }
 
-async function databaseFromEnvironment(env: Record<string, string | undefined>): Promise<Database> {
+export async function databaseFromEnvironment(env: Record<string, string | undefined>): Promise<Database> {
   const url = env["DATABASE_URL"];
   if (url !== undefined && url !== "") {
     return createPostgresDatabase(url, env["DATABASE_CA"] === undefined ? {} : { ca: env["DATABASE_CA"] });

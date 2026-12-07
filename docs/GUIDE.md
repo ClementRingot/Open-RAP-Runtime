@@ -853,6 +853,13 @@ that may lose data (a field removed, a shorter or other type: a table conversion
 the start with the list of such changes; `SCHEMA=convert` applies them. The tables of removed
 objects are kept.
 
+**Backup and restore** ([D141](DECISIONS.md)). `node server.mjs backup backup.jsonl.gz` (or
+`npm run backup -- backup.jsonl.gz`) writes every table of the application in one snapshot;
+`node server.mjs restore backup.jsonl.gz` applies the schema and replaces the data, the
+application stopped. `-` streams it (`docker compose exec -T app node server.mjs backup - >
+backup.jsonl.gz`). The same file goes from PGlite to PostgreSQL, and from an earlier version of
+the application to a newer one. See [DEPLOYMENT.md](DEPLOYMENT.md).
+
 The folder of a generated application:
 
 ```

@@ -69,6 +69,27 @@ of each one), then give their routes to the launchpad
 (`cf set-env launchpad APP_TRAVEL_URL https://travel.cfapps…`); the launchpad and its
 applications share `SESSION_SECRET` and the same OIDC client.
 
+The backup of the database: *Backup and restore* below (`node server.mjs backup -` through
+`cf ssh`, in the environment of the application, writes it to your machine).
+
+## Backup and restore ([D141](DECISIONS.md))
+
+```sh
+node server.mjs backup backup.jsonl.gz      # npm run backup -- backup.jsonl.gz
+node server.mjs restore backup.jsonl.gz     # stop the application first
+docker compose exec -T app node server.mjs backup - > backup.jsonl.gz
+docker compose exec -T app node server.mjs restore - < backup.jsonl.gz
+```
+
+The commands use the database of the start (`DATABASE_URL`, the bound service on Cloud Foundry,
+`PGLITE_DIR`). A backup is a logical copy of every table of the application in one snapshot
+(gzipped JSON lines), the same for PostgreSQL and PGlite: a development database can be
+restored on a server, and a backup of an earlier version is restored into the tables of the
+current one (the new columns take their initial value). A restore applies the schema, then
+replaces the data of the tables of the backup, in one transaction. The tools of PostgreSQL
+(`pg_dump`, the backups of a managed service) remain the choice for very large databases and
+point-in-time recovery.
+
 ## A machine of the network
 
 ```sh
