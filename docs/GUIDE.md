@@ -36,6 +36,7 @@ nothing else to install), then in the command palette (`Ctrl+Shift+P`):
 | Command | Effect |
 |---|---|
 | *RAP: New complete business object…* | `rapt new`: a complete managed BO (table, CDS, BDEF, behavior pool, service, binding), with initial data; possible in an empty folder. It first asks what the service is for: a Fiori application (UI) or a Web API for other systems ([D76](DECISIONS.md)) |
+| *RAP: New sales management application (template)…* | `rapt new --template management`: a complete application to start from, customers, products and sales orders with their items ([D148](DECISIONS.md)) |
 | *RAP: New RAP object…* | create object by object with the wizard, like *New ABAP Repository Object* of ADT: the types by category (Dictionary, Core Data Services, Behavior, Business Services, Source Code Library), a filter, a description, the fields of the type (source object, exposed entities, binding type…) |
 | *RAP: Choose the floorplan of the application…* | `rapt floorplan`: List Report, Worklist, Analytical List Page or Form Entry, with what each one needs; asked anyway before the first generation |
 | *RAP: New freestyle application…* | `rapt freestyle`: a freestyle SAPUI5 application in `webapps/<name>/`, as the *Basic* template of the SAP Fiori tools, with its tile in the launchpad ([D125](DECISIONS.md)) |
@@ -75,6 +76,22 @@ The integrated terminals of VS Code have the `rapt` command of the extension (se
 rapt new my-project Travel --prefix ZRT    # a complete managed BO
 rapt dev my-project                         # http://localhost:8080/: development launchpad
 ```
+
+To start from a complete application rather than one BO ([D148](DECISIONS.md)):
+
+```sh
+rapt new sales --template management        # customers, products, sales orders (prefix ZMG)
+rapt dev sales
+```
+
+It writes, in standard mode, customers and products numbered by number ranges, sales orders
+with their items in draft (item numbers, prices of the products, amounts, total, validations
+with a message class, *Confirm* and *Cancel Order* with feature control, a status text with its
+criticality), an Overview Page, a print form (*Print*: the PDF is kept in the order) and seed
+data; the lists export to spreadsheets. `--prefix` renames every object (Z or Y and at most 3 more
+characters, for the number range objects); `--mode enhanced` writes the print form as an HTML
+template the application renders without the Adobe Document Services. Its `README.md` lists the
+steps on SAP (number range objects, form template, service binding).
 
 Install it with `npm install -g @open-rap/cli` (Node.js 22): the package installs the `rapt`
 command with everything it needs (runtime, OpenUI5, PGlite) ([D65](DECISIONS.md)). Without a
@@ -975,6 +992,7 @@ Dockerfile, docker-compose.yml, keycloak/, manifest.yml   container, PostgreSQL,
 | `rapt build <src> --out <dir>` | generated application |
 | `rapt dev <src> [--fe-check]` | development loop; `--fe-check`: where to point an SAP Fiori elements application (§7) |
 | `rapt new <src> <Entity> [--prefix ZRT] [--description …] [--binding-type webapi]` | complete BO, added to the launchpad of the workspace; with `--binding-type webapi`, a Web API (no UI, not in the launchpad) |
+| `rapt new <src> --template management [--prefix ZMG] [--mode enhanced]` | a sales management application to start from (D148), added to the launchpad of the workspace |
 | `rapt generate <src> <type> <name> [--from X] [--for Y] [--expose A,B] [--root]` | one object |
 | `rapt floorplan <src> [<EntitySet> <floorplan>]` | floorplan of a root entity set; the application is added to the launchpad |
 | `rapt freestyle <src> <name> [--title t] [--namespace ns]` | a new freestyle SAPUI5 application in `webapps/<name>/` (the *Basic* template of the SAP Fiori tools), and its tile in the launchpad (D125) |
@@ -1091,7 +1109,7 @@ An agent uses rapt in either of two ways ([D64](DECISIONS.md)):
 | `rapt_projects` | the RAP projects of the workspace |
 | `rapt_check` | diagnostics of a project (compiled, nothing written) |
 | `rapt_object_types` | the object types of `rapt_generate` and the floorplans |
-| `rapt_generate`, `rapt_new_business_object` | create an object, or a complete business object |
+| `rapt_generate`, `rapt_new_business_object`, `rapt_new_from_template` | create an object, a complete business object, or an application from a template (D148) |
 | `rapt_floorplan`, `rapt_abapgit` | floorplan of the UI, abapGit XML files |
 | `rapt_freestyle` | a new freestyle SAPUI5 application (`webapps/<name>/`, the *Basic* template of the SAP Fiori tools, D125), for a screen no floorplan gives |
 | `rapt_ui5lint` | the findings of the UI5 linter on the freestyle applications and the extensions (D130) |

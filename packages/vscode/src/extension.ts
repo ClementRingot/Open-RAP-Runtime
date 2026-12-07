@@ -21,6 +21,7 @@ import {
   runJson,
   summary,
   newArgs,
+  templateArgs,
   SERVICE_KINDS,
   BINDING_TYPES,
   bindingName,
@@ -302,6 +303,51 @@ async function newBoFolder(uri?: vscode.Uri): Promise<string | undefined> {
   }
   const picked = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, openLabel: "Create the BO here" });
   return picked?.[0]?.fsPath;
+}
+
+/** `rapt new --template management` (D148): a sales management application to start from. */
+async function newTemplate(uri?: vscode.Uri): Promise<void> {
+  const root = await newBoFolder(uri);
+  if (root === undefined) {
+    return;
+  }
+  const title = "RAP: new sales management application";
+  const prefix = await vscode.window.showInputBox({
+    title,
+    prompt: "Prefix of the objects: Z or Y and at most 3 more letters or digits (ZMG gives zmg_sorder, ZMG_R_SalesOrder…)",
+    value: "ZMG",
+    ignoreFocusOut: true,
+    validateInput: (value) => (/^[ZYzy][A-Za-z0-9]{0,3}$/.test(value) ? undefined : "Z or Y and at most 3 more letters or digits"),
+  });
+  if (prefix === undefined) {
+    return;
+  }
+  const mode = await vscode.window.showQuickPick(
+    [
+      { label: "standard", detail: "As on SAP: the print form is rendered by the Adobe Document Services", mode: "standard" as const },
+      { label: "enhanced", detail: "Open RAP Runtime extensions: the print form is an HTML template rendered by the application", mode: "enhanced" as const },
+    ],
+    { title, placeHolder: "Mode of the project", ignoreFocusOut: true },
+  );
+  if (mode === undefined) {
+    return;
+  }
+  try {
+    const result = await runJson<NewResult>(cli(), [...templateArgs(root, "management", prefix.toUpperCase(), mode.mode), ...launchpadArgs()], root);
+    if (!result.ok) {
+      void vscode.window.showErrorMessage(`RAP: ${result.error ?? "creation failed"}`);
+      return;
+    }
+    output.appendLine(`rapt new --template management: ${result.written.join(", ")}`);
+    notifyLaunchpad(result.launchpad);
+    await vscode.window.showTextDocument(vscode.Uri.file(path.join(root, "README.md")));
+    const action = await vscode.window.showInformationMessage(`RAP: sales management application created (${result.written.length} files).`, "Start rapt dev");
+    if (action !== undefined) {
+      await devStart(root);
+    }
+  } catch (e) {
+    cliFailed(e as Error);
+  }
 }
 
 async function newBo(uri?: vscode.Uri): Promise<void> {
@@ -1089,6 +1135,7 @@ export function activate(context: vscode.ExtensionContext): void {
       await vscode.env.openExternal(vscode.Uri.parse(feedbackUrl(kind.feedback, version, environment)));
     }),
     vscode.commands.registerCommand("rapt.newBo", newBo),
+    vscode.commands.registerCommand("rapt.newTemplate", newTemplate),
     vscode.commands.registerCommand("rapt.abapgit", withProject(abapGit)),
     vscode.commands.registerCommand("rapt.generate", withProject(generate)),
     vscode.commands.registerCommand("rapt.setMode", withProject(setMode)),

@@ -20,7 +20,7 @@ import { FLOORPLAN_CATALOG, OBJECT_CATALOG } from "../authoring/catalog.js";
 import { floorplans } from "../authoring/floorplan.js";
 import { newFreestyleApp } from "../authoring/freestyle.js";
 import { generateObject } from "../authoring/generate.js";
-import { newBusinessObject } from "../authoring/new.js";
+import { newBusinessObject, newFromTemplate, NEW_TEMPLATES } from "../authoring/new.js";
 import { generateApplication } from "../build.js";
 import { countDiagnostics } from "../diagnostics.js";
 import { documentationSources } from "../gen/docs/index.js";
@@ -233,6 +233,36 @@ export class AgentServer {
           // as rapt new: the application joins the launchpad of the workspace (D69), not a Web API (D76)
           const launchpad = args["launchpad"] === false || bindingType?.toLowerCase() === "webapi" ? undefined : registerApp(root);
           return { project: this.relative(root), written: result.written, ...(launchpad === undefined ? {} : { launchpad: { ...launchpad, file: this.relative(launchpad.file) } }), next: "rapt_check, then the user runs rapt dev" };
+        },
+      },
+      {
+        name: "rapt_new_from_template",
+        title: "Create an application from a template",
+        description:
+          "Writes a complete application to start from (D148), activatable on SAP. management: a sales management application, customers, products and sales orders with their items (draft), numbering by number ranges, status with actions, value helps, validations with a message class, an Overview Page, a print form, seed data. The project folder is created when it does not exist. Never overwrites a file.",
+        inputSchema: {
+          type: "object",
+          required: ["template"],
+          properties: {
+            project: { type: "string", description: "Folder of the project, relative to the workspace (created if needed). Default: the workspace." },
+            template: { type: "string", enum: [...NEW_TEMPLATES] },
+            prefix: { type: "string", description: "Prefix of the object names: Z or Y and at most 3 more letters or digits (ZMG by default)." },
+            mode: { type: "string", enum: ["standard", "enhanced"], description: "standard (default): as on SAP, the print form rendered by the Adobe Document Services; enhanced: an HTML print form rendered by the application." },
+            launchpad: { type: "boolean", description: "Add the application to the launchpad of the workspace (default true)." },
+          },
+        },
+        run: (args) => {
+          const given = str(args, "project");
+          const root = given === undefined ? this.workspace : path.resolve(this.workspace, given);
+          if (path.relative(this.workspace, root).startsWith("..")) throw new ToolError(`${given ?? ""}: outside the workspace`);
+          const template = str(args, "template");
+          if (template === undefined) throw new ToolError("template is required");
+          const prefix = str(args, "prefix");
+          const mode = str(args, "mode");
+          const result = newFromTemplate(root, template, { ...(prefix === undefined ? {} : { prefix }), ...(mode === undefined ? {} : { mode }) });
+          if (result.error !== undefined) throw new ToolError(result.error);
+          const launchpad = args["launchpad"] === false ? undefined : registerApp(root);
+          return { project: this.relative(root), written: result.written, ...(launchpad === undefined ? {} : { launchpad: { ...launchpad, file: this.relative(launchpad.file) } }), next: "rapt_check, then the user runs rapt dev; README.md describes the application" };
         },
       },
       {

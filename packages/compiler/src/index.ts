@@ -19,5 +19,6 @@ export { launchpadDevPlan, LaunchpadDevSession, type DevApp, type DevPlan, type 
 export { buildMcpTools, defaultMcpTools, loadMcpConfig, MCP_FILE, type McpConfig } from "./gen/mcp.js";
 export { writeMcpFile, type McpFileResult } from "./authoring/mcp.js";
 export { newFreestyleApp, type FreestyleOptions, type FreestyleResult } from "./authoring/freestyle.js";
+export { newFromTemplate, NEW_TEMPLATES, type NewTemplateOptions } from "./authoring/new.js";
 export { findUi5Linter, ui5Lint, type Ui5LintOptions, type Ui5LintResult, type Ui5LintTarget } from "./ui5lint.js";
 export { generateObject, OBJECT_KINDS, type GenerateObjectOptions, type GenerateObjectResult, type ObjectKind } from "./authoring/generate.js";

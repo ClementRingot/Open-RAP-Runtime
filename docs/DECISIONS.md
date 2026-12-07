@@ -4183,3 +4183,49 @@ _The issues moved to the repository itself once public: see D74._
 - **Tests**: `compiler/test/launchpad.test.ts` (the paths of the KPI tiles, their settings,
   LPD015); `runtime/test/launchpad-kpi.test.ts` (`kpiState`; in a browser: a sum with its unit,
   a maximum and a filtered count, with the access controls of the user and their colors).
+
+## D148 — An application to start from: `rapt new --template management`
+
+- **Context**: `rapt new` (D42) writes one business object with a table, a status and a
+  description: a skeleton. A RAP developer who discovers Open RAP Runtime, or starts a real
+  application, needs more: several business objects that refer to each other, a draft with
+  items, numbering, a status with its actions, amounts and quantities, value helps, messages,
+  a start page, printing, export. Writing them takes days, and SAP has no such template for ABAP
+  Cloud.
+- **Decision**: `rapt new <src> --template management [--prefix ZMG] [--mode enhanced]`
+  (`authoring/templates/management.ts`, `newFromTemplate` in `authoring/new.ts`; the VS Code
+  command *RAP: New sales management application (template)…*; the tool
+  `rapt_new_from_template` of `rapt agent`) writes a sales management application in standard
+  mode, every object renamed with the prefix (Z or Y and at most 3 more characters: the number
+  range objects have 10 characters):
+  - customers and products (managed, without draft), numbered on save by
+    `cl_numberrange_runtime=>number_get` with the number range objects `<P>_CUST` and `<P>_PROD`
+    of `rapt/number-ranges.json`, with value helps on `I_Country`, `I_Currency` and
+    `I_UnitOfMeasure`;
+  - sales orders with their items (managed with draft, the draft tables SAP needs written as with
+    `rapt abapgit --suffix`, D99): the customer as a value help, its name through the association
+    path of the projection (D100), defaults (status new, today, euros), the item numbers, the
+    price, unit and currency of the product and the amount of each item, the total of the order
+    by an internal action, validations with the messages of the message class `<P>_SALES`,
+    `confirmOrder` and `cancelOrder` with instance feature control, a status text and its
+    criticality computed in the view;
+  - `printOrder`: the form `forms/<P>_SALES_ORDER/` with the data of the service definition
+    `<P>_FP_SALESORDER` (D145), its PDF kept in the large object `Document` of the order (D133);
+    an XDP layout for the Adobe Document Services in standard mode, an HTML template with
+    `--mode enhanced`;
+  - an Overview Page (`rapt/config.json`, D53): revenue, new orders, latest orders, customers,
+    products; seed data; a README.md and an AGENTS.md describing the application and its steps on
+    SAP; added to the launchpad of the workspace as `rapt new`.
+- **Why**: one command gives a complete application that runs at once (`rapt dev`), shows the RAP
+  features together and imports into SAP BTP with abapGit: the best demonstration and the best
+  starting point. The sources stay ABAP Cloud as in ADT (standard mode), so nothing in the
+  template depends on Open RAP Runtime but `rapt/` and `forms/`, which SAP does not import.
+  Writing it found a defect of D100: in a projection, the subquery of an association path
+  compared the column of the target with itself when both had the same name (the name of the
+  first customer for every order); the columns of the view are now qualified by its relation.
+- **Tests**: `compiler/test/new-template.test.ts` (the files, no diagnostic in both modes, the
+  prefix in every object, the refused prefixes and templates, the CLI with the launchpad, the
+  qualified path of D100); `compiler/test/agent.test.ts` (`rapt_new_from_template`);
+  `runtime/test/management-template.test.ts` (the seed data with the names of the customers,
+  numbering, a draft order with its items, prices and total, activation, confirmation, the
+  validations, printing by the ADS of a test server); `vscode/test/rapt.test.ts` (the arguments).

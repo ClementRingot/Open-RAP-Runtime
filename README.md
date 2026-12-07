@@ -39,6 +39,9 @@ rapt new my-project Travel --prefix ZRT    # a complete managed BO, with data
 rapt dev my-project                         # http://localhost:8080/ — rebuilt on each save
 ```
 
+Or start from a complete sales management application (customers, products, sales orders with
+items in draft, numbering, status, print, export): `rapt new sales --template management`.
+
 ![Development launchpad](docs/images/dev-launchpad.png)
 
 ## What you get

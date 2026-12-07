@@ -299,6 +299,11 @@ export function newArgs(root: string, entity: string, prefix: string, descriptio
   return ["new", root, entity, "--prefix", prefix, "--description", description, ...(bindingType === "webapi" ? ["--binding-type", "webapi"] : [])];
 }
 
+/** `rapt new <root> --template <name>` (D148): an application to start from, in standard or enhanced mode. */
+export function templateArgs(root: string, template: string, prefix: string, mode: "standard" | "enhanced" = "standard"): string[] {
+  return ["new", root, "--template", template, "--prefix", prefix, ...(mode === "enhanced" ? ["--mode", "enhanced"] : [])];
+}
+
 /** The main file of each object of a project, by group; a table written as source hides its XML. */
 export function groupObjects(fileNames: string[]): Record<string, string[]> {
   const result: Record<string, string[]> = {};

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { agentServers, appLabel, bindingKind, bindingName, bindingNames, BINDING_TYPES, newArgs, SERVICE_KINDS, appRoots, devArgs, devContext, feedbackUrl, launchpadDevArgs, terminalShims, DevProcess, GENERATE_KINDS, groupObjects, launchpadNotice, launchpadSources, menuContext, projectObjects, unchosenFloorplans, wizardArgs, workspaceLaunchpad, type CatalogEntry, type LaunchpadAddResult, diagnosticPath, findProjectRoot, LineSplitter, parseDevEvent, position, resolveCli, runJson, summary, type DevEvent } from "../src/rapt.js";
+import { agentServers, appLabel, bindingKind, bindingName, bindingNames, BINDING_TYPES, newArgs, templateArgs, SERVICE_KINDS, appRoots, devArgs, devContext, feedbackUrl, launchpadDevArgs, terminalShims, DevProcess, GENERATE_KINDS, groupObjects, launchpadNotice, launchpadSources, menuContext, projectObjects, unchosenFloorplans, wizardArgs, workspaceLaunchpad, type CatalogEntry, type LaunchpadAddResult, diagnosticPath, findProjectRoot, LineSplitter, parseDevEvent, position, resolveCli, runJson, summary, type DevEvent } from "../src/rapt.js";
 import { freePort } from "../../compiler/test/helpers.js";
 
 const REPO = fileURLToPath(new URL("../../../", import.meta.url));
@@ -228,6 +228,8 @@ describe("the creation wizard and the objects view (D61)", () => {
     expect(SERVICE_KINDS.map((k) => k.bindingType)).toEqual(["ui", "webapi"]);
     expect(newArgs("/p", "Order", "ZOR", "Orders")).toEqual(["new", "/p", "Order", "--prefix", "ZOR", "--description", "Orders"]);
     expect(newArgs("/p", "Order", "ZOR", "Orders", "webapi")).toEqual(["new", "/p", "Order", "--prefix", "ZOR", "--description", "Orders", "--binding-type", "webapi"]);
+    expect(templateArgs("/p", "management", "ZMG")).toEqual(["new", "/p", "--template", "management", "--prefix", "ZMG"]);
+    expect(templateArgs("/p", "management", "ZSO", "enhanced")).toEqual(["new", "/p", "--template", "management", "--prefix", "ZSO", "--mode", "enhanced"]);
     expect(bindingKind("<SRVB><BINDING_TYPE_CATEGORY>1</BINDING_TYPE_CATEGORY></SRVB>")).toBe("Web API");
     expect(bindingKind("<SRVB><BINDING_TYPE_CATEGORY>0</BINDING_TYPE_CATEGORY></SRVB>")).toBe("UI");
     expect(bindingKind("<SRVB><NAME>Z</NAME></SRVB>")).toBe("UI");

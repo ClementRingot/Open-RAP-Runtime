@@ -148,6 +148,12 @@
         "icon": "$(new-folder)"
       },
       {
+        "command": "rapt.newTemplate",
+        "title": "New sales management application (template)…",
+        "category": "RAP",
+        "icon": "$(package)"
+      },
+      {
         "command": "rapt.abapgit",
         "title": "Generate the abapGit files",
         "category": "RAP",
@@ -476,7 +482,7 @@
     "viewsWelcome": [
       {
         "view": "raptObjects",
-        "contents": "No RAP project (.abapgit.xml) in the workspace.\n[New complete business object](command:rapt.newBo)\nCreates the table, the views, the BDEF, the behavior pool and the service of a BO; then add objects one by one with \"New RAP object…\".",
+        "contents": "No RAP project (.abapgit.xml) in the workspace.\n[New complete business object](command:rapt.newBo)\nCreates the table, the views, the BDEF, the behavior pool and the service of a BO; then add objects one by one with \"New RAP object…\".\n[New sales management application](command:rapt.newTemplate)\nCustomers, products and sales orders with items: a complete application to start from.",
         "when": "!rapt.hasProject"
       }
     ],

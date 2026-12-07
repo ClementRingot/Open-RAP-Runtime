@@ -283,19 +283,28 @@ function selectSql(model: Model, entity: EntityModel, castTo?: FieldModel[]): st
   const from = sourceEntity?.sqlView ?? source.toLowerCase();
   // D104: with joins, every column is qualified by the alias of its data source
   const primary = entity.joins === undefined ? "" : `${quoteIdentifier(entity.joins.alias.toLowerCase())}.`;
-  const qualify = (alias: string | undefined, name: string): string => (alias === undefined ? `${primary}${quoteIdentifier(name)}` : `${quoteIdentifier(alias.toLowerCase())}.${quoteIdentifier(name)}`);
-  const plainColumn = (field: FieldModel): string =>
-    qualify(undefined, sourceEntity === undefined ? field.column ?? field.name.toLowerCase() : field.baseField ?? field.name);
-  const refs: SqlRefs = {
-    column: (name, _type, alias) => qualify(alias, name),
-    element: (name) => {
-      const target = findField(entity, name);
-      return target === undefined ? "NULL" : fieldSql(target);
-    },
-    path: (e) => pathSql(model, e.from === "self" ? entity : sourceEntity, e, (name) => (e.from === "self" ? refs.element(name, e.type) : quoteIdentifier(name))),
+  const refsOf = (prefix: string): { refs: SqlRefs; fieldSql: (field: FieldModel) => string } => {
+    const qualify = (alias: string | undefined, name: string): string => (alias === undefined ? `${prefix}${quoteIdentifier(name)}` : `${quoteIdentifier(alias.toLowerCase())}.${quoteIdentifier(name)}`);
+    const plainColumn = (field: FieldModel): string =>
+      qualify(undefined, sourceEntity === undefined ? field.column ?? field.name.toLowerCase() : field.baseField ?? field.name);
+    const fieldSql = (field: FieldModel): string =>
+      field.expression === undefined ? plainColumn(field) : calculatedColumn(field.expression, field.type, sqlType, refs);
+    const refs: SqlRefs = {
+      column: (name, _type, alias) => qualify(alias, name),
+      element: (name) => {
+        const target = findField(entity, name);
+        return target === undefined ? "NULL" : fieldSql(target);
+      },
+      // D100: the columns the correlated subquery of a path compares are qualified by the relation
+      // of the view, else a column of the same name in the target would be compared with itself
+      path: (e) => {
+        const outer = prefix === "" ? refsOf(`${quoteIdentifier(from)}.`).refs : refs;
+        return pathSql(model, e.from === "self" ? entity : sourceEntity, e, (name) => (e.from === "self" ? outer.element(name, e.type) : outer.column(name, e.type)));
+      },
+    };
+    return { refs, fieldSql };
   };
-  const fieldSql = (field: FieldModel): string =>
-    field.expression === undefined ? plainColumn(field) : calculatedColumn(field.expression, field.type, sqlType, refs);
+  const { refs, fieldSql } = refsOf(primary);
   const columns = entity.fields
     .filter((field) => field.draft !== true)
     .map((field, i) => {

@@ -13,7 +13,7 @@ import { floorplans } from "./authoring/floorplan.js";
 import { newFreestyleApp } from "./authoring/freestyle.js";
 import { serveAgent } from "./agent/server.js";
 import { writeMcpFile } from "./authoring/mcp.js";
-import { newBusinessObject } from "./authoring/new.js";
+import { newBusinessObject, newFromTemplate } from "./authoring/new.js";
 import { generateApplication, writeFiles, type GenerateOptions } from "./build.js";
 import { parseArgs } from "node:util";
 import { DevSession, type DevOptions } from "./dev.js";
@@ -47,6 +47,9 @@ Usage:
                                                  and add the application to the launchpad of the workspace;
                                                  --binding-type webapi: an API for other systems, without UI,
                                                  not in the launchpad
+  rapt new   <src> --template management         a sales management application: customers, products, sales
+                                                 orders with items (draft), numbering, status, print, export
+                                                 (--prefix ZMG by default, at most 4 characters)
   rapt abapgit <src> [--check]                   write the abapGit XML files the sources lack;
                                                  --suffix XYZ --out <dir>: a copy whose objects all end with
                                                  XYZ, for a shared SAP system such as the SAP BTP trial (D83)
@@ -150,6 +153,7 @@ export async function main(argv: string[]): Promise<number> {
         suffix: { type: "string" },
         sap: { type: "string" },
         title: { type: "string" },
+        template: { type: "string" },
         namespace: { type: "string" },
         help: { type: "boolean", short: "h" },
       },
@@ -531,6 +535,9 @@ function generateCommand(source: string, kind: string | undefined, name: string 
 }
 
 function newCommand(source: string, entity: string | undefined, values: Record<string, unknown>, json: boolean): number {
+  if (typeof values["template"] === "string") {
+    return newTemplateCommand(source, values["template"], values, json);
+  }
   if (entity === undefined) {
     process.stderr.write(`rapt new needs the name of the entity, e.g. rapt new . Travel --prefix ZRT\n`);
     return 2;
@@ -556,6 +563,29 @@ function newCommand(source: string, entity: string | undefined, values: Record<s
     process.stdout.write(`written: ${file}\n`);
   }
   process.stdout.write(webApi ? "launchpad: a Web API has no UI, it is not added to the launchpad\n" : launchpadLine(register(source, values)));
+  process.stdout.write(`next: rapt dev ${source}\n`);
+  return 0;
+}
+
+/** `rapt new <src> --template <name>` (D148): the sources of a template application. */
+function newTemplateCommand(source: string, template: string, values: Record<string, unknown>, json: boolean): number {
+  const result = newFromTemplate(source, template, {
+    ...(typeof values["prefix"] === "string" ? { prefix: values["prefix"] } : {}),
+    ...(typeof values["mode"] === "string" ? { mode: values["mode"] } : {}),
+  });
+  if (json) {
+    const launchpad = result.error === undefined ? register(source, values) : undefined;
+    process.stdout.write(`${JSON.stringify({ command: "new", ok: result.error === undefined, root: path.resolve(source), template, ...result, ...(launchpad === undefined ? {} : { launchpad }) })}\n`);
+    return result.error === undefined ? 0 : 1;
+  }
+  if (result.error !== undefined) {
+    process.stderr.write(`${result.error}\n`);
+    return 1;
+  }
+  for (const file of result.written) {
+    process.stdout.write(`written: ${file}\n`);
+  }
+  process.stdout.write(launchpadLine(register(source, values)));
   process.stdout.write(`next: rapt dev ${source}\n`);
   return 0;
 }

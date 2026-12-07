@@ -31,6 +31,7 @@ describe("rapt agent", () => {
       "rapt_object_types",
       "rapt_generate",
       "rapt_new_business_object",
+      "rapt_new_from_template",
       "rapt_floorplan",
       "rapt_freestyle",
       "rapt_ui5lint",
@@ -38,6 +39,15 @@ describe("rapt agent", () => {
       "rapt_docs_search",
       "rapt_docs_read",
     ]);
+  });
+
+  it("creates an application from a template (D148)", async () => {
+    const server = new AgentServer(workspace);
+    const created = await call(server, "rapt_new_from_template", { project: "sales", template: "management", prefix: "ZSA", launchpad: false });
+    expect(created?.isError).toBe(false);
+    expect(created?.structuredContent).toMatchObject({ project: "sales", written: expect.arrayContaining(["src/zsa_r_salesorder.bdef.asbdef"]) });
+    expect((await call(server, "rapt_new_from_template", { project: "other", template: "crm" }))?.isError).toBe(true);
+    rmSync(path.join(workspace, "sales"), { recursive: true, force: true });
   });
 
   it("creates a business object, checks it, adds an object, sets the floorplan", async () => {
