@@ -40,6 +40,8 @@ export interface AppOptions {
   adminRole?: string;
   /** Secret of the CSRF tokens (default: random per process). */
   csrfSecret?: string;
+  /** D135: the scheduler of the application jobs (default true; false for a command, D144). */
+  jobs?: boolean;
   logger?: FastifyServerOptions["logger"];
   /** Factory of the write handler, given the service and the reads (default: the managed RAP runtime of `rap`). */
   writes?: (service: ServiceRuntime, read: ReadEngine, db: Database) => WriteHandler;
@@ -105,7 +107,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   const writes = options.writes?.(service, read, options.db) ?? (options.rap === undefined ? undefined : new RapWriteHandler(service, read, options.db as unknown as Kysely<unknown>, options.rap));
   const handler = new ODataHandler(service, read, options.metadata, writes);
   // D135: the scheduler of the application jobs, from the start of the application to its stop
-  if (options.rap !== undefined && options.db !== undefined && options.model.services?.jobs === true) {
+  if (options.rap !== undefined && options.db !== undefined && options.model.services?.jobs === true && options.jobs !== false) {
     const rap = options.rap;
     const db = options.db as unknown as Kysely<unknown>;
     let stop: () => void = () => undefined;

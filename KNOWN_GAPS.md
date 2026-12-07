@@ -110,6 +110,7 @@ What the project deliberately leaves out; the planned work is in
 | Client column (`CLNT`) | Removed: single-tenant applications (D9) |
 | Seventh decimal of the `TIMESTAMPL`s | Lost: `timestamptz(6)` (D8) |
 | Adjustment of the tables (D140) | A conversion that may lose data is refused unless `SCHEMA=convert` (SAP converts on activation). A table whose object is deleted is kept (SAP drops it). A NUMC key field added to a table with rows gets `''`, not zeros; a new key field without an initial value in PostgreSQL (date, time stamp, UUID, binary) cannot be added to a table with rows. |
+| Mass import (D144) | Not an SAP tool (SAP has the Migration Cockpit and its migration objects): a command of the application, one request per row (no transaction around the file: a refused row does not undo the others); one entity set per file, except the compositions of a JSON row; the user of the import has every authorization; a value shown as its text only (`TextOnly`) is not read back; `.xls` (Excel 97) is not read. |
 | Backup and restore (D141) | Not an SAP feature (SAP backs up the ABAP environment). A logical copy: no point-in-time recovery, and a restore holds the whole backup in one transaction; for very large databases, the tools of PostgreSQL. The tables of the backup are replaced whole: no restore of one BO or of chosen rows. |
 
 ## OData

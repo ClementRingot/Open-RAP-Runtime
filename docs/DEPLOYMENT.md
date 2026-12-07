@@ -90,6 +90,23 @@ replaces the data of the tables of the backup, in one transaction. The tools of 
 (`pg_dump`, the backups of a managed service) remain the choice for very large databases and
 point-in-time recovery.
 
+## Mass import ([D144](DECISIONS.md))
+
+```sh
+node server.mjs import Travel travels.xlsx           # npm run import -- Travel travels.xlsx
+node server.mjs import Booking bookings.csv          # children: the keys of their parent in a column
+node server.mjs import Travel changes.csv --update   # the rows whose keys name an instance change it
+docker compose exec app node server.mjs import Travel /data/travels.csv
+```
+
+The rows of a CSV, Excel (`.xlsx`, its first sheet) or JSON file go through the service, one
+request each, as the user `RAPT_IMPORT` (`--user`) with every authorization: numbering,
+determinations and validations run as for a user of the UI, a draft is activated, a child is
+created by its parent. A refused row is reported with its line and the messages of the BO, the
+others are saved: correct the reported rows and import them again. The headers are the names of
+the properties or their labels, as the *Export* of a table writes them (D143). The application
+may keep running.
+
 ## A machine of the network
 
 ```sh

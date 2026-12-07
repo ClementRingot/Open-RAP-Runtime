@@ -4023,3 +4023,42 @@ _The issues moved to the repository itself once public: see D74._
   a navigation, its refusals); `runtime/test/rap-authorizations.test.ts` (an agent exports the
   travels of their agency only); `runtime/test/ui-export.test.ts` (browser: Export, Export As
   with the filter settings, a child table); `compiler/test/ui.test.ts` (the buttons and the module).
+
+## D144 — Mass import
+
+- **Context**: the data of a new application often exists elsewhere (a spreadsheet, another
+  system); typing it in the UI is not an option, and a SQL `INSERT` (or a restore, D141) skips the
+  behavior of the BO: no numbering, no determinations, no validations, no change documents. On
+  SAP, the data is migrated with the Migration Cockpit, or loaded by EML in a program.
+- **Decision**: `node server.mjs import <EntitySet> <file>` (`runtime/src/db/import.ts`, the
+  command next to backup and restore, an npm script `import`), in any mode:
+  - the file: CSV (RFC 4180, the separator of its header: `,`, `;` or a tab, a BOM), Excel
+    `.xlsx` (the first sheet: shared and inline strings, numbers, booleans; read with
+    `fast-xml-parser`), JSON (an array, or an OData collection) or JSON lines;
+  - the columns: the names of the properties, else their labels (`@EndUserText.label`, the labels
+    of the columns of the UI in `ui/model/layout.json`), so that an *Export* (D143) imports back,
+    its `Text (ID)` read as the ID; an unknown column stops the import before any row; the
+    read-only and calculated properties are skipped and named;
+  - the values: converted to the types of the properties (decimals with a decimal comma or point,
+    Excel dates, `YYYYMMDD`, local times in `--time-zone`, yes/no/X for booleans); a wrong value
+    refuses its row;
+  - the rows: one request each to the OData service of the application, in process (no HTTP
+    server, no job scheduler), as the user `--user` (default `RAPT_IMPORT`, a development user:
+    every authorization): a create (the keys numbered by the BO left out); a draft BO: the draft
+    created, then activated, else discarded; a child: created by its parent (create by
+    association), whose keys the ON condition of its to-parent association reads from the row, in
+    a draft BO through Edit and Activate of the root; `--update`: a row whose keys name an
+    instance changes it (with its ETag; a draft: Edit, PATCH, Activate);
+  - the result: created, updated, refused (the line and the messages of the BO on the standard
+    error), exit code 1 when a row is refused.
+- **Why**: through the service, the rows get exactly the behavior of the UI (and of the Web APIs):
+  no second path to keep in line with the RAP runtime. One request per row rather than one
+  transaction: a refused row reports its own messages and the others are saved, so that only the
+  reported rows are corrected and imported again.
+- **Tests**: `runtime/test/import.test.ts` (CSV, Excel with shared strings and rich text, JSON,
+  JSON lines, their errors; the conversion of each type; the texts of an export; the command:
+  labels as headers, managed numbering, a determination, a validation refusing a row, an update
+  with its ETag, a booking created by its travel from an Excel file, an export of the List Report
+  imported back); `runtime/test/import-draft.test.ts` (the draft variant: activation, a refused
+  row leaving no draft, an update and a child through Edit and Activate);
+  `compiler/test/app-scaffold.test.ts` (the npm script, the README).

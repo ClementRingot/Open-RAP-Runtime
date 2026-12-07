@@ -880,6 +880,18 @@ application stopped. `-` streams it (`docker compose exec -T app node server.mjs
 backup.jsonl.gz`). The same file goes from PGlite to PostgreSQL, and from an earlier version of
 the application to a newer one. See [DEPLOYMENT.md](DEPLOYMENT.md).
 
+**Mass import** ([D144](DECISIONS.md)). `node server.mjs import Travel travels.xlsx` (or
+`npm run import -- Travel travels.xlsx`) creates an instance for each row of a CSV, Excel or JSON
+file through the behavior of the BO, as a user of the UI would: managed numbering,
+determinations, validations, a draft activated, a child (`import Booking`) created by its parent
+named in its columns. The headers are the names of the properties or their labels (an *Export* of
+the List Report, D143, imports back); the read-only fields are skipped. A refused row is reported
+with its line and the messages of the BO, the others are saved (exit code 1).
+`--update` changes the instances whose keys a row gives (a draft: Edit, the changes, Activate);
+`--time-zone Europe/Paris` reads the dates and times without a zone; `--user` names the user of
+the import (default `RAPT_IMPORT`, every authorization). JSON may nest the compositions (deep
+create: `{"TravelID": "…", "_Booking": [{…}]}`).
+
 The folder of a generated application:
 
 ```

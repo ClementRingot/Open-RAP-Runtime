@@ -58,7 +58,8 @@ describe("destinations of the generated application", () => {
     expect(files.find((f) => f.path === "README.md")?.content).toContain("## Deploy");
     // backup and restore (D141): the commands of server.mjs, npm scripts, the README section
     expect(files.find((f) => f.path === "server.mjs")?.content).toContain("process.exitCode = await runCommand(process.argv.slice(2), { dir });");
-    expect(JSON.parse(files.find((f) => f.path === "package.json")?.content ?? "{}").scripts).toEqual({ start: "node server.mjs", backup: "node server.mjs backup", restore: "node server.mjs restore" });
+    expect(JSON.parse(files.find((f) => f.path === "package.json")?.content ?? "{}").scripts).toEqual({ start: "node server.mjs", backup: "node server.mjs backup", restore: "node server.mjs restore", import: "node server.mjs import" });
+    expect(files.find((f) => f.path === "README.md")?.content).toContain("npm run import -- <EntitySet> <file>");
     expect(files.find((f) => f.path === "README.md")?.content).toContain("npm run backup -- backup.jsonl.gz");
   });
 });
