@@ -10,6 +10,8 @@ import { generateCsdl } from "./gen/csdl.js";
 import { generateSql } from "./gen/sql.js";
 import { buildMcpTools, loadMcpConfig } from "./gen/mcp.js";
 import { generateUi } from "./gen/ui/index.js";
+import { usersAppFiles } from "./gen/launchpad/users.js";
+import { i18nFiles, textsModule } from "./gen/ui/texts.js";
 import type { Project } from "./input/project.js";
 import { buildModel, type BuildOptions } from "./ir/builder.js";
 import { loadSeed } from "./ir/seed.js";
@@ -61,6 +63,8 @@ export async function generateApplication(project: Project, options: GenerateOpt
     ...abap.sources.map((s) => ({ path: `abap/src/${s.fileName}`, content: s.content })),
     // a Web API (D60) has no UI
     ...(model.service.webApi === true ? [] : generateUi(model).map((f) => ({ path: `ui/${f.path}`, content: f.content }))),
+    // D142: Maintain Business Users, for an application that is its own identity provider (IDENTITY=on)
+    ...(model.service.webApi === true ? [] : usersAppFiles(textsModule, i18nFiles).map((f) => ({ path: `ui/${f.path}`, content: f.content }))),
     // the extension files of the generated UI (D126): fragments and modules of ext/
     ...(model.service.webApi === true ? [] : folderFiles(path.join(project.root, EXTENSIONS_FOLDER)).map((f) => ({ ...f, path: `ui/ext/${f.path}` }))),
     // the freestyle applications of the project, as they are (D125)

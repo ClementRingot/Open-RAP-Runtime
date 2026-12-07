@@ -7,6 +7,7 @@
  */
 
 import { ADMIN_TILE_TEXTS } from "../launchpad/admin.js";
+import { USERS_TILE_TEXTS } from "../launchpad/users.js";
 
 export interface UiText {
   en: string;
@@ -134,6 +135,7 @@ export const LAUNCHPAD_TEXTS: Record<string, UiText> = {
   noApplicationForNotification: APP_TEXTS["noApplicationForNotification"] as UiText,
   // D138: the tiles of the administration apps
   ...ADMIN_TILE_TEXTS,
+  ...USERS_TILE_TEXTS,
 };
 
 /** The languages of the texts: "" (English, the fallback) and "fr". */

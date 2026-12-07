@@ -17,6 +17,7 @@ import { keycloakRealm } from "../keycloak.js";
 import { packageDir, vendorPackage, type PackageJson } from "../vendor.js";
 import { notificationsModule } from "../ui/notifications.js";
 import { i18nFiles, LAUNCHPAD_TEXTS, textsModule } from "../ui/texts.js";
+import { usersAppFiles } from "./users.js";
 import { ADMIN_COMPONENT, ADMIN_CONTROLLER, ADMIN_CSS, ADMIN_INDEX_HTML, ADMIN_MANIFEST, ADMIN_TEXTS, ADMIN_VIEW } from "./admin.js";
 import { LAUNCHPAD_COMPONENT, LAUNCHPAD_CONTROLLER, LAUNCHPAD_CSS, LAUNCHPAD_LOGO, LAUNCHPAD_VIEW, launchpadIndexHtml, launchpadManifest } from "./ui.js";
 
@@ -84,13 +85,15 @@ function compose(name: string, model: LaunchpadModel, apps: ResolvedApp[], outDi
     "#   docker compose up --build                      launchpad, applications and PostgreSQL, no login (AUTH_MODE=none)",
     "#   AUTH_MODE=oidc docker compose --profile oidc up --build",
     "#                                                  with Keycloak (user alice / alice), see README.md",
+    "#   docker compose --env-file identity.env --profile identity up --build",
+    "#                                                  the launchpad is the identity provider (D142), user admin",
     "# The applications behind the launchpad share its login: same client, public URL and SESSION_SECRET.",
     "x-login: &login",
     "  AUTH_MODE: ${AUTH_MODE:-none}",
-    "  OIDC_ISSUER: http://localhost:8180/realms/rapt",
-    "  OIDC_DISCOVERY_URL: http://keycloak:8080/realms/rapt/.well-known/openid-configuration",
-    "  OIDC_CLIENT_ID: rapt-launchpad",
-    "  OIDC_CLIENT_SECRET: rapt-launchpad-secret",
+    "  OIDC_ISSUER: ${OIDC_ISSUER:-http://localhost:8180/realms/rapt}",
+    "  OIDC_DISCOVERY_URL: ${OIDC_DISCOVERY_URL:-http://keycloak:8080/realms/rapt/.well-known/openid-configuration}",
+    "  OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-rapt-launchpad}",
+    "  OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET-rapt-launchpad-secret}",
     "  SESSION_SECRET: ${SESSION_SECRET:-change-me-change-me-change-me-change-me}",
     "  PUBLIC_URL: http://localhost:8090/",
     "",
@@ -100,9 +103,15 @@ function compose(name: string, model: LaunchpadModel, apps: ResolvedApp[], outDi
     `    image: ${name}:latest`,
     "    environment:",
     "      <<: *login",
+    // D142: the built-in identity provider, its users in the database of the identity profile
+    "      IDENTITY: ${IDENTITY:-off}",
+    "      IDENTITY_ADMIN_PASSWORD: ${IDENTITY_ADMIN_PASSWORD:-}",
+    "      DATABASE_URL: ${LAUNCHPAD_DATABASE_URL:-}",
     ...model.apps.map((a) => `      ${appUrlVariable(a.id)}: ${local.some((l) => l.id === a.id) ? `http://${a.id}:8080/` : a.url}`),
     "    ports:",
     '      - "8090:8090"',
+    "    # the database of the identity profile may start after it",
+    "    restart: on-failure",
   ];
   if (local.length > 0) {
     lines.push("    depends_on:", ...local.flatMap((a) => [`      ${a.id}:`, "        condition: service_healthy"]));
@@ -135,6 +144,16 @@ function compose(name: string, model: LaunchpadModel, apps: ResolvedApp[], outDi
   }
   lines.push(
     "",
+    "  db-launchpad:",
+    "    image: postgres:16-alpine",
+    '    profiles: ["identity"]',
+    "    environment:",
+    "      POSTGRES_DB: app",
+    "      POSTGRES_USER: app",
+    "      POSTGRES_PASSWORD: app",
+    "    volumes:",
+    "      - db-launchpad-data:/var/lib/postgresql/data",
+    "",
     "  keycloak:",
     "    image: quay.io/keycloak/keycloak:26.0",
     '    profiles: ["oidc"]',
@@ -149,11 +168,25 @@ function compose(name: string, model: LaunchpadModel, apps: ResolvedApp[], outDi
     "    ports:",
     '      - "8180:8080"',
   );
-  if (local.length > 0) {
-    lines.push("", "volumes:", ...local.map((a) => `  db-${a.id}-data:`));
-  }
+  lines.push("", "volumes:", "  db-launchpad-data:", ...local.map((a) => `  db-${a.id}-data:`));
   return `${lines.join("\n")}\n`;
 }
+
+/** D142: `docker compose --env-file identity.env --profile identity up`: the launchpad is the identity provider. */
+const IDENTITY_ENV = `# docker compose --env-file identity.env --profile identity up --build
+# The launchpad is the identity provider of its applications (D142): http://localhost:8090/,
+# user admin, the password below (a new one is asked at the first login), then the tile
+# Maintain Business Users of the Administration space.
+AUTH_MODE=oidc
+IDENTITY=on
+IDENTITY_ADMIN_PASSWORD=change-me-now-1
+LAUNCHPAD_DATABASE_URL=postgres://app:app@db-launchpad:5432/app
+OIDC_ISSUER=http://localhost:8090/identity
+OIDC_DISCOVERY_URL=http://launchpad:8090/identity
+OIDC_CLIENT_ID=rapt-app
+OIDC_CLIENT_SECRET=
+SESSION_SECRET=change-me-change-me-change-me-change-me
+`;
 
 function envExample(model: LaunchpadModel): string {
   return `# Configuration of the generated launchpad (all optional).
@@ -171,6 +204,11 @@ OIDC_DISCOVERY_URL=
 OIDC_CLIENT_ID=rapt-launchpad
 OIDC_CLIENT_SECRET=rapt-launchpad-secret
 OIDC_REQUIRED_ROLE=
+# the launchpad as the identity provider of its applications (D142): its users in DATABASE_URL
+# (or PGLITE_DIR), the first administrator created with IDENTITY_ADMIN_PASSWORD; see identity.env
+# IDENTITY=on
+# IDENTITY_ADMIN_PASSWORD=
+# IDENTITY_CLIENTS=[{"clientId":"jobs","clientSecret":"…","roles":["…"]}]
 # the same secret in the applications behind the launchpad: they read its sessions
 SESSION_SECRET=change-me-change-me-change-me-change-me
 # where the launchpad reaches the applications
@@ -194,7 +232,15 @@ With Docker (the applications generated next to it are built and started too):
 \`\`\`sh
 docker compose up --build          # http://localhost:8090/ (no login)
 AUTH_MODE=oidc docker compose --profile oidc up --build   # Keycloak, user alice / alice
+docker compose --env-file identity.env --profile identity up --build   # no Keycloak: user admin
 \`\`\`
+
+Without an identity provider of your own, \`IDENTITY=on\` makes the launchpad the identity provider
+of its applications (\`identity.env\`): its users are kept in its database (\`DATABASE_URL\`), the
+first administrator comes from \`IDENTITY_ADMIN_PASSWORD\`, and the tile *Maintain Business Users*
+of the Administration space creates the others, gives them their business roles and resets their
+passwords. The applications use it as any provider: \`OIDC_ISSUER=<launchpad>/identity\`,
+\`OIDC_CLIENT_ID=rapt-app\`.
 
 With Node.js 22, the applications running: \`npm install\` then \`npm start\`
 (\`APP_<ID>_URL\` gives where each application runs).
@@ -256,6 +302,8 @@ export function generateLaunchpadUi(model: LaunchpadModel): Array<{ path: string
     { path: "admin/controller/texts.js", content: textsModule("rapt.admin") },
     ...i18nFiles(ADMIN_TEXTS).map((f) => ({ path: `admin/${f.path}`, content: f.content })),
     { path: "admin/css/style.css", content: ADMIN_CSS },
+    // D142: Maintain Business Users, the users of the built-in identity provider (IDENTITY=on)
+    ...usersAppFiles(textsModule, i18nFiles),
   ];
 }
 
@@ -309,6 +357,7 @@ export function generateLaunchpad(file: string, options: LaunchpadOptions = {}):
     { path: "docker-compose.yml", content: compose(name, model, apps, options.outDir === undefined ? undefined : path.resolve(options.outDir)) },
     { path: "keycloak/rapt-realm.json", content: `${JSON.stringify(realm, null, 2)}\n` },
     { path: ".env.example", content: envExample(model) },
+    { path: "identity.env", content: IDENTITY_ENV },
     { path: "README.md", content: readme(name, model) },
     ...vendorPackage(modelDir, "open-rap-model", {}),
     ...vendorPackage(runtimeDir, "open-rap-runtime", { "@open-rap/model": "file:../open-rap-model" }),

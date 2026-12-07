@@ -819,6 +819,20 @@ tiles open one OpenUI5 app with a tab per area, which lists the rows of every ap
 application answers at `<service path>$admin/<area>` (403 without the role or the catalog), in the `standard` and
 `enhanced` modes alike.
 
+**Without an identity provider** ([D142](DECISIONS.md)): `IDENTITY=on` makes the launchpad (or
+an application alone) an OpenID Connect provider at `/identity`, for an installation without
+Keycloak, SAP Cloud Identity Services or Entra ID. Its users are kept in its database
+(`DATABASE_URL`, or `PGLITE_DIR`); `IDENTITY_ADMIN_PASSWORD` creates the first administrator
+(`admin`, `IDENTITY_ADMIN`) at the first start, who chooses a new password at the first login.
+The tile *Maintain Business Users* of the Administration space (catalog `RAPT_BC_BUSINESS_USERS`,
+which `ADMIN_ROLE` has) creates users with a temporary password, gives them their business roles
+(the roles of `rapt/authorizations.json`) and claims (`agency: 070001`), locks them and resets
+their passwords. The applications behind the launchpad sign in with it as with any provider:
+`AUTH_MODE=oidc`, `OIDC_ISSUER=<launchpad>/identity`, `OIDC_DISCOVERY_URL=<internal URL of the
+launchpad>/identity`, `OIDC_CLIENT_ID=rapt-app`; `docker compose --env-file identity.env --profile
+identity up --build` starts it all. Technical clients (client credentials) are listed in
+`IDENTITY_CLIENTS`.
+
 **The launchpad in development** ([D75](DECISIONS.md)): `rapt launchpad dev launchpad.json`
 starts `rapt dev` for each application with sources (`source`), each on the port of its `url`
 (`http://localhost:8081/`…), and the launchpad in front of them on `http://localhost:8090/`
@@ -913,6 +927,7 @@ and `rapt floorplan`: `--launchpad <file>` (another launchpad) and `--no-launchp
 | `SCHEMA` | `apply` | `apply`: creates the tables and adjusts those that exist, refusing a loss of data; `convert`: also with a loss of data (a dropped column, a narrowed type); `skip`: schema managed separately (D140) |
 | `SEED` | — | `auto`: initial data on the first start |
 | `AUTH_MODE` | `none` | `oidc`: bearer tokens and browser sessions |
+| `IDENTITY`, `IDENTITY_ADMIN`, `IDENTITY_ADMIN_PASSWORD`, `IDENTITY_CLIENTS`, `IDENTITY_REDIRECT_ORIGINS` | `off`, `admin` | `on`: the built-in identity provider at `/identity`, its users in the database, the first administrator, the technical clients (JSON), the other origins the browser may come back to; the application signs its users in with it (D142) |
 | `DEV_USER`, `DEV_ROLES`, `DEV_ATTRIBUTES` | — | development user |
 | `ADMIN_ROLE` | `rapt_admin` | role of the administrators: the administration apps of the launchpad and `$admin` of the applications (D138) |
 | `USER_TIME_ZONE` | UTC | time zone of the users whose token has no `zoneinfo` claim (and of the development user): a SAP key of I_TimeZone (`CET`) or an IANA name (`Europe/Paris`) (D131) |

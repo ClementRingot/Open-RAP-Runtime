@@ -176,8 +176,8 @@ export const LAUNCHPAD_CONTROLLER = `sap.ui.define([
           oModel.setProperty("/logout", oConfig.logout || "");
           oModel.setProperty("/groups", oConfig.groups);
           oModel.setProperty("/spaces", oConfig.spaces || [{ id: "home", title: oConfig.title, pages: [{ id: "home", title: oConfig.title, groups: oConfig.groups }] }]);
-          // D138: the administration apps, for an administrator: a space of their own
-          that._addAdministration(oConfig.admin);
+          // D138: the administration apps, for an administrator: a space of their own (D142: and the users)
+          that._addAdministration(oConfig.admin, oConfig.users);
           that._selectSpace(that._rememberedSpace());
           document.title = oConfig.title;
           // #SemanticObject-action: straight to the application of the intent
@@ -214,18 +214,25 @@ export const LAUNCHPAD_CONTROLLER = `sap.ui.define([
       return this.getOwnerComponent().getModel();
     },
 
-    /** D138: one tile per area the applications have (jobs, logs, mails, notifications, events). */
-    _addAdministration: function (oAdmin) {
-      if (!oAdmin || !oAdmin.apps || oAdmin.apps.length === 0) {
+    /**
+     * D138: one tile per area the applications have (jobs, logs, mails, notifications, events);
+     * D142: Maintain Business Users when the launchpad is the identity provider.
+     */
+    _addAdministration: function (oAdmin, sUsers) {
+      var aApps = (oAdmin && oAdmin.apps) || [];
+      if (aApps.length === 0 && !sUsers) {
         return;
       }
       var oModel = this._model();
       var aTiles = ADMIN_AREAS.filter(function (oArea) {
-        return oAdmin.apps.some(function (oApp) { return oApp.areas.indexOf(oArea.area) >= 0; });
+        return aApps.some(function (oApp) { return oApp.areas.indexOf(oArea.area) >= 0; });
       }).map(function (oArea) {
         var sKey = "admin" + oArea.area.charAt(0).toUpperCase() + oArea.area.slice(1);
         return { id: "admin-" + oArea.area, title: texts(sKey), subtitle: texts(sKey + "Subtitle"), icon: oArea.icon, target: oAdmin.ui + "#" + oArea.area, external: false };
       });
+      if (sUsers) {
+        aTiles.push({ id: "admin-users", title: texts("adminUsers"), subtitle: texts("adminUsersSubtitle"), icon: "sap-icon://group", target: sUsers, external: false });
+      }
       var oGroup = { title: texts("administration"), tiles: aTiles };
       oModel.setProperty("/groups", oModel.getProperty("/groups").concat([oGroup]));
       oModel.setProperty("/spaces", oModel.getProperty("/spaces").concat([{ id: "admin", title: texts("administration"), pages: [{ id: "admin", title: texts("administration"), groups: [oGroup] }] }]));

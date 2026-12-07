@@ -18,13 +18,16 @@ import { platformEnvironment } from "../platform.js";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest, type FastifyServerOptions } from "fastify";
-import { administeredAreas, appUrlVariable, DEFAULT_ADMIN_ROLE, tileVisible, userCatalogs, type AdminArea, type LaunchpadApp, type LaunchpadModel, type LaunchpadTile } from "@open-rap/model";
+import { administeredAreas, appUrlVariable, BUSINESS_USERS_CATALOG, DEFAULT_ADMIN_ROLE, tileVisible, userCatalogs, type AdminArea, type LaunchpadApp, type LaunchpadModel, type LaunchpadTile } from "@open-rap/model";
 import { AuthenticationError, Authenticator, type AuthOptions } from "../auth/auth.js";
 import { authFromEnvironment } from "../auth/environment.js";
 import { OidcSessions } from "../auth/session.js";
 import { initials, type User } from "../auth/user.js";
 import { registerUi, type UiOptions } from "../ui/plugin.js";
 import { forward, targetUrl } from "./proxy.js";
+import { databaseFromEnvironment } from "../server.js";
+import { identityEnvironment, identityFromEnvironment } from "../identity/environment.js";
+import { IDENTITY_PATH, type IdentityProvider } from "../identity/provider.js";
 
 export interface LaunchpadOptions {
   config: LaunchpadModel;
@@ -38,6 +41,8 @@ export interface LaunchpadOptions {
   timeout?: number;
   /** D138: the role of the administrators (default `rapt_admin`): every catalog of the administration apps (D139). */
   adminRole?: string;
+  /** D142: the built-in identity provider, under /identity. */
+  identity?: IdentityProvider;
 }
 
 /** The tiles of the launchpad for a user, as `/launchpad/config` answers them. */
@@ -56,6 +61,8 @@ export interface LaunchpadView {
   notifications: string[];
   /** D138: for an administrator, the administration apps and the applications they manage. */
   admin?: LaunchpadAdmin;
+  /** D142: the page of the administration of the users, for a user with RAPT_BC_BUSINESS_USERS. */
+  users?: string;
 }
 
 /** D138: the administration apps (`ui`) and, for each application, what they manage at `source/<area>`. */
@@ -69,11 +76,26 @@ export interface LaunchpadViewOptions {
   adminRole?: string;
   /** D138: the page of the administration apps (default `/ui/admin/index.html`). */
   adminUi?: string;
+  /** D142: the page of the administration of the users, when the launchpad hosts the identity provider. */
+  usersUi?: string;
 }
 
 type ViewGroup = { title: string; tiles: Array<Omit<LaunchpadTile, "roles" | "app">> };
 
 /** The tiles a user sees; the groups without such a tile are left out. */
+/** D142: the business roles the launchpad knows: of its tiles, spaces and catalogs, and the administrators'. */
+export function launchpadRoles(config: LaunchpadModel, adminRole: string = DEFAULT_ADMIN_ROLE): string[] {
+  const roles = new Set<string>([adminRole]);
+  const add = (list: readonly string[] | undefined): void => list?.filter((r) => r !== "*").forEach((r) => roles.add(r));
+  config.apps.forEach((a) => add(Object.keys(a.catalogs ?? {})));
+  config.groups.forEach((g) => g.tiles.forEach((t) => add(t.roles)));
+  (config.spaces ?? []).forEach((s) => {
+    add(s.roles);
+    s.pages.forEach((p) => p.sections.forEach((g) => g.tiles.forEach((t) => add(t.roles))));
+  });
+  return [...roles].sort();
+}
+
 /** D139: the business catalogs of a user, from the catalogs of its roles in the applications. */
 export function launchpadCatalogs(config: LaunchpadModel, roles: string[], adminRole: string = DEFAULT_ADMIN_ROLE): string[] {
   return [...new Set(config.apps.flatMap((a) => userCatalogs(roles, a.catalogs, adminRole)).concat(userCatalogs(roles, undefined, adminRole)))];
@@ -114,6 +136,9 @@ export function launchpadView(config: LaunchpadModel, user: User, logout: string
   if (managed.length > 0) {
     view.admin = { ui: options.adminUi ?? "/ui/admin/index.html", apps: managed };
   }
+  if (options.usersUi !== undefined && (user.roles.includes("*") || catalogs.includes(BUSINESS_USERS_CATALOG.name))) {
+    view.users = options.usersUi;
+  }
   return view;
 }
 
@@ -140,7 +165,8 @@ export async function createLaunchpad(options: LaunchpadOptions): Promise<Fastif
 
   app.addHook("onRequest", async (request, reply) => {
     const pathname = request.url.split("?")[0] ?? "/";
-    if (pathname === "/health" || pathname === "/auth" || pathname.startsWith("/auth/") || pathname.startsWith("/resources/")) {
+    // D142: the identity provider checks its own requests (the login, the tokens, its administration)
+    if (pathname === "/health" || pathname === "/auth" || pathname.startsWith("/auth/") || pathname.startsWith("/resources/") || pathname.startsWith(`${IDENTITY_PATH}/`)) {
       return;
     }
     const service = servicePathOf(pathname, services) !== undefined;
@@ -167,7 +193,18 @@ export async function createLaunchpad(options: LaunchpadOptions): Promise<Fastif
   });
 
   const logout = sessions === undefined ? undefined : "/auth/logout";
-  app.get("/launchpad/config", async (request, reply) => reply.header("Cache-Control", "no-store").send(launchpadView(config, request.user as User, logout, options.adminRole === undefined ? {} : { adminRole: options.adminRole })));
+  const viewOptions: LaunchpadViewOptions = { ...(options.adminRole === undefined ? {} : { adminRole: options.adminRole }), ...(options.identity === undefined ? {} : { usersUi: "/ui/users/index.html" }) };
+  app.get("/launchpad/config", async (request, reply) => reply.header("Cache-Control", "no-store").send(launchpadView(config, request.user as User, logout, viewOptions)));
+  // D142: the identity provider; its users are administered with the catalog RAPT_BC_BUSINESS_USERS
+  if (options.identity !== undefined) {
+    const adminRole = options.adminRole ?? DEFAULT_ADMIN_ROLE;
+    options.identity.options.administrator ??= async (request) => {
+      const user = (request.headers.authorization === undefined ? sessions?.user(request) : undefined) ?? (await authenticator.fromAuthorization(request.headers.authorization));
+      return user !== undefined && (user.roles.includes("*") || launchpadCatalogs(config, user.roles, adminRole).includes(BUSINESS_USERS_CATALOG.name)) ? user : undefined;
+    };
+    options.identity.options.roles ??= () => launchpadRoles(config, adminRole);
+    options.identity.register(app);
+  }
 
   // navigation by intent: the first tile of the user with this semantic object and action
   app.get("/go/:intent", async (request, reply) => {
@@ -234,11 +271,15 @@ export interface RunningLaunchpad {
 
 /** Start-up of a generated launchpad (`node server.mjs`), configured by the environment. */
 export async function startLaunchpad(options: StartLaunchpadOptions): Promise<RunningLaunchpad> {
-  const env = platformEnvironment(options.env ?? process.env);
+  const platform = platformEnvironment(options.env ?? process.env);
   const dir = path.resolve(options.dir);
-  const port = Number(env["PORT"] ?? 8090);
-  const host = env["HOST"] ?? "0.0.0.0";
-  const publicUrl = env["PUBLIC_URL"] ?? `http://localhost:${port}/`;
+  const port = Number(platform["PORT"] ?? 8090);
+  const host = platform["HOST"] ?? "0.0.0.0";
+  const publicUrl = platform["PUBLIC_URL"] ?? `http://localhost:${port}/`;
+  // D142: with IDENTITY=on, the launchpad is the identity provider of its applications (its users in DATABASE_URL or PGLITE_DIR)
+  const env = identityEnvironment(platform, publicUrl, port);
+  const db = env["IDENTITY"] === "on" ? await databaseFromEnvironment(env) : undefined;
+  const identity = db === undefined ? undefined : await identityFromEnvironment(env, db, publicUrl, { log: (line) => process.stderr.write(`${line}\n`) });
   const config = JSON.parse(readFileSync(path.join(dir, "launchpad", "config.json"), "utf8")) as LaunchpadModel;
   const appUrls: Record<string, string> = {};
   for (const a of config.apps) {
@@ -254,6 +295,7 @@ export async function startLaunchpad(options: StartLaunchpadOptions): Promise<Ru
     logger: { level: env["LOG_LEVEL"] ?? "info" },
     ui: { dir: path.join(dir, "ui"), resourcesFrom: dir, bundle: env["UI_BUNDLE"] !== "off" },
     ...(env["ADMIN_ROLE"] === undefined || env["ADMIN_ROLE"] === "" ? {} : { adminRole: env["ADMIN_ROLE"] }),
+    ...(identity === undefined ? {} : { identity }),
   });
   let url = publicUrl;
   if (options.listen !== false) {
@@ -261,5 +303,12 @@ export async function startLaunchpad(options: StartLaunchpadOptions): Promise<Ru
   } else {
     await app.ready();
   }
-  return { app, url, close: () => app.close() };
+  return {
+    app,
+    url,
+    close: async () => {
+      await app.close();
+      await db?.destroy();
+    },
+  };
 }

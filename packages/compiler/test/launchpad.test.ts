@@ -182,7 +182,11 @@ describe("the generated launchpad", () => {
     const compose = content("docker-compose.yml");
     expect(compose).toContain("  travel:\n    build: ../../build/travel\n");
     expect(compose).toContain("APP_TRAVEL_URL: http://travel:8080/");
-    expect(compose).toContain("OIDC_CLIENT_ID: rapt-launchpad");
+    expect(compose).toContain("OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-rapt-launchpad}");
+    // D142: the launchpad as the identity provider (identity.env, profile identity)
+    expect(compose).toContain("IDENTITY: ${IDENTITY:-off}");
+    expect(compose).toContain('  db-launchpad:\n    image: postgres:16-alpine\n    profiles: ["identity"]');
+    expect(content("identity.env")).toContain("OIDC_DISCOVERY_URL=http://launchpad:8090/identity");
     expect(content(".env.example")).toContain("APP_TRAVEL_URL=http://localhost:8080/");
     const realm = JSON.parse(content("keycloak/rapt-realm.json")) as { clients: Array<{ clientId: string; redirectUris: string[]; protocolMappers?: Array<{ name: string }> }>; users: Array<{ realmRoles: string[] }> };
     expect(realm.clients[0]).toMatchObject({ clientId: "rapt-launchpad", redirectUris: ["http://localhost:8090/auth/callback"] });

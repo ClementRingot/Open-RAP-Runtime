@@ -86,6 +86,11 @@ export class Authorizations {
     this.roles = model?.roles ?? [];
   }
 
+  /** The names of the business roles (D142: offered by the administration of the users). */
+  public roleNames(): string[] {
+    return this.roles.map((r) => r.name);
+  }
+
   /** D139: the business catalogs of each role that has some. */
   public catalogsByRole(): Record<string, string[]> {
     return catalogsByRole(this.model);

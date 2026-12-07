@@ -3938,3 +3938,53 @@ _The issues moved to the repository itself once public: see D74._
   the parents first, a restore that replaces the data, a backup of an earlier version restored
   into a new column, a file that is not a backup, the commands with a PGlite folder and with
   `-`); `compiler/test/app-scaffold.test.ts` (`server.mjs`, the npm scripts, the README).
+
+## D142 — Built-in identity provider
+
+- **Context**: the sign-in of the users needs an OpenID Connect provider (`AUTH_MODE=oidc`, D33):
+  Keycloak in the generated docker-compose, SAP Cloud Identity Services or Entra ID in production.
+  A small installation (a department, a workshop, a machine of the network) has none, and running
+  Keycloak for a few users is a second server to operate. On SAP BTP, the business users are
+  maintained in the *Maintain Business Users* app, their identities in SAP Cloud Identity Services.
+- **Decision**: `IDENTITY=on` makes the launchpad, or an application alone, an OpenID Connect
+  provider at `/identity` (`runtime/src/identity/`), its users in the database of the host:
+  - the endpoints: discovery, keys (RS256, the key created once and kept in
+    `rapt_identity_key`, so that a restart keeps the sessions and tokens), the authorization code
+    flow with PKCE S256 (a login page, then the code), the token endpoint (the public client
+    `rapt-app`; the confidential clients of `IDENTITY_CLIENTS` with the client credentials flow and
+    the roles of their technical user), userinfo and the logout (RP-initiated, back only to an
+    allowed origin). The browser endpoints name `PUBLIC_URL`; the token endpoint and the keys
+    answer at the address the server was called with, so that the applications reach them over an
+    internal network (as `KC_HOSTNAME_BACKCHANNEL_DYNAMIC` of Keycloak);
+  - the tokens carry `sub` and `preferred_username` (the user name), `roles` (the business roles),
+    `name`, `email`, `zoneinfo` (D131) and the claims of the user (`agency`: the values of
+    `{claim:agency}` in the authorizations, D34);
+  - the users (`rapt_identity_user`): the password hashed with scrypt (N=16384, r=8, p=1, a salt
+    each), 10 characters or more with letters and other characters; a temporary password (a new
+    user, a reset) asks for a new one at the next login; five failed logins in a row lock the user
+    for five minutes, with the same answer as a wrong password; a locked user cannot sign in;
+  - the first administrator: `IDENTITY_ADMIN` (default `admin`) with `IDENTITY_ADMIN_PASSWORD`,
+    created when there is no user, with the role `ADMIN_ROLE`; the password is a temporary one;
+  - the host signs its own users in with it: `AUTH_MODE=oidc`, `OIDC_ISSUER=<PUBLIC_URL>identity`,
+    `OIDC_CLIENT_ID=rapt-app`, the discovery read at the local port, unless they are set; the
+    applications behind a launchpad set them to the launchpad (`identity.env` and the `identity`
+    profile of the generated docker-compose, with a database for the launchpad);
+  - *Maintain Business Users*: an OpenUI5 app (`ui/users/`, generated with the launchpad and the
+    applications) on `/identity/admin/users`: create a user (its temporary password shown once),
+    change its name, e-mail, time zone, business roles and claims, lock and unlock it, reset its
+    password, delete it. Its tile is in the Administration space of the launchpad (D138); the
+    API needs the business catalog `RAPT_BC_BUSINESS_USERS` (D139), which `ADMIN_ROLE` has, takes
+    JSON only (no form of another site can call it), and an administrator cannot lock or delete
+    themself;
+  - the same in the `standard` and `enhanced` modes: the platform, not the sources.
+- **Why**: an OpenID Connect provider rather than a sign-in of its own keeps one way of signing in
+  for every installation: the applications, the single sign-on of the launchpad (D37), the bearer
+  tokens of the Web APIs and of MCP (D60, D113) work unchanged, and moving to an identity provider
+  of the company later is a change of `OIDC_ISSUER`. scrypt is in Node.js (no dependency).
+- **Tests**: `runtime/test/identity.test.ts` (passwords and their rules, the lock, the discovery
+  and its back channel, the refused clients, redirect URIs and requests without PKCE, a temporary
+  password then the code flow and the claims of the tokens, client credentials, the logout, the
+  administration API and its refusals, an application with `IDENTITY=on` from its login to its
+  service); `runtime/test/ui-users.test.ts` (the tile, the list, a user created with its
+  temporary password, locked); `compiler/test/launchpad.test.ts`, `compiler/test/ui-texts.test.ts`
+  (the files, the docker-compose profile, the texts).

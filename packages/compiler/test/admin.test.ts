@@ -32,7 +32,7 @@ describe("the administration apps of the launchpad (D138)", () => {
     expect(file("admin/i18n/i18n_fr.properties")).toContain("adminJobs=Jobs d'application");
     expect(Object.keys(ADMIN_TEXTS).every((key) => file("admin/i18n/i18n.properties").includes(`${key}=`))).toBe(true);
     // the tiles of the Administration space
-    expect(file("controller/Launchpad.controller.js")).toContain("_addAdministration(oConfig.admin)");
+    expect(file("controller/Launchpad.controller.js")).toContain("_addAdministration(oConfig.admin, oConfig.users)");
     expect(file("i18n/i18n_fr.properties")).toContain("adminMails=E-mails envoy\\u00E9s");
   });
 });

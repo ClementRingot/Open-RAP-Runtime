@@ -2,7 +2,8 @@
 
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest, type FastifyServerOptions } from "fastify";
 import type { McpToolsModel, Model } from "@open-rap/model";
-import { adminAreas, DEFAULT_ADMIN_ROLE, ianaTimeZone } from "@open-rap/model";
+import { adminAreas, BUSINESS_USERS_CATALOG, DEFAULT_ADMIN_ROLE, ianaTimeZone } from "@open-rap/model";
+import type { IdentityProvider } from "./identity/provider.js";
 import { registerMcp } from "./mcp/server.js";
 import { AuthenticationError, Authenticator, type AuthOptions } from "./auth/auth.js";
 import { DevOAuthServer, type DevOAuthClient } from "./auth/dev-oauth.js";
@@ -54,6 +55,8 @@ export interface AppOptions {
    * tokens accepted as bearer tokens; `true` for the default clients.
    */
   devOAuth?: boolean | DevOAuthClient[];
+  /** D142: the built-in identity provider under /identity (`IDENTITY=on`). */
+  identity?: IdentityProvider;
   /** Extra plugins (UI, login routes), registered after the service. */
   extend?: (app: FastifyInstance, services: AppServices) => Promise<void> | void;
 }
@@ -129,6 +132,15 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   const businessUsers = options.model.tables.some((t) => t.name === BUSINESS_USER_TABLE) ? new BusinessUsers(() => options.db) : undefined;
   const abapUsers = new AbapUsers(() => options.db);
   const sessions = auth?.mode === "oidc" && auth.session !== undefined ? new OidcSessions(authenticator, { ...auth, session: auth.session }) : undefined;
+  // D142: the identity provider; its users are administered with the catalog RAPT_BC_BUSINESS_USERS
+  if (options.identity !== undefined) {
+    const adminRole = options.adminRole ?? DEFAULT_ADMIN_ROLE;
+    options.identity.options.administrator ??= async (request) => {
+      const user = (request.headers.authorization === undefined ? sessions?.user(request) : undefined) ?? (await authenticator.fromAuthorization(request.headers.authorization));
+      return user !== undefined && (user.roles.includes("*") || authorizations.catalogsOf(user, adminRole).includes(BUSINESS_USERS_CATALOG.name)) ? user : undefined;
+    };
+    options.identity.register(app);
+  }
 
   // bodies are read as text: the OData layer parses JSON (decimals as strings) and multipart
   app.removeAllContentTypeParsers();

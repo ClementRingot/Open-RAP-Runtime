@@ -27,6 +27,7 @@ import { authFromEnvironment } from "./auth/environment.js";
 import { Authorizations, authorizationsFromJson } from "./auth/authorizations.js";
 import { applySchema, createDatabase, createPostgresDatabase, PGLITE_PARSERS, type Database } from "./db/database.js";
 import { applySeed } from "./db/seed.js";
+import { identityEnvironment, identityFromEnvironment } from "./identity/environment.js";
 import { RapRuntime } from "./rap/runtime.js";
 
 export interface StartOptions {
@@ -66,11 +67,13 @@ export async function databaseFromEnvironment(env: Record<string, string | undef
 
 export async function start(options: StartOptions): Promise<RunningServer> {
   // on Cloud Foundry: the route and the bound PostgreSQL service (D50)
-  const env = platformEnvironment(options.env ?? process.env);
+  const platform = platformEnvironment(options.env ?? process.env);
   const dir = path.resolve(options.dir);
-  const port = Number(env["PORT"] ?? 8080);
-  const host = env["HOST"] ?? "0.0.0.0";
-  const publicUrl = env["PUBLIC_URL"] ?? `http://localhost:${port}/`;
+  const port = Number(platform["PORT"] ?? 8080);
+  const host = platform["HOST"] ?? "0.0.0.0";
+  const publicUrl = platform["PUBLIC_URL"] ?? `http://localhost:${port}/`;
+  // D142: with IDENTITY=on, the users sign in with the built-in identity provider
+  const env = identityEnvironment(platform, publicUrl, port);
   const model = JSON.parse(readFileSync(path.join(dir, "model", "model.json"), "utf8")) as Model;
   const metadata = readFileSync(path.join(dir, "odata", "metadata.xml"), "utf8");
   // the roles of rapt/authorizations.json, or of the file AUTHORIZATIONS_FILE (D34)
@@ -96,6 +99,7 @@ export async function start(options: StartOptions): Promise<RunningServer> {
       process.stderr.write(`seed data loaded (${rows} rows)\n`);
     }
   }
+  const identity = await identityFromEnvironment(env, db, publicUrl, { title: model.service.name, roles: () => authorizations.roleNames(), log: (line) => process.stderr.write(`${line}\n`) });
   const rap = model.abap === undefined ? undefined : await RapRuntime.load(model, path.join(dir, "abap"));
   if (rap !== undefined) {
     rap.authorizations = authorizations;
@@ -117,6 +121,7 @@ export async function start(options: StartOptions): Promise<RunningServer> {
     db,
     auth,
     ...(devOAuth === undefined ? {} : { devOAuth }),
+    ...(identity === undefined ? {} : { identity }),
     logger: { level: env["LOG_LEVEL"] ?? "info" },
     ...(rap === undefined ? {} : { rap }),
     authorizations,

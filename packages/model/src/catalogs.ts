@@ -18,8 +18,11 @@ export const ADMIN_CATALOGS: Record<AdminArea, { name: string; description: stri
   events: { name: "RAPT_BC_BUSINESS_EVENTS", description: "Business Events: the events raised and their delivery" },
 };
 
-/** The names of the catalogs of the administration apps. */
-export const ADMIN_CATALOG_NAMES: readonly string[] = Object.values(ADMIN_CATALOGS).map((c) => c.name);
+/** D142: the catalog of the administration of the users of the built-in identity provider. */
+export const BUSINESS_USERS_CATALOG = { name: "RAPT_BC_BUSINESS_USERS", description: "Maintain Business Users: the users of the built-in identity provider, their roles and passwords" };
+
+/** The names of the catalogs of the administration apps (D138, D142). */
+export const ADMIN_CATALOG_NAMES: readonly string[] = [...Object.values(ADMIN_CATALOGS).map((c) => c.name), BUSINESS_USERS_CATALOG.name];
 
 /**
  * The roles with the authorizations of the IAM apps of their catalogs added to their own (an

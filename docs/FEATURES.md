@@ -314,6 +314,7 @@ dependent ETag, remote APIs.
 | Keycloak profile (imported realm: client `rapt-app`, user `alice`) | ✅ | `keycloak.test.ts` against a real Keycloak: sign-in form, PKCE, session, CSRF, sign-out, bearer tokens (JWKS); in CI with the `oidc` profile of the generated docker-compose (D33). |
 | OIDC: bearer tokens (JWKS), browser sessions (code + PKCE), CSRF, sign-out | ✅ | Sign-out with `id_token_hint`: no confirmation page at the provider (D37). |
 | Required role (`OIDC_REQUIRED_ROLE`) | ✅ | Keycloak roles (`realm_access.roles`) or configurable claim. |
+| Built-in identity provider (`IDENTITY=on`): OpenID Connect at `/identity` (code + PKCE, client credentials, logout), users in the database (scrypt, temporary passwords, lock after failed logins), *Maintain Business Users* in the Administration space (D142) | ✅ | Tests `identity.test.ts` (a login from the page to the service), `ui-users.test.ts` (browser). |
 | Unique ABAP user names (`sy-uname`, `CreatedBy`, `aspect user`) | ✅ | The identifier of the IdP in upper case when it fits in 12 characters and is free, otherwise a generated name `CB…` as on SAP BTP, kept in `rapt_abap_user`: never cut (D114). |
 | Preload bundles of a UI5 build (`sap-ui-core.js`, `library-preload.js`, `Component-preload.js`), gzip | ✅ | Computed from the npm sources, not minified; `sap-ui-debug=true` and `UI_BUNDLE=off` load the sources (D129, `ui-bundle.test.ts`). |
 | Cloud Foundry (SAP BTP): `manifest.yml`, route and bound PostgreSQL read from `VCAP_*` | ✅ | D50, guide [DEPLOYMENT.md](DEPLOYMENT.md). |
