@@ -13,8 +13,8 @@ Check command: `pnpm licenses list --prod` (and `--dev`).
 
 | Package | Version | License | Use | Checked on |
 |---|---|---|---|---|
-| `@abaplint/core` | 2.120.126 | MIT | ABAP and CDS parsing, syntax check | 2026-11-30 |
-| `@abaplint/transpiler` | 2.14.41 | MIT | Transpilation of the behavior pool to JavaScript | 2026-11-30 |
+| `@abaplint/core` | 2.120.136 | MIT | ABAP and CDS parsing, syntax check | 2026-12-07 |
+| `@abaplint/transpiler` | 2.14.46 | MIT | Transpilation of the behavior pool to JavaScript | 2026-12-07 |
 | `chevrotain` | 13.2.0 | Apache-2.0 | BDEF and SRVD grammars | 2026-11-09 |
 | `fast-xml-parser` | 5.12.1 | MIT | Reading of the abapGit XML files (TABL, DTEL, DOMA, MSAG, SRVB) | 2026-11-30 |
 
@@ -34,9 +34,9 @@ No external dependency.
 | `kysely` | 0.29.9 | MIT | Building parameterized SQL queries; built-in PGlite dialect | 2026-11-30 |
 | `pg` | 8.23.1 | MIT | PostgreSQL driver | 2026-11-09 |
 | `chevrotain` | 13.2.0 | Apache-2.0 | Grammar of the OData URLs (`$filter`, `$orderby`, `$select`, `$expand`) | 2026-11-09 |
-| `jose` | 6.2.18 | MIT | Verification of JWTs and JWKS (OIDC), client assertions of the destinations (D124) | 2026-11-30 |
-| `nodemailer` | 10.6.1 | MIT-0 | MIME composition and SMTP sending of the mails of `cl_bcs_mail_message` (D41) | 2026-11-30 |
-| `@abaplint/runtime` | 2.14.41 | MIT | Execution of the transpiled JavaScript of the ABP (ABAP types and statements) | 2026-11-30 |
+| `jose` | 6.3.0 | MIT | Verification of JWTs and JWKS (OIDC), client assertions of the destinations (D124) | 2026-12-07 |
+| `nodemailer` | 10.6.4 | MIT-0 | MIME composition and SMTP sending of the mails of `cl_bcs_mail_message` (D41) | 2026-12-07 |
+| `@abaplint/runtime` | 2.14.46 | MIT | Execution of the transpiled JavaScript of the ABP (ABAP types and statements) | 2026-12-07 |
 | `fast-xml-parser` | 5.12.1 | MIT | Reading of the `$metadata` of the remote OData services (client proxy, D31) | 2026-11-30 |
 
 Transitive dependencies (production): MIT for most of them (`avvio`, `find-my-way`,
@@ -105,9 +105,9 @@ redistributed:
 |---|---|---|---|
 | `esbuild` | 0.28.2 | MIT | Single CommonJS file of the extension |
 | `@vscode/vsce` | 4.1.1 | MIT | Building of the `.vsix`, publication to the Marketplace by trusted publishing (D78) |
-| `minimatch` (dependency of `@vscode/vsce`) | 11.0.9 | BlueOak-1.0.0 | Forced by an override in `pnpm-workspace.yaml`: `@vscode/vsce` 4.1.1 asks for `^10.2.6`, affected by GHSA-g3hv-75wg-m249 (fixed in 11.0.1); the `.vsix` built is identical |
+| `minimatch` (dependency of `@vscode/vsce`) | 11.0.10 | BlueOak-1.0.0 | Forced by an override in `pnpm-workspace.yaml`: `@vscode/vsce` 4.1.1 asks for `^10.2.6`, affected by GHSA-g3hv-75wg-m249 (fixed in 11.0.1) and GHSA-3924-r96c-gp9w (11.0.6 to 11.0.9, fixed in 11.0.10); the `.vsix` built is identical |
 | `@types/vscode` | 1.101.0 | MIT | Types of the VS Code API |
-| `vscode-textmate`, `vscode-oniguruma` | 9.3.2, 2.0.1 | MIT | Tests of the grammars (the highlighting engine of VS Code) |
+| `vscode-textmate`, `vscode-oniguruma` | 9.4.1, 2.0.1 | MIT | Tests of the grammars (the highlighting engine of VS Code) |
 
 Syntax highlighting (`packages/vscode/syntaxes`):
 
