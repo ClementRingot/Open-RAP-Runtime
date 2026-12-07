@@ -63,7 +63,7 @@ export const LAUNCHPAD_COMPONENT = `sap.ui.define([
 
     init: function () {
       UIComponent.prototype.init.apply(this, arguments);
-      this.setModel(new JSONModel({ title: "", user: {}, logout: "", groups: [], spaces: [], space: "", page: "", pages: [], counts: {}, loaded: false, error: "", emptyText: "" }));
+      this.setModel(new JSONModel({ title: "", user: {}, logout: "", groups: [], spaces: [], space: "", page: "", pages: [], counts: {}, kpis: {}, loaded: false, error: "", emptyText: "" }));
     },
 
     /** The view once the texts are loaded in the language of the user (D127): the i18n model. */
@@ -126,8 +126,9 @@ export const LAUNCHPAD_CONTROLLER = `sap.ui.define([
   "sap/m/Button",
   "sap/m/ResponsivePopover",
   "rapt/launchpad/controller/texts",
-  "rapt/launchpad/controller/notifications"
-], function (Controller, GenericTile, TileContent, NumericContent, ImageContent, Title, FlexBox, VBox, Text, Button, ResponsivePopover, texts, notifications) {
+  "rapt/launchpad/controller/notifications",
+  "sap/ui/core/format/NumberFormat"
+], function (Controller, GenericTile, TileContent, NumericContent, ImageContent, Title, FlexBox, VBox, Text, Button, ResponsivePopover, texts, notifications, NumberFormat) {
   "use strict";
 
   var INTENT = /^([A-Za-z][A-Za-z0-9_]*-[A-Za-z][A-Za-z0-9_]*)(\\?.*)?$/;
@@ -195,7 +196,7 @@ export const LAUNCHPAD_CONTROLLER = `sap.ui.define([
             }
           });
           that._tiles().filter(function (t) {
-            return !!t.count && t.refresh >= 10;
+            return (!!t.count || !!t.kpi) && t.refresh >= 10;
           }).forEach(function (oTile) {
             setInterval(function () {
               if (document.visibilityState === "visible") {
@@ -343,6 +344,19 @@ export const LAUNCHPAD_CONTROLLER = `sap.ui.define([
       var oContent;
       if (oTile.count) {
         oContent = new NumericContent({ value: "{/counts/" + oTile.id + "}", icon: oTile.icon, withMargin: false, nullifyValue: false, animateTextChange: false });
+      } else if (oTile.kpi) {
+        // D147: the aggregate of a measure, with its unit and the color of its criticality
+        oContent = new NumericContent({
+          value: "{/kpis/" + oTile.id + "/value}",
+          valueColor: "{= \${/kpis/" + oTile.id + "/state} || 'Neutral' }",
+          scale: oTile.kpi.unit || "",
+          // the number as formatted (1,520.50; 12.5K), not cut after 4 characters
+          truncateValueTo: 12,
+          icon: oTile.icon,
+          withMargin: false,
+          nullifyValue: false,
+          animateTextChange: false
+        });
       } else if (oTile.icon) {
         oContent = new ImageContent({ src: oTile.icon });
       }
@@ -358,13 +372,75 @@ export const LAUNCHPAD_CONTROLLER = `sap.ui.define([
     _loadCounts: function () {
       var that = this;
       this._tiles().filter(function (t) {
-        return !!t.count;
+        return !!t.count || !!t.kpi;
       }).forEach(function (oTile) {
         that._loadCount(oTile);
       });
     },
 
+    /** D147: the state of a KPI value, as the criticality calculation of @UI.dataPoint (kpiState of @open-rap/model). */
+    _kpiState: function (fValue, oCriticality) {
+      var fnLow = function () {
+        var fDeviation = oCriticality.deviationRangeLowValue;
+        var fTolerance = oCriticality.toleranceRangeLowValue !== undefined ? oCriticality.toleranceRangeLowValue : fDeviation;
+        if (fDeviation !== undefined && fValue < fDeviation) {
+          return "Error";
+        }
+        return fTolerance !== undefined && fValue < fTolerance ? "Critical" : "Good";
+      };
+      var fnHigh = function () {
+        var fDeviation = oCriticality.deviationRangeHighValue;
+        var fTolerance = oCriticality.toleranceRangeHighValue !== undefined ? oCriticality.toleranceRangeHighValue : fDeviation;
+        if (fDeviation !== undefined && fValue > fDeviation) {
+          return "Error";
+        }
+        return fTolerance !== undefined && fValue > fTolerance ? "Critical" : "Good";
+      };
+      if (oCriticality.improvementDirection === "maximize") {
+        return fnLow();
+      }
+      if (oCriticality.improvementDirection === "minimize") {
+        return fnHigh();
+      }
+      var aStates = [fnLow(), fnHigh()];
+      return aStates.indexOf("Error") >= 0 ? "Error" : aStates.indexOf("Critical") >= 0 ? "Critical" : "Good";
+    },
+
+    /** D147: a KPI tile: the aggregate (or the count), in the short form of the locale (1.2K). */
+    _loadKpi: function (oTile) {
+      var oModel = this._model();
+      var oKpi = oTile.kpi;
+      var bCount = oKpi.aggregation === "count";
+      fetch(oKpi.path, { credentials: "same-origin", headers: { accept: bCount ? "text/plain" : "application/json" } })
+        .then(function (oResponse) {
+          if (!oResponse.ok) {
+            return undefined;
+          }
+          return bCount ? oResponse.text() : oResponse.json().then(function (oData) {
+            var oRow = oData && oData.value && oData.value[0];
+            return oRow ? oRow.Value : undefined;
+          });
+        })
+        .then(function (vValue) {
+          var fValue = vValue === undefined || vValue === null || vValue === "" ? NaN : Number(vValue);
+          if (isNaN(fValue)) {
+            oModel.setProperty("/kpis/" + oTile.id, { value: "", state: "Neutral" });
+            return;
+          }
+          var iDecimals = oKpi.decimals !== undefined ? oKpi.decimals : (bCount ? 0 : 1);
+          var oFormat = NumberFormat.getFloatInstance({ style: Math.abs(fValue) >= 10000 ? "short" : "standard", maxFractionDigits: iDecimals, minFractionDigits: Math.abs(fValue) >= 10000 ? 0 : iDecimals });
+          oModel.setProperty("/kpis/" + oTile.id, { value: oFormat.format(fValue), raw: fValue, state: oKpi.criticality ? this._kpiState(fValue, oKpi.criticality) : "Neutral" });
+        }.bind(this))
+        .catch(function () {
+          oModel.setProperty("/kpis/" + oTile.id, { value: "", state: "Neutral" });
+        });
+    },
+
     _loadCount: function (oTile) {
+      if (oTile.kpi) {
+        this._loadKpi(oTile);
+        return;
+      }
       var oModel = this._model();
       fetch(oTile.count, { credentials: "same-origin", headers: { accept: "text/plain" } })
         .then(function (oResponse) {

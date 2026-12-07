@@ -843,6 +843,24 @@ separately. The content is organized in groups, or in **spaces and pages** ([D48
 }
 ```
 
+**KPI tiles** ([D147](DECISIONS.md)): a tile with `kpi` rather than `count` shows an aggregate of
+a measure of an entity set, read through the launchpad with the access controls of the user, with
+its unit and colored by its criticality, as the criticality calculation of `@UI.dataPoint`:
+
+```json
+{ "title": "Revenue", "app": "travel", "refresh": 60,
+  "kpi": { "entitySet": "Travel", "measure": "TotalPrice", "aggregation": "sum",
+           "filter": "CurrencyCode eq 'EUR'", "unit": "EUR", "decimals": 2,
+           "criticality": { "improvementDirection": "maximize",
+                            "toleranceRangeLowValue": 10000, "deviationRangeLowValue": 5000 } } }
+```
+
+`aggregation` is `sum` (the default with a `measure`), `min`, `max`, `average` or `count` (the
+default without one); `improvementDirection` is `maximize` (the low range values), `minimize` (the
+high ones) or `target` (both): positive within the tolerance range, critical within the deviation
+range, negative outside. A measure with a currency or a unit is aggregated over the whole filter:
+filter on one currency. LPD015 reports a malformed `kpi`.
+
 **Intent parameters** ([D128](DECISIONS.md)): as in SAP Fiori elements, the parameters given to
 an application open one instance or fill its filter bar. `/go/Travel-manage?TravelID=00000002`
 (or `/#Travel-manage?TravelID=00000002`, or `/apps/travel/ui/index.html?TravelID=00000002`) opens

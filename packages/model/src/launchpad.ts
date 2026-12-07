@@ -3,7 +3,7 @@
  * a `launchpad.json` and the generated applications, read by the launchpad server of the runtime.
  * As the SAP Fiori launchpad: tiles in groups, shown to the users whose roles are assigned to
  * them (the business catalogs), navigation by intent (semantic object and action), dynamic tiles
- * whose number is an OData `$count`.
+ * whose number is an OData `$count`, KPI tiles whose number is an aggregate of a measure (D147).
  */
 
 /** An application behind the launchpad: its UI at `/apps/<id>/`, its services at their paths. */
@@ -66,12 +66,69 @@ export interface LaunchpadTile {
   external: boolean;
   /** Path of the launchpad answering the number of the tile (the `$count` of an entity set of an application). */
   count?: string;
-  /** D98: seconds between two reads of the count (at least 10); none: on load and when the launchpad is shown again. */
+  /** D147: a KPI tile: the number is an aggregate of a measure, with its unit and criticality. */
+  kpi?: LaunchpadKpi;
+  /** D98: seconds between two reads of the count or the KPI (at least 10); none: on load and when the launchpad is shown again. */
   refresh?: number;
   /** Roles of the identity provider the tile is assigned to; none (and no catalog): every user. */
   roles: string[];
   /** D139: business catalogs the tile is assigned to, as in the SAP Fiori launchpad: a user with one of them sees it. */
   catalogs?: string[];
+}
+
+/** D147: the aggregations of a KPI tile, as those of the Overview Page cards (D53). */
+export const KPI_AGGREGATIONS = ["sum", "min", "max", "average", "count"] as const;
+export type KpiAggregation = (typeof KPI_AGGREGATIONS)[number];
+
+/**
+ * D147: the criticality of a KPI, as `criticalityCalculation` of `@UI.dataPoint` in SAP Fiori:
+ * `maximize` (the higher, the better: under the deviation range low value negative, under the
+ * tolerance range low value critical, else positive), `minimize` (the mirror image with the high
+ * values) and `target` (both).
+ */
+export interface KpiCriticality {
+  improvementDirection: "maximize" | "minimize" | "target";
+  toleranceRangeLowValue?: number;
+  deviationRangeLowValue?: number;
+  toleranceRangeHighValue?: number;
+  deviationRangeHighValue?: number;
+}
+
+/** D147: a KPI tile of the launchpad. */
+export interface LaunchpadKpi {
+  /**
+   * Path of the launchpad answering the value, read with the access controls of the user: the
+   * `$count` of the entity set, or `?$apply=aggregate(<measure> with <aggregation> as Value)`.
+   */
+  path: string;
+  aggregation: KpiAggregation;
+  /** Shown beside the number (a currency, a unit, `%`). */
+  unit?: string;
+  /** Fraction digits of the number (default: 0 for a count, else at most 1 in the short form). */
+  decimals?: number;
+  criticality?: KpiCriticality;
+}
+
+/** D147: the state of a KPI value: positive, critical or negative (`Good`, `Critical`, `Error` of OpenUI5). */
+export function kpiState(value: number, criticality: KpiCriticality): "Good" | "Critical" | "Error" {
+  const low = (): "Good" | "Critical" | "Error" => {
+    const deviation = criticality.deviationRangeLowValue;
+    const tolerance = criticality.toleranceRangeLowValue ?? deviation;
+    if (deviation !== undefined && value < deviation) return "Error";
+    if (tolerance !== undefined && value < tolerance) return "Critical";
+    return "Good";
+  };
+  const high = (): "Good" | "Critical" | "Error" => {
+    const deviation = criticality.deviationRangeHighValue;
+    const tolerance = criticality.toleranceRangeHighValue ?? deviation;
+    if (deviation !== undefined && value > deviation) return "Error";
+    if (tolerance !== undefined && value > tolerance) return "Critical";
+    return "Good";
+  };
+  if (criticality.improvementDirection === "maximize") return low();
+  if (criticality.improvementDirection === "minimize") return high();
+  const states = [low(), high()];
+  return states.includes("Error") ? "Error" : states.includes("Critical") ? "Critical" : "Good";
 }
 
 export interface LaunchpadGroup {

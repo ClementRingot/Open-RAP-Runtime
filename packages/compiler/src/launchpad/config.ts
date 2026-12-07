@@ -24,7 +24,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { ADMIN_CATALOG_NAMES, adminAreas, authorizationClaims, catalogsByRole, serviceCatalogs, LAUNCHPAD_RESERVED_PATHS, webappPath, type LaunchpadApp, type LaunchpadGroup, type LaunchpadModel, type LaunchpadPage, type LaunchpadSpace, type LaunchpadTile, type Model } from "@open-rap/model";
+import { ADMIN_CATALOG_NAMES, adminAreas, authorizationClaims, catalogsByRole, findEntity, KPI_AGGREGATIONS, serviceCatalogs, LAUNCHPAD_RESERVED_PATHS, webappPath, type KpiAggregation, type KpiCriticality, type LaunchpadApp, type LaunchpadKpi, type LaunchpadGroup, type LaunchpadModel, type LaunchpadPage, type LaunchpadSpace, type LaunchpadTile, type Model } from "@open-rap/model";
 import type { Diagnostics, Location } from "../diagnostics.js";
 
 interface AppSource {
@@ -65,6 +65,8 @@ interface TileSource {
   parameters?: unknown;
   url?: unknown;
   count?: unknown;
+  /** D147: a KPI tile: `{ entitySet, measure, aggregation, filter, unit, decimals, criticality }`. */
+  kpi?: unknown;
   /** D98: refresh interval of the count, in seconds. */
   refresh?: unknown;
   roles?: unknown;
@@ -198,6 +200,89 @@ function countPath(tile: TileSource, app: ResolvedApp | undefined, name: string,
   }
   const filter = text(spec?.filter);
   return `${servicePath}${entitySet}/$count${filter === undefined ? "" : `?$filter=${encodeURIComponent(filter)}`}`;
+}
+
+/** The numeric ABAP types: the measures of a KPI. */
+const NUMERIC = new Set(["int1", "int2", "int4", "int8", "dec", "curr", "quan", "fltp", "decfloat16", "decfloat34"]);
+
+/**
+ * D147: `kpi`: `{ "entitySet", "measure", "aggregation", "filter", "unit", "decimals",
+ * "criticality": { "improvementDirection", "toleranceRangeLowValue", … } }`, the aggregate of a
+ * numeric property of an entity set of the service of the application.
+ */
+function kpiOf(tile: TileSource, app: ResolvedApp | undefined, name: string, at: Location, diagnostics: Diagnostics): LaunchpadKpi | undefined {
+  if (tile.kpi === undefined) {
+    return undefined;
+  }
+  const error = (message: string): undefined => {
+    diagnostics.error("LPD015", `tile ${name}: kpi ${message}`, at);
+    return undefined;
+  };
+  const spec = tile.kpi as Record<string, unknown> | null;
+  if (typeof spec !== "object" || spec === null || Array.isArray(spec)) {
+    return error('is { "entitySet", "measure", "aggregation", "filter", "unit", "decimals", "criticality" }');
+  }
+  for (const key of Object.keys(spec)) {
+    if (!["entitySet", "measure", "aggregation", "filter", "unit", "decimals", "criticality"].includes(key)) return error(`has an unknown setting ${key}`);
+  }
+  if (tile.count !== undefined) return error("and count cannot be given together");
+  const entitySet = text(spec["entitySet"]);
+  if (entitySet === undefined) return error("needs an entitySet");
+  const aggregation = (spec["aggregation"] ?? (spec["measure"] === undefined ? "count" : "sum")) as KpiAggregation;
+  if (!(KPI_AGGREGATIONS as readonly unknown[]).includes(aggregation)) return error(`aggregation is ${KPI_AGGREGATIONS.join(", ")}`);
+  const measure = text(spec["measure"]);
+  if (aggregation !== "count" && measure === undefined) return error(`needs a measure for the aggregation ${aggregation}`);
+  if (app === undefined || app.servicePaths.length === 0) return error("needs the app of the tile, whose services the launchpad knows");
+  const servicePath = app.servicePaths[0] as string;
+  if (app.model !== undefined) {
+    const set = app.model.service.entitySets.find((s) => s.name === entitySet);
+    if (set === undefined) return error(`entitySet: the service of ${app.id} has no entity set ${entitySet} (${app.model.service.entitySets.map((s) => s.name).join(", ")})`);
+    if (measure !== undefined && aggregation !== "count") {
+      const field = findEntity(app.model, set.entity)?.fields.find((f) => f.name === measure);
+      if (field === undefined) return error(`measure: ${entitySet} has no property ${measure}`);
+      if (!NUMERIC.has(field.type.kind)) return error(`measure: ${entitySet}.${measure} is not a number`);
+    }
+  }
+  const filter = text(spec["filter"]);
+  const result: LaunchpadKpi = {
+    aggregation,
+    path:
+      aggregation === "count"
+        ? `${servicePath}${entitySet}/$count${filter === undefined ? "" : `?$filter=${encodeURIComponent(filter)}`}`
+        : `${servicePath}${entitySet}?$apply=${encodeURIComponent(`${filter === undefined ? "" : `filter(${filter})/`}aggregate(${measure as string} with ${aggregation} as Value)`)}`,
+  };
+  const unit = text(spec["unit"]);
+  if (spec["unit"] !== undefined && unit === undefined) return error("unit is a text");
+  if (unit !== undefined) result.unit = unit;
+  if (spec["decimals"] !== undefined) {
+    const decimals = spec["decimals"];
+    if (typeof decimals !== "number" || !Number.isInteger(decimals) || decimals < 0 || decimals > 6) return error("decimals is a whole number from 0 to 6");
+    result.decimals = decimals;
+  }
+  if (spec["criticality"] !== undefined) {
+    const raw = spec["criticality"] as Record<string, unknown> | null;
+    const direction = raw?.["improvementDirection"];
+    if (typeof raw !== "object" || raw === null || (direction !== "maximize" && direction !== "minimize" && direction !== "target")) {
+      return error('criticality needs an improvementDirection: "maximize", "minimize" or "target"');
+    }
+    const criticality: KpiCriticality = { improvementDirection: direction };
+    for (const key of Object.keys(raw)) {
+      if (key === "improvementDirection") continue;
+      if (!["toleranceRangeLowValue", "deviationRangeLowValue", "toleranceRangeHighValue", "deviationRangeHighValue"].includes(key)) return error(`criticality has an unknown setting ${key}`);
+      if (typeof raw[key] !== "number") return error(`criticality.${key} is a number`);
+      criticality[key as "toleranceRangeLowValue"] = raw[key] as number;
+    }
+    const low = criticality.deviationRangeLowValue ?? criticality.toleranceRangeLowValue;
+    const high = criticality.deviationRangeHighValue ?? criticality.toleranceRangeHighValue;
+    if ((direction !== "minimize" && low === undefined) || (direction !== "maximize" && high === undefined)) {
+      return error(`criticality ${direction} needs the ${direction === "maximize" ? "low" : direction === "minimize" ? "high" : "low and high"} range values`);
+    }
+    if ((criticality.deviationRangeLowValue ?? -Infinity) > (criticality.toleranceRangeLowValue ?? Infinity) || (criticality.deviationRangeHighValue ?? Infinity) < (criticality.toleranceRangeHighValue ?? -Infinity)) {
+      return error("criticality: the deviation range is outside the tolerance range (deviationRangeLowValue ≤ toleranceRangeLowValue, toleranceRangeHighValue ≤ deviationRangeHighValue)");
+    }
+    result.criticality = criticality;
+  }
+  return result;
 }
 
 export function resolveLaunchpad(file: string, diagnostics: Diagnostics, options: ResolveOptions = {}): LaunchpadResolution | undefined {
@@ -356,12 +441,14 @@ export function resolveLaunchpad(file: string, diagnostics: Diagnostics, options
       }
       if (intent !== undefined) resolved.intent = intent;
       if (app !== undefined) resolved.app = app.id;
-      const count = countPath(tile, app, name, at, diagnostics);
+      const kpi = kpiOf(tile, app, name, at, diagnostics);
+      const count = tile.kpi === undefined ? countPath(tile, app, name, at, diagnostics) : undefined;
       if (count !== undefined) resolved.count = count;
+      if (kpi !== undefined) resolved.kpi = kpi;
       if (tile.refresh !== undefined) {
         // D98: the count read again every n seconds (at least 10), as the dynamic tiles of SAP
-        if (typeof tile.refresh !== "number" || !Number.isInteger(tile.refresh) || tile.refresh < 10 || count === undefined) {
-          diagnostics.error("LPD006", `tile ${name}: refresh is a number of seconds of at least 10, for a tile with a count`, at);
+        if (typeof tile.refresh !== "number" || !Number.isInteger(tile.refresh) || tile.refresh < 10 || (count === undefined && kpi === undefined)) {
+          diagnostics.error("LPD006", `tile ${name}: refresh is a number of seconds of at least 10, for a tile with a count or a kpi`, at);
         } else {
           resolved.refresh = tile.refresh;
         }

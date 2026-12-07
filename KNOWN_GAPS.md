@@ -151,6 +151,7 @@ What the project deliberately leaves out; the planned work is in
 | Personalization (groups and tiles of the user), notifications, enterprise search | Not planned. Spaces and pages are supported (D48). |
 | Pages of a space: drop-down list above the sections | Accepted: SAP shows them in the menu of the tab of the space. |
 | Tile counters | Read on load, when the launchpad is shown again, and every `refresh` seconds of the tile (D98); no refresh while the launchpad is hidden. |
+| KPI tiles (D147) | Described in `launchpad.json`, not by `@UI.kpi` / `@UI.dataPoint` annotations nor by the KPI design apps of SAP; one value per tile (no trend arrow, no comparison, no micro chart); the aggregate is over the whole filter: a measure with a currency or a unit needs a filter on one currency or unit. |
 | Shared session: same `SESSION_SECRET` for the launchpad and its applications, no revocation before expiry | Accepted: one level of trust, like the sessions (D28). |
 | Applications behind the launchpad in `AUTH_MODE=none`: their development user, independent of the one of the launchpad | Development only. |
 | OpenUI5 resources served by each application (`/apps/<id>/resources/`) | Accepted: no cache shared between the applications. |

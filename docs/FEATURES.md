@@ -285,6 +285,7 @@ dependent ETag, remote APIs.
 | Groups and tiles (`launchpad.json`): title, subtitle, footer, icon | ✅ | `sap.m.GenericTile`; `rapt launchpad` checks the content (LPD001 to LPD007). |
 | Tiles assigned to roles of the IdP (business catalog of a business role) | ✅ | Filtered by the server; without a role, visible to everyone. |
 | Dynamic tiles: `$count` of an entity set, `$filter` | ✅ | With the access controls of the user (DCL); read on load. |
+| KPI tiles: the `sum`, `min`, `max`, `average` of a measure or a `count`, with `$filter`, unit, fraction digits and criticality (`maximize`, `minimize`, `target` with tolerance and deviation range values, as `@UI.dataPoint`) (D147) | ✅ | With the access controls of the user; short form of the locale from 10,000 (12.5K); LPD015. Tests `launchpad.test.ts` (compiler), `launchpad-kpi.test.ts` (browser). |
 | Intent navigation (`/#Object-action`, `/go/Object-action?…`) | ✅ | Parameters passed to the application in the query string. |
 | Shell bar: home, tile search, user, sign-out | ✅ | `sap.f.ShellBar`, also above the applications opened from the launchpad; a standalone application with browser sessions has none: the avatar sits in the title of its pages (user menu with the ABAP name and the roles, sign-out: D115, D116). |
 | A single origin: UI of the applications under `/apps/<id>/`, services at their paths | ✅ | Redirects rewritten; 502 when an application does not answer. |

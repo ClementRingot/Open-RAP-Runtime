@@ -4153,3 +4153,33 @@ _The issues moved to the repository itself once public: see D74._
   items, the items of a dependent in the documents of the master, 404 for an instance that cannot
   be read, a dependent or an unknown set, not served in standard mode, the values of CDPOS);
   `runtime/test/ui-change-history.test.ts` (browser: the rows of the section, the refresh button).
+
+## D147 — KPI tiles of the launchpad
+
+- **Context**: the dynamic tiles of the launchpad (D37, D98) show the `$count` of an entity set; a
+  dashboard also needs amounts (revenue, highest price, average) and whether they are good or bad.
+  The SAP Fiori launchpad shows them with KPI tiles, designed with the KPI apps of SAP (S/4HANA)
+  or with a dynamic tile whose service gives a number and its state; the launchpad of Open RAP
+  Runtime is described in `launchpad.json`, which is not a source of SAP.
+- **Decision**: a tile of `launchpad.json` takes `kpi` (with `count`, LPD015):
+  - `{ entitySet, measure, aggregation, filter, unit, decimals, criticality }`: the `sum` (default
+    with a measure), `min`, `max` or `average` of a numeric property of an entity set of the service
+    of its application (`?$apply=filter(…)/aggregate(<measure> with <aggregation> as Value)`), or
+    its `count` (`/$count?$filter=…`, the default without a measure), resolved by `rapt launchpad`
+    into `LaunchpadTile.kpi` (`model/src/launchpad.ts`);
+  - the launchpad reads it as the counts, through the launchpad with the access controls of the
+    user, on load, when shown again and every `refresh` seconds (D98), and shows it in a
+    `NumericContent`: in the format of the locale (the short form from 10,000), the unit as scale,
+    the color of `kpiState`: the criticality calculation of `@UI.dataPoint`
+    (`improvementDirection` `maximize`, `minimize` or `target`, tolerance and deviation range
+    values; positive, critical, negative);
+  - the settings are checked: an entity set of the service, a numeric measure, an aggregation,
+    0 to 6 decimals, an improvement direction with its range values, the deviation range outside
+    the tolerance range.
+- **Why**: the aggregation of the OData service (`$apply`, as the Overview Page cards, D53) gives the
+  number with the authorizations of the user, so a KPI tile needs no code and no annotation; the
+  names of the criticality are those of `@UI.dataPoint`, known to RAP developers. Not an extension
+  of the sources: any mode.
+- **Tests**: `compiler/test/launchpad.test.ts` (the paths of the KPI tiles, their settings,
+  LPD015); `runtime/test/launchpad-kpi.test.ts` (`kpiState`; in a browser: a sum with its unit,
+  a maximum and a filtered count, with the access controls of the user and their colors).
