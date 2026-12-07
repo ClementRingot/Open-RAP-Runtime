@@ -565,6 +565,52 @@ function customSection(c: NonNullable<UiPageExtension["sections"]>[number]): str
     </uxap:ObjectPageSection>`;
 }
 
+/**
+ * D146 (enhanced mode): the change history of an instance of a change documents master, from
+ * `$changes/<set>(<key>)`, in the JSON model "history" the controller fills; not while creating.
+ */
+function changeHistorySection(): string {
+  return `<uxap:ObjectPageSection id="section_changeHistory" title="{i18n>changeHistory}" titleUppercase="false" visible="{= !\${ui>/createMode} }">
+      <uxap:subSections>
+        <uxap:ObjectPageSubSection id="sub_changeHistory" title="{i18n>changeHistory}" showTitle="false">
+          <uxap:blocks>
+            <Table id="changeHistory" items="{history>/}" growing="true" growingThreshold="20" noDataText="{i18n>noChangeDocuments}">
+              <headerToolbar>
+                <OverflowToolbar>
+                  <Title text="{i18n>changeHistory}" level="H3"/>
+                  <ToolbarSpacer/>
+                  <Button id="changeHistoryRefresh" icon="sap-icon://refresh" tooltip="{i18n>refresh}" type="Transparent" press=".onChangeHistoryRefresh"/>
+                </OverflowToolbar>
+              </headerToolbar>
+              <columns>
+                <Column><Text text="{i18n>changedOn}"/></Column>
+                <Column><Text text="{i18n>changedBy}"/></Column>
+                <Column minScreenWidth="Tablet" demandPopin="true"><Text text="{i18n>changedObject}"/></Column>
+                <Column><Text text="{i18n>changedField}"/></Column>
+                <Column minScreenWidth="Tablet" demandPopin="true"><Text text="{i18n>changeType}"/></Column>
+                <Column><Text text="{i18n>oldValue}"/></Column>
+                <Column><Text text="{i18n>newValue}"/></Column>
+              </columns>
+              <items>
+                <ColumnListItem>
+                  <cells>
+                    <Text text="{history>changedOn}"/>
+                    <Text text="{history>user}"/>
+                    <Text text="{history>object}" tooltip="{history>instance}"/>
+                    <Text text="{history>field}"/>
+                    <Text text="{history>change}"/>
+                    <Text text="{history>oldValue}"/>
+                    <Text text="{history>newValue}"/>
+                  </cells>
+                </ColumnListItem>
+              </items>
+            </Table>
+          </uxap:blocks>
+        </uxap:ObjectPageSubSection>
+      </uxap:subSections>
+    </uxap:ObjectPageSection>`;
+}
+
 /** Breadcrumbs of an object page: the list report, then the parent object (back). */
 function breadcrumbs(page: UiPage, layout: UiLayout): string {
   const start = layout.pages.find((p) => p.set === layout.start);
@@ -661,7 +707,7 @@ function objectPage(page: UiPage, layout: UiLayout): string {
     ${place(
       page.sections.map((s) => ({ id: s.id, item: section(s) })),
       (page.extensions?.objectPage?.sections ?? []).map((c) => ({ id: c.key, item: customSection(c), ...(c.position === undefined ? {} : { position: topLevel(page, c.position) }) })),
-    ).join("\n    ")}
+    ).join("\n    ")}${page.changeHistory === true ? `\n    ${changeHistorySection()}` : ""}
     </uxap:sections>
     <uxap:footer>
       <OverflowToolbar>

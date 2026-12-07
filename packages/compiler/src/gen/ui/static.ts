@@ -3042,8 +3042,10 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
   "sap/m/Label",
   "sap/m/VBox",
   "rapt/app/controller/export",
-  "rapt/app/controller/texts"
-], function (Controller, Messaging, MessageBox, MessageToast, MessagePopover, MessageItem, History, support, Dialog, Button, Input, Label, VBox, exporter, texts) {
+  "rapt/app/controller/texts",
+  "sap/ui/model/json/JSONModel",
+  "sap/ui/core/format/DateFormat"
+], function (Controller, Messaging, MessageBox, MessageToast, MessagePopover, MessageItem, History, support, Dialog, Button, Input, Label, VBox, exporter, texts, JSONModel, DateFormat) {
   "use strict";
 
   return Controller.extend("rapt.app.controller.Object", {
@@ -3058,6 +3060,10 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
       this._oExtension = support.extend(this, "objectPage");
       var oRouter = this.getOwnerComponent().getRouter();
       oRouter.getRoute(this._sSet + "Object").attachPatternMatched(this._onObjectMatched, this);
+      // the change history (D146): the items of the change documents of the instance
+      if (this.byId("changeHistory")) {
+        this.getView().setModel(new JSONModel([]), "history");
+      }
       var oNew = oRouter.getRoute(this._sSet + "New");
       if (oNew) {
         oNew.attachPatternMatched(this._onNewMatched, this);
@@ -3136,6 +3142,73 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
       }
     },
 
+    /**
+     * The change history (D146): the change documents of the instance, newest first, one row per
+     * item, read from $changes/<set>(<key>) with the rights of the user (the active instance).
+     */
+    _loadChangeHistory: function () {
+      var oModel = this.getView().getModel("history");
+      if (!oModel) {
+        return;
+      }
+      var sKey = this._sHistoryKey;
+      if (!sKey) {
+        oModel.setData([]);
+        return;
+      }
+      var sService = this.getOwnerComponent().getManifestEntry("/sap.app/dataSources/mainService/uri");
+      var sPath = this._sSet + "(" + sKey.replace("IsActiveEntity=false", "IsActiveEntity=true") + ")";
+      var oDateTime = DateFormat.getDateTimeInstance({ style: "medium" });
+      var oDate = DateFormat.getDateInstance({ style: "medium" });
+      var oTime = DateFormat.getTimeInstance({ style: "medium" });
+      var mChange = { I: texts("changeCreated"), U: texts("changeUpdated"), D: texts("changeDeleted"), J: texts("changeCreated"), E: texts("changeDeleted") };
+      var fnValue = function (sType, sValue) {
+        if (sValue === undefined || sValue === null || sValue === "") {
+          return "";
+        }
+        var a;
+        if (sType === "date" && (a = /^(\d{4})-(\d{2})-(\d{2})$/.exec(sValue))) {
+          return oDate.format(new Date(Number(a[1]), Number(a[2]) - 1, Number(a[3])));
+        }
+        if (sType === "time" && (a = /^(\d{2}):(\d{2}):(\d{2})$/.exec(sValue))) {
+          return oTime.format(new Date(1970, 0, 1, Number(a[1]), Number(a[2]), Number(a[3])));
+        }
+        if (sType === "dateTime" && !isNaN(Date.parse(sValue))) {
+          return oDateTime.format(new Date(sValue));
+        }
+        if (sType === "boolean") {
+          return sValue === "true" ? texts("yes") : texts("no");
+        }
+        return String(sValue);
+      };
+      fetch(sService + "$changes/" + sPath, { credentials: "same-origin", headers: { accept: "application/json" } })
+        .then(function (r) { return r.ok ? r.json() : { value: [] }; })
+        .then(function (oData) {
+          var aRows = [];
+          (oData.value || []).forEach(function (oDocument) {
+            var sChangedOn = oDateTime.format(new Date(oDocument.changedAt));
+            (oDocument.items || []).forEach(function (oItem) {
+              aRows.push({
+                changeNumber: oDocument.changeNumber,
+                changedOn: sChangedOn,
+                user: oDocument.user,
+                object: oItem.object,
+                instance: oItem.instance,
+                field: oItem.label || "",
+                change: mChange[oItem.change] || oItem.change,
+                oldValue: fnValue(oItem.type, oItem.oldValue),
+                newValue: fnValue(oItem.type, oItem.newValue)
+              });
+            });
+          });
+          oModel.setData(aRows);
+        }, function () { oModel.setData([]); });
+    },
+
+    onChangeHistoryRefresh: function () {
+      this._loadChangeHistory();
+    },
+
     _loadCollabUsers: function () {
       var oContext = this.getView().getBindingContext();
       var oUi = this._ui();
@@ -3197,6 +3270,8 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
       // a draft (D54): edited at once, each change saved in the draft
       var bDraft = /IsActiveEntity=false/.test(sKey);
       this._ui().setProperty("/draft", bDraft);
+      this._sHistoryKey = sKey;
+      this._loadChangeHistory();
       this.getView().bindElement({
         path: "/" + this._sSet + "(" + sKey + ")",
         parameters: { $$updateGroupId: bDraft ? "$auto" : "changes" }
@@ -3263,6 +3338,7 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
     },
 
     _onNewMatched: function (oEvent) {
+      this._sHistoryKey = undefined;
       if (oEvent) {
         this._bFormEntry = false;
       }
@@ -3489,6 +3565,7 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
         }
         that._mode(false, false);
         MessageToast.show(texts("changesSaved"));
+        that._loadChangeHistory();
       }, function (oError) {
         oUi.setProperty("/busy", false);
         MessageBox.error(support.errorText(oError));

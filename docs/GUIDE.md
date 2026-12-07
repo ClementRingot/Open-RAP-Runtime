@@ -126,6 +126,7 @@ existing XML file is never changed.
 | `field ( mandatory )` | a hint for the UI, as in RAP | checked on save, one message per field, without a validation to write |
 | Exposed element of a CDS enumerated type | refused as on SAP (CDS021) | OData `EnumType`: `"Status": "OPEN"`, labels and choice list in the UI ([D55](DECISIONS.md)) |
 | Extensions of the generated UI (`ui.extensions`, `ext/`) | refused (UIX004): write a freestyle application | custom sections, columns and actions, not portable to SAP Fiori elements ([D126](DECISIONS.md)) |
+| Change history of the object page (`ui.changeHistory`) | none (UIX005 for `true`): read the change documents with `cl_chdo_read_tools` | a *Change History* section on the object page of a change documents master ([D146](DECISIONS.md)) |
 
 `rapt check --mode enhanced` (or `build`, `dev`) overrides the mode of the file.
 
@@ -280,6 +281,9 @@ Document Logging* flag is set (`<LOGFLAG>X</LOGFLAG>` in the `.dtel.xml`) or a C
 it saves the active instances (OData, EML, actions, draft activation) into `rapt_change_document`
 and `rapt_change_document_item`; the behavior pool reads them with
 `cl_chdo_read_tools=>changedocument_read`.
+In the enhanced mode, the object page of the master has a *Change History* section that lists them
+(date, user, object, field, old and new values; [D146](DECISIONS.md)); `"ui": { "changeHistory":
+false }` in `rapt/config.json` removes it.
 
 ### Behavior pool (ABAP)
 
@@ -429,7 +433,7 @@ daylight saving time of New York). The generated UI shows the dates and times
 
 | File | Content | Decision |
 |---|---|---|
-| `config.json` | `{ "mode": "standard" \| "enhanced", "ui": { "floorplans": …, "overview": … } }` | [D45](DECISIONS.md), [D53](DECISIONS.md) |
+| `config.json` | `{ "mode": "standard" \| "enhanced", "ui": { "floorplans": …, "overview": …, "extensions": …, "changeHistory": false } }` | [D45](DECISIONS.md), [D53](DECISIONS.md), [D146](DECISIONS.md) |
 | `seed.json` | `{ "table": [ { "field": "value" } ] }`: data loaded on the first start of `rapt dev` (`SEED=auto`); random UUID keys | [D42](DECISIONS.md) |
 | `seed.sql` | data in SQL | [D42](DECISIONS.md) |
 | `authorizations.json` | roles of the IdP → authorization objects and values (`{claim:agency}`: value read from the token); IAM apps, business catalogs and the catalogs of the roles | [D34](DECISIONS.md), [D139](DECISIONS.md) |

@@ -19,6 +19,7 @@ import { ReadEngine } from "./odata/read.js";
 import { ServiceRuntime } from "./odata/service.js";
 import { ODataError } from "./odata/errors.js";
 import { RapWriteHandler } from "./odata/write.js";
+import { keyOfJson, readChangeHistory } from "./rap/change-history.js";
 import type { RapRuntime } from "./rap/runtime.js";
 import { registerUi, type UiOptions } from "./ui/plugin.js";
 import { UiVariants, VariantError } from "./ui/variants.js";
@@ -290,6 +291,25 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
         default:
           return bad('the operation is "read", "dismiss" or "action"');
       }
+    }
+    if (odataRequest.path.startsWith("$changes/") && request.method === "GET" && options.model.mode === "enhanced" && options.model.ui?.changeHistory !== false && writes instanceof RapWriteHandler && options.db !== undefined) {
+      // D146: the change history of the object page, the change documents of an instance the user may read
+      const json = { "Content-Type": "application/json", "Cache-Control": "no-store", ...extra };
+      const target = odataRequest.path.slice("$changes/".length);
+      const set = /^([A-Za-z_][A-Za-z0-9_]*)\(.*\)$/.exec(target)?.[1];
+      const info = set === undefined ? undefined : writes.sets.get(set);
+      if (info === undefined || info.bo.behavior.changeDocuments?.kind !== "master") {
+        return send(reply, errorResponse(new ODataError(404, "NOT_FOUND", `${target} has no change documents`), ieee754));
+      }
+      const select = info.info.type.keys.join(",");
+      const instance = await withReader(user, () => handler.handle({ method: "GET", path: target, query: `$select=${encodeURIComponent(select)}`, headers: { ...headers, accept: "application/json" } }, { ...ctx, ieee754: false }), ctx.language);
+      if (instance.status !== 200) {
+        return send(reply, { ...instance, headers: { ...instance.headers, ...extra } });
+      }
+      const body = JSON.parse(Buffer.isBuffer(instance.body) ? instance.body.toString("utf8") : String(instance.body ?? "{}")) as Record<string, unknown>;
+      const baseKey = writes.baseKey(info, keyOfJson(info, body));
+      const documents = await readChangeHistory(options.db as unknown as Kysely<unknown>, info, baseKey, (entity) => writes.setOfBase(entity), (entity) => writes.rap.bo.find(entity));
+      return send(reply, { status: 200, headers: json, body: JSON.stringify({ value: documents ?? [] }) });
     }
     if (odataRequest.path === "$export" && request.method === "POST") {
       // D143: export to spreadsheet, the rows of a table of the UI with its query and the rights of the user

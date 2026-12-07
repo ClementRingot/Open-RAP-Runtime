@@ -7,8 +7,10 @@
  */
 
 import {
+  baseEntityOf,
   buildODataService,
   findEntity,
+  findEntityBehavior,
   getAnnotation,
   getArray,
   intentNavigation,
@@ -236,6 +238,11 @@ export interface UiPage {
   fields: Record<string, UiField>;
   /** Header facets: data points and field groups (D57). */
   headerFacets?: UiHeaderFacet[];
+  /**
+   * D146 (enhanced mode): the change history section of the object page, for the instances of a
+   * change documents master (`changedocuments master`), read from `$changes/<set>(<key>)`.
+   */
+  changeHistory?: true;
   /** Extensions of the list report and of the object page (D126), from rapt/config.json. */
   extensions?: { listReport?: UiPageExtension; objectPage?: UiPageExtension };
 }
@@ -627,6 +634,11 @@ class LayoutBuilder {
     if (description !== undefined) page.description = description;
     const headerFacets = this.headerFacets(type, entity);
     if (headerFacets.length > 0) page.headerFacets = headerFacets;
+    if (this.model.mode === "enhanced" && this.model.ui?.changeHistory !== false && this.model.service.webApi !== true) {
+      // D146: the change documents of a master, in a section of its object page
+      const base = baseEntityOf(this.model, entity);
+      if (findEntityBehavior(this.model, base.name)?.entity.changeDocuments?.kind === "master") page.changeHistory = true;
+    }
     const extensions = this.model.ui?.extensions?.[set];
     if (extensions !== undefined) {
       const listReport = extensions.listReport === undefined || !entity.root ? undefined : pageExtension(extensions.listReport);

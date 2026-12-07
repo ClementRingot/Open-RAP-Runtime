@@ -89,6 +89,12 @@ function readUi(value: unknown, diagnostics: Diagnostics, at: { file: string; li
       // the flexible programming model of the generated UI (D126)
       const extensions = readExtensions(item, diagnostics, at);
       if (extensions !== undefined) ui.extensions = extensions;
+    } else if (name === "changeHistory") {
+      // D146: the change history section of the object pages (enhanced mode)
+      if (typeof item !== "boolean") {
+        return error(".changeHistory must be true or false");
+      }
+      ui.changeHistory = item;
     } else {
       diagnostics.warning("CFG002", `${CONFIG_FILE}: unknown setting ui.${name} ignored`, at);
     }

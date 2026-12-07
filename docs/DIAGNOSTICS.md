@@ -132,11 +132,12 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | NR001 | error | Unreadable or malformed `rapt/number-ranges.json`: object longer than 10 characters, interval longer than 2 characters, non-numeric or inverted bounds |
 | CFG001 | error | Unreadable `rapt/config.json`, or unknown mode (`standard` or `enhanced`), in the file or `--mode` (D45) |
 | CFG002 | warning | Unknown setting in `rapt/config.json`, ignored |
-| CFG003 | error | Malformed `ui` of `rapt/config.json`: unknown floorplan, incomplete Overview Page card, entity set missing from the service (D53) |
+| CFG003 | error | Malformed `ui` of `rapt/config.json`: unknown floorplan, incomplete Overview Page card, entity set missing from the service (D53), `changeHistory` not a boolean (D146) |
 | UIX001 | error | Malformed `ui.extensions` of `rapt/config.json` (key, `template`, `press`, `position`, unknown setting), entity set without a page in the service, `listReport` of a child entity set, extensions of a Web API (D126) |
 | UIX002 | error | `ui.extensions`: a fragment (`.fragment.xml`) or a module (`.js`) missing from the `ext/` folder of the project (D126) |
 | UIX003 | warning | `ui.extensions`: unknown `anchor` (no such section, column or extension); placed at the start or the end (D126) |
 | UIX004 | error | `ui.extensions` in standard mode: the extensions of the generated UI need the enhanced mode, as they are not the flexible programming model of SAP Fiori elements (D126); write a freestyle application instead |
+| UIX005 | warning | `ui.changeHistory: true` in standard mode: the change history section of the object page is an extension of the enhanced mode (D146); ignored |
 | EVTB001 | error | Unreadable or malformed event binding (`<name>.evtb.json`): `producerNamespace`, `boName`, `boOperation` or `events` missing (D134) |
 | EVTB002 | error | Event binding of an event that no entity of a managed BDEF of the service defines (D134) |
 | SMTG001 | error | Unreadable e-mail template (`<name>.smtg.xml`), or one without a CDS view (HEADER-CDS_VIEW) or without content (D136) |

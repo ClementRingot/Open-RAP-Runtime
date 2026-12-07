@@ -155,6 +155,20 @@ function sectionIds(sections: UiSection[]): string[] {
 }
 
 /**
+ * D146: `ui.changeHistory: true` in standard mode (UIX005): the change history section is an
+ * extension of Open RAP Runtime that SAP Fiori elements does not have; ignored.
+ */
+export function checkChangeHistory(model: Model, diagnostics: Diagnostics): void {
+  if (model.ui?.changeHistory === true && model.mode !== "enhanced") {
+    diagnostics.warning(
+      "UIX005",
+      `${CONFIG}: ui.changeHistory needs the enhanced mode ("mode": "enhanced"): the change history section of the object page is an extension of Open RAP Runtime, which SAP Fiori elements does not have; ignored. In standard mode, read the change documents with cl_chdo_read_tools in a function of the BO`,
+      { file: CONFIG, line: 1 },
+    );
+  }
+}
+
+/**
  * The extensions against the service and the files of the project: an entity set of the service
  * with that page (UIX001), the fragments and modules in ext/ (UIX002), the anchors (UIX003).
  */

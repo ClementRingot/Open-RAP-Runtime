@@ -54,6 +54,11 @@ export interface UiConfigModel {
   overview?: { title: string; cards: OverviewCardModel[] };
   /** Extensions of the generated pages, by entity set (D126), as the flexible programming model of SAP Fiori elements. */
   extensions?: Record<string, UiEntitySetExtensions>;
+  /**
+   * D146 (enhanced mode): the change history section of the object pages of the change documents
+   * masters (default true in enhanced mode; `false` turns it off).
+   */
+  changeHistory?: boolean;
 }
 
 /**

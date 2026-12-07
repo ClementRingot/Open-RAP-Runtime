@@ -37,6 +37,7 @@ dependent ETag, remote APIs.
 | `unmanaged` implementation | ❌ | Out of the target (managed BO). |
 | `with privileged mode` | ✅ | `PRIVILEGED` skips the authorization checks. |
 | `changedocuments master [asynchronous] [utc] ( Object )`, `changedocuments dependent [by _Assoc]`, `changedocuments ( create : …, update : …, delete : … )` | 🟡 | Written by the managed runtime when it saves the active instances: one document per instance of the master (header and items, old and new values of the fields typed with a data element with the change document flag or a CDS simple type `changeDocumentRelevant`), as the logging options say; read with `cl_chdo_read_tools`, filtered by the database (D119). The change document object (`.chdo.xml`) is required (BDEF037). `asynchronous` written in the same commit; `I_ChangeDocument_2` not provided. See [KNOWN_GAPS.md](../KNOWN_GAPS.md). |
+| Change history of the object page (enhanced mode): a section *Change History* on the object page of a change documents master, with the items of its change documents (date, user, object, field, old and new values), read with the rights of the user from `$changes/<EntitySet>(<key>)`; `ui.changeHistory: false` turns it off (D146) | ✅ | Not in standard mode (UIX005). Tests `change-history.test.ts` (compiler, runtime), `ui-change-history.test.ts` (browser). |
 | `event`, `extensible` | ❌ | No equivalent infrastructure. |
 
 ## Operations

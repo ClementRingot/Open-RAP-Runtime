@@ -4116,3 +4116,40 @@ _The issues moved to the repository itself once public: see D74._
   with its locale and trace level, `cx_fp_form_reader` for an unknown form; the templates:
   placeholders, blocks, checks, a table over several pages, the page sizes, the parser, WinAnsi
   and the widths, the values of the XML, the locales).
+
+## D146 — Change history of the object page
+
+- **Context**: a user of an object page asks who changed what, and when. The change documents of
+  RAP (D119) record it, but SAP Fiori elements shows them only through an application of its own
+  (on S/4HANA, the views `I_ChangeDocument_2` and `C_ChangeDocument_2`, not released on SAP BTP):
+  on SAP BTP, a project that wants to show them writes a function of the BO with
+  `cl_chdo_read_tools` and a screen of its own.
+- **Decision**: an extension of the enhanced mode (D45):
+  - the object page of an entity set whose entity (through its projection base) is a change
+    documents master (`changedocuments master`) has a section *Change History* (`UiPage.changeHistory`,
+    `gen/ui/layout.ts`; `section_changeHistory`, table `changeHistory` in `views.ts`), hidden while
+    creating; the dependent entities have none: their items are in the documents of their master;
+  - the controller of the object page reads `$changes/<EntitySet>(<key>)` of the service (the
+    active instance, also from a draft) when the page opens, after a save and with the refresh
+    button, and shows one row per item: date and time (in the time zone of the user, D131), user,
+    object (the type name of the entity set of the item, its key as tooltip), field (the label of
+    the property, else FTEXT), change (created, changed, deleted), old and new values formatted by
+    their type;
+  - the server (`app.ts`, `rap/change-history.ts`) first reads the instance through the OData
+    handler with the rights of the user (access controls, D35; 404 when it cannot be read), then
+    the documents of its object ID (the key in character form, as D119 writes it), newest first
+    (at most 500), with the values of CDPOS turned back into the values of their type (dates,
+    times, time stamps, booleans, UUIDs);
+  - `ui.changeHistory: false` in `rapt/config.json` turns it off; in standard mode, the section is
+    not generated, `$changes` is not served, and `ui.changeHistory: true` is ignored with the
+    warning UIX005.
+- **Why**: the history comes from the change documents the BO already writes as on SAP, with no
+  annotation and no code of the project; it is an extension (SAP Fiori elements on SAP BTP has no
+  such section), so the enhanced mode only. Reading the instance through the OData handler first
+  gives the history the rights of the instance itself, without a second authorization model.
+- **Tests**: `compiler/test/change-history.test.ts` (the section of a master only, its view and
+  controller, `ui.changeHistory: false`, the standard mode and UIX005, CFG003);
+  `runtime/test/change-history.test.ts` (the documents of an instance newest first with their
+  items, the items of a dependent in the documents of the master, 404 for an instance that cannot
+  be read, a dependent or an unknown set, not served in standard mode, the values of CDPOS);
+  `runtime/test/ui-change-history.test.ts` (browser: the rows of the section, the refresh button).

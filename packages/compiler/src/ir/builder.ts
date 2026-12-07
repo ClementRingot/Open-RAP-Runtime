@@ -42,7 +42,7 @@ import { selectService, type ServiceOptions } from "./service.js";
 import { loadConfig } from "./config.js";
 import { loadWebapps } from "./webapps.js";
 import { loadFormDataProviders, loadForms } from "./forms.js";
-import { checkExtensions } from "./ui-extensions.js";
+import { checkChangeHistory, checkExtensions } from "./ui-extensions.js";
 
 export interface BuildOptions extends ServiceOptions {
   /** Mode of the project, overriding rapt/config.json (D45): standard or enhanced. */
@@ -492,6 +492,7 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
   }
   // the extensions of the generated UI (D126)
   checkExtensions(project, model, diagnostics);
+  checkChangeHistory(model, diagnostics);
   // the freestyle applications of the project (D125)
   const webapps = loadWebapps(project, model.service, diagnostics);
   if (webapps.length > 0) {
