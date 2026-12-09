@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
-import { componentReads, withComponentSchemas } from "../src/db/component-schema.js";
+import { componentReads, viewRecovery, withComponentSchemas } from "../src/db/component-schema.js";
 import { applySchema, createDatabase, createPostgresDatabase, PGLITE_PARSERS } from "../src/db/database.js";
 import { FIXTURE_DIR, POSTGRES_AVAILABLE, postgresDatabase, SEED } from "./helpers.js";
 
@@ -198,4 +198,49 @@ describe("software components of a workspace on one database (D157, step 2)", ()
       await database.close();
     }
   }, 120_000);
+
+  it("creates its views again when the component starts again, and reads once more (step 3)", async () => {
+    const pglite = await PGlite.create({ parsers: PGLITE_PARSERS });
+    const db = createDatabase(new PGliteDialect({ pglite }));
+    try {
+      await pglite.exec("CREATE SCHEMA core; CREATE SCHEMA stocks; SET search_path TO core");
+      await applySchema(db, core.schema);
+      await pglite.exec(SEED);
+      await pglite.exec("SET search_path TO stocks");
+      await applySchema(db, stocks.schema);
+      const lines: string[] = [];
+      let applied = 0;
+      const recoverViews = viewRecovery(async () => {
+        applied++;
+        await applySchema(db, stocks.schema);
+      }, (line) => lines.push(line));
+      const app = await createApp({ model: stocks.model, metadata: stocks.metadata, db, recoverViews });
+      await app.ready();
+      try {
+        const read = async (): Promise<number> => {
+          const response = await app.inject({ method: "GET", url: `${STOCKS}TravelStock?$count=true&$top=1` });
+          expect(response.statusCode).toBe(200);
+          return (JSON.parse(response.body) as { "@odata.count": number })["@odata.count"];
+        };
+        const before = await read();
+        // the component starts again: its views go, with those of the consumer on them
+        await pglite.exec("SET search_path TO core");
+        await applySchema(db, core.schema);
+        await pglite.exec("SET search_path TO stocks");
+        const missing = await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_views WHERE schemaname = 'stocks' AND viewname = 'zrt_r_travel'`.execute(db);
+        expect(missing.rows[0]?.n).toBe(0);
+        // the next read creates them again and answers
+        expect(await read()).toBe(before);
+        expect(applied).toBe(1);
+        expect(lines).toEqual(["schema: the views on the components are missing (a component started again): created again"]);
+        // and the reads after it need nothing more
+        expect(await read()).toBe(before);
+        expect(applied).toBe(1);
+      } finally {
+        await app.close();
+      }
+    } finally {
+      await db.destroy();
+    }
+  }, 60_000);
 });

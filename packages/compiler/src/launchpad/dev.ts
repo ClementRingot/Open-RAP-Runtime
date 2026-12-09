@@ -15,6 +15,7 @@ import { countDiagnostics, Diagnostics, formatDiagnostic, type Diagnostic } from
 import { DevSession, devEventLines, linkFolder, READY, realPath, runtimeDependencies, type DevEvent, type DiagnosticCounts } from "../dev.js";
 import { generateLaunchpadUi } from "../gen/launchpad/index.js";
 import { packageDir } from "../gen/vendor.js";
+import { launchpadComponents, type LaunchpadComponents } from "./components.js";
 import { resolveLaunchpad, type BuiltApp } from "./config.js";
 import { LAUNCHPAD_PORT } from "./workspace.js";
 
@@ -142,6 +143,7 @@ export class LaunchpadDevSession {
   private refreshing: Promise<void> = Promise.resolve();
   private started = false;
   private closed = false;
+  private components: LaunchpadComponents = { schemas: new Map(), reads: new Map(), order: [] };
 
   public constructor(
     file: string,
@@ -227,13 +229,24 @@ export class LaunchpadDevSession {
   /** The applications of launchpad.json: those added are started, those removed or moved stopped. */
   private async reconcile(): Promise<boolean> {
     const plan = launchpadDevPlan(this.file, this.port);
+    // D157: the applications linked by components, on one database, a component first
+    const components = launchpadComponents(plan.apps.map((a) => ({ id: a.id, source: a.root })), plan.diagnostics, this.file);
+    const url = this.env["DATABASE_URL"];
+    if (components.schemas.size > 0 && (url === undefined || url === "")) {
+      plan.diagnostics.error(
+        "LPD016",
+        `the applications ${[...components.schemas.keys()].join(", ")} read the views of one another (components, D157): rapt launchpad dev runs them on one PostgreSQL database, a schema each; set DATABASE_URL`,
+        { file: this.file },
+      );
+    }
     if (plan.diagnostics.items.length > 0) {
       this.emitDiagnostics(plan.diagnostics);
     }
     if (plan.diagnostics.hasErrors()) {
       return false;
     }
-    const key = (a: DevApp): string => JSON.stringify([a.root, a.port, a.service ?? ""]);
+    this.components = components;
+    const key = (a: DevApp): string => JSON.stringify([a.root, a.port, a.service ?? "", this.appEnv(a.id)]);
     for (const [id, running] of this.sessions) {
       const next = plan.apps.find((a) => a.id === id);
       if (next === undefined || key(next) !== key(running.app)) {
@@ -242,14 +255,15 @@ export class LaunchpadDevSession {
       }
     }
     this.emit({ type: "apps", file: this.file, apps: plan.apps.map((a) => ({ id: a.id, root: a.root, url: a.url })) });
-    for (const app of plan.apps) {
+    const ordered = [...components.order.map((id) => plan.apps.find((a) => a.id === id) as DevApp), ...plan.apps.filter((a) => !components.schemas.has(a.id))];
+    for (const app of ordered) {
       if (this.closed || this.sessions.has(app.id)) {
         continue;
       }
       const session = new DevSession(app.root, {
         port: app.port,
         host: this.host,
-        env: this.env,
+        env: { ...this.env, ...this.appEnv(app.id) },
         ...(app.service === undefined ? {} : { service: app.service }),
         ...(this.options.runtimeDir === undefined ? {} : { runtimeDir: this.options.runtimeDir }),
         events: (event) => this.onAppEvent(app, event),
@@ -261,8 +275,38 @@ export class LaunchpadDevSession {
     return true;
   }
 
+  /**
+   * D157: the database of an application linked by components: the one of DATABASE_URL, in the
+   * schema of the application (created by the runtime in development), and the schemas of its
+   * components.
+   */
+  private appEnv(id: string): Record<string, string> {
+    const schema = this.components.schemas.get(id);
+    const url = this.env["DATABASE_URL"];
+    if (schema === undefined || url === undefined || url === "") {
+      return {};
+    }
+    const database = new URL(url);
+    database.searchParams.set("options", `-c search_path=${schema}`);
+    const reads = this.components.reads.get(id) ?? [];
+    return {
+      DATABASE_URL: database.toString(),
+      DEV_CREATE_SCHEMA: "on",
+      ...Object.fromEntries(reads.map((r) => [`RAPT_COMPONENT_${r.name.toUpperCase()}_SCHEMA`, this.components.schemas.get(r.app) ?? r.app])),
+    };
+  }
+
   private onAppEvent(app: DevApp, event: DevEvent): void {
     this.emit({ ...event, app: app.id });
+    // D157: a component built again (a released view may have changed): the applications that
+    // read it are built again too
+    if (event.type === "ready" && this.started) {
+      for (const [consumer, reads] of this.components.reads) {
+        if (reads.some((r) => r.app === app.id)) {
+          void this.sessions.get(consumer)?.session.refresh();
+        }
+      }
+    }
     // a new service (path, entity sets, title) changes the launchpad
     if (event.type === "ready" && this.started) {
       void this.scheduleRefresh();

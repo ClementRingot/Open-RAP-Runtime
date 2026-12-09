@@ -11,7 +11,7 @@ is added when it is created ([D69](DECISIONS.md)). When shipping:
 
 | Mode | Command | Result |
 |---|---|---|
-| **Launchpad (all the applications)** | `rapt launchpad launchpad.json --out out/launchpad` | the launchpad and, in `apps/<id>`, each application built from its sources; `docker compose up` starts everything (one PostgreSQL per application) behind a single origin and a single sign-in |
+| **Launchpad (all the applications)** | `rapt launchpad launchpad.json --out out/launchpad` | the launchpad and, in `apps/<id>`, each application built from its sources; `docker compose up` starts everything (one PostgreSQL per application, one shared by the applications linked by components) behind a single origin and a single sign-in |
 | **Application alone (standalone)** | `rapt build my-project --out out/travel` | the application without a launchpad: it does not depend on one (the shell bar only shows behind a launchpad) |
 
 In VS Code, *RAP: Build the application…* asks for the mode; *RAP: Build the launchpad…* builds
@@ -113,8 +113,9 @@ variants) in its schema, and the views of the ABAP SQL of its behavior pools in
 `<schema>_rapt_abap` (`rapt_abap` in `public`): the start of one never touches the others. Its
 database user owns its schema and may create schemas in the database (`GRANT CREATE ON
 DATABASE`), for its ABAP SQL schema. Its backup and restore cover its schema only. The
-`docker-compose.yml` of `rapt launchpad` keeps one PostgreSQL per application; point their
-`DATABASE_URL` at one server to share it.
+`docker-compose.yml` of `rapt launchpad` keeps one PostgreSQL per application, except for the
+applications linked by components ([D157](DECISIONS.md)): they share `db-workspace`, a schema
+each; point the `DATABASE_URL` of the others at one server to share it too.
 
 An application reads the views another one releases when it declares it as a component
 ([D157](DECISIONS.md), [GUIDE](GUIDE.md)): its views read the views of the component in the
@@ -128,7 +129,10 @@ psql "$ADMIN_URL" -c "GRANT USAGE ON SCHEMA core TO stocks; GRANT SELECT ON ALL 
 
 `ALL TABLES` covers the views that exist; give the grant again after a new release, or name the
 views. Each start of the component drops and creates its views, and the views of the
-application on them: start the application again after it.
+application on them: the application creates them again at its next read (the log says
+`schema: the views on the components are missing`). The `docker-compose.yml` of
+`rapt launchpad` does all this for the applications of the launchpad: one database user, a
+schema each, the components started first.
 
 ## Mass import ([D144](DECISIONS.md))
 

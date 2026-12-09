@@ -50,6 +50,27 @@ export function createPostgresDatabase(connectionString: string, options: { max?
   return new Kysely({ dialect: new PostgresDialect({ pool }) });
 }
 
+/**
+ * D157: in development (`rapt launchpad dev`, `DEV_CREATE_SCHEMA=on`), the first schema of the
+ * search_path is created when the database has none of them; a deployment creates its schemas
+ * itself (D155).
+ */
+export async function createSearchPathSchema(db: Database): Promise<string | undefined> {
+  const session = (await sql<{ schema: string | null; path: string }>`SELECT current_schema() AS schema, current_setting('search_path') AS path`.execute(db)).rows[0];
+  if (session === undefined || session.schema !== null) {
+    return undefined;
+  }
+  const first = session.path
+    .split(",")
+    .map((s) => s.trim().replace(/^"(.*)"$/, "$1"))
+    .find((s) => s !== "" && s !== "$user");
+  if (first === undefined) {
+    return undefined;
+  }
+  await sql`CREATE SCHEMA IF NOT EXISTS ${sql.id(first)}`.execute(db);
+  return first;
+}
+
 export function createDatabase(dialect: Dialect): Database {
   return new Kysely({ dialect });
 }
