@@ -1,0 +1,21 @@
+{
+  "formatVersion": "1",
+  "header": {
+    "description": "Travel job",
+    "originalLanguage": "en"
+  },
+  "generalInformation": {
+    "className": "ZCL_RT_TRAVEL_JOB"
+  },
+  "parameters": [
+    {
+      "name": "P_TEXT",
+      "title": "Text",
+      "mandatory": true
+    },
+    {
+      "name": "S_ID",
+      "title": "Travels"
+    }
+  ]
+}

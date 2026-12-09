@@ -1,71 +1,17 @@
 /**
  * D150: the ALPHA conversion exit of a domain, applied at the OData boundary as on SAP. AgencyID
  * becomes a CHAR(6) with a domain with CONVEXIT ALPHA: stored with leading zeros (070001),
- * exchanged without (70001) in the payloads, the keys and the $filter literals.
+ * exchanged without (70001) in the payloads, the keys and the $filter literals. The variant `alpha`
+ * of fixtures/variants.json, also imported on the SAP BTP trial (round 3).
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { edit, generatedVariant, SERVICE, T1, writableApp, type TestApp } from "./helpers.js";
-
-const DOMA = `<?xml version="1.0" encoding="utf-8"?>
-<abapGit version="v1.0.0" serializer="LCL_OBJECT_DOMA" serializer_version="v1.0.0">
- <asx:abap xmlns:asx="http://www.sap.com/abapxml" version="1.0">
-  <asx:values>
-   <DD01V>
-    <DOMNAME>ZRT_AGENCY</DOMNAME>
-    <DDLANGUAGE>E</DDLANGUAGE>
-    <DATATYPE>CHAR</DATATYPE>
-    <LENG>000006</LENG>
-    <OUTPUTLEN>000006</OUTPUTLEN>
-    <CONVEXIT>ALPHA</CONVEXIT>
-    <DDTEXT>Agency</DDTEXT>
-   </DD01V>
-  </asx:values>
- </asx:abap>
-</abapGit>
-`;
-
-const DTEL = `<?xml version="1.0" encoding="utf-8"?>
-<abapGit version="v1.0.0" serializer="LCL_OBJECT_DTEL" serializer_version="v1.0.0">
- <asx:abap xmlns:asx="http://www.sap.com/abapxml" version="1.0">
-  <asx:values>
-   <DD04V>
-    <ROLLNAME>ZRT_AGENCY_ID</ROLLNAME>
-    <DDLANGUAGE>E</DDLANGUAGE>
-    <DOMNAME>ZRT_AGENCY</DOMNAME>
-    <HEADLEN>10</HEADLEN>
-    <SCRLEN1>10</SCRLEN1>
-    <SCRLEN2>20</SCRLEN2>
-    <SCRLEN3>40</SCRLEN3>
-    <DDTEXT>Agency</DDTEXT>
-    <REPTEXT>Agency</REPTEXT>
-    <SCRTEXT_S>Agency</SCRTEXT_S>
-    <SCRTEXT_M>Agency</SCRTEXT_M>
-    <SCRTEXT_L>Agency</SCRTEXT_L>
-    <DTELMASTER>E</DTELMASTER>
-    <REFKIND>D</REFKIND>
-   </DD04V>
-  </asx:values>
- </asx:abap>
-</abapGit>
-`;
+import { generatedVariant, SERVICE, T1, variantChanges, writableApp, type TestApp } from "./helpers.js";
 
 let t: TestApp;
 
 beforeAll(async () => {
-  t = await writableApp(
-    generatedVariant({
-      "zrt_agency.doma.xml": DOMA,
-      "zrt_agency_id.dtel.xml": DTEL,
-      "zrt_travel.tabl.xml": (content) =>
-        edit(content, [
-          [
-            "<FIELDNAME>AGENCY_ID</FIELDNAME>\n     <ADMINFIELD>0</ADMINFIELD>\n     <INTTYPE>N</INTTYPE>\n     <INTLEN>000012</INTLEN>\n     <DATATYPE>NUMC</DATATYPE>\n     <LENG>000006</LENG>\n     <MASK>  NUMC</MASK>",
-            "<FIELDNAME>AGENCY_ID</FIELDNAME>\n     <ROLLNAME>ZRT_AGENCY_ID</ROLLNAME>\n     <ADMINFIELD>0</ADMINFIELD>\n     <COMPTYPE>E</COMPTYPE>",
-          ],
-        ]),
-    }),
-  );
+  t = await writableApp(generatedVariant(variantChanges("alpha")));
 }, 180_000);
 
 afterAll(async () => {

@@ -65,6 +65,43 @@ describe("variants of the fixtures (D99)", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("apply the variants of round 3 together, and ALPHA in a repository of its own", () => {
+    const definitions = JSON.parse(readFileSync(path.join(ROOT, "fixtures", "variants.json"), "utf8"));
+    const copy = (names) => {
+      const dir = mkdtempSync(path.join(tmpdir(), "variants-"));
+      mkdirSync(path.join(dir, "src"));
+      for (const file of readdirSync(path.join(ROOT, "fixtures", "travel", "src"))) {
+        writeFileSync(path.join(dir, "src", file), readFileSync(path.join(ROOT, "fixtures", "travel", "src", file)));
+      }
+      applyVariants(path.join(dir, "src"), definitions, names);
+      return dir;
+    };
+    // the draft service of round 3 (conformance/btp/round-3.md, step 1)
+    const dir = copy(["draft", "trial", "attachment", "events", "jobs", "mail", "changedocs", "checks"]);
+    const alpha = copy(["trial", "alpha"]);
+    try {
+      expect(readdirSync(path.join(dir, "src"))).toEqual(
+        expect.arrayContaining(["zrt_travel_job_t.sajt.json", "zrt_travel_accepted.smtg.xml", "zrt_travel_created.evtb.json", "zrt_travel_cd.chdo.xml", "zrt_cl_round3_checks.clas.abap"]),
+      );
+      const bdef = readFileSync(path.join(dir, "src", "zrt_r_travel.bdef.asbdef"), "utf8");
+      expect(bdef).toContain("managed with additional save implementation in class zbp_rt_r_travel unique;");
+      expect(bdef).toContain("draft table zrt_d_travel");
+      expect(bdef).toContain("changedocuments master ( ZRT_TRAVEL_CD )");
+      expect(bdef).toContain("event DescriptionChanged parameter ZRT_A_Discount;");
+      const pool = readFileSync(path.join(dir, "src", "zbp_rt_r_travel.clas.locals_imp.abap"), "utf8");
+      expect(pool).toContain("cl_apj_rt_api=>schedule_job(");
+      expect(pool).toContain("cl_smtg_email_templ_renderer=>create_instance");
+      expect(pool).toContain("RAISE ENTITY EVENT zrt_r_travel~TravelCreated");
+      expect(pool).not.toContain("AUTHORITY-CHECK");
+      expect(readFileSync(path.join(dir, "src", "zrt_r_travel.ddls.asddls"), "utf8")).toContain("@Semantics.largeObject");
+      expect(readFileSync(path.join(alpha, "src", "zrt_travel.tabl.xml"), "utf8")).toContain("<ROLLNAME>ZRT_AGENCY_ID</ROLLNAME>");
+      expect(readFileSync(path.join(alpha, "src", "zrt_agency.doma.xml"), "utf8")).toContain("<CONVEXIT>ALPHA</CONVEXIT>");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      rmSync(alpha, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("repository for the SAP BTP trial (D99)", () => {

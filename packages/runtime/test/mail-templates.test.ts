@@ -7,73 +7,14 @@
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fillPlaceholders, htmlToText, mailValue } from "../src/abap/mail-templates.js";
-import { edit, generatedVariant, SERVICE, writableApp, type TestApp } from "./helpers.js";
+import { generatedVariant, SERVICE, variantChanges, writableApp, type TestApp } from "./helpers.js";
 
-const ABP = "zbp_rt_r_travel.clas.locals_imp.abap";
 const NS = "com.sap.gateway.srvd.zrt_ui_travel.v0001";
 const JSON_HEADERS = { "content-type": "application/json;charset=UTF-8;IEEE754Compatible=true", accept: "application/json;odata.metadata=minimal;IEEE754Compatible=true", "if-match": "*" };
 
-const escape = (text: string): string => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-
-const TEMPLATE = `<?xml version="1.0" encoding="utf-8"?>
-<abapGit version="v1.0.0" serializer="LCL_OBJECT_SMTG" serializer_version="v1.0.0">
- <asx:abap xmlns:asx="http://www.sap.com/abapxml" version="1.0">
-  <asx:values>
-   <SMTG>
-    <HEADER>
-     <ID>ZRT_TRAVEL_ACCEPTED</ID>
-     <CDS_VIEW>ZRT_R_TRAVEL</CDS_VIEW>
-    </HEADER>
-    <HEADER_T>
-     <item>
-      <ID>ZRT_TRAVEL_ACCEPTED</ID>
-      <LANGU>E</LANGU>
-      <DESCRIPTION>Travel accepted</DESCRIPTION>
-     </item>
-    </HEADER_T>
-    <CONTENT>
-     <item>
-      <ID>ZRT_TRAVEL_ACCEPTED</ID>
-      <LANGU>E</LANGU>
-      <SUBJECT>Travel {{TravelID}} accepted</SUBJECT>
-      <BODY_HTML>${escape("<p>Your travel <b>{{ Description }}</b> starts on {{BeginDate}}.</p>")}</BODY_HTML>
-      <BODY_TEXT>Your travel {{Description}} starts on {{BeginDate}}.</BODY_TEXT>
-     </item>
-     <item>
-      <ID>ZRT_TRAVEL_ACCEPTED</ID>
-      <LANGU>F</LANGU>
-      <SUBJECT>Voyage {{TravelID}} accepté</SUBJECT>
-      <BODY_HTML>${escape("<p>Votre voyage <b>{{Description}}</b> commence le {{BeginDate}}.</p>")}</BODY_HTML>
-      <BODY_TEXT>Votre voyage {{Description}} commence le {{BeginDate}}.</BODY_TEXT>
-     </item>
-    </CONTENT>
-   </SMTG>
-  </asx:values>
- </asx:abap>
-</abapGit>
-`;
-
-const RENDER = `
-    TRY.
-        DATA(mail) = cl_bcs_mail_message=>create_instance( ).
-        mail->set_sender( 'noreply@example.com' ).
-        mail->add_recipient( 'customer@example.com' ).
-        DATA(renderer) = cl_smtg_email_templ_renderer=>create_instance( iv_template_id = 'ZRT_TRAVEL_ACCEPTED' ).
-        renderer->render_email_message( io_message  = mail
-                                        iv_language = sy-langu
-                                        it_data_key = VALUE #( FOR k IN keys ( name = 'TravelUUID' value = k-TravelUUID ) ) ).
-        mail->send( ).
-        cl_smtg_email_templ_renderer=>create_instance( iv_template_id = 'ZRT_NOTHING' ).
-      CATCH cx_bcs_mail cx_smtg_email_common INTO DATA(mail_error).
-        APPEND VALUE #( %msg = new_message_with_text( severity = if_abap_behv_message=>severity-warning text = mail_error->get_text( ) ) ) TO reported-travel.
-    ENDTRY.
-`;
-
+/** The variant `mail` of fixtures/variants.json (D136), also imported on the SAP BTP trial (round 3). */
 export function mailTemplatesVariant(): Record<string, string | ((content: string) => string)> {
-  return {
-    [ABP]: (c) => edit(c, [["  ENDMETHOD.\n\n  METHOD deductDiscount.", `${RENDER}  ENDMETHOD.\n\n  METHOD deductDiscount.`]]),
-    "zrt_travel_accepted.smtg.xml": TEMPLATE,
-  };
+  return variantChanges("mail");
 }
 
 let app: TestApp;

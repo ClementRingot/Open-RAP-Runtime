@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<abapGit version="v1.0.0" serializer="LCL_OBJECT_SMTG" serializer_version="v1.0.0">
+ <asx:abap xmlns:asx="http://www.sap.com/abapxml" version="1.0">
+  <asx:values>
+   <SMTG>
+    <HEADER>
+     <ID>ZRT_TRAVEL_ACCEPTED</ID>
+     <CDS_VIEW>ZRT_R_TRAVEL</CDS_VIEW>
+    </HEADER>
+    <HEADER_T>
+     <item>
+      <ID>ZRT_TRAVEL_ACCEPTED</ID>
+      <LANGU>E</LANGU>
+      <DESCRIPTION>Travel accepted</DESCRIPTION>
+     </item>
+    </HEADER_T>
+    <CONTENT>
+     <item>
+      <ID>ZRT_TRAVEL_ACCEPTED</ID>
+      <LANGU>E</LANGU>
+      <SUBJECT>Travel {{TravelID}} accepted</SUBJECT>
+      <BODY_HTML>&lt;p&gt;Your travel &lt;b&gt;{{ Description }}&lt;/b&gt; starts on {{BeginDate}}.&lt;/p&gt;</BODY_HTML>
+      <BODY_TEXT>Your travel {{Description}} starts on {{BeginDate}}.</BODY_TEXT>
+     </item>
+     <item>
+      <ID>ZRT_TRAVEL_ACCEPTED</ID>
+      <LANGU>F</LANGU>
+      <SUBJECT>Voyage {{TravelID}} accepté</SUBJECT>
+      <BODY_HTML>&lt;p&gt;Votre voyage &lt;b&gt;{{Description}}&lt;/b&gt; commence le {{BeginDate}}.&lt;/p&gt;</BODY_HTML>
+      <BODY_TEXT>Votre voyage {{Description}} commence le {{BeginDate}}.</BODY_TEXT>
+     </item>
+    </CONTENT>
+   </SMTG>
+  </asx:values>
+ </asx:abap>
+</abapGit>
