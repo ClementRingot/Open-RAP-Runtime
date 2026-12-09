@@ -4,11 +4,12 @@
  * elements of one business object under their names; EML on it is limited to what it uses.
  */
 
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { newBusinessObject } from "../src/authoring/new.js";
 import { generateApplication } from "../src/build.js";
 import { loadProject } from "../src/input/project.js";
 
@@ -113,5 +114,79 @@ describe("business object interfaces (D158, step 1): checks", () => {
     expect(await build("", { "zrt_i_travel_tp.bdef.asbdef": BDEF.replace("alias Travel", "alias Trip") })).toEqual([
       expect.objectContaining({ code: "BDEF026", message: expect.stringContaining("the alias Trip of a BO interface is the alias of its base entity (Travel") }),
     ]);
+  });
+});
+
+/**
+ * A workspace (D158, step 2): core, the Travel fixture with its BO interface (released with
+ * `released`); agency, a BO whose determination runs `abap` on the interface of core.
+ */
+async function buildAgency(abap: string, released: string[], draft = false): Promise<Awaited<ReturnType<typeof generateApplication>>> {
+  const root = mkdtempSync(path.join(tmpdir(), "rapt-interface-components-"));
+  dirs.push(root);
+  const core = path.join(root, "core");
+  cpSync(TRAVEL, core, { recursive: true });
+  for (const [file, content] of Object.entries({ "zrt_i_travel_tp.ddls.asddls": TRAVEL_TP, "zrt_i_booking_tp.ddls.asddls": BOOKING_TP, "zrt_i_travel_tp.bdef.asbdef": BDEF })) {
+    writeFileSync(path.join(core, "src", file), content);
+  }
+  writeFileSync(path.join(core, "rapt", "config.json"), JSON.stringify({ released }));
+  if (draft) {
+    // the draft variant of the fixture (fixtures/variants.json)
+    const variants = JSON.parse(readFileSync(path.join(TRAVEL, "..", "variants.json"), "utf8")) as Record<string, { files: Record<string, Array<[string, string]> | null> }>;
+    for (const [file, replacements] of Object.entries(variants["draft"]?.files ?? {})) {
+      const target = path.join(core, "src", file);
+      let content = readFileSync(target, "utf8");
+      for (const [from, to] of replacements ?? []) content = content.replace(from, to);
+      writeFileSync(target, content);
+    }
+  }
+  const agency = path.join(root, "agency");
+  expect(newBusinessObject(agency, "Note", { prefix: "ZAG" }).error).toBeUndefined();
+  mkdirSync(path.join(agency, "rapt"), { recursive: true });
+  writeFileSync(path.join(agency, "rapt", "config.json"), JSON.stringify({ components: [{ name: "core", source: "../core" }] }));
+  const pool = path.join(agency, "src", "zbp_ag_r_note.clas.locals_imp.abap");
+  const source = readFileSync(pool, "utf8");
+  const end = source.indexOf("  ENDMETHOD.", source.indexOf("  METHOD setStatus."));
+  writeFileSync(pool, `${source.slice(0, end)}${abap}\n${source.slice(end)}`);
+  return generateApplication(loadProject(agency), { transpile: false, scaffold: false });
+}
+
+const READ_TRAVEL = `    READ ENTITIES OF zrt_i_travel_tp ENTITY Travel FIELDS ( Description ) WITH VALUE #( ( TravelUUID = CONV #( '00000000000000000000000000000001' ) ) ) RESULT DATA(travels).`;
+
+describe("business object interfaces across components (D158, step 2)", () => {
+  it("runs the business object of the component behind its released interface, on its tables", async () => {
+    const result = await buildAgency(READ_TRAVEL, ["ZRT_I_TRAVEL_TP", "ZRT_I_BOOKING_TP"]);
+    expect(result.diagnostics.errors()).toEqual([]);
+    const model = result.model;
+    expect(model?.behaviors.filter((b) => b.component !== undefined).map((b) => [b.name, b.implementationType])).toEqual([
+      ["ZRT_I_TRAVEL_TP", "interface"],
+      ["ZRT_R_TRAVEL", "managed"],
+    ]);
+    // the entities of the BO are those of the application, the tables those of the component
+    expect(model?.entities.find((e) => e.name === "ZRT_R_Travel")?.component).toBeUndefined();
+    expect(model?.tables.filter((t) => t.component === "core").map((t) => t.name)).toEqual(["zrt_booking", "zrt_travel"]);
+    const schema = result.files.find((f) => f.path === "db/schema.sql")?.content ?? "";
+    expect(schema).toContain(`-- the table zrt_travel of the business object of the component core (D158)\nCREATE VIEW "zrt_travel" AS SELECT`);
+    expect(schema).toContain(`FROM "rapt_component_core"."zrt_travel";`);
+    expect(schema).not.toMatch(/CREATE TABLE IF NOT EXISTS "zrt_/);
+    // its foreign keys are those of the component
+    expect(schema).not.toContain(`ALTER TABLE "zrt_booking"`);
+  });
+
+  it("refuses an interface the component does not release (CMP001)", async () => {
+    const result = await buildAgency(READ_TRAVEL, []);
+    expect(result.diagnostics.errors().map((d) => [d.code, d.message])).toEqual([
+      ["CMP001", expect.stringContaining("ZRT_I_TRAVEL_TP of the component core is not released for use in other software components")],
+    ]);
+  });
+
+  it("reads the draft tables of a draft business object in the schema of the component", async () => {
+    const result = await buildAgency(READ_TRAVEL, ["ZRT_I_TRAVEL_TP", "ZRT_I_BOOKING_TP"], true);
+    expect(result.diagnostics.errors()).toEqual([]);
+    expect(result.model?.behaviors.find((b) => b.name === "ZRT_R_TRAVEL")?.draft).toBe(true);
+    const schema = result.files.find((f) => f.path === "db/schema.sql")?.content ?? "";
+    expect(schema).toContain(`-- the table zrt_d_travel of the business object of the component core (D158)\nCREATE VIEW "zrt_d_travel" AS SELECT`);
+    expect(schema).toMatch(/"DraftEntityLastChangeDateTime"\nFROM "rapt_component_core"\."zrt_d_travel";/);
+    expect(schema).not.toContain(`CREATE TABLE IF NOT EXISTS "zrt_d_travel"`);
   });
 });

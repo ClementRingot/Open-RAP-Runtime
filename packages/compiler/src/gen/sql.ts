@@ -150,7 +150,8 @@ export function persistedColumn(model: Model, entity: EntityModel, field: string
 /** Foreign keys child → parent derived from the to-parent associations of managed entities. */
 function foreignKeys(model: Model): string[] {
   const statements: string[] = [];
-  for (const behavior of model.behaviors.filter((b) => b.implementationType === "managed")) {
+  // D158: the business objects of the components have their foreign keys in the component
+  for (const behavior of model.behaviors.filter((b) => b.implementationType === "managed" && b.component === undefined)) {
     for (const child of behavior.entities) {
       const entity = model.entities.find((e) => same(e.name, child.entity));
       const toParent = entity?.associations.find((a) => a.kind === "toParent");
@@ -279,6 +280,32 @@ function componentTables(model: Model): EntityModel[] {
 function componentRelation(component: string, name: string, columns: string[]): string {
   const list = columns.map((c) => `  ${quoteIdentifier(c)}`).join(",\n");
   return `CREATE VIEW ${quoteIdentifier(name)} AS SELECT\n${list}\nFROM ${quoteIdentifier(componentSchemaPlaceholder(component))}.${quoteIdentifier(name)};\n`;
+}
+
+/**
+ * D158: the tables of the business objects of the components the application runs behind their
+ * released BO interfaces, and their draft tables: views of the application on the tables of the
+ * component. Simple views: PostgreSQL writes and locks (FOR UPDATE) the rows of the table.
+ */
+function componentBoTables(model: Model): Array<{ name: string; component: string; columns: string[] }> {
+  const result = model.tables.filter((t) => t.component !== undefined).map((t) => ({ name: t.name, component: t.component as string, columns: t.columns.filter((c) => !c.client).map((c) => c.name) }));
+  for (const behavior of model.behaviors.filter((b) => b.component !== undefined && b.implementationType === "managed" && b.draft === true)) {
+    for (const entityBehavior of behavior.entities) {
+      const entity = model.entities.find((e) => same(e.name, entityBehavior.entity));
+      if (entity === undefined || entityBehavior.draftTable === undefined || result.some((t) => t.name === entityBehavior.draftTable)) {
+        continue;
+      }
+      result.push({ name: entityBehavior.draftTable, component: behavior.component as string, columns: [...draftColumns(entity), ...DRAFT_COLUMNS] });
+    }
+  }
+  return result;
+}
+
+const DRAFT_COLUMNS = ["DraftUUID", "HasActiveEntity", "DraftEntityCreationDateTime", "DraftEntityLastChangeDateTime"];
+
+/** The columns of the draft table of an entity of a draft BO, before the draft columns. */
+function draftColumns(entity: EntityModel): string[] {
+  return entity.fields.filter((f) => f.draft !== true && f.expression === undefined).map((f) => f.name);
 }
 
 function createView(model: Model, entity: EntityModel): string {
@@ -629,15 +656,19 @@ export function generateSql(model: Model): SqlOutput {
     `-- Service ${model.service.name}. Applying this script twice is harmless.`,
     "",
   ].join("\n");
-  const tables = model.tables.map(createTable);
+  const own = model.tables.filter((t) => t.component === undefined);
+  const tables = own.map(createTable);
   const views = orderedViews(model);
-  // D157: the tables of the table entities of the components are views of the application too
-  const dropped = [...[...views].reverse().map((v) => v.sqlView ?? ""), ...componentTables(model).map((e) => e.source ?? "")];
-  const drop = views.length === 0 ? "" : `DROP VIEW IF EXISTS ${dropped.map((v) => quoteIdentifier(v)).join(", ")} CASCADE;\n`;
+  // D157: the tables of the table entities of the components are views of the application too;
+  // D158: and the tables of the business objects of the components it runs
+  const proxies = componentBoTables(model);
+  const dropped = [...[...views].reverse().map((v) => v.sqlView ?? ""), ...componentTables(model).map((e) => e.source ?? ""), ...proxies.map((t) => t.name)];
+  const drop = dropped.length === 0 ? "" : `DROP VIEW IF EXISTS ${dropped.map((v) => quoteIdentifier(v)).join(", ")} CASCADE;\n`;
+  const proxyStatements = proxies.map((t) => `-- the table ${t.name} of the business object of the component ${t.component} (D158)\n${componentRelation(t.component, t.name, t.columns)}`);
   const viewStatements = [...(views.some((v) => v.hierarchy !== undefined) ? [HIERARCHY_ERROR] : []), ...views.map((v) => createView(model, v))];
   const abapSql = abapSqlSchema(model, views);
-  const schema = [header, "-- tables", ...tables, ...standardData(model), "-- compositions", ...foreignKeys(model), ...[frameworkTables(model)].filter((t) => t !== ""), ...draftTables(model), "-- CDS views", drop, ...viewStatements, ...draftViews(model), "-- ABAP SQL of the behavior pools (values in ABAP form)", ...abapSql].join("\n");
-  return { schema, tables: model.tables.map((t) => t.name), views: views.map((v) => v.sqlView ?? "") };
+  const schema = [header, "-- tables", ...tables, ...standardData(model), "-- compositions", ...foreignKeys(model), ...[frameworkTables(model)].filter((t) => t !== ""), ...draftTables(model), "-- CDS views", drop, ...proxyStatements, ...viewStatements, ...draftViews(model), "-- ABAP SQL of the behavior pools (values in ABAP form)", ...abapSql].join("\n");
+  return { schema, tables: own.map((t) => t.name), views: views.map((v) => v.sqlView ?? "") };
 }
 
 /**
@@ -654,6 +685,9 @@ function draftTables(model: Model): string[] {
         continue;
       }
       done.add(entityBehavior.draftTable);
+      if (behavior.component !== undefined) {
+        continue; // D158: a draft table of the component, a view of the application on it
+      }
       const lines = entity.fields
         .filter((f) => f.draft !== true && f.expression === undefined)
         .map((f) => `  ${columnDefinition({ name: f.name, type: f.type, key: f.key, notNull: f.key, client: false })}`);

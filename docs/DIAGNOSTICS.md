@@ -135,7 +135,7 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | NR001 | error | Unreadable or malformed `rapt/number-ranges.json`: object longer than 10 characters, interval longer than 2 characters, non-numeric or inverted bounds |
 | CFG001 | error | Unreadable `rapt/config.json`, or unknown mode (`standard` or `enhanced`), in the file or `--mode` (D45) |
 | CFG002 | warning | Unknown setting in `rapt/config.json`, ignored |
-| CMP001 | error | An object of a component of the workspace that the component does not release (C1): its views and types are used by name only once released, by their API state *Use System-Internally (C1)* in ADT (`.apis.xml`) or, without one, its `released` list; its tables never (D157) |
+| CMP001 | error | An object of a component of the workspace that the component does not release (C1): its views and types are used by name only once released, by their API state *Use System-Internally (C1)* in ADT (`.apis.xml`) or, without one, its `released` list; its tables never (D157); a BO interface likewise, its BDEF and its views (D158) |
 | CMP002 | error | Malformed `components` of `rapt/config.json` (a list of `{ "name", "source" }`, a name in lower case, a folder that exists and is not the project, a name declared twice), or malformed `released` of a component (D157) |
 | CMP003 | error | An object defined both by the project and by one of its components (D157) |
 | CMP004 | error | An object of a component that another application cannot read in the database: a custom entity (its query class runs in the component), a CDS hierarchy, an entity with parameters, or one the project cannot resolve (D157) |

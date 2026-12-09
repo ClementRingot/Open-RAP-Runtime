@@ -27,6 +27,7 @@ here (AGENTS.md, rule 4).
 | A UI and a Web API binding of one service (variant `webapi`): both published? A PATCH through the Web API of a travel another user edits in a draft of the UI: status and message | both served by the application (D156); `409`, the instance is locked by the draft (durable lock) | step 3f, `results/webapi-lock.json` |
 | The release of a view for other software components: the abapGit file of the API state *Use System-Internally (C1)* of `ZRT_R_Travel`; the message when a view of another software component that is not released is read | `<name>.apis.xml`, element `APIS`, rows `API_STATES` with `COMPATIBILITY_CONTRACT` C1 and `RELEASE_STATE` RELEASED, the object named in the header or the file name (read from the sources of abapGit; CMP005 when not understood); else `released` of `rapt/config.json`; CMP001 `… is not released for use in other software components` (D157) | step 7, `results/release-c1.md` |
 | A BO interface (`interface;` BDEF over `ZRT_I_Travel_TP`, provider contract `transactional_interface`): does it activate as written by D158? The message of EML on it for an operation it does not use (`DELETE` without `use delete`), for a field it does not expose, and for `IN LOCAL MODE`; may an interface view rename an element (`Description as Purpose`)? | activates; ABP006 `… has no use delete`, `… has no field …`, `IN LOCAL MODE is not allowed on the BO interface …`; a renamed element is BDEF026 (D158) | step 8, `results/bo-interface.md` |
+| The release of a BO interface for other software components: the abapGit file of the API state C1 of the BDEF `ZRT_I_Travel_TP` (and of its views); the message of EML from another software component on an interface that is not released | the same `.apis.xml` as for a view, for the BDEF and for each view; CMP001 `… is not released for use in other software components` (D158 step 2) | step 8, `results/bo-interface.md` |
 
 Not on the trial, and why: notifications (D137, SAP Build Work Zone), print forms (D145, the
 Forms service by Adobe), intent-based navigation (D132, a launchpad), business catalogs and IAM
@@ -86,11 +87,15 @@ and not those of round 2: they all live on the same trial.
 8. **BO interface**, in the repository of step 1: add `ZRT_I_Travel_TP<ABF>` and
    `ZRT_I_Booking_TP<ABF>` (projection views of the root and the child, `provider contract
    transactional_interface` on the root) and the BDEF `interface;` of
-   `packages/runtime/test/bo-interface.test.ts`, renamed with the suffix; activate them, then
+   `packages/runtime/test/bo-interface-files.ts`, renamed with the suffix; activate them, then
    write in `deductDiscount` the `READ` and `MODIFY ENTITIES` on the interface instead of the
    local mode, and activate; then try a `DELETE`, a field the interface does not expose, `IN LOCAL
    MODE` and `Description as Purpose` in the interface view, one at a time: copy the messages
-   of the activation into `results/bo-interface.md` (exact texts).
+   of the activation into `results/bo-interface.md` (exact texts). Then set the API state *Use
+   System-Internally (C1)* of the BDEF and of its two views, pull the repository with abapGit and
+   copy the `.apis.xml` files of the BDEF into `results/`; in the software component of step 7,
+   write `READ ENTITIES OF zrt_i_travel_tp<abf>` in a class before and after the release: copy
+   the message of the check before it.
 9. **Bring back** the `results/` folders to `conformance/btp/<release>/round-3/` (exact texts, no
    user name, key or host).
 
