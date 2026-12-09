@@ -4342,6 +4342,42 @@ _The issues moved to the repository itself once public: see D74._
   `runtime/test/ui-bundle.test.ts` (no cache of missing names); `runtime/test/jobs.test.ts` (the
   cancel of a run in process).
 
+## D152 — Exact packed division from `@abaplint/runtime` 2.14.46
+
+- **Context**: after D117 the division (`/`) was the last operator of the abaplint runtime that
+  computed packed numbers (`p`) through JavaScript numbers: `123456789012345678901234567.90 / 7`
+  gave `17636684144620812146363596.80`, and even `20261114123456.1234567 / 7` (21 digits, a
+  `TIMESTAMPL`) lost its seventh decimal (`…779.4463` instead of `…779.4462081`).
+  `@abaplint/runtime` 2.14.46 (with `@abaplint/transpiler` 2.14.46 and `@abaplint/core`
+  2.120.136) divides in the calculation type `p` when one operand is a `p` and none is an `f`: the
+  quotient is an exact decimal of 34 significant digits, and the assignment to the target rounds it
+  to its decimals, half away from zero. Read in the code of the new versions: with an `f` operand
+  the calculation type stays `f` (a binary float, as on SAP); the `int8` bounds of `LOOP AT … FROM
+  … TO` still mix `BigInt` and numbers (the start index is computed as `from - 1`), so the
+  rewriting pass keeps its `CONV i( … )` (D80); the conversion of an enumerated object to text
+  did not change (the kernel keeps its conversion, D80); `UPDATE dbtab SET col = @value` was not
+  checked again. The transpiler 2.14.46 also transpiles `TEST-SEAM`, `TEST-INJECTION` and
+  `ENHANCEMENT` (for the ABAP Unit of the roadmap, D96, not used yet), and writes the table
+  category and the delivery class of the tables it reads. `@abaplint/core` 2.120.136 refuses a data
+  object declared after an expression that has a helper variable of the same name (`REDUCE …
+  INIT text …` then `DATA(text)`: "Variable name already defined", ABP004), as the keyword
+  documentation of `LET` says of the helper fields (no data object with their name can be
+  declared after the expression); a variant of the tests used that form.
+- **Decision**: the project moves to these versions and relies on the abaplint runtime for the
+  exact division of packed numbers; nothing is rewritten in our layers (rule 3 of AGENTS.md). The
+  packed-arithmetic row of KNOWN_GAPS.md is closed; `UPDATE … SET` and the seventh decimal of a
+  `TIMESTAMPL` stored by PostgreSQL (D8) stay known gaps.
+- **Why**: the calculations of a behavior pool on amounts (shares, averages, unit prices, rates)
+  are exact as on SAP without a rewriting pass of our own; the change of the upstream runtime is
+  covered by a test that fails on 2.14.41.
+- **Assumptions**: the precision of the intermediate results of SAP in the calculation type `p` is
+  not compared here: the abaplint runtime keeps 34 significant digits, which round as the exact
+  quotient does unless the digits beyond the 34th decide the rounding; to compare on SAP BTP with
+  arithmetic cases of the round trip (D84).
+- **Tests**: `runtime/test/rap-variant-sql-writes.test.ts` (a 29-digit amount divided by 7, a
+  `TIMESTAMPL` of 21 digits divided by 7, a negative half rounded away from zero, written by the
+  kernel and read back exactly from PostgreSQL; the test fails with `@abaplint/runtime` 2.14.41).
+
 ## D153 — `rapt agent` tests the behavior: `rapt_request`, `rapt_metadata`, `rapt_conformance`
 
 - **Context**: with `rapt agent` (D64), an agent checks that the sources compile (`rapt_check`),

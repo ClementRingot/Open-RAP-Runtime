@@ -57,7 +57,8 @@ const IMPLEMENTATIONS = `
     SELECT currency_code, COUNT(*) AS bookings FROM zrt_booking
       GROUP BY currency_code HAVING COUNT(*) > 1 ORDER BY currency_code
       INTO CORRESPONDING FIELDS OF TABLE @per_currency.
-    DATA(currencies) = REDUCE string( INIT text = \`\` FOR c IN per_currency NEXT text = |{ text }{ c-currency_code }:{ c-bookings }| ).
+    " the helper variables of an expression take their name in the method (no DATA(text) after it)
+    DATA(currencies) = REDUCE string( INIT acc = \`\` FOR c IN per_currency NEXT acc = |{ acc }{ c-currency_code }:{ c-bookings }| ).
 
     SELECT COUNT(*) FROM zrt_travel
       WHERE EXISTS ( SELECT booking_uuid FROM zrt_booking WHERE parent_uuid = zrt_travel~travel_uuid )
