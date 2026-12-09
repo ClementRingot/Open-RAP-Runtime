@@ -4531,15 +4531,15 @@ _The issues moved to the repository itself once public: see D74._
   credentials token and read through the UI. The lock of the Web API by a draft of the UI is the
   question of round 3 (`conformance/btp/round-3.md`, step 3f).
 
-## D157 — Software components of a workspace (steps 1 to 3: release check, SQL on one database, launchpad)
+## D157 — Software components of a workspace (release check, SQL on one database, launchpad, API state)
 
 - **Context**: on SAP, the applications of a business share one system: a CDS view of one
   software component reads the views another one releases for use in the system (contract C1),
   and the system refuses the objects that are not released. Here each application compiles its
   own sources (D155): a view of the stocks could not read the reservations of the core
   application, not even on one database. The design is in [ROADMAP.md](ROADMAP.md), in four
-  steps; this decision covers the first three: the check in the compiler, the SQL of the reads
-  on one database, then the restarts and the launchpad.
+  steps: the check in the compiler, the SQL of the reads on one database, the restarts and the
+  launchpad, then the API state of abapGit and the copy for the trial.
 - **Decision**:
   - **Declaration**: `components` of `rapt/config.json` (`[{ "name": "core", "source":
     "../core" }]`), a name in lower case and the folder of another project of the workspace;
@@ -4552,8 +4552,16 @@ _The issues moved to the repository itself once public: see D74._
     objects, but never added to its tables of their own accord (the other transparent tables and
     the table entities of the project), never written by `rapt abapgit` nor renamed for the
     trial.
-  - **Release**: `released` of `rapt/config.json` of the component lists the CDS entities and
-    CDS types it releases; a table is never released. Every source of the project (CDS, metadata
+  - **Release**: the API state *Use System-Internally (C1)* the component sets in ADT, as abapGit
+    writes it (step 4, `input/api-state.ts`): an object APIS per released object, a file
+    `<name>.apis.xml` whose element `APIS` holds the rows `API_STATES`, each with its
+    `COMPATIBILITY_CONTRACT` and `RELEASE_STATE`. A row C1 `RELEASED` releases the object; C1
+    `DEPRECATED` too, with a warning at each use (CMP006); any other state, or a C2 release
+    only, does not. The object is the first name of the header that is a view or a type of the
+    component, else the name of the file (a leading object type skipped). A file this reading
+    does not understand is CMP005, a warning, and releases nothing. For an object without an
+    API state, `released` of `rapt/config.json` of the component lists the CDS entities and CDS
+    types it releases (sources written outside ADT); a table is never released. Every source of the project (CDS, metadata
     extension, access control, behavior definition, service definition, ABAP class or interface)
     that names an object of a component outside comments is checked: an object that is not
     released is CMP001 at the position of the name.
@@ -4593,6 +4601,10 @@ _The issues moved to the repository itself once public: see D74._
     `depends_on` its components (`service_healthy`) and gets their `RAPT_COMPONENT_<NAME>_SCHEMA`.
     The other applications keep their own PostgreSQL. A component that is no application of the
     launchpad with sources, or a cycle, is LPD016.
+  - **Copy for the trial** (step 4, `authoring/rename.ts`): `rapt abapgit --suffix` of a
+    consumer renames its references to the objects of its components as it renames its own,
+    and writes none of them: the component copied with the same suffix gets the same names, its
+    API state included (its file and the names it holds).
   - **Development** (step 3, `rapt launchpad dev`): the linked applications run on the
     `DATABASE_URL` of the session, a schema each in its `search_path`, created by the runtime at
     the start (`DEV_CREATE_SCHEMA=on`, set by `rapt launchpad dev` only); without `DATABASE_URL` they are LPD016
@@ -4601,7 +4613,13 @@ _The issues moved to the repository itself once public: see D74._
 - **Why**: rule 1 of AGENTS.md, as far as it goes: the error comes where SAP gives it, on the use
   of an object that is not released, and nothing of the component is copied into the project. A
   list in `rapt/config.json` stands for the API state of ADT until its abapGit format is settled
-  on the trial (round 3, step 7): it is the only assumption of step 1.
+  on the trial (round 3, step 7): it is the only assumption of step 1. Step 4 reads the format
+  abapGit gives the API state in its sources (`ZCL_ABAPGIT_OBJECT_APIS`, the structure
+  `ARS_S_API_ABAPGIT` of SAP, the columns of `ARS_W_API_STATE`): the element names other than
+  `APIS`, `API_STATES`, `COMPATIBILITY_CONTRACT` and `RELEASE_STATE`, and the name of the file,
+  are not documented, hence a reading by those four and a warning rather than a guess; the list
+  of `rapt/config.json` stays for the sources written outside ADT. A deprecated API stays
+  usable, as on SAP, where the ATC warns of it.
   A view of the application per released entity, rather than the schema in every reference,
   keeps the views, the OData reads, the paths and the ABAP SQL of the application unchanged, and
   pins the columns to the release: a column the component adds is not seen until the release
@@ -4632,4 +4650,7 @@ _The issues moved to the repository itself once public: see D74._
   order. Checked by hand: `rapt check` and `rapt build` of a workspace with the Travel fixture as
   component `core`; `rapt launchpad dev` of a core and a stock application on PostgreSQL (the
   schemas created, the stock reading the core, a change of the core rebuilding both); the
-  `docker-compose.yml` of `rapt launchpad` checked by `docker compose config`.
+  `docker-compose.yml` of `rapt launchpad` checked by `docker compose config`. Step 4:
+  `components.test.ts` (an API state C1 released, deprecated with CMP006, C2 only and C1 not to
+  be released over a `released` list, the object named by the file only; CMP005; the copies of
+  a component and of its consumer with one suffix).
