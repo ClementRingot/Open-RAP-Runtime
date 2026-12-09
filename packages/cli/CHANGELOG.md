@@ -1,5 +1,51 @@
 # open-rap-runtime
 
+## 0.5.0
+
+### Minor Changes
+
+- 3c1c1d9: Run application jobs: job catalog entries and templates, the job classes of if_apj_rt_run and of the older interfaces, cl_apj_rt_api to schedule, follow and cancel them, once or periodically (D135).
+- e3fc123: Attachments: `@Semantics.largeObject` on a RAWSTRING is an `Edm.Stream` property, read, written and cleared at its own URL through an update of the business object, with a link, Upload and Remove in the generated UI (D133).
+- f40029f: Backup and restore of the database of a generated application: node server.mjs backup [file] and node server.mjs restore <file> write and read a logical copy of every table (gzipped JSON lines, the same for PostgreSQL and PGlite), restored into the current schema (D141).
+- 4ab466a: Business catalogs: rapt/authorizations.json defines IAM apps (service bindings and their authorizations) and business catalogs given to the business roles; a service listed by an IAM app is for the users with one of its catalogs, the tiles of the launchpad can be assigned to catalogs, and each administration app has its own catalog (D139).
+- f57f830: Raise RAP business events (event, RAISE ENTITY EVENT), consume them with RAP event handler classes after the commit, and send the bound ones as CloudEvents.
+- 6123589: Change history of the object page: in the enhanced mode, the object page of a change documents master lists the items of its change documents (D146).
+- 4b9cf8d: Export to spreadsheet: the tables of the List Report and of the Object Page export their rows (filters, search, sort order, visible columns) to an .xlsx file, with Export As... for the file name and the filter settings (D143).
+- 4925196: The ALPHA conversion exit of a CHAR domain at the OData boundary, `CONVERT KEY` with `COMMIT ENTITIES BEGIN … END` for late numbering, and a clear answer to `$value` on an entity (D150).
+- 560e98b: Freestyle SAPUI5 applications written by hand (D125): `webapps/<name>/` of a project (a `webapp` folder, or a whole project of the SAP Fiori tools) is checked (WAPP001 to WAPP004), copied to `ui/webapps/<name>/` with the OpenUI5 resources served next to it (`sap.ui.table` and `sap.ui.fl` added to the libraries served), and shown on the development launchpad; a tile of `launchpad.json` opens it with `"webapp"` (LPD012); `rapt freestyle <src> <name>` writes a new one as the Basic template of the SAP Fiori tools, and adds its tile to the launchpad of the workspace.
+- cdeee3a: Built-in identity provider: IDENTITY=on makes the launchpad or an application an OpenID Connect provider at /identity, its users in the database, with the Maintain Business Users app in the Administration space; no Keycloak needed (D142).
+- 71b54a1: Intent-based navigation in the generated UI: `#FOR_INTENT_BASED_NAVIGATION` buttons, `#WITH_INTENT_BASED_NAVIGATION` and `@Consumption.semanticObject` links, resolved by the launchpad; freestyle applications declare their intents in `sap.app.crossNavigation.inbounds` (D132).
+- 41b4c2a: Intent parameters in the generated UI (D128): parameters giving the key or the `@ObjectModel.semanticKey` of one instance open its object page, the other ones fill the filter bar of the start list report; a tile of `launchpad.json` gives fixed ones with `parameters` (LPD013).
+- 215a6bb: KPI tiles of the launchpad: the aggregate of a measure, with its unit and the color of its criticality (D147).
+- f010097: Administration apps of the launchpad for the role rapt_admin: Application Jobs (schedule, cancel, restart), Application Logs, Sent E-Mails (show, send again), Notifications and Business Events, read from each application at `<service path>$admin` (D138).
+- 3e19e63: Launchpad notifications: the code publishes notification types and notifications to the notification service of SAP Build Work Zone (destination SAP_Notifications) with the HTTP client; the application serves that service unless its URL is set, and the bell of the shell bar lists them in the language of the user and runs their actions (D137).
+- d0830ab: Render e-mail templates (SMTG) with cl_smtg_email_templ_renderer: the values of a CDS view in the subject, the HTML and the plain text of a mail, by language (D136).
+- 7e8aea9: `rapt new <src> --template management`: a sales management application to start from, with customers, products, sales orders with items in draft, numbering, status, print and export (D148); association paths in a projection read the row of the view.
+- aab6037: Mass import: node server.mjs import <EntitySet> <file> creates (or, with --update, changes) instances from a CSV, Excel or JSON file through the behavior of the BO, drafts activated and children created by their parent (D144).
+- e6d2b47: Print forms: `cl_fp_fdp_services`, `cl_fp_form_reader` and `cl_fp_ads_util` with the Adobe Document Services of the destination `ADS`, and HTML form templates rendered by the application in the enhanced mode (D145).
+- 5697711: The application adjusts the tables of an existing database to a new schema at start-up (new, wider, converted and dropped columns, primary keys), as the activation of a changed table on SAP; a conversion that may lose data needs SCHEMA=convert, and rapt dev keeps its development data (D140).
+- f1c2e43: A tile of the launchpad takes the business catalogs of the IAM apps that list the service of its application, unless it names its own catalogs (D139). The documentation explains that rapt/authorizations.json holds the IAM state that SAP keeps in the system.
+- 2a939b6: Preload bundles of the UI (D129): `sap-ui-core.js`, the `library-preload.js` of the libraries and the `Component-preload.js` of each application, computed from the OpenUI5 packages and compressed with gzip; a UI starts with about 40 requests instead of several hundred (`sap-ui-debug=true` and `UI_BUNDLE=off` load the sources).
+- 560e98b: Extensions of the generated UI in enhanced mode, as the flexible programming model of SAP Fiori elements (D126): custom sections of an object page, custom columns of a list report, custom actions and a controller extension, written in the `ext/` folder of a project and placed by `ui.extensions` of `rapt/config.json` (`template`, `position` with `placement` and `anchor`, `press`), with a subset of the extension API; checked by UIX001 to UIX003. Enhanced mode only (UIX004 in standard mode): they are not the `sap.fe` of SAP and do not move as they are to a Fiori elements application.
+- 7290143: Texts of the generated UI and of the launchpad in English and French, after the language of the browser (D127): `i18n/i18n.properties` and `i18n_fr.properties`, read by the views and the controllers, loaded before the views are created.
+- 87a8193: The UI5 linter on the SAPUI5 code of a project (D130): `rapt ui5lint` (VS Code: *RAP: Check with the UI5 linter*, agent: `rapt_ui5lint`) runs the user's `@ui5/linter` on the freestyle applications and the extensions, its findings as UI5L001 diagnostics, `--fix` applied to the files; the manifests rapt writes are of version 2 and give no finding.
+- 450e5bb: The time zone of the user (the `zoneinfo` claim, else `USER_TIME_ZONE`) in `sy-zonlo`, `sy-datlo`, `cl_abap_context_info`, XCO, `CONVERT TIME STAMP`, `$session.user_timezone`, `$session.user_date` and the dates and times of the generated UI (D131).
+
+### Patch Changes
+
+- ba4c0a9: The behavior pools run on `@abaplint/transpiler` and `@abaplint/runtime` 2.14.46
+  (`@abaplint/core` 2.120.136): the division of packed numbers is exact beyond 15 significant digits,
+  rounded half away from zero to the decimals of the target (D152); as on SAP, a data object can no
+  longer be declared after an expression with a helper variable of the same name (ABP004);
+  dependency updates (jose 6.3.0, nodemailer 10.6.4).
+- e52cc2c: Keep sy-datlo and sy-timlo in the time zone of the user after GET TIME and GET TIME STAMP.
+- 0686465: Fixes from the review of D125 to D150 (D151): a restore into a new database keeps the runtime tables and sequences and names the tables it empties, active attachment types are downloaded in a sandbox, the role `*` is the development user's only, `rapt dev` resets its database only on a failed schema adjustment, a changed primary key keeps the foreign keys on it, and malformed requests answer 400.
+- bc7eb38: A tutorial from zero to production in the documentation, on the sales management application (D149).
+- Updated dependencies [f234eb5]
+- Updated dependencies [ba4c0a9]
+  - @open-rap/compiler@0.5.0
+  - @open-rap/runtime@0.5.0
+
 ## 0.4.0
 
 ### Minor Changes

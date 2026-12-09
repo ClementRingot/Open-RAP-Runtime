@@ -1,5 +1,20 @@
 # @open-rap/compiler
 
+## 0.5.0
+
+### Minor Changes
+
+- f234eb5: `rapt agent` tests the behavior of the sources (D153): `rapt_request` sends OData requests to the application built from them, with its own development database; `rapt_metadata` gives the `$metadata` or the model, of one entity; `rapt_conformance` compares with the `$metadata` of SAP BTP; `rapt_check` filters by severity and limits the list. `rapt ir` without `--out` writes its diagnostics to stderr.
+
+### Patch Changes
+
+- ba4c0a9: The behavior pools run on `@abaplint/transpiler` and `@abaplint/runtime` 2.14.46
+  (`@abaplint/core` 2.120.136): the division of packed numbers is exact beyond 15 significant digits,
+  rounded half away from zero to the decimals of the target (D152); as on SAP, a data object can no
+  longer be declared after an expression with a helper variable of the same name (ABP004);
+  dependency updates (jose 6.3.0, nodemailer 10.6.4).
+- @open-rap/model@0.5.0
+
 ## 0.4.0
 
 ### Minor Changes
