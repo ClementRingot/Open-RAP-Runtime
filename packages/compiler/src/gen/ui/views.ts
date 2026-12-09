@@ -4,7 +4,7 @@
  * (sap.uxap.ObjectPageLayout, header actions, forms and child tables).
  */
 
-import type { UiAction, UiCard, UiField, UiLayout, UiPage, UiSection, UiTable } from "./layout.js";
+import { GENERAL_SECTION, type UiAction, type UiCard, type UiField, type UiIntent, type UiLayout, type UiPage, type UiPageExtension, type UiPosition, type UiSection, type UiTable } from "./layout.js";
 
 const esc = (s: string): string => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
@@ -77,7 +77,29 @@ function valueText(field: UiField): string {
  * A display control: numbers, check boxes, links (e-mail, phone, URL), statuses with their
  * criticality, texts. `extra`: attributes (id, visibility).
  */
-function displayControl(field: UiField, extra: string): string {
+/**
+ * An attachment (D133): a link opening its content (its file name), and in an object page the
+ * buttons uploading and removing it, in edit mode of a draft, in display mode otherwise.
+ */
+function streamControl(field: UiField, extra: string, upload: boolean): string {
+  // (an instance annotation: of type any, else the type Raw of the V4 model refuses to format it)
+  const link = `\${path: '${field.property}@odata.mediaReadLink', targetType: 'any'}`;
+  const name = field.stream?.fileName === undefined ? "" : `\${${field.stream.fileName}} || `;
+  const data = `<customData><core:CustomData key="property" value="${esc(field.property)}"/></customData>`;
+  const when = field.stream?.draft === true ? "${ui>/editMode}" : "!${ui>/editMode} && %{__EntityControl/Updatable} !== false";
+  const accept = field.stream?.accept === undefined ? "" : ` mimeType="${esc(field.stream.accept.join(","))}"`;
+  const buttons = upload
+    ? `<u:FileUploader buttonOnly="true" buttonText="{i18n>upload}" icon="sap-icon://upload" sameFilenameAllowed="true" change=".onStreamUpload"${accept} visible="${esc(`{= ${when} }`)}">${data.replace(/customData|core:CustomData/g, (t) => (t === "customData" ? "u:customData" : t))}</u:FileUploader><Button icon="sap-icon://decline" tooltip="{i18n>removeAttachment}" type="Transparent" press=".onStreamRemove" visible="${esc(`{= ${when} && !!${link} }`)}">${data}</Button>`
+    : "";
+  // one control for a cell, the buttons as other fields of a form element (a form takes no HBox)
+  const open = `<Link${extra} text="${esc(`{= ${link} ? (${name}\${i18n>attachment}) : \${i18n>noAttachment} }`)}" enabled="${esc(`{= !!${link} }`)}" press=".onStreamOpen">${data}</Link>`;
+  return `${open}${buttons}`;
+}
+
+function displayControl(field: UiField, extra: string, upload = false): string {
+  if (field.kind === "stream") {
+    return streamControl(field, extra, upload);
+  }
   const state = field.criticality === undefined ? "" : ` state="${criticalityState(field)}"`;
   switch (field.kind) {
     case "amount":
@@ -88,6 +110,10 @@ function displayControl(field: UiField, extra: string): string {
       return `<CheckBox${extra} selected="{${field.property}}" editable="false"/>`;
     default:
       break;
+  }
+  if (field.link?.kind === "intent") {
+    // D132: enabled when the launchpad of the user has an application for the intent
+    return `<Link${extra} text="${valueText(field)}" press=".onIntentNavigation" enabled="${esc(`{= %{ui>/intents/${field.link.intent.id}} === true }`)}">${intentData(field.link.intent)}</Link>`;
   }
   if (field.link !== undefined) {
     const href =
@@ -108,7 +134,7 @@ function display(field: UiField): string {
 /** The value as text (display mode of a form or a child table). */
 function text(field: UiField, id?: string): string {
   const idAttribute = id === undefined ? "" : ` id="${esc(id)}"`;
-  return displayControl(field, `${idAttribute} visible="${esc("{= !${ui>/editMode} }")}"`);
+  return displayControl(field, `${idAttribute} visible="${esc("{= !${ui>/editMode} }")}"`, true);
 }
 
 /** Text in display mode, input in edit mode. */
@@ -170,6 +196,24 @@ function actionButton(action: UiAction, owner: string, scope: "object" | "list" 
           </Button>`;
 }
 
+/** The intent of a button or a link (D132), read by support.navigateByIntent. */
+function intentData(intent: UiIntent): string {
+  const mapping = intent.mapping.map((m) => `${m.local}:${m.target}`).join(",");
+  return `<customData><core:CustomData key="semanticObject" value="${esc(intent.semanticObject)}"/>${intent.action === undefined ? "" : `<core:CustomData key="action" value="${esc(intent.action)}"/>`}${mapping === "" ? "" : `<core:CustomData key="mapping" value="${esc(mapping)}"/>`}</customData>`;
+}
+
+/**
+ * A button of intent-based navigation (D132): shown when the launchpad of the user has an
+ * application for the intent, as SAP Fiori elements hides it otherwise; in the list report,
+ * enabled with a selected row when it requires a context.
+ */
+function intentButton(intent: UiIntent, owner: "table" | "object"): string {
+  const enabled = owner === "object" ? ` enabled="${esc("{= !${ui>/editMode} }")}"` : intent.requiresContext ? ` enabled="{ui>/tableSelected}"` : "";
+  return `<Button id="${esc(`${owner}Intent_${intent.id}`)}" text="${esc(intent.label)}" press=".onIntentNavigation" visible="${esc(`{= %{ui>/intents/${intent.id}} === true }`)}"${enabled}${owner === "table" ? ' type="Transparent"' : ""}>
+            ${intentData(intent)}
+          </Button>`;
+}
+
 /**
  * Responsive columns as in Fiori Elements V4 (mdc ResponsiveTableType): the table places them
  * itself (autoPopinMode), by @UI.lineItem importance, in pop-in on a narrow screen.
@@ -187,12 +231,50 @@ function columns(table: UiTable): string {
     .join("\n            ");
 }
 
+/**
+ * Places the extensions among the generated items (D126), as SAP Fiori elements does: before or
+ * after their anchor (a generated item or an extension placed before), else at the end (After)
+ * or at the start (Before).
+ */
+export function place<T>(items: Array<{ id: string; item: T }>, extensions: Array<{ id: string; item: T; position?: UiPosition }>): T[] {
+  const result = [...items];
+  for (const extension of extensions) {
+    const placement = extension.position?.placement ?? "After";
+    const index = extension.position?.anchor === undefined ? -1 : result.findIndex((r) => r.id === extension.position?.anchor);
+    const at = index < 0 ? (placement === "Before" ? 0 : result.length) : placement === "Before" ? index : index + 1;
+    result.splice(at, 0, { id: extension.id, item: extension.item });
+  }
+  return result.map((r) => r.item);
+}
+
+/** An XML fragment of the project (D126), in a view: its controls get the id of the view as prefix. */
+const fragment = (name: string): string => `<core:Fragment fragmentName="${esc(name)}" type="XML"/>`;
+
+/** A custom action (D126): its handler is read from the layout by its key. */
+function extensionButton(action: NonNullable<UiPageExtension["actions"]>[number], owner: "object" | "table"): string {
+  const enabled = owner === "object" ? ` enabled="${esc("{= !${ui>/editMode} }")}"` : action.requiresSelection === true ? ` enabled="{ui>/tableSelected}"` : "";
+  return `<Button id="${esc(`${owner}Ext_${idOf(action.key)}`)}" text="${esc(action.text)}" press=".onExtensionAction"${enabled}${owner === "table" ? ' type="Transparent"' : ""}>
+            <customData><core:CustomData key="extension" value="${esc(action.key)}"/></customData>
+          </Button>`;
+}
+
+/**
+ * The export of a table to a spreadsheet (D143), as in SAP Fiori elements: a split button, Export
+ * at once, or "Export As..." with the file name and the filter settings.
+ */
+function exportButton(id: string, press: string, menu: string, extra: string, data = ""): string {
+  return `<MenuButton id="${id}" icon="sap-icon://excel-attachment" tooltip="{i18n>exportToSpreadsheet}" buttonMode="Split" useDefaultActionOnly="true" defaultAction="${press}" type="Transparent" ${extra}>
+            ${data}
+            <menu><Menu itemSelected="${menu}"><MenuItem id="${id}MenuExport" text="{i18n>export}"/><MenuItem id="${id}MenuExportAs" text="{i18n>exportAs}"><customData><core:CustomData key="exportAs" value="true"/></customData></MenuItem></Menu></menu>
+          </MenuButton>`;
+}
+
 /** The control of a filter field: conditions (tokens) with their value help dialog (D68), or yes/no. */
 function filterControl(f: UiField): string {
   const controlId = `filter_${idOf(f.property)}`;
   switch (f.kind) {
     case "boolean":
-      return `<Select id="${controlId}" width="100%" change=".onFilterChange"><core:Item key="" text=""/><core:Item key="true" text="Yes"/><core:Item key="false" text="No"/></Select>`;
+      return `<Select id="${controlId}" width="100%" change=".onFilterChange"><core:Item key="" text=""/><core:Item key="true" text="{i18n>yes}"/><core:Item key="false" text="{i18n>no}"/></Select>`;
     case "enum":
       return `<Select id="${controlId}" width="100%" change=".onFilterChange">${enumItems(f, true)}</Select>`;
     default:
@@ -222,7 +304,7 @@ function listReport(page: UiPage): string {
     .map((f) => `<VBox id="filterItem_${idOf(f.property)}" class="raptFilterItem" width="12rem" visible="{= %{lr>/visible/${f.property}} === true }"><Label text="${esc(f.label)}" labelFor="filter_${idOf(f.property)}"${f.filter?.mandatory === true ? ' required="true"' : ""}/>${filterControl(f)}</VBox>`)
     .join("\n          ");
   const search = list.searchable
-    ? `<VBox class="raptFilterItem" width="12rem"><Label text="Search" labelFor="search"/><SearchField id="search" width="100%" search=".onSearch"/></VBox>`
+    ? `<VBox class="raptFilterItem" width="12rem"><Label text="{i18n>search}" labelFor="search"/><SearchField id="search" width="100%" search=".onSearch"/></VBox>`
     : "";
   const worklist = page.floorplan === "worklist";
   const alp = page.floorplan === "analyticalListPage";
@@ -234,12 +316,12 @@ function listReport(page: UiPage): string {
       <f:DynamicPageHeader pinnable="true">
         <FlexBox id="filterBar" wrap="Wrap" alignItems="End" class="raptFilterBar">
           ${search}
-          ${page.draft === undefined ? "" : `<VBox id="filterItem_EditingStatus" class="raptFilterItem" width="12rem"><Label text="Editing Status" labelFor="filter_EditingStatus"/><Select id="filter_EditingStatus" width="100%" change=".onFilterChange"><core:Item key="" text="All"/><core:Item key="own" text="Own Draft"/><core:Item key="locked" text="Locked by Another User"/><core:Item key="unchanged" text="No Changes"/></Select></VBox>`}
+          ${page.draft === undefined ? "" : `<VBox id="filterItem_EditingStatus" class="raptFilterItem" width="12rem"><Label text="{i18n>editingStatus}" labelFor="filter_EditingStatus"/><Select id="filter_EditingStatus" width="100%" change=".onFilterChange"><core:Item key="" text="{i18n>all}"/><core:Item key="own" text="{i18n>ownDraft}"/><core:Item key="locked" text="{i18n>lockedByAnotherUser}"/><core:Item key="unchanged" text="{i18n>noChanges}"/></Select></VBox>`}
           ${filters}
           <HBox id="filterButtons" class="raptFilterItem raptFilterButtons">
-            <Button id="go" text="Go" type="Emphasized" press=".onSearch"/>
-            <Button id="clearFilters" text="Clear" type="Transparent" press=".onClearFilters" class="sapUiTinyMarginBegin"/>
-            <Button id="adaptFilters" text="{= 'Adapt Filters' + (\${lr>/active} > 0 ? ' (' + \${lr>/active} + ')' : '') }" type="Transparent" press=".onAdaptFilters" class="sapUiTinyMarginBegin"/>
+            <Button id="go" text="{i18n>go}" type="Emphasized" press=".onSearch"/>
+            <Button id="clearFilters" text="{i18n>clear}" type="Transparent" press=".onClearFilters" class="sapUiTinyMarginBegin"/>
+            <Button id="adaptFilters" text="{= \${lr>/active} > 0 ? \${i18n>adaptFilters} + ' (' + \${lr>/active} + ')' : \${i18n>adaptFilters} }" type="Transparent" press=".onAdaptFilters" class="sapUiTinyMarginBegin"/>
           </HBox>
         </FlexBox>
       </f:DynamicPageHeader>
@@ -248,7 +330,7 @@ function listReport(page: UiPage): string {
     worklist && page.selectionVariants.length > 0
       ? `<IconTabHeader id="worklistTabs" mode="Inline" select=".onWorklistTab" selectedKey="all">
           <items>
-            <IconTabFilter key="all" text="All" count="{lr>/tabCounts/all}"/>
+            <IconTabFilter key="all" text="{i18n>all}" count="{lr>/tabCounts/all}"/>
             ${page.selectionVariants.map((v) => `<IconTabFilter key="${esc(v.key)}" text="${esc(v.text)}" count="{lr>/tabCounts/${esc(v.key)}}"/>`).join("\n            ")}
           </items>
         </IconTabHeader>`
@@ -266,12 +348,22 @@ function listReport(page: UiPage): string {
       ? ""
       : `<SegmentedButton id="viewSwitch" selectedKey="{lr>/view}" selectionChange=".onViewSwitch">
               <items>
-                <SegmentedButtonItem key="both" icon="sap-icon://chart-table-view" tooltip="Chart and table"/>
-                <SegmentedButtonItem key="chart" icon="sap-icon://vertical-bar-chart" tooltip="Chart"/>
-                <SegmentedButtonItem key="table" icon="sap-icon://table-view" tooltip="Table"/>
+                <SegmentedButtonItem key="both" icon="sap-icon://chart-table-view" tooltip="{i18n>chartAndTable}"/>
+                <SegmentedButtonItem key="chart" icon="sap-icon://vertical-bar-chart" tooltip="{i18n>chart}"/>
+                <SegmentedButtonItem key="table" icon="sap-icon://table-view" tooltip="{i18n>table}"/>
               </items>
             </SegmentedButton>`;
   const toolbarSearch = worklist && list.searchable ? `<SearchField id="search" width="14rem" search=".onSearch"/>` : "";
+  // the columns of the line item and the custom columns (D126), each with its cell
+  const extension = page.extensions?.listReport;
+  const columnsAndCells = place(
+    table.columns.map((c, i) => ({ id: c.property, item: { column: listColumns({ ...table, columns: [c] }), cell: display(table.columns[i] as UiField) } })),
+    (extension?.columns ?? []).map((c) => ({
+      id: c.key,
+      item: { column: `<Column id="${esc(`${idOf(table.set)}Col_ext_${idOf(c.key)}`)}"${c.width === undefined ? "" : ` width="${esc(c.width)}"`}><Text text="${esc(c.header)}"/></Column>`, cell: fragment(c.fragment) },
+      ...(c.position === undefined ? {} : { position: c.position }),
+    })),
+  );
   return `<mvc:View controllerName="rapt.app.controller.List" xmlns:mvc="sap.ui.core.mvc" xmlns="sap.m" xmlns:f="sap.f" xmlns:core="sap.ui.core" xmlns:rapt="rapt.app.controller">
   <f:DynamicPage id="page" toggleHeaderOnTitleClick="true" headerPinned="false">
     <f:customData><core:CustomData key="set" value="${esc(page.set)}"/><core:CustomData key="floorplan" value="${page.floorplan}"/></f:customData>
@@ -301,21 +393,24 @@ function listReport(page: UiPage): string {
             <Title id="tableTitle" text="{lr>/tableTitle}" level="H3"><customData><core:CustomData key="plural" value="${esc(page.typeNamePlural)}"/></customData></Title>
             <ToolbarSpacer/>
             ${toolbarSearch}
-            ${table.insertable ? `<Button id="create" text="Create" type="Transparent" press=".onCreate" visible="${esc(`{= %{ui>/permissions/${page.set}/create} !== false }`)}"/>` : ""}
-            ${table.deletable ? `<Button id="delete" text="Delete" type="Transparent" press=".onDelete" enabled="{ui>/tableSelected}"/>` : ""}
+            ${table.insertable ? `<Button id="create" text="{i18n>create}" type="Transparent" press=".onCreate" visible="${esc(`{= %{ui>/permissions/${page.set}/create} !== false }`)}"/>` : ""}
+            ${table.deletable ? `<Button id="delete" text="{i18n>delete}" type="Transparent" press=".onDelete" enabled="{ui>/tableSelected}"/>` : ""}
             ${table.actions.map((a) => actionButton(a, "table", "list")).join("\n            ")}
-            <Button id="tableSettings" icon="sap-icon://action-settings" tooltip="Table settings" type="Transparent" press=".onTableSettings"/>
+            ${(table.intents ?? []).map((i) => intentButton(i, "table")).join("\n            ")}
+            ${(extension?.actions ?? []).map((a) => extensionButton(a, "table")).join("\n            ")}
+            ${exportButton("export", ".onExport", ".onExportMenu", "enabled=\"{= ${lr>/count} !== 0 }\"")}
+            <Button id="tableSettings" icon="sap-icon://action-settings" tooltip="{i18n>tableSettings}" type="Transparent" press=".onTableSettings"/>
             ${viewSwitch}
           </OverflowToolbar>
         </headerToolbar>
         <columns>
-            ${listColumns(table)}
-            ${page.draft === undefined ? "" : `<Column id="${esc(idOf(table.set))}Col_EditingStatus" width="8rem"><Text text="Editing Status"/></Column>`}
+            ${columnsAndCells.map((c) => c.column).join("\n            ")}
+            ${page.draft === undefined ? "" : `<Column id="${esc(idOf(table.set))}Col_EditingStatus" width="8rem"><Text text="{i18n>editingStatus}"/></Column>`}
         </columns>
         <items>
           <ColumnListItem type="Navigation" press=".onItemPress">
             <cells>
-              ${table.columns.map(display).join("\n              ")}
+              ${columnsAndCells.map((c) => c.cell).join("\n              ")}
               ${page.draft === undefined ? "" : `<ObjectMarker type="${esc("{= %{IsActiveEntity} ? 'LockedBy' : 'Draft' }")}" additionalInfo="${esc("{= %{IsActiveEntity} ? %{DraftAdministrativeData/InProcessByUser} : '' }")}" visible="${esc("{= !%{IsActiveEntity} || %{HasDraftEntity} }")}"/>`}
             </cells>
           </ColumnListItem>
@@ -410,8 +505,9 @@ function childTable(section: Extract<UiSection, { kind: "table" }>): string {
                 <OverflowToolbar>
                   <Title text="${esc(section.label)}" level="H4"/>
                   <ToolbarSpacer/>
-                  ${table.insertable ? `<Button id="${id}_create" text="Create" type="Transparent" press=".onCreateChild" visible="{ui>/editMode}"><customData><core:CustomData key="table" value="${id}"/></customData></Button>` : ""}
-                  ${table.deletable ? `<Button id="${id}_delete" text="Delete" type="Transparent" press=".onDeleteChild" visible="{ui>/editMode}" enabled="{ui>/childSelected}"><customData><core:CustomData key="table" value="${id}"/></customData></Button>` : ""}
+                  ${table.insertable ? `<Button id="${id}_create" text="{i18n>create}" type="Transparent" press=".onCreateChild" visible="{ui>/editMode}"><customData><core:CustomData key="table" value="${id}"/></customData></Button>` : ""}
+                  ${table.deletable ? `<Button id="${id}_delete" text="{i18n>delete}" type="Transparent" press=".onDeleteChild" visible="{ui>/editMode}" enabled="{ui>/childSelected}"><customData><core:CustomData key="table" value="${id}"/></customData></Button>` : ""}
+                  ${exportButton(`${id}_export`, ".onExportChild", ".onExportChildMenu", `visible="{= !\${ui>/editMode} }"`, `<customData><core:CustomData key="table" value="${id}"/><core:CustomData key="section" value="${esc(section.id)}"/></customData>`)}
                 </OverflowToolbar>
               </headerToolbar>
               <columns>
@@ -427,20 +523,90 @@ function childTable(section: Extract<UiSection, { kind: "table" }>): string {
             </Table>`;
 }
 
+/** The title of a section: the default section of the fields, without facets, in the language of the user (D127). */
+function sectionTitle(s: UiSection): string {
+  return s.id === GENERAL_SECTION.id && s.label === GENERAL_SECTION.label ? "{i18n>generalInformation}" : esc(s.label);
+}
+
 function section(s: UiSection): string {
   const subSections =
     s.kind === "collection"
       ? s.sections.map((inner) => `<uxap:ObjectPageSubSection id="sub_${idOf(inner.id)}" title="${esc(inner.label)}"><uxap:blocks>${inner.kind === "table" ? childTable(inner) : inner.kind === "form" ? form(inner) : ""}</uxap:blocks></uxap:ObjectPageSubSection>`).join("\n        ")
       : // one sub-section: OpenUI5 shows its title in place of the title of the section; a table
         // carries the title in its toolbar, a form shows it there
-        `<uxap:ObjectPageSubSection id="sub_${idOf(s.id)}" title="${esc(s.label)}"${s.kind === "table" ? ' showTitle="false"' : ""}>
+        `<uxap:ObjectPageSubSection id="sub_${idOf(s.id)}" title="${sectionTitle(s)}"${s.kind === "table" ? ' showTitle="false"' : ""}>
           <uxap:blocks>
             ${s.kind === "table" ? childTable(s) : form(s)}
           </uxap:blocks>
         </uxap:ObjectPageSubSection>`;
-  return `<uxap:ObjectPageSection id="section_${idOf(s.id)}" title="${esc(s.label)}" titleUppercase="false">
+  return `<uxap:ObjectPageSection id="section_${idOf(s.id)}" title="${sectionTitle(s)}" titleUppercase="false">
       <uxap:subSections>
         ${subSections}
+      </uxap:subSections>
+    </uxap:ObjectPageSection>`;
+}
+
+/** The anchor of a custom section: a section nested in a collection facet stands for that collection (D126). */
+function topLevel(page: UiPage, position: UiPosition): UiPosition {
+  const parent = page.sections.find((s) => s.kind === "collection" && s.sections.some((inner) => inner.id === position.anchor));
+  return parent === undefined ? position : { ...position, anchor: parent.id };
+}
+
+/** A custom section (D126): a sub-section whose block is the fragment, bound to the instance. */
+function customSection(c: NonNullable<UiPageExtension["sections"]>[number]): string {
+  return `<uxap:ObjectPageSection id="section_ext_${idOf(c.key)}" title="${esc(c.title)}" titleUppercase="false">
+      <uxap:subSections>
+        <uxap:ObjectPageSubSection id="sub_ext_${idOf(c.key)}" title="${esc(c.title)}" showTitle="false">
+          <uxap:blocks>
+            ${fragment(c.fragment)}
+          </uxap:blocks>
+        </uxap:ObjectPageSubSection>
+      </uxap:subSections>
+    </uxap:ObjectPageSection>`;
+}
+
+/**
+ * D146 (enhanced mode): the change history of an instance of a change documents master, from
+ * `$changes/<set>(<key>)`, in the JSON model "history" the controller fills; not while creating.
+ */
+function changeHistorySection(): string {
+  return `<uxap:ObjectPageSection id="section_changeHistory" title="{i18n>changeHistory}" titleUppercase="false" visible="{= !\${ui>/createMode} }">
+      <uxap:subSections>
+        <uxap:ObjectPageSubSection id="sub_changeHistory" title="{i18n>changeHistory}" showTitle="false">
+          <uxap:blocks>
+            <Table id="changeHistory" items="{history>/}" growing="true" growingThreshold="20" noDataText="{i18n>noChangeDocuments}">
+              <headerToolbar>
+                <OverflowToolbar>
+                  <Title text="{i18n>changeHistory}" level="H3"/>
+                  <ToolbarSpacer/>
+                  <Button id="changeHistoryRefresh" icon="sap-icon://refresh" tooltip="{i18n>refresh}" type="Transparent" press=".onChangeHistoryRefresh"/>
+                </OverflowToolbar>
+              </headerToolbar>
+              <columns>
+                <Column><Text text="{i18n>changedOn}"/></Column>
+                <Column><Text text="{i18n>changedBy}"/></Column>
+                <Column minScreenWidth="Tablet" demandPopin="true"><Text text="{i18n>changedObject}"/></Column>
+                <Column><Text text="{i18n>changedField}"/></Column>
+                <Column minScreenWidth="Tablet" demandPopin="true"><Text text="{i18n>changeType}"/></Column>
+                <Column><Text text="{i18n>oldValue}"/></Column>
+                <Column><Text text="{i18n>newValue}"/></Column>
+              </columns>
+              <items>
+                <ColumnListItem>
+                  <cells>
+                    <Text text="{history>changedOn}"/>
+                    <Text text="{history>user}"/>
+                    <Text text="{history>object}" tooltip="{history>instance}"/>
+                    <Text text="{history>field}"/>
+                    <Text text="{history>change}"/>
+                    <Text text="{history>oldValue}"/>
+                    <Text text="{history>newValue}"/>
+                  </cells>
+                </ColumnListItem>
+              </items>
+            </Table>
+          </uxap:blocks>
+        </uxap:ObjectPageSubSection>
       </uxap:subSections>
     </uxap:ObjectPageSection>`;
 }
@@ -506,18 +672,18 @@ function draftHeader(page: UiPage): string {
     return markers;
   }
   const users = `<HBox id="collabUsers" items="{ui>/collab/users}" class="sapUiTinyMarginBegin"><Avatar initials="{ui>initials}" displaySize="XS" tooltip="{ui>UserID}" class="sapUiTinyMarginEnd"/></HBox>`;
-  return `${markers}<HBox id="collab" alignItems="Center" visible="{ui>/draft}" class="sapUiTinyMarginTop"><Label text="Editing together:"/>${users}<Button id="invite" icon="sap-icon://add-employee" text="Invite" type="Transparent" press=".onInvite"/></HBox>`;
+  return `${markers}<HBox id="collab" alignItems="Center" visible="{ui>/draft}" class="sapUiTinyMarginTop"><Label text="{i18n>editingTogether}"/>${users}<Button id="invite" icon="sap-icon://add-employee" text="{i18n>invite}" type="Transparent" press=".onInvite"/></HBox>`;
 }
 
 function objectPage(page: UiPage, layout: UiLayout): string {
   const title = page.title === undefined ? `<Title text="${esc(page.typeName)}" wrapping="true"/>` : `<Title text="{${page.title}}" wrapping="true"/>`;
   const edit = page.updatable
-    ? `<Button id="edit" text="Edit" type="Emphasized" press=".onEdit" visible="{= !\${ui>/editMode} }"${page.updatableDynamic ? ` enabled="${esc("{= %{__EntityControl/Updatable} !== false }")}"` : ""}/>`
+    ? `<Button id="edit" text="{i18n>edit}" type="Emphasized" press=".onEdit" visible="{= !\${ui>/editMode} }"${page.updatableDynamic ? ` enabled="${esc("{= %{__EntityControl/Updatable} !== false }")}"` : ""}/>`
     : "";
   const remove = page.deletable
-    ? `<Button id="deleteObject" text="Delete" type="Transparent" press=".onDelete" visible="{= !\${ui>/editMode} }"${page.deletableDynamic ? ` enabled="${esc("{= %{__EntityControl/Deletable} !== false }")}"` : ""}/>`
+    ? `<Button id="deleteObject" text="{i18n>delete}" type="Transparent" press=".onDelete" visible="{= !\${ui>/editMode} }"${page.deletableDynamic ? ` enabled="${esc("{= %{__EntityControl/Deletable} !== false }")}"` : ""}/>`
     : "";
-  return `<mvc:View controllerName="rapt.app.controller.Object" xmlns:mvc="sap.ui.core.mvc" xmlns="sap.m" xmlns:uxap="sap.uxap" xmlns:form="sap.ui.layout.form" xmlns:core="sap.ui.core">
+  return `<mvc:View controllerName="rapt.app.controller.Object" xmlns:mvc="sap.ui.core.mvc" xmlns="sap.m" xmlns:uxap="sap.uxap" xmlns:form="sap.ui.layout.form" xmlns:core="sap.ui.core" xmlns:u="sap.ui.unified">
   <uxap:ObjectPageLayout id="page" showFooter="{ui>/editMode}" upperCaseAnchorBar="false" busy="{ui>/busy}" busyIndicatorDelay="0">
     <uxap:customData><core:CustomData key="set" value="${esc(page.set)}"/></uxap:customData>
     <uxap:headerTitle>
@@ -530,21 +696,26 @@ function objectPage(page: UiPage, layout: UiLayout): string {
           ${edit}
           ${remove}
           ${page.actions.map((a) => actionButton(a, "object", "object")).join("\n          ")}
+          ${(page.intents ?? []).map((i) => intentButton(i, "object")).join("\n          ")}
+          ${(page.extensions?.objectPage?.actions ?? []).map((a) => extensionButton(a, "object")).join("\n          ")}
         </uxap:actions>
         <uxap:navigationActions>${USER_AVATAR}</uxap:navigationActions>
       </uxap:ObjectPageDynamicHeaderTitle>
     </uxap:headerTitle>
     ${headerContent(page)}
     <uxap:sections>
-    ${page.sections.map(section).join("\n    ")}
+    ${place(
+      page.sections.map((s) => ({ id: s.id, item: section(s) })),
+      (page.extensions?.objectPage?.sections ?? []).map((c) => ({ id: c.key, item: customSection(c), ...(c.position === undefined ? {} : { position: topLevel(page, c.position) }) })),
+    ).join("\n    ")}${page.changeHistory === true ? `\n    ${changeHistorySection()}` : ""}
     </uxap:sections>
     <uxap:footer>
       <OverflowToolbar>
         <Button id="messages" icon="sap-icon://message-popup" type="Negative" text="{= \${message>/}.length }" visible="{= \${message>/}.length > 0 }" press=".onMessages"/>
         <ToolbarSpacer/>
         <DraftIndicator id="draftStatus" visible="{ui>/draft}" minDisplayTime="500"/>
-        <Button id="save" text="{= \${ui>/createMode} ? 'Create' : 'Save' }" type="Emphasized" press=".onSave"/>
-        <Button id="cancel" text="{= \${ui>/draft} ? 'Discard Draft' : 'Cancel' }" press=".onCancel"/>
+        <Button id="save" text="{= \${ui>/createMode} ? \${i18n>create} : \${i18n>save} }" type="Emphasized" press=".onSave"/>
+        <Button id="cancel" text="{= \${ui>/draft} ? \${i18n>discardDraft} : \${i18n>cancel} }" press=".onCancel"/>
       </OverflowToolbar>
     </uxap:footer>
   </uxap:ObjectPageLayout>

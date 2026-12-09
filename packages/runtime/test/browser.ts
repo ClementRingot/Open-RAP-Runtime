@@ -18,6 +18,7 @@ export interface Locator {
   textContent(): Promise<string | null>;
   allTextContents(): Promise<string[]>;
   isEnabled(): Promise<boolean>;
+  setInputFiles(files: { name: string; mimeType: string; buffer: Buffer }): Promise<void>;
 }
 export interface Page {
   goto(url: string): Promise<unknown>;
@@ -29,9 +30,16 @@ export interface Page {
   on(event: string, listener: (value: unknown) => void): void;
   screenshot(options: { path: string; fullPage?: boolean }): Promise<unknown>;
   waitForTimeout(ms: number): Promise<void>;
+  url(): string;
+  waitForURL(url: RegExp, options?: { timeout?: number }): Promise<void>;
+  waitForEvent(event: "download", options?: { timeout?: number }): Promise<Download>;
+}
+export interface Download {
+  suggestedFilename(): string;
+  path(): Promise<string | null>;
 }
 export interface Browser {
-  newPage(options?: { viewport?: { width: number; height: number } }): Promise<Page>;
+  newPage(options?: { viewport?: { width: number; height: number }; timezoneId?: string }): Promise<Page>;
   close(): Promise<void>;
 }
 

@@ -155,6 +155,9 @@ const EXCEPTIONS: Array<[string, string, boolean]> = [
   ["cx_sy_ref_is_initial", "cx_dynamic_check", false],
   ["cx_sy_range_out_of_bounds", "cx_dynamic_check", false],
   ["cx_uuid_error", "cx_static_check", false],
+  ["cx_abap_context_info_error", "cx_static_check", false],
+  // D134: the exceptions a RAP event handler method may raise
+  ["cx_abap_behv_event_hdlr_error", "cx_static_check", false],
 ];
 
 const CL_SYSTEM_UUID = `CLASS cl_system_uuid DEFINITION PUBLIC FINAL CREATE PRIVATE.
@@ -294,6 +297,8 @@ const CL_ABAP_CONTEXT_INFO = `CLASS cl_abap_context_info DEFINITION PUBLIC FINAL
     CLASS-METHODS get_user_alias RETURNING VALUE(rv_alias) TYPE string.
     CLASS-METHODS get_user_formatted_name RETURNING VALUE(rv_name) TYPE string.
     CLASS-METHODS get_user_language_abap_format RETURNING VALUE(rv_language) TYPE string.
+    "! The time zone of the user (D131): sy-zonlo.
+    CLASS-METHODS get_user_time_zone RETURNING VALUE(rv_time_zone) TYPE string RAISING cx_abap_context_info_error.
 ENDCLASS.
 
 CLASS cl_abap_context_info IMPLEMENTATION.
@@ -320,6 +325,10 @@ CLASS cl_abap_context_info IMPLEMENTATION.
   METHOD get_user_language_abap_format.
     rv_language = sy-langu.
   ENDMETHOD.
+
+  METHOD get_user_time_zone.
+    rv_time_zone = sy-zonlo.
+  ENDMETHOD.
 ENDCLASS.
 `;
 
@@ -329,6 +338,15 @@ const CL_ABAP_BEHAVIOR_HANDLER = `CLASS cl_abap_behavior_handler DEFINITION PUBL
 ENDCLASS.
 
 CLASS cl_abap_behavior_handler IMPLEMENTATION.
+ENDCLASS.
+`;
+
+/** D134: the base class of the local classes of a RAP event handler class (`FOR EVENTS OF`). */
+const CL_ABAP_BEHAVIOR_EVENT_HANDLER = `CLASS cl_abap_behavior_event_handler DEFINITION PUBLIC ABSTRACT INHERITING FROM cl_abap_behv.
+  PUBLIC SECTION.
+ENDCLASS.
+
+CLASS cl_abap_behavior_event_handler IMPLEMENTATION.
 ENDCLASS.
 `;
 
@@ -402,12 +420,28 @@ const ZRAP_EML = `CLASS zrap_eml DEFINITION PUBLIC ABSTRACT FINAL.
                 rows          TYPE ANY TABLE
       CHANGING  result        TYPE ANY TABLE OPTIONAL.
     CLASS-METHODS commit
-      IMPORTING simulation TYPE abap_bool DEFAULT abap_false.
+      IMPORTING simulation TYPE abap_bool DEFAULT abap_false
+                begin      TYPE abap_bool DEFAULT abap_false.
+    "! COMMIT ENTITIES END (D150).
+    CLASS-METHODS commit_end.
+    "! CONVERT KEY OF entity FROM [TEMPORARY] pre TO key (D150).
+    CLASS-METHODS convert_key
+      IMPORTING bdef      TYPE string
+                entity    TYPE string
+                temporary TYPE abap_bool DEFAULT abap_false
+                pre       TYPE any
+      CHANGING  key       TYPE any.
     CLASS-METHODS commit_response
       IMPORTING bdef     TYPE string
       CHANGING  failed   TYPE any OPTIONAL
                 reported TYPE any OPTIONAL.
     CLASS-METHODS rollback.
+    "! RAISE ENTITY EVENT bdef~event FROM events (D134): in the late save phase only.
+    CLASS-METHODS raise_event
+      IMPORTING bdef   TYPE string
+                entity TYPE string
+                event  TYPE string
+                events TYPE ANY TABLE.
     CLASS-METHODS message_text
       IMPORTING id          TYPE string
                 number      TYPE string
@@ -467,10 +501,19 @@ CLASS zrap_eml IMPLEMENTATION.
   METHOD commit.
   ENDMETHOD.
 
+  METHOD commit_end.
+  ENDMETHOD.
+
+  METHOD convert_key.
+  ENDMETHOD.
+
   METHOD commit_response.
   ENDMETHOD.
 
   METHOD rollback.
+  ENDMETHOD.
+
+  METHOD raise_event.
   ENDMETHOD.
 
   METHOD message_text.
@@ -509,6 +552,7 @@ export const FRAMEWORK_SOURCES: FrameworkSource[] = [
   { fileName: "zrap_cl_message.clas.abap", source: ZRAP_CL_MESSAGE },
   { fileName: "cl_abap_behv.clas.abap", source: CL_ABAP_BEHV },
   { fileName: "cl_abap_behavior_handler.clas.abap", source: CL_ABAP_BEHAVIOR_HANDLER },
+  { fileName: "cl_abap_behavior_event_handler.clas.abap", source: CL_ABAP_BEHAVIOR_EVENT_HANDLER },
   { fileName: "cl_abap_behavior_saver.clas.abap", source: CL_ABAP_BEHAVIOR_SAVER },
   { fileName: "cl_abap_behavior_saver_failed.clas.abap", source: CL_ABAP_BEHAVIOR_SAVER_FAILED },
   { fileName: "cl_abap_context_info.clas.abap", source: CL_ABAP_CONTEXT_INFO },

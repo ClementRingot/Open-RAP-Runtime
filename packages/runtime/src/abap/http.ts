@@ -472,6 +472,27 @@ export function requestUrl(base: string, path: string, query: string): string {
   return url;
 }
 
+/** The answer of a service of the application to the HTTP client (D137). */
+export interface LocalAnswer {
+  status: number;
+  headers: Record<string, string>;
+  body: string;
+}
+
+/**
+ * A service of the application in the process, the default of a destination without URL: the
+ * notification service of SAP Build Work Zone for `SAP_Notifications` (D137).
+ */
+export type LocalService = (method: string, path: string, query: string, headers: Record<string, string>, body: string | undefined) => Promise<LocalAnswer>;
+
+/** The services of the application by destination key (`kernel.localServices`). */
+export type LocalServices = Map<string, LocalService>;
+
+/** The base URL of a service of the application in the process. */
+const LOCAL = "rapt-local://";
+
+const REASONS: Record<number, string> = { 200: "OK", 201: "Created", 204: "No Content", 400: "Bad Request", 404: "Not Found", 405: "Method Not Allowed", 409: "Conflict" };
+
 export interface Exchange {
   status: number;
   reason: string;
@@ -541,6 +562,11 @@ export function installHttp(kernel: AbapData): void {
       return raise("CX_HTTP_DEST_PROVIDER_ERROR", `the destination ${name} is not configured correctly: ${(error as Error).message}`);
     }
     if (destination === undefined) {
+      // D137: a service of the application stands for the destination
+      const local = destinationKeys(name).find((k) => (kernel.localServices as LocalServices | undefined)?.has(k));
+      if (local !== undefined) {
+        return new abap.types.String().set(`${LOCAL}${local}`);
+      }
       return raise("CX_HTTP_DEST_PROVIDER_ERROR", `the destination ${name} is not configured: set ${destinationKeys(name).map((k) => `DESTINATION_${k}_URL`).join(" or ")}`);
     }
     return new abap.types.String().set(destination.url);
@@ -567,12 +593,26 @@ export function installHttp(kernel: AbapData): void {
       headers["content-type"] ??= "application/x-www-form-urlencoded";
     }
     let response: Exchange;
+    if (url.startsWith(LOCAL)) {
+      // D137: a service of the application, in the process
+      const rest = url.slice(LOCAL.length);
+      const slash = rest.search(/[/?]/);
+      const key = slash < 0 ? rest : rest.slice(0, slash);
+      const target = new URL(`http://local${slash < 0 ? "/" : rest.slice(slash)}`);
+      const service = (kernel.localServices as LocalServices | undefined)?.get(key);
+      if (service === undefined) {
+        return raise("CX_WEB_HTTP_CLIENT_ERROR", `${method} ${url}: no service of the application`);
+      }
+      const answer = await service(method, decodeURIComponent(target.pathname), target.search.replace(/^\?/, ""), headers, typeof body === "string" ? body : body?.toString("utf8"));
+      response = { status: answer.status, reason: REASONS[answer.status] ?? "", headers: new Headers(answer.headers), body: Buffer.from(answer.body, "utf8") };
+    } else {
     try {
       const destination = name === "" ? undefined : resolveDestination(name);
       response = await exchangeWith(destination, method, url, headers, body, Number(input?.["timeout"]?.get?.() ?? 0));
     } catch (error) {
       const cause = (error as { cause?: { message?: string } }).cause?.message;
       return raise("CX_WEB_HTTP_CLIENT_ERROR", `${method} ${url}: ${cause ?? (error as Error).message}`);
+    }
     }
     input?.["status"]?.set(response.status);
     input?.["reason"]?.set(response.reason);

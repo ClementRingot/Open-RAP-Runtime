@@ -13,12 +13,13 @@
 
 import { sql, type Kysely } from "kysely";
 import { withSavepoint } from "../db/database.js";
+import { REFRESH_TOKEN_DDL } from "../db/runtime-tables.js";
 import type { RapRuntime } from "../rap/runtime.js";
 import { setRefreshTokenStore, type RefreshTokenStore } from "./http.js";
 
 export const REFRESH_TOKEN_TABLE = "rapt_oauth_refresh_token";
 
-const CREATE = `CREATE TABLE IF NOT EXISTS ${REFRESH_TOKEN_TABLE} (destination text NOT NULL, initial_sha256 text NOT NULL, refresh_token text NOT NULL, changed_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (destination, initial_sha256))`;
+const CREATE = REFRESH_TOKEN_DDL[0] as string;
 
 const runtimes = new Set<RapRuntime>();
 

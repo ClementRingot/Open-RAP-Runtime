@@ -13,6 +13,7 @@
 
 import { sql } from "kysely";
 import type { Database } from "../db/database.js";
+import { ABAP_USER_DDL, createRuntimeTables } from "../db/runtime-tables.js";
 import type { User } from "./user.js";
 
 export const ABAP_USER_TABLE = "rapt_abap_user";
@@ -28,13 +29,7 @@ export class AbapUsers {
 
   private table(): Promise<void> {
     this.ready ??= (async () => {
-      const db = this.db();
-      await sql
-        .raw(
-          `CREATE TABLE IF NOT EXISTS ${ABAP_USER_TABLE} (idp_id text PRIMARY KEY, abap_name varchar(12) NOT NULL UNIQUE, created_at timestamptz NOT NULL DEFAULT now())`,
-        )
-        .execute(db);
-      await sql.raw(`CREATE SEQUENCE IF NOT EXISTS ${ABAP_USER_TABLE}_seq START WITH 9980000001`).execute(db);
+      await createRuntimeTables(this.db(), ABAP_USER_DDL);
     })().catch((error: unknown) => {
       this.ready = undefined;
       throw error;

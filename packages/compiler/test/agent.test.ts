@@ -31,11 +31,23 @@ describe("rapt agent", () => {
       "rapt_object_types",
       "rapt_generate",
       "rapt_new_business_object",
+      "rapt_new_from_template",
       "rapt_floorplan",
+      "rapt_freestyle",
+      "rapt_ui5lint",
       "rapt_abapgit",
       "rapt_docs_search",
       "rapt_docs_read",
     ]);
+  });
+
+  it("creates an application from a template (D148)", async () => {
+    const server = new AgentServer(workspace);
+    const created = await call(server, "rapt_new_from_template", { project: "sales", template: "management", prefix: "ZSA", launchpad: false });
+    expect(created?.isError).toBe(false);
+    expect(created?.structuredContent).toMatchObject({ project: "sales", written: expect.arrayContaining(["src/zsa_r_salesorder.bdef.asbdef"]) });
+    expect((await call(server, "rapt_new_from_template", { project: "other", template: "crm" }))?.isError).toBe(true);
+    rmSync(path.join(workspace, "sales"), { recursive: true, force: true });
   });
 
   it("creates a business object, checks it, adds an object, sets the floorplan", async () => {
@@ -57,6 +69,12 @@ describe("rapt agent", () => {
     const plans = await call(server, "rapt_floorplan");
     expect(plans?.structuredContent).toMatchObject({ sets: [{ set: "Order", floorplan: "listReport", chosen: false }] });
     expect((await call(server, "rapt_floorplan", { entitySet: "Order", floorplan: "worklist" }))?.structuredContent).toMatchObject({ file: "rapt/config.json", floorplan: "worklist", launchpad: { added: false } });
+    // a freestyle application (D125), and its tile next to the one of the application
+    expect((await call(server, "rapt_freestyle", { name: "orders" }))?.structuredContent).toMatchObject({ ok: true, name: "orders", id: "orders", launchpad: { added: true, tile: { webapp: "orders" } } });
+    // the UI5 linter of the user on it (D130): without one, how to install it; with one, no finding
+    const lint = (await call(server, "rapt_ui5lint"))?.structuredContent as { ok: boolean; linter: boolean; diagnostics: Array<{ code: string }> };
+    expect(lint).toMatchObject({ project: "shop", ok: true });
+    if (!lint.linter) expect(lint.diagnostics.map((d) => d.code)).toEqual(["UI5L002"]);
     expect((await call(server, "rapt_abapgit", { check: true }))?.structuredContent).toMatchObject({ written: [] });
   }, 120_000);
 

@@ -15,7 +15,7 @@ import {
   type ODataProperty,
   type ODataService,
 } from "@open-rap/model";
-import { literalToCanonical, type CanonicalValue } from "../values.js";
+import { alphaOutput, literalToCanonical, type CanonicalValue } from "../values.js";
 import { badRequest, notFound } from "./errors.js";
 import type { Expr, KeyPredicate } from "./uri/ast.js";
 
@@ -222,8 +222,11 @@ export class ServiceRuntime {
         return "null";
       }
       switch (edm.type) {
-        case "Edm.String":
-          return `'${encodeURIComponent(String(value).replace(/'/g, "''"))}'`;
+        case "Edm.String": {
+          // D150: the key of an ALPHA field in its external format, as SAP writes it
+          const text = edm.alpha === true ? alphaOutput(String(value)) : String(value);
+          return `'${encodeURIComponent(text.replace(/'/g, "''"))}'`;
+        }
         case "Edm.DateTimeOffset":
           return encodeURIComponent(String(value));
         default:

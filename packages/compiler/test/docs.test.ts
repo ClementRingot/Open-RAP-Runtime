@@ -49,6 +49,8 @@ rapt dev <src>
   it("finds the pages of the documentation, README first", () => {
     const pages = documentationPages();
     expect(pages[0]?.file).toBe("README.md");
+    // the tutorial from zero to production (D149) next, then the guide
+    expect(pages.slice(1, 3).map((p) => p.id)).toEqual(["tutorial", "guide"]);
     expect(pages.map((p) => p.id)).toEqual(expect.arrayContaining(["features", "diagnostics", "decisions"]));
     expect(generateDocsApp(pages).map((f) => f.path)).toContain("pages.json");
     // without documentation (a packaging problem), the app says so instead of being empty
@@ -66,7 +68,7 @@ rapt dev <src>
 
     const files = generateSiteDocs();
     const paths = files.map((f) => f.path);
-    expect(paths).toEqual(expect.arrayContaining(["docs/index.html", "docs/guide.html", "docs/decisions.html", "docs/known_gaps.html", "docs/deployment.html", "docs/plan.html"]));
+    expect(paths).toEqual(expect.arrayContaining(["docs/index.html", "docs/guide.html", "docs/decisions.html", "docs/known_gaps.html", "docs/deployment.html", "docs/plan.html", "docs/tutorial.html"]));
     for (const file of files) {
       expect(file.content).not.toMatch(/github\.com\/ClementRingot\/RAP-Transpiler/i); // the former name of the repository (D74)
       expect(file.content).toContain('<html lang="en">');
@@ -75,6 +77,11 @@ rapt dev <src>
     expect(guide).toContain('<li class="current"><a href="guide.html" aria-current="page">');
     expect(guide).toContain('href="diagnostics.html"');
     expect(files.find((f) => f.path === "docs/index.html")?.content).toContain('src="../images/list-report.png"');
+    // every link of the tutorial leads to a page of the site
+    const tutorial = files.find((f) => f.path === "docs/tutorial.html")?.content ?? "";
+    const links = [...tutorial.matchAll(/<main[\s\S]*?<\/main>/g)].join("").match(/href="([a-z_]+)\.html/g) ?? [];
+    expect(links.length).toBeGreaterThan(5);
+    for (const link of links) expect(paths, link).toContain(`docs/${link.slice(6)}`);
   });
 
   it("puts the application and the tools on the launchpad of rapt dev", () => {

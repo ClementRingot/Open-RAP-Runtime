@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fromJson, fromSql, normalizeDecimal, normalizeTimestamp, toJson } from "../src/values.js";
+import { alphaInput, alphaOutput, fromJson, fromSql, literalToCanonical, normalizeDecimal, normalizeTimestamp, toJson } from "../src/values.js";
 
 describe("canonical values", () => {
   it("normalizes time stamps from PostgreSQL and ISO inputs to UTC microseconds", () => {
@@ -41,5 +41,17 @@ describe("canonical values", () => {
     expect(normalizeDecimal("0.004", 2)).toBe("0.00");
     expect(normalizeDecimal("12", 0)).toBe("12");
     expect(normalizeDecimal("1e3", 2)).toBe("1000.00");
+  });
+
+  it("applies the ALPHA conversion exit (D150)", () => {
+    expect([alphaInput("42", 10), alphaInput(" 42 ", 10), alphaInput("0000000042", 10), alphaInput("AB12", 10), alphaInput("", 10)]).toEqual(["0000000042", "0000000042", "0000000042", "AB12", ""]);
+    expect([alphaOutput("0000000042"), alphaOutput("AB12"), alphaOutput("0000000000"), alphaOutput("00A1")]).toEqual(["42", "AB12", "", "00A1"]);
+    const t = { kind: "char" as const, length: 10, conversionExit: "ALPHA" as const };
+    const edm = { type: "Edm.String" as const, maxLength: 10, alpha: true };
+    expect(toJson(edm, "0000000042", false)).toBe("42");
+    expect(fromJson(t, edm, "42", "Customer")).toBe("0000000042");
+    expect(literalToCanonical(t, edm, { type: "string", value: "42" }, "Customer")).toBe("0000000042");
+    // without the exit, the value is kept
+    expect(toJson({ type: "Edm.String", maxLength: 10 }, "0000000042", false)).toBe("0000000042");
   });
 });

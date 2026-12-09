@@ -9,7 +9,7 @@ import type { Database } from "../db/database.js";
 import { fromSql, literalToCanonical, toSql, type CanonicalValue, type UrlLiteral } from "../values.js";
 import { badRequest, notImplemented, ODataError } from "./errors.js";
 import type { Cond, CustomQueries } from "./custom.js";
-import { abapLanguage } from "../abap/bridge.js";
+import { abapLanguage, timeZoneSettings } from "../abap/bridge.js";
 import { currentLanguage, currentParameters, currentReader, type AccessControls } from "./access.js";
 import { DEPENDENT_ETAG } from "./json.js";
 import { allLevels, ancestors, buildForest, descendants, orderSiblings, topLevels, type Forest, type HierarchyNode, type Occurrence } from "./hierarchy.js";
@@ -41,7 +41,7 @@ export class ReadEngine {
   /** Scopes on custom entities: the SQL placeholder stands for a condition given to the query class. */
   private readonly customScopes = new WeakMap<RawBuilder<unknown>, Cond>();
 
-  /** D103: views use the user or the language of the request ($session.user, system_language). */
+  /** D103: views use the user, the language or the time zone of the request ($session…, D131). */
   private readonly session: boolean;
 
   public constructor(
@@ -50,12 +50,13 @@ export class ReadEngine {
     /** The access controls (DCL) of the entities, for the user of the request (D35). */
     private readonly access?: AccessControls,
   ) {
-    this.session = /"kind":"session","variable":"(user|system_language)"/.test(JSON.stringify(service.model.entities));
+    this.session = /"kind":"session","variable":"(user|system_language|user_timezone|user_date)"/.test(JSON.stringify(service.model.entities));
   }
 
   /**
-   * Runs a query of a read: when views read $session.user or system_language (D103), in a
-   * transaction where rapt.user and rapt.language are those of the request.
+   * Runs a query of a read: when views read $session.user, system_language, user_timezone or
+   * user_date (D103, D131), in a transaction where rapt.user, rapt.language, rapt.timezone and
+   * rapt.tz are those of the request.
    */
   private async run<R>(query: (db: Database) => Promise<R>): Promise<R> {
     const db = this.db();
@@ -64,7 +65,8 @@ export class ReadEngine {
       return query(db);
     }
     // D107: the parameters of a parameterized view, with the user and the language (D103)
-    const configs = [sql`set_config('rapt.user', ${currentReader()?.abapName ?? ""}, true)`, sql`set_config('rapt.language', ${abapLanguage(currentLanguage() ?? "en")}, true)`, ...parameters.map(([name, value]) => sql`set_config(${name}, ${value}, true)`)];
+    const reader = currentReader();
+    const configs = [sql`set_config('rapt.user', ${reader?.abapName ?? ""}, true)`, sql`set_config('rapt.language', ${abapLanguage(currentLanguage() ?? "en")}, true)`, ...timeZoneSettings(reader), ...parameters.map(([name, value]) => sql`set_config(${name}, ${value}, true)`)];
     const settings = sql`SELECT ${sql.join(configs)}`;
     if (db.isTransaction) {
       await settings.execute(db);
@@ -557,8 +559,10 @@ export class ReadEngine {
   private rowFrom(info: TypeInfo, raw: Record<string, unknown>, properties: string[]): Row {
     const row: Row = {};
     for (const name of properties) {
-      const { field } = this.service.property(info, name);
-      row[name] = fromSql(field.type, raw[name]);
+      const { field, property } = this.service.property(info, name);
+      // D133: whether a stream has a content (its content: read at its own URL)
+      const value = raw[name];
+      row[name] = property.media !== undefined && typeof value === "boolean" ? value : fromSql(field.type, value);
     }
     const etag = this.dependentEtag(info, "t0");
     if (etag !== undefined) {
@@ -605,8 +609,15 @@ export class ReadEngine {
     return sql.ref(`${alias}.${name}`) as RawBuilder<unknown>;
   }
 
-  private columns(info: TypeInfo, alias: string, properties: string[]): RawBuilder<unknown> {
-    const columns = properties.map((p) => (info.properties.get(p)?.field.currentUserIn === undefined ? (sql.ref(`${alias}.${p}`) as RawBuilder<unknown>) : sql`${this.propertySql(info, alias, p)} AS ${sql.id(p)}`));
+  private columns(info: TypeInfo, alias: string, properties: string[], streamContent?: string): RawBuilder<unknown> {
+    const columns = properties.map((p) => {
+      const known = info.properties.get(p);
+      // D133: a stream is read at its own URL; in a row, whether it has a content
+      if (known?.property.media !== undefined && p !== streamContent) {
+        return sql`(${sql.ref(`${alias}.${p}`)} IS NOT NULL AND octet_length(${sql.ref(`${alias}.${p}`)}) > 0) AS ${sql.id(p)}`;
+      }
+      return known?.field.currentUserIn === undefined ? (sql.ref(`${alias}.${p}`) as RawBuilder<unknown>) : sql`${this.propertySql(info, alias, p)} AS ${sql.id(p)}`;
+    });
     const etag = this.dependentEtag(info, alias);
     if (etag !== undefined) {
       columns.push(sql`${etag.sql} AS ${sql.id(DEPENDENT_ETAG)}`);
@@ -637,7 +648,7 @@ export class ReadEngine {
     const alias = "t0";
     const needed = this.neededForExpand(info, options.expand);
     const properties = this.selectedProperties(info, options, needed);
-    const columns = this.columns(info, alias, properties);
+    const columns = this.columns(info, alias, properties, options.streamContent);
     const where = this.where(info, alias, options, scope);
     const limit = Math.min(options.top ?? MAX_PAGE_SIZE, MAX_PAGE_SIZE);
     const query = sql<Record<string, unknown>>`SELECT ${columns} FROM ${sql.table(info.view)} AS ${sql.id(alias)} ${where} ${this.orderBy(info, alias, options.orderby)} LIMIT ${limit} OFFSET ${options.skip ?? 0}`;

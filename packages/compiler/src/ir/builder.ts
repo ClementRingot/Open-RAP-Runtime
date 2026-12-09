@@ -11,6 +11,8 @@ import {
   findEntity,
   getAnnotation,
   getArray,
+  intentNavigation,
+  largeObjectOf,
   type FieldModel,
   type Model,
   recursiveHierarchyName,
@@ -18,6 +20,7 @@ import {
   type ServiceModel,
   type UiConfigModel,
   type TableModel,
+  type MailTemplateModel,
 } from "@open-rap/model";
 import { parseBdef } from "../bdef/parser.js";
 import type { BdefAst } from "../bdef/ast.js";
@@ -32,8 +35,14 @@ import { loadAccessControls } from "./access-controls.js";
 import { checkAuthorityChecks, loadAuthorizations } from "./authorizations.js";
 import { loadNumberRanges, usedServices } from "./number-ranges.js";
 import { abaplintRegistry, attachHandlers, syntaxCheck } from "./handlers.js";
+import { loadJobCatalogs, loadJobTemplates } from "./jobs.js";
+import { loadMailTemplates } from "./mail-templates.js";
+import { findEventHandlers, loadEventBindings } from "./events.js";
 import { selectService, type ServiceOptions } from "./service.js";
 import { loadConfig } from "./config.js";
+import { loadWebapps } from "./webapps.js";
+import { loadFormDataProviders, loadForms } from "./forms.js";
+import { checkChangeHistory, checkExtensions } from "./ui-extensions.js";
 
 export interface BuildOptions extends ServiceOptions {
   /** Mode of the project, overriding rapt/config.json (D45): standard or enhanced. */
@@ -100,6 +109,55 @@ function checkUi(ui: UiConfigModel, service: ServiceModel, diagnostics: Diagnost
   return ui;
 }
 
+/**
+ * The intent-based navigation of the UI annotations (D132) needs a semantic object: in the entry,
+ * else `@Consumption.semanticObject` on the element (CDS023, the entry is left out).
+ */
+function checkIntentNavigation(service: ServiceModel, entities: EntityResolver, diagnostics: Diagnostics): void {
+  for (const set of service.entitySets) {
+    const entity = entities.resolve(set.entity);
+    for (const field of entity?.fields ?? []) {
+      for (const path of ["UI.lineItem", "UI.identification", "UI.fieldGroup"]) {
+        for (const entry of getArray(field.annotations, path) ?? []) {
+          if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+            continue;
+          }
+          const navigation = intentNavigation(field.annotations, entry);
+          if (navigation !== undefined && navigation.semanticObject === "") {
+            diagnostics.warning("CDS023", `${entity?.name ?? set.entity}.${field.name}: @${path} of type ${navigation.kind === "button" ? "#FOR_INTENT_BASED_NAVIGATION" : "#WITH_INTENT_BASED_NAVIGATION"} without semanticObject (nor @Consumption.semanticObject on the element): the navigation is left out`, field.src);
+          }
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Attachments (D133): `@Semantics.largeObject` on a RAWSTRING element, its `mimeType` and
+ * `fileName` elements of the entity (CDS024).
+ */
+function checkLargeObjects(service: ServiceModel, entities: EntityResolver, diagnostics: Diagnostics): void {
+  for (const set of service.entitySets) {
+    const entity = entities.resolve(set.entity);
+    for (const field of entity?.fields ?? []) {
+      if (getAnnotation(field.annotations, "Semantics.largeObject") === undefined) {
+        continue;
+      }
+      const media = largeObjectOf(field.annotations);
+      const name = `${entity?.name ?? set.entity}.${field.name}`;
+      if (field.type.kind !== "rawstring" || media === undefined) {
+        diagnostics.error("CDS024", `${name}: @Semantics.largeObject is for an element of type RAWSTRING with its settings ({ mimeType: '…', fileName: '…', contentDispositionPreference: #ATTACHMENT }); the element stays a ${field.type.kind.toUpperCase()}`, field.src);
+        continue;
+      }
+      for (const [setting, element] of [["mimeType", media.mimeType], ["fileName", media.fileName]] as const) {
+        if (element !== undefined && !(entity?.fields ?? []).some((f) => same(f.name, element))) {
+          diagnostics.error("CDS024", `${name}: @Semantics.largeObject.${setting}: no element ${element} in ${entity?.name ?? set.entity}`, field.src);
+        }
+      }
+    }
+  }
+}
+
 export function buildModel(project: Project, options: BuildOptions = {}): BuildResult {
   const diagnostics = new Diagnostics();
   for (const issue of project.issues) {
@@ -121,7 +179,9 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
   const queue: string[] = [];
   if (service.webApi !== true) {
     addValueHelps(service, entities, diagnostics); // a Web API has no value helps (D60)
+    checkIntentNavigation(service, entities, diagnostics);
   }
+  checkLargeObjects(service, entities, diagnostics);
   const exposed = new Set(service.entitySets.map((s) => s.entity.toUpperCase()));
   for (const set of service.entitySets) {
     const expose = selection.ast.exposes.find((e) => same(e.entity, set.entity));
@@ -175,6 +235,39 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
     }
   }
 
+  // D136: the e-mail templates and their CDS views, read by cl_smtg_email_templ_renderer
+  let mailTemplates: MailTemplateModel[] | undefined;
+  if (project.files.some((f) => f.type === "SMTG" && f.extension === "xml")) {
+    mailTemplates = loadMailTemplates(project, (name) => entities.resolve(name), diagnostics);
+    for (const template of mailTemplates) {
+      let name: string | undefined = template.cdsView;
+      while (name !== undefined && !required.has(name.toUpperCase())) {
+        const entity = entities.resolve(name);
+        if (entity === undefined) break;
+        required.set(name.toUpperCase(), entity);
+        name = entity.kind === "projection" || entity.kind === "view" ? entity.source : undefined;
+      }
+    }
+  }
+
+  // D145: the service definitions without binding, read by the RAP data services for print
+  // forms: their entities, the ones they reach by their associations, and their sources
+  const formDataProviders = loadFormDataProviders(project, service.name, (name) => entities.resolve(name));
+  for (const provider of formDataProviders) {
+    const pending = provider.entitySets.map((s) => s.entity);
+    while (pending.length > 0) {
+      const name = pending.shift() as string;
+      if (required.has(name.toUpperCase())) continue;
+      const entity = entities.resolve(name);
+      if (entity === undefined) continue;
+      required.set(name.toUpperCase(), entity);
+      if (entity.source !== undefined && (entity.kind === "projection" || entity.kind === "view")) pending.push(entity.source);
+      for (const association of entity.associations) {
+        if (association.kind !== "association" || provider.entitySets.some((s) => same(s.entity, association.target))) pending.push(association.target);
+      }
+    }
+  }
+
   // ------------------------------------------------------------------------------ behaviors
   const bdefs = new Map<string, { ast: BdefAst; file: SourceFile }>();
   for (const file of filesOfType(project, "BDEF").filter((f) => f.extension === "asbdef")) {
@@ -206,9 +299,9 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
       behaviors.push(behavior);
     }
   }
-  // entities used as action parameters or results (abstract entities) stay in the model
+  // entities used as action parameters or results, or as event parameters (D134), stay in the model
   for (const [key, entity] of extraEntities) {
-    if (behaviors.some((b) => b.entities.some((e) => e.actions.some((a) => same(a.parameter ?? "", entity.name) || same(a.result?.entity ?? "", entity.name))))) {
+    if (behaviors.some((b) => b.entities.some((e) => e.actions.some((a) => same(a.parameter ?? "", entity.name) || same(a.result?.entity ?? "", entity.name)) || (e.events ?? []).some((v) => same(v.parameter ?? "", entity.name))))) {
       required.set(key, entity);
     }
   }
@@ -254,7 +347,8 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
   }
 
   // ------------------------------------------------------- authorization objects and roles (D34)
-  const authorizations = loadAuthorizations(project, diagnostics);
+  // D139: the IAM apps name the service bindings (or definitions) of the project
+  const authorizations = loadAuthorizations(project, diagnostics, { services: [...new Set([...filesOfType(project, "SRVB"), ...filesOfType(project, "SRVD")].map((f) => f.name))] });
   const numberRanges = loadNumberRanges(project, diagnostics);
   let services = usedServices(project);
   // D119: the tables of the change documents, written by the managed runtime
@@ -271,6 +365,28 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
       attachHandlers(behavior, registry, project, diagnostics, [...required.values()]);
     }
     checkAuthorityChecks(registry, project, authorizations, diagnostics);
+  }
+  // D134: the local consumers of the RAP business events and the event bindings
+  let events: Model["events"];
+  if (behaviors.some((b) => b.entities.some((e) => (e.events ?? []).length > 0))) {
+    const handlers = findEventHandlers(abaplintRegistry(project), project, behaviors, diagnostics);
+    const bindings = loadEventBindings(project, behaviors, diagnostics);
+    events = { handlers, bindings };
+    services = { ...services, events: true };
+    if (handlers.length > 0) {
+      syntaxCheck(project, abaplintRegistry(project), [...new Set(handlers.map((h) => h.globalClass))], diagnostics);
+    }
+  }
+  // D135: the application job catalog entries and templates
+  let jobs: Model["jobs"];
+  if (project.files.some((f) => (f.type === "SAJC" || f.type === "SAJT") && f.extension === "json")) {
+    const registry = abaplintRegistry(project);
+    const catalogs = loadJobCatalogs(project, registry, diagnostics);
+    jobs = { catalogs, templates: loadJobTemplates(project, catalogs, diagnostics) };
+    services = { ...services, jobs: true };
+    if (catalogs.length > 0) {
+      syntaxCheck(project, registry, [...new Set(catalogs.map((c) => c.className))], diagnostics);
+    }
   }
   // query classes of the custom entities (D43)
   const queryClasses = [...required.values()].filter((e) => e.kind === "custom" && e.queryClass !== undefined);
@@ -357,6 +473,9 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
     ...(authorizations === undefined ? {} : { authorizations }),
     ...(numberRanges === undefined ? {} : { numberRanges }),
     ...(services === undefined ? {} : { services }),
+    ...(events === undefined ? {} : { events }),
+    ...(jobs === undefined ? {} : { jobs }),
+    ...(mailTemplates === undefined || mailTemplates.length === 0 ? {} : { mailTemplates }),
   };
   const enumTypes = dictionary.cdsTypeEntries().flatMap((t) => (t.info.enum === undefined ? [] : [t.info.enum]));
   if (enumTypes.length > 0) {
@@ -370,6 +489,22 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
   const accessControls = loadAccessControls(project, model, authorizations, diagnostics);
   if (accessControls.length > 0) {
     model.accessControls = accessControls;
+  }
+  // the extensions of the generated UI (D126)
+  checkExtensions(project, model, diagnostics);
+  checkChangeHistory(model, diagnostics);
+  // the freestyle applications of the project (D125)
+  const webapps = loadWebapps(project, model.service, diagnostics);
+  if (webapps.length > 0) {
+    model.webapps = webapps;
+  }
+  // D145: the form data providers and the print forms
+  if (formDataProviders.length > 0) {
+    model.formDataProviders = formDataProviders;
+  }
+  const forms = loadForms(project, config.mode, [service.name, ...formDataProviders.map((p) => p.name)], diagnostics);
+  if (forms.length > 0) {
+    model.forms = forms;
   }
   return diagnostics.hasErrors() ? { diagnostics, model } : { diagnostics, model };
 }

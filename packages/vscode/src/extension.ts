@@ -21,6 +21,7 @@ import {
   runJson,
   summary,
   newArgs,
+  templateArgs,
   SERVICE_KINDS,
   BINDING_TYPES,
   bindingName,
@@ -59,6 +60,8 @@ const SEVERITY: Record<RaptDiagnostic["severity"], vscode.DiagnosticSeverity> = 
 let extensionPath = "";
 let output: vscode.OutputChannel;
 let diagnostics: vscode.DiagnosticCollection;
+/** The findings of the UI5 linter (D130), apart from those of rapt check. */
+let ui5LintDiagnostics: vscode.DiagnosticCollection;
 let status: vscode.StatusBarItem;
 let dev:
   | {
@@ -74,6 +77,7 @@ let dev:
   | undefined;
 /** Files with diagnostics, by project root (to clear them on the next run). */
 const reported = new Map<string, vscode.Uri[]>();
+const reportedLint = new Map<string, vscode.Uri[]>();
 const checkTimers = new Map<string, NodeJS.Timeout>();
 
 function config(): vscode.WorkspaceConfiguration {
@@ -161,26 +165,26 @@ function rangeOf(uri: vscode.Uri, d: RaptDiagnostic): vscode.Range {
 }
 
 /** Shows the diagnostics of a project; those without a file go to the project's descriptor. */
-function publish(root: string, list: RaptDiagnostic[]): void {
-  for (const uri of reported.get(root) ?? []) {
-    diagnostics.delete(uri);
+function publish(root: string, list: RaptDiagnostic[], collection = diagnostics, published = reported, source = "rapt"): void {
+  for (const uri of published.get(root) ?? []) {
+    collection.delete(uri);
   }
   const byFile = new Map<string, vscode.Diagnostic[]>();
   for (const d of list) {
     const file = diagnosticPath(root, d) ?? path.join(root, ".abapgit.xml");
     const uri = vscode.Uri.file(file);
     const diagnostic = new vscode.Diagnostic(rangeOf(uri, d), d.message, SEVERITY[d.severity]);
-    diagnostic.source = "rapt";
+    diagnostic.source = source;
     diagnostic.code = d.code;
     byFile.set(file, [...(byFile.get(file) ?? []), diagnostic]);
   }
   const uris: vscode.Uri[] = [];
   for (const [file, items] of byFile) {
     const uri = vscode.Uri.file(file);
-    diagnostics.set(uri, items);
+    collection.set(uri, items);
     uris.push(uri);
   }
-  reported.set(root, uris);
+  published.set(root, uris);
 }
 
 async function check(root: string, quiet = false): Promise<void> {
@@ -299,6 +303,51 @@ async function newBoFolder(uri?: vscode.Uri): Promise<string | undefined> {
   }
   const picked = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, openLabel: "Create the BO here" });
   return picked?.[0]?.fsPath;
+}
+
+/** `rapt new --template management` (D148): a sales management application to start from. */
+async function newTemplate(uri?: vscode.Uri): Promise<void> {
+  const root = await newBoFolder(uri);
+  if (root === undefined) {
+    return;
+  }
+  const title = "RAP: new sales management application";
+  const prefix = await vscode.window.showInputBox({
+    title,
+    prompt: "Prefix of the objects: Z or Y and at most 3 more letters or digits (ZMG gives zmg_sorder, ZMG_R_SalesOrder…)",
+    value: "ZMG",
+    ignoreFocusOut: true,
+    validateInput: (value) => (/^[ZYzy][A-Za-z0-9]{0,3}$/.test(value) ? undefined : "Z or Y and at most 3 more letters or digits"),
+  });
+  if (prefix === undefined) {
+    return;
+  }
+  const mode = await vscode.window.showQuickPick(
+    [
+      { label: "standard", detail: "As on SAP: the print form is rendered by the Adobe Document Services", mode: "standard" as const },
+      { label: "enhanced", detail: "Open RAP Runtime extensions: the print form is an HTML template rendered by the application", mode: "enhanced" as const },
+    ],
+    { title, placeHolder: "Mode of the project", ignoreFocusOut: true },
+  );
+  if (mode === undefined) {
+    return;
+  }
+  try {
+    const result = await runJson<NewResult>(cli(), [...templateArgs(root, "management", prefix.toUpperCase(), mode.mode), ...launchpadArgs()], root);
+    if (!result.ok) {
+      void vscode.window.showErrorMessage(`RAP: ${result.error ?? "creation failed"}`);
+      return;
+    }
+    output.appendLine(`rapt new --template management: ${result.written.join(", ")}`);
+    notifyLaunchpad(result.launchpad);
+    await vscode.window.showTextDocument(vscode.Uri.file(path.join(root, "README.md")));
+    const action = await vscode.window.showInformationMessage(`RAP: sales management application created (${result.written.length} files).`, "Start rapt dev");
+    if (action !== undefined) {
+      await devStart(root);
+    }
+  } catch (e) {
+    cliFailed(e as Error);
+  }
 }
 
 async function newBo(uri?: vscode.Uri): Promise<void> {
@@ -521,6 +570,50 @@ async function floorplan(root: string): Promise<void> {
   if (set === undefined) return;
   if (await pickFloorplan(root, answer, set, false)) {
     void vscode.window.showInformationMessage(`RAP: floorplan of ${set.set} saved (rapt/config.json).${devCovers(root) ? "" : " Start rapt dev to see it."}`);
+  }
+}
+
+/** "Check with the UI5 linter" (D130): the freestyle applications and the extensions, in the Problems panel. */
+async function ui5Lint(root: string): Promise<void> {
+  try {
+    const result = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: "RAP: UI5 linter…" }, () =>
+      runJson<{ ok: boolean; counts: Record<string, number>; diagnostics: RaptDiagnostic[]; linter?: string; targets: Array<{ folder: string; findings: number }> }>(cli(), ["ui5lint", root], root),
+    );
+    publish(root, result.diagnostics, ui5LintDiagnostics, reportedLint, "ui5lint");
+    if (result.linter === undefined) {
+      const missing = result.diagnostics.find((d) => d.code === "UI5L002");
+      void vscode.window.showWarningMessage(`RAP: ${missing?.message ?? "the UI5 linter is not installed"}`);
+      return;
+    }
+    const findings = result.targets.reduce((n, t) => n + t.findings, 0);
+    const message = `RAP ${path.basename(root)}: UI5 linter, ${findings === 0 ? "no finding" : `${findings} finding(s)`} (${result.targets.map((t) => t.folder).join(", ")})`;
+    void (findings === 0 ? vscode.window.showInformationMessage(message) : vscode.window.showWarningMessage(message, "Problems").then((a) => a && vscode.commands.executeCommand("workbench.actions.view.problems")));
+  } catch (e) {
+    cliFailed(e as Error);
+  }
+}
+
+/** "New freestyle application…" (D125): a name, a template, an entity set; the folder is opened. */
+async function freestyle(root: string): Promise<void> {
+  // a new freestyle SAPUI5 application, as the Basic template of the SAP Fiori tools (D125)
+  const name = await vscode.window.showInputBox({
+    title: `RAP: new freestyle application of ${appName(root)}`,
+    prompt: "Folder name, in webapps/ (lower-case letters, digits and -)",
+    validateInput: (v) => (/^[a-z][a-z0-9-]*$/.test(v) ? undefined : "lower-case letters, digits and -, starting with a letter"),
+  });
+  if (name === undefined) return;
+  try {
+    const result = await runJson<{ ok: boolean; error?: string; files?: string[]; launchpad?: LaunchpadAddResult }>(cli(), ["freestyle", root, name, ...launchpadArgs()], root);
+    if (!result.ok) {
+      void vscode.window.showErrorMessage(`RAP: ${result.error ?? "failed"}`);
+      return;
+    }
+    output.appendLine(`rapt freestyle ${name}: ${(result.files ?? []).join(", ")}`);
+    notifyLaunchpad(result.launchpad);
+    await vscode.window.showTextDocument(vscode.Uri.file(path.join(root, "webapps", name, "view", "Main.view.xml")));
+    void vscode.window.showInformationMessage(`RAP: freestyle application ${name} written in webapps/${name}.${devCovers(root) ? "" : " Start rapt dev to open it."}`);
+  } catch (e) {
+    cliFailed(e as Error);
   }
 }
 
@@ -990,6 +1083,7 @@ export function activate(context: vscode.ExtensionContext): void {
   extensionPath = context.extensionPath;
   output = vscode.window.createOutputChannel("Open RAP Runtime");
   diagnostics = vscode.languages.createDiagnosticCollection("rapt");
+  ui5LintDiagnostics = vscode.languages.createDiagnosticCollection("ui5lint");
   status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
   showStatus("$(debug-start)", "RAP", "rapt.devStart", "Start rapt dev");
 
@@ -1041,12 +1135,15 @@ export function activate(context: vscode.ExtensionContext): void {
       await vscode.env.openExternal(vscode.Uri.parse(feedbackUrl(kind.feedback, version, environment)));
     }),
     vscode.commands.registerCommand("rapt.newBo", newBo),
+    vscode.commands.registerCommand("rapt.newTemplate", newTemplate),
     vscode.commands.registerCommand("rapt.abapgit", withProject(abapGit)),
     vscode.commands.registerCommand("rapt.generate", withProject(generate)),
     vscode.commands.registerCommand("rapt.setMode", withProject(setMode)),
     vscode.commands.registerCommand("rapt.mcp", withProject(mcp)),
     vscode.commands.registerCommand("rapt.newObject", withProject((root) => newObject(root))),
     vscode.commands.registerCommand("rapt.floorplan", withProject(floorplan)),
+    vscode.commands.registerCommand("rapt.freestyle", withProject(freestyle)),
+    vscode.commands.registerCommand("rapt.ui5lint", withProject(ui5Lint)),
     vscode.commands.registerCommand("rapt.ir", withProject(showIr)),
     vscode.commands.registerCommand("rapt.launchpad", launchpad),
     vscode.commands.registerCommand("rapt.launchpadDev", launchpadDevStart),

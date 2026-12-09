@@ -16,7 +16,8 @@ import { same } from "@open-rap/model";
 import type { AfterCommit, RapRuntime } from "../rap/runtime.js";
 import { RapRuntimeError } from "../rap/types.js";
 import { setSubrc } from "./bridge.js";
-import { abapGlobal, abapString, type AbapData } from "./convert.js";
+import { abapGlobal, abapString, component, getAbapValue, setAbapValue, type AbapData } from "./convert.js";
+import type { CanonicalValue } from "../values.js";
 
 type Input = Record<string, AbapData> | undefined;
 
@@ -121,7 +122,60 @@ export function installBackground(kernel: AbapData, runtime: RapRuntime): void {
     if (!flag(input?.["simulation"]) && !responses.hasFailed) {
       background.committed = true;
     }
+    // D150: COMMIT ENTITIES BEGIN keeps the final keys of late numbering for CONVERT KEY until END
+    if (flag(input?.["begin"])) {
+      background.commitBlock = true;
+    }
     setSubrc(responses.hasFailed ? 4 : 0);
+  };
+  kernel.commit_end = async (): Promise<void> => {
+    const background = runtime.context().background;
+    if (background === undefined) {
+      forbidden();
+      return;
+    }
+    if (background.commitBlock !== true) {
+      throw new RapRuntimeError("COMMIT ENTITIES END without COMMIT ENTITIES BEGIN");
+    }
+    background.commitBlock = false;
+  };
+  // D150: CONVERT KEY OF entity FROM [TEMPORARY] pre TO key
+  kernel.convert_key = async (input: Input): Promise<void> => {
+    const context = runtime.context();
+    if (!context.tx.lateSave && context.background?.commitBlock !== true) {
+      throw new RapRuntimeError("CONVERT KEY is allowed in the saver methods and between COMMIT ENTITIES BEGIN and COMMIT ENTITIES END");
+    }
+    const entity = abapString(input?.["entity"]);
+    const bo = runtime.bo.entities.find((e) => same(e.entity.name, entity));
+    const pre = input?.["pre"];
+    const target = input?.["key"];
+    if (bo === undefined || pre === undefined || target === undefined) {
+      throw new RapRuntimeError(`CONVERT KEY OF ${entity}: unknown entity`);
+    }
+    // TEMPORARY: a %pre (%pid, and the preliminary key %tmp: its fields <key>_tmp)
+    const temporary = flag(input?.["temporary"]);
+    const pid = String((temporary ? component(pre, "%pid") : pre)?.get() ?? "");
+    let tmp: Record<string, CanonicalValue> | undefined;
+    if (temporary) {
+      tmp = {};
+      for (const key of bo.keys) {
+        const data = component(pre, `${key.name}_tmp`);
+        tmp[key.name] = data === undefined ? null : getAbapValue(data, key.type);
+      }
+    }
+    const final = context.tx.convertKey(bo, pid, tmp);
+    const value = target.get() as unknown;
+    if (typeof value === "object" && value !== null && !Array.isArray(value)) {
+      // a key structure (TYPE STRUCTURE FOR KEY): the key fields; no final key leaves it initial
+      target.clear();
+      if (final !== undefined) runtime.bridge.fillKey(target, bo, final);
+    } else {
+      const [key] = bo.keys;
+      if (key === undefined || bo.keys.length !== 1) {
+        throw new RapRuntimeError(`CONVERT KEY OF ${entity}: the target of a key of several fields is a structure`);
+      }
+      setAbapValue(target, key.type, final?.[key.name] ?? null);
+    }
   };
   kernel.commit_response = async (input: Input): Promise<void> => {
     const background = runtime.context().background;

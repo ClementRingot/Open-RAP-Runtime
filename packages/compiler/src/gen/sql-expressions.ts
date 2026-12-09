@@ -51,7 +51,8 @@ export function renderExpression(e: CdsExpression, sqlType: (t: AbapType) => str
       return e.fn === "count" ? `count(DISTINCT ${render(e.operand)})::integer` : `${e.fn}(${e.distinct ? "DISTINCT " : ""}${render(e.operand)})`;
     case "session":
       // D103: the user and the language of the request, set by the runtime on the transaction of
-      // each read and each LUW (rapt.user, rapt.language); one client (D9)
+      // each read and each LUW (rapt.user, rapt.language, and D131 rapt.timezone, rapt.tz); one
+      // client (D9)
       switch (e.variable) {
         case "user":
           return `coalesce(current_setting('rapt.user', true), '')`;
@@ -60,7 +61,11 @@ export function renderExpression(e: CdsExpression, sqlType: (t: AbapType) => str
         case "client":
           return `'100'`;
         case "user_timezone":
-          return `'UTC'`;
+          // D131: the time zone of the user (SAP key), set like rapt.user
+          return `coalesce(nullif(current_setting('rapt.timezone', true), ''), 'UTC')`;
+        case "user_date":
+          // D131: the date in the time zone of the user (its IANA time zone, rapt.tz)
+          return `(now() AT TIME ZONE coalesce(nullif(current_setting('rapt.tz', true), ''), 'UTC'))::date`;
         default:
           return "current_date";
       }

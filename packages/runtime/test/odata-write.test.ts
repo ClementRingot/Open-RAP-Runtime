@@ -346,6 +346,10 @@ describe("OData writes on the managed runtime", () => {
     expect((await t.app.inject({ method: "GET", url: `${SERVICE}Travel(${T1})/TotalPrice/$value` })).body).toBe("1520.50");
     expect((await t.app.inject({ method: "GET", url: `${SERVICE}Travel(${T1})/_Booking(${B1})/BookingID/$value` })).body).toBe("0001");
     expect((await t.app.inject({ method: "GET", url: `${SERVICE}Travel/$value` })).statusCode).toBe(400);
+    // D150: the entity of a RAP service is not a media entity
+    const entity = await t.app.inject({ method: "GET", url: `${SERVICE}Travel(${T1})/$value` });
+    expect(entity.statusCode).toBe(400);
+    expect(entity.body).toContain("not a media entity");
     expect((await t.app.inject({ method: "GET", url: `${SERVICE}Travel(${T1})/Nothing` })).statusCode).toBeGreaterThanOrEqual(400);
   });
 

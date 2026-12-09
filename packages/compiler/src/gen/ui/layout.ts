@@ -7,10 +7,13 @@
  */
 
 import {
+  baseEntityOf,
   buildODataService,
   findEntity,
+  findEntityBehavior,
   getAnnotation,
   getArray,
+  intentNavigation,
   isUuid,
   valueHelpOf,
   same,
@@ -18,15 +21,17 @@ import {
   type AnnotationValue,
   type EdmType,
   type EntityModel,
+  type IntentNavigation,
   type Model,
   type ODataEntityType,
   type ODataOperation,
   type ODataService,
+  type UiPageExtensions,
   type ValueHelp,
 } from "@open-rap/model";
 import { allowedFilterExpressions } from "../csdl.js";
 
-export type FieldKind = "text" | "digits" | "integer" | "decimal" | "amount" | "boolean" | "date" | "time" | "datetime" | "uuid" | "enum";
+export type FieldKind = "text" | "digits" | "integer" | "decimal" | "amount" | "boolean" | "date" | "time" | "datetime" | "uuid" | "enum" | "stream";
 
 /** The values of an enumeration type (D55): the member and its label. */
 export type UiOption = { key: string; text: string };
@@ -58,8 +63,17 @@ export interface UiField {
   text?: { property: string; arrangement: "TextFirst" | "TextLast" | "TextOnly" | "TextSeparate" };
   /** `@UI.multiLineText` (D57). */
   multiLine?: boolean;
-  /** `@Semantics.email.address`, `@Semantics.telephone.type`, line item `#WITH_URL` (D57). */
-  link?: { kind: "email" | "phone" | "url"; url?: string };
+  /**
+   * `@Semantics.email.address`, `@Semantics.telephone.type`, line item `#WITH_URL` (D57); line item
+   * `#WITH_INTENT_BASED_NAVIGATION` or `@Consumption.semanticObject` (D132): an application of the
+   * launchpad.
+   */
+  link?: { kind: "email" | "phone" | "url"; url?: string } | { kind: "intent"; intent: UiIntent };
+  /**
+   * D133: an attachment (`@Semantics.largeObject`): its file name, the types it accepts, uploaded
+   * in edit mode of a draft, in display mode otherwise.
+   */
+  stream?: { fileName?: string; accept?: string[]; draft: boolean };
   /**
    * `@Consumption.filter`: default value, mandatory filter, a single condition (D57), the allowed
    * conditions of `selectionType` (D68).
@@ -105,6 +119,27 @@ export interface UiAction {
   returnsEntity: boolean;
 }
 
+/**
+ * Intent-based navigation (D132): a semantic object and an action (none: the first application of
+ * the semantic object), shown when the launchpad of the user has an application for it, with the
+ * properties of the context as parameters (`mapping`: under another name).
+ */
+export interface UiIntent {
+  /** The key of its state in the `ui` model (`/intents/<id>`). */
+  id: string;
+  semanticObject: string;
+  action?: string;
+  label: string;
+  /** The button needs a selected row (`requiresContext`). */
+  requiresContext: boolean;
+  mapping: Array<{ local: string; target: string }>;
+}
+
+/** The key of an intent in the `ui` model: letters, digits and _. */
+export function intentId(semanticObject: string, action?: string): string {
+  return `${semanticObject}${action === undefined ? "" : `_${action}`}`.replace(/[^A-Za-z0-9_]/g, "_");
+}
+
 export interface UiTable {
   /** Entity set of the rows. */
   set: string;
@@ -112,6 +147,8 @@ export interface UiTable {
   navigation?: string;
   columns: UiField[];
   actions: UiAction[];
+  /** Buttons of intent-based navigation of the list report (D132). */
+  intents?: UiIntent[];
   insertable: boolean;
   deletable: boolean;
   orderby?: string;
@@ -174,6 +211,8 @@ export interface UiPage {
   typeName: string;
   typeNamePlural: string;
   keys: string[];
+  /** `@ObjectModel.semanticKey`: with the technical key, the intent parameters that open an instance (D128). */
+  semanticKey?: string[];
   title?: string;
   description?: string;
   /** List report of a root entity set. */
@@ -188,6 +227,8 @@ export interface UiPage {
   sections: UiSection[];
   /** Object page header actions (identification). */
   actions: UiAction[];
+  /** Buttons of intent-based navigation of the object page header (identification, D132). */
+  intents?: UiIntent[];
   updatable: boolean;
   deletable: boolean;
   insertable: boolean;
@@ -197,6 +238,30 @@ export interface UiPage {
   fields: Record<string, UiField>;
   /** Header facets: data points and field groups (D57). */
   headerFacets?: UiHeaderFacet[];
+  /**
+   * D146 (enhanced mode): the change history section of the object page, for the instances of a
+   * change documents master (`changedocuments master`), read from `$changes/<set>(<key>)`.
+   */
+  changeHistory?: true;
+  /** Extensions of the list report and of the object page (D126), from rapt/config.json. */
+  extensions?: { listReport?: UiPageExtension; objectPage?: UiPageExtension };
+}
+
+/** Where an extension goes (D126). */
+/** The section of an object page without facets: every field (its title is translated, D127). */
+export const GENERAL_SECTION = { id: "General", label: "General Information" } as const;
+
+export type UiPosition = { placement: "Before" | "After"; anchor?: string };
+
+/**
+ * The extensions of a page (D126), resolved for the generated UI: XML fragments by name
+ * (`rapt.app.ext.fragment.X`), modules by path (`rapt/app/ext/controller/X`).
+ */
+export interface UiPageExtension {
+  sections?: Array<{ key: string; title: string; fragment: string; position?: UiPosition }>;
+  columns?: Array<{ key: string; header: string; fragment: string; width?: string; position?: UiPosition }>;
+  actions?: Array<{ key: string; text: string; module: string; method: string; requiresSelection?: boolean }>;
+  controller?: string;
 }
 
 export interface UiLayout {
@@ -226,8 +291,21 @@ function entriesOf(entity: EntityModel, path: string): Array<{ field: string; en
   return result.sort((a, b) => num(a.entry["position"]) - num(b.entry["position"]));
 }
 
+/** The intent of an intent-based navigation of the annotations (D132). */
+function intentOf(navigation: IntentNavigation, label: string): UiIntent {
+  return {
+    id: intentId(navigation.semanticObject, navigation.action),
+    semanticObject: navigation.semanticObject,
+    ...(navigation.action === undefined ? {} : { action: navigation.action }),
+    label: navigation.label ?? label,
+    requiresContext: navigation.requiresContext,
+    mapping: navigation.mapping,
+  };
+}
+
 function kindOf(edm: EdmType, key: boolean, uuid: boolean, currency: boolean): FieldKind {
   if (uuid) return "uuid";
+  if (edm.type === "Edm.Stream") return "stream";
   if (edm.enum !== undefined) return "enum";
   switch (edm.type) {
     case "Edm.Boolean":
@@ -306,6 +384,15 @@ class LayoutBuilder {
       dynamic: property.dynamic,
     };
     if (property.edm.maxLength !== undefined && property.edm.enum === undefined) result.maxLength = property.edm.maxLength;
+    if (property.media !== undefined) {
+      // D133: never an input; uploaded and removed at its own URL
+      result.computed = true;
+      result.stream = {
+        ...(property.media.fileName === undefined ? {} : { fileName: property.media.fileName }),
+        ...(property.media.acceptableMimeTypes === undefined ? {} : { accept: property.media.acceptableMimeTypes }),
+        draft: this.service.entitySets.some((s) => s.entityType === type.name && s.draft !== undefined),
+      };
+    }
     const options = optionsOf(property.edm);
     if (options !== undefined) result.options = options;
     const help = valueHelpOf(this.model, field);
@@ -334,8 +421,15 @@ class LayoutBuilder {
     }
     if (getAnnotation(annotations, "UI.multiLineText") === true) result.multiLine = true;
     const url = str(entry?.["url"]);
+    const semanticObject = str(getAnnotation(annotations, "Consumption.semanticObject"))?.trim();
+    const navigation = entry === undefined ? undefined : intentNavigation(annotations, entry);
     if (str(entry?.["type"]) === "#WITH_URL" && has(url)) {
       result.link = { kind: "url", url };
+    } else if (navigation !== undefined && navigation.kind === "link" && navigation.semanticObject !== "") {
+      result.link = { kind: "intent", intent: intentOf(navigation, result.label) };
+    } else if (semanticObject !== undefined && semanticObject !== "") {
+      // a semantic object alone: its first application (SAP Fiori elements lists them in a popover)
+      result.link = { kind: "intent", intent: { id: intentId(semanticObject), semanticObject, label: result.label, requiresContext: false, mapping: [] } };
     } else if (getAnnotation(annotations, "Semantics.email.address") === true) {
       result.link = { kind: "email" };
     } else if (getAnnotation(annotations, "Semantics.telephone.type") !== undefined) {
@@ -427,10 +521,11 @@ class LayoutBuilder {
     };
   }
 
-  /** Data fields and actions of an element-level annotation (`UI.lineItem`, `UI.identification`…). */
-  private dataFields(type: ODataEntityType, entity: EntityModel, path: string, qualifier?: string): { fields: UiField[]; actions: UiAction[] } {
+  /** Data fields, actions and intents of an element-level annotation (`UI.lineItem`, `UI.identification`…). */
+  private dataFields(type: ODataEntityType, entity: EntityModel, path: string, qualifier?: string): { fields: UiField[]; actions: UiAction[]; intents: UiIntent[] } {
     const fields: UiField[] = [];
     const actions: UiAction[] = [];
+    const intents: UiIntent[] = [];
     for (const { field, entry } of entriesOf(entity, path)) {
       if (str(entry["qualifier"]) !== qualifier || entry["hidden"] === true) {
         continue;
@@ -443,7 +538,15 @@ class LayoutBuilder {
         }
         continue;
       }
-      if (kind !== "#STANDARD" && kind !== "#WITH_URL" && kind !== "#AS_DATAPOINT") {
+      const navigation = intentNavigation(entity.fields.find((f) => f.name === field)?.annotations, entry);
+      if (navigation?.kind === "button" && navigation.semanticObject !== "") {
+        const intent = intentOf(navigation, navigation.semanticObject);
+        if (!intents.some((i) => i.id === intent.id)) {
+          intents.push(intent);
+        }
+        continue;
+      }
+      if (kind !== "#STANDARD" && kind !== "#WITH_URL" && kind !== "#AS_DATAPOINT" && navigation?.kind !== "link") {
         continue;
       }
       const uiField = this.field(type, entity, field, str(entry["label"]), str(entry["importance"]), entry);
@@ -451,7 +554,7 @@ class LayoutBuilder {
         fields.push(uiField);
       }
     }
-    return { fields, actions };
+    return { fields, actions, intents };
   }
 
   private table(set: string, navigation?: string): UiTable | undefined {
@@ -460,7 +563,7 @@ class LayoutBuilder {
       return undefined;
     }
     const { type, entity } = typed;
-    const { fields, actions } = this.dataFields(type, entity, "UI.lineItem");
+    const { fields, actions, intents } = this.dataFields(type, entity, "UI.lineItem");
     const columns = fields.length > 0 ? fields : type.keys.map((k) => this.field(type, entity, k)).filter((f): f is UiField => f !== undefined);
     const entitySet = this.service.entitySets.find((s) => s.name === set);
     const table: UiTable = {
@@ -471,6 +574,8 @@ class LayoutBuilder {
       deletable: entitySet?.deletable === true,
       navigable: true,
       ...(entitySet?.draft === undefined ? {} : { draft: true }),
+      // (the list report: the buttons of the toolbar, D132)
+      ...(navigation === undefined && intents.length > 0 ? { intents } : {}),
     };
     if (navigation !== undefined) {
       table.navigation = navigation;
@@ -500,6 +605,7 @@ class LayoutBuilder {
     const header = getAnnotation(entity.annotations, "UI.headerInfo");
     const value = (v: AnnotationValue | undefined): string | undefined => (isObject(v) ? str(v["value"]) : undefined);
     const typeName = isObject(header) ? (str(header["typename"]) ?? set) : set;
+    const identification = this.dataFields(type, entity, "UI.identification");
     const page: UiPage = {
       set,
       entityType: type.name,
@@ -507,7 +613,8 @@ class LayoutBuilder {
       typeNamePlural: isObject(header) ? (str(header["typenameplural"]) ?? typeName) : typeName,
       keys: type.keys,
       sections: this.sections(type, entity),
-      actions: this.dataFields(type, entity, "UI.identification").actions,
+      actions: identification.actions,
+      ...(identification.intents.length > 0 ? { intents: identification.intents } : {}),
       updatable: entitySet?.updatable === true,
       deletable: entitySet?.deletable === true,
       insertable: entitySet?.insertable === true,
@@ -519,19 +626,33 @@ class LayoutBuilder {
       charts: this.charts(type, entity),
       selectionVariants: this.selectionVariants(entity),
     };
+    const semanticKey = (getArray(entity.annotations, "ObjectModel.semanticKey") ?? []).map(str).filter((k): k is string => k !== undefined && type.properties.some((p) => p.name === k));
+    if (semanticKey.length > 0) page.semanticKey = semanticKey;
     const title = isObject(header) ? value(header["title"]) : undefined;
     const description = isObject(header) ? value(header["description"]) : undefined;
     if (title !== undefined) page.title = title;
     if (description !== undefined) page.description = description;
     const headerFacets = this.headerFacets(type, entity);
     if (headerFacets.length > 0) page.headerFacets = headerFacets;
+    if (this.model.mode === "enhanced" && this.model.ui?.changeHistory !== false && this.model.service.webApi !== true) {
+      // D146: the change documents of a master, in a section of its object page
+      const base = baseEntityOf(this.model, entity);
+      if (findEntityBehavior(this.model, base.name)?.entity.changeDocuments?.kind === "master") page.changeHistory = true;
+    }
+    const extensions = this.model.ui?.extensions?.[set];
+    if (extensions !== undefined) {
+      const listReport = extensions.listReport === undefined || !entity.root ? undefined : pageExtension(extensions.listReport);
+      const objectPage = extensions.objectPage === undefined ? undefined : pageExtension(extensions.objectPage);
+      page.extensions = { ...(listReport === undefined ? {} : { listReport }), ...(objectPage === undefined ? {} : { objectPage }) };
+    }
     if (entity.root) {
       const table = this.table(set);
       if (table !== undefined) {
         const selectionFields = this.dataFields(type, entity, "UI.selectionField").fields;
         const filterFields = [...selectionFields];
         for (const column of table.columns) {
-          if (!filterFields.some((f) => f.property === column.property)) {
+          // (an attachment is no filter, D133)
+          if (column.kind !== "stream" && !filterFields.some((f) => f.property === column.property)) {
             filterFields.push(column);
           }
         }
@@ -687,8 +808,26 @@ class LayoutBuilder {
       .filter((p) => getAnnotation(entity.fields.find((f) => f.name === p.name)?.annotations, "UI.hidden") !== true)
       .map((p) => this.field(type, entity, p.name))
       .filter((f): f is UiField => f !== undefined);
-    return [{ id: "General", label: "General Information", kind: "form", fields }];
+    return [{ ...GENERAL_SECTION, kind: "form", fields }];
   }
+}
+
+/** `ext/fragment/X` → the fragment `rapt.app.ext.fragment.X`, the module `rapt/app/ext/fragment/X` (D126). */
+const fragmentName = (file: string): string => `rapt.app.${file.replace(/\//g, ".")}`;
+const moduleName = (file: string): string => `rapt/app/${file}`;
+
+function pageExtension(ext: UiPageExtensions): UiPageExtension {
+  const result: UiPageExtension = {};
+  if (ext.sections !== undefined) result.sections = ext.sections.map((s) => ({ key: s.key, title: s.title, fragment: fragmentName(s.template), ...(s.position === undefined ? {} : { position: s.position }) }));
+  if (ext.columns !== undefined) result.columns = ext.columns.map((c) => ({ key: c.key, header: c.header, fragment: fragmentName(c.template), ...(c.width === undefined ? {} : { width: c.width }), ...(c.position === undefined ? {} : { position: c.position }) }));
+  if (ext.actions !== undefined) {
+    result.actions = ext.actions.map((a) => {
+      const dot = a.press.lastIndexOf(".");
+      return { key: a.key, text: a.text, module: moduleName(a.press.slice(0, dot)), method: a.press.slice(dot + 1), ...(a.requiresSelection === true ? { requiresSelection: true } : {}) };
+    });
+  }
+  if (ext.controller !== undefined) result.controller = moduleName(ext.controller);
+  return result;
 }
 
 export function buildUiLayout(model: Model): UiLayout {

@@ -19,7 +19,7 @@ import { loadProject } from "./input/project.js";
 import { generateDocsApp } from "./gen/docs/index.js";
 import { generateLaunchpadUi } from "./gen/launchpad/index.js";
 import { buildUiLayout } from "./gen/ui/index.js";
-import type { LaunchpadModel, LaunchpadTile, Model } from "@open-rap/model";
+import { serviceCatalogs, type LaunchpadModel, type LaunchpadTile, type Model } from "@open-rap/model";
 
 export interface DevOptions extends Omit<GenerateOptions, "scaffold" | "transpile"> {
   /** Folder of the development build (default: `<src>/.rapt/dev`). */
@@ -72,7 +72,7 @@ export function formatDevEvent(event: DevEvent): { line: string; error: boolean 
     case "failed":
       return { line: event.running ? "rapt dev: build failed, the previous build keeps running" : "rapt dev: build failed, waiting for changes", error: false };
     case "database-reset":
-      return { line: "rapt dev: the database schema changed, the development database is reset", error: false };
+      return { line: "rapt dev: the tables could not be adjusted to the new schema, the development database is reset", error: false };
     case "ready":
       return { line: `rapt dev: ready at ${event.url}`, error: false };
     case "fe-check":
@@ -117,6 +117,8 @@ const GENERATED = ["model", "db", "odata", "abap", "ui", "mcp", "home", "docs"];
 /** The line a development server writes once it listens. */
 export const READY = "rapt-dev-ready";
 const SCHEMA_STAMP = ".schema.sql";
+/** The messages of the runtime when it cannot adjust the tables (D140: migration.ts). */
+const SCHEMA_FAILURE = /schema adjustment failed|the new schema converts tables with data loss/;
 
 /**
  * The real path of a folder or file that exists (else the path): on Windows, fs.watch of a short
@@ -142,6 +144,8 @@ export class DevSession {
   /** The model of the running build (the launchpad of `rapt launchpad dev` reads its service, D75). */
   public model: Model | undefined;
   private server: ChildProcess | undefined;
+  /** Whether the last start failed on the adjustment of the tables. */
+  private schemaFailed = false;
   /** One watcher per folder: the recursive fs.watch of Linux loses files replaced by a rename. */
   private readonly watchers = new Map<string, FSWatcher>();
   private timer: NodeJS.Timeout | undefined;
@@ -203,12 +207,20 @@ export class DevSession {
     }
     this.linkNodeModules(runtimeNodeModules);
     writeFileSync(path.join(this.outDir, "dev-server.mjs"), devServer(pathToFileURL(path.join(this.runtimeDir!, "dist", "index.js")).href));
-    this.resetDatabaseOnSchemaChange();
-    if (!(await this.startServer())) {
+    const schema = this.schema();
+    let started = await this.startServer();
+    if (!started && schema.changed && this.schemaFailed && this.resetDatabase()) {
+      // the tables could not be adjusted (a new key on rows, a type without conversion); any
+      // other failure (an error of the code, a port in use) keeps the development data
+      started = await this.startServer();
+    }
+    if (!started) {
       this.model = undefined;
       this.emit({ type: "server-failed" });
       return { ok: false, diagnostics };
     }
+    // the schema of the database, once the server has adjusted it
+    writeFileSync(path.join(this.outDir, SCHEMA_STAMP), schema.content);
     this.model = result.model;
     this.emit({ type: "ready", url: this.uiUrl });
     this.showFeCheck(result.model);
@@ -350,20 +362,26 @@ export class DevSession {
     return url !== undefined && url !== "" ? undefined : path.join(this.outDir, "data");
   }
 
-  /** The PGlite database is dropped when the schema changed (development data). */
-  private resetDatabaseOnSchemaChange(): void {
-    const dir = this.pgliteDir;
-    if (dir === undefined) {
-      return;
-    }
-    const schema = readFileSync(path.join(this.outDir, "db", "schema.sql"), "utf8");
+  /**
+   * Whether the schema changed since the previous start: the server adjusts the tables
+   * (SCHEMA=convert, D140), and the development database is dropped only when it cannot.
+   */
+  private schema(): { content: string; changed: boolean } {
+    const content = readFileSync(path.join(this.outDir, "db", "schema.sql"), "utf8");
     const stamp = path.join(this.outDir, SCHEMA_STAMP);
     const previous = existsSync(stamp) ? readFileSync(stamp, "utf8") : undefined;
-    if (existsSync(dir) && previous !== schema) {
-      this.emit({ type: "database-reset" });
-      rmSync(dir, { recursive: true, force: true });
+    return { content, changed: previous !== undefined && previous !== content };
+  }
+
+  /** Drops the PGlite database (development data); false with DATABASE_URL. */
+  private resetDatabase(): boolean {
+    const dir = this.pgliteDir;
+    if (dir === undefined || !existsSync(dir)) {
+      return false;
     }
-    writeFileSync(stamp, schema);
+    this.emit({ type: "database-reset" });
+    rmSync(dir, { recursive: true, force: true });
+    return true;
   }
 
   private startServer(): Promise<boolean> {
@@ -379,9 +397,12 @@ export class DevSession {
       DEV_OAUTH: this.env["DEV_OAUTH"] ?? "on",
       // seed data of rapt/seed.json, rapt/seed.sql at the first start (D42)
       SEED: this.env["SEED"] ?? "auto",
+      // development data: the tables are adjusted even when data is lost (D140)
+      SCHEMA: this.env["SCHEMA"] ?? "convert",
       ...(dir === undefined ? {} : { PGLITE_DIR: dir }),
     };
     const child = spawn(process.execPath, [path.join(this.outDir, "dev-server.mjs")], { cwd: this.outDir, env, stdio: ["ignore", "pipe", "pipe", "ipc"] });
+    this.schemaFailed = false;
     this.server = child;
     return new Promise((resolve) => {
       let ready = false;
@@ -397,6 +418,8 @@ export class DevSession {
               ready = true;
               resolve(true);
             } else if (line !== "") {
+              // the runtime could not adjust the tables to the new schema (D140)
+              if (!ready && SCHEMA_FAILURE.test(line)) this.schemaFailed = true;
               this.emit({ type: "log", stream: name, line });
             }
           }
@@ -448,6 +471,7 @@ export function devLaunchpadModel(model: Model, mcp: boolean): LaunchpadModel {
   const tile = (t: Omit<LaunchpadTile, "external" | "roles"> & { external?: boolean }): LaunchpadTile => ({ external: false, roles: [], ...t });
   // a Web API (D60) has no UI: its service document
   const webApi = model.service.webApi === true;
+  const grants = serviceCatalogs(model.authorizations, [model.service.binding, model.service.name]);
   const application = tile({
     id: "app",
     title: webApi ? model.service.name : layout.title,
@@ -456,6 +480,8 @@ export function devLaunchpadModel(model: Model, mcp: boolean): LaunchpadModel {
     target: webApi ? model.service.path : "/ui/index.html",
     ...(webApi ? { external: true } : {}),
     ...(layout.start === "" ? {} : { count: `${model.service.path}${layout.start}/$count` }),
+    // D139: the catalogs of the IAM apps of the service
+    ...(grants === undefined ? {} : { catalogs: grants }),
   });
   const tools = [
     tile({ id: "docs", title: "Documentation", subtitle: "Open RAP Runtime", icon: "sap-icon://learning-assistant", target: "/docs/index.html" }),
@@ -463,8 +489,16 @@ export function devLaunchpadModel(model: Model, mcp: boolean): LaunchpadModel {
     tile({ id: "oauth", title: "OAuth 2.0 (development)", subtitle: "Client credentials, PKCE", info: "/oauth", icon: "sap-icon://locked", target: "/oauth/.well-known/openid-configuration", external: true }),
     ...(mcp ? [tile({ id: "mcp", title: "MCP server", subtitle: "Tools for AI agents", info: "/mcp", icon: "sap-icon://da", target: "/docs/index.html#/page/mcp" })] : []),
   ];
+  // the freestyle applications of the project (D125)
+  // (a tile for each inbound of its manifest.json, its intent: the intent-based navigation of the generated UI, D132)
+  const webapps = (model.webapps ?? []).flatMap((w) => {
+    const base = { title: w.title, subtitle: w.description ?? "Freestyle application", info: `webapps/${w.name}`, icon: "sap-icon://web-cam", target: w.path };
+    return w.inbounds === undefined
+      ? [tile({ id: `webapp-${w.name}`, ...base })]
+      : w.inbounds.map((inbound, index) => tile({ ...base, id: `webapp-${w.name}${index === 0 ? "" : `-${index + 1}`}`, title: inbound.title ?? w.title, intent: inbound.intent }));
+  });
   const sections = [
-    { title: "Application", tiles: [application] },
+    { title: "Application", tiles: [...(webApi && webapps.length > 0 ? [] : [application]), ...webapps] },
     { title: "Development tools", tiles: tools },
   ];
   return {

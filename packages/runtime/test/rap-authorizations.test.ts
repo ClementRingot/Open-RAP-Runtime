@@ -7,6 +7,7 @@
 
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWK } from "jose";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { cells, unzip } from "./xlsx-reader.js";
 import { SERVICE, T1, T2, writableApp, type TestApp } from "./helpers.js";
 
 const ISSUER = "https://idp.example.test/realms/rapt";
@@ -108,6 +109,25 @@ describe("access controls (DCL) on the reads", () => {
     expect(none.body).toMatchObject({ "@odata.count": 0, value: [] });
     expect((await as(nobody, "GET", `Travel(${T1})`)).status).toBe(404);
     expect((await t.app.inject({ method: "GET", url: `${SERVICE}Booking/$count`, headers: { authorization: `Bearer ${nobody}` } })).body).toBe("0");
+  });
+});
+
+describe("export to spreadsheet with the rights of the user (D143)", () => {
+  it("exports the travels of the agency of the token only", async () => {
+    const agent = await tokenOf("alice", ["travel_agent"], { agency: "070001" });
+    const response = await t.app.inject({
+      method: "POST",
+      url: `${SERVICE}$export`,
+      headers: { "content-type": "application/json", authorization: `Bearer ${agent}` },
+      payload: JSON.stringify({ url: `${SERVICE}Travel?$orderby=TravelID`, columns: [{ label: "Travel", property: "TravelID", type: "string" }, { label: "Agency", property: "AgencyID", type: "string" }] }),
+    });
+    expect(response.statusCode).toBe(200);
+    const sheet = unzip(response.rawPayload)["xl/worksheets/sheet1.xml"] as string;
+    const rows = cells(sheet).slice(1);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((r) => r[1] === "070001")).toBe(true);
+    // without a token: refused, as the service
+    expect((await t.app.inject({ method: "POST", url: `${SERVICE}$export`, headers: { "content-type": "application/json" }, payload: "{}" })).statusCode).toBe(401);
   });
 });
 

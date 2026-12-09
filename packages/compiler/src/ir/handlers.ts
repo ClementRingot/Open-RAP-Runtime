@@ -28,7 +28,7 @@ export function abaplintRegistry(project: Project): abaplint.Registry {
   return registry;
 }
 
-const EML_START = /^\s*(?:(?:READ|MODIFY)\s+ENTIT|(?:COMMIT|ROLLBACK)\s+ENTITIES\b)/i;
+const EML_START = /^\s*(?:(?:READ|MODIFY)\s+ENTIT|(?:COMMIT|ROLLBACK)\s+ENTITIES\b|CONVERT\s+KEY\b)/i;
 
 /**
  * Parser errors of the behavior pools, on the lines of the original sources. The complete check

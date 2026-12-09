@@ -5,6 +5,7 @@
  */
 
 import { createRemoteJWKSet, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from "jose";
+import { sapTimeZone } from "@open-rap/model";
 import { abapUserName, developmentUser, type User } from "./user.js";
 import type { DevOAuthServer } from "./dev-oauth.js";
 
@@ -15,6 +16,8 @@ export interface DevelopmentAuthOptions {
   roles?: string[];
   /** Claims of the development user, for the values `{claim:x}` of the roles. */
   attributes?: Record<string, string[]>;
+  /** The time zone of the users, a SAP key (`USER_TIME_ZONE`, D131; default: UTC). */
+  timeZone?: string;
 }
 
 export interface OidcAuthOptions {
@@ -45,6 +48,11 @@ export interface OidcAuthOptions {
   publicUrl?: string;
   /** Scopes the MCP clients ask the identity provider for (`OIDC_MCP_SCOPES`, D113). */
   mcpScopes?: string[];
+  /**
+   * The time zone of the users whose token has no `zoneinfo` claim, a SAP key (`USER_TIME_ZONE`,
+   * D131; default: UTC).
+   */
+  timeZone?: string;
   /** Browser sessions: authorization code flow with PKCE (auth/session.ts). */
   session?: {
     clientId: string;
@@ -105,13 +113,17 @@ export class Authenticator {
     if (id === "") {
       throw new AuthenticationError(`the token has no ${claim} or sub claim`);
     }
-    const roles = rolesOf(payload, options.rolesClaim);
+    // "*" (every role, every authorization) is the development user's: never the role of a token
+    const roles = rolesOf(payload, options.rolesClaim).filter((r) => r !== "*");
     if (options.requiredRole !== undefined && !roles.includes(options.requiredRole)) {
       throw new AuthenticationError(`the role ${options.requiredRole} is required`, 403);
     }
     const user: User = { id, abapName: abapUserName(id), roles, authenticatedBy };
     if (typeof payload["name"] === "string") user.name = payload["name"];
     if (typeof payload["email"] === "string") user.email = payload["email"];
+    // D131: the time zone of the user (OpenID Connect: an IANA name), else the one of the users
+    const timeZone = (typeof payload["zoneinfo"] === "string" ? sapTimeZone(payload["zoneinfo"]) : undefined) ?? options.timeZone;
+    if (timeZone !== undefined) user.timeZone = timeZone;
     const attributes = attributesOf(payload, options.attributeClaims ?? []);
     if (Object.keys(attributes).length > 0) {
       user.attributes = attributes;
@@ -156,9 +168,9 @@ export class Authenticator {
         const id = String(payload["preferred_username"] ?? payload["client_id"] ?? payload.sub ?? "DEVELOPER");
         const roles = Array.isArray(payload["roles"]) ? (payload["roles"] as unknown[]).map(String) : ["*"];
         // a development user: with the roles of the token (`*`: every authorization, like DEV_ROLES)
-        return developmentUser(id, roles, this.options.attributes);
+        return developmentUser(id, roles, this.options.attributes, this.options.timeZone);
       }
-      return developmentUser(this.options.user, this.options.roles, this.options.attributes);
+      return developmentUser(this.options.user, this.options.roles, this.options.attributes, this.options.timeZone);
     }
     if (header === undefined) {
       return undefined;

@@ -202,6 +202,21 @@ function unknownBdef(catalog: BdefCatalog, name: string, token: Tok): RewriteErr
   return new RewriteError("ABP006", `unknown behavior definition or entity ${name} (it must be a managed BDEF of the service)`, token);
 }
 
+/** D134: an event of a path `entity~event` (entity name or alias of the BDEF of the class). */
+function resolveEvent(catalog: BdefCatalog, token: Tok, pool: BdefInfo | undefined): { entity: EntityInfo; index: number; name: string } {
+  const m = /^(.+)~([^~\\]+)$/.exec(token.str);
+  if (m === null) {
+    throw new RewriteError("ABP006", `cannot read the event ${token.str} (entity~event)`, token);
+  }
+  const { entity } = resolvePath(catalog, { ...token, str: m[1] ?? "" }, pool);
+  const index = (entity.behavior.events ?? []).findIndex((e) => same(e.name, m[2] ?? ""));
+  const event = entity.behavior.events?.[index];
+  if (event === undefined) {
+    throw new RewriteError("ABP006", `${entity.behavior.alias} has no event ${m[2] ?? ""}`, token);
+  }
+  return { entity, index: index + 1, name: event.name };
+}
+
 // ---------------------------------------------------------------------------------------------
 // TYPE TABLE|STRUCTURE|RESPONSE|REQUEST FOR …
 
@@ -231,6 +246,12 @@ function derivedTypeName(catalog: BdefCatalog, shape: string, words: string[], p
     return `${path.entity.bdef.iface}=>${name}`;
   }
   const table = shape === "TABLE";
+  if (key === "EVENT") {
+    // D134: TYPE TABLE|STRUCTURE FOR EVENT entity~event
+    const event = resolveEvent(catalog, pathToken, pool);
+    const e = event.entity.index;
+    return `${event.entity.bdef.iface}=>${table ? derivedType.event(e, event.index) : derivedType.eventRow(e, event.index)}`;
+  }
   const path = resolvePath(catalog, pathToken, pool);
   const e = path.entity.index;
   const b = path.association?.index;
@@ -568,14 +589,23 @@ function rewriteStatement(kind: string, tokens: Tok[], edits: SourceEdits, conte
     return;
   }
   const head = `${tokens[0]?.upper ?? ""} ${tokens[1]?.upper ?? ""}`;
-  if (head === "GET PERMISSIONS" || head === "SET LOCKS" || (head === "RAISE ENTITY" && tokens[2]?.upper === "EVENT")) {
+  if (head === "RAISE ENTITY" && tokens[2]?.upper === "EVENT") {
+    rewriteRaiseEvent(tokens, edits, context);
+    return;
+  }
+  if (head === "GET PERMISSIONS" || head === "SET LOCKS") {
     throw new RewriteError("ABP007", `${head} is not supported`, tokens[0]);
   }
   if (kind === "ClassDefinition") {
-    const i = tokens.findIndex((t, n) => t.upper === "FOR" && tokens[n + 1]?.upper === "BEHAVIOR" && tokens[n + 2]?.upper === "OF");
+    // FOR BEHAVIOR OF (behavior pool), FOR EVENTS OF (RAP event handler class, D134)
+    const i = tokens.findIndex((t, n) => t.upper === "FOR" && (tokens[n + 1]?.upper === "BEHAVIOR" || tokens[n + 1]?.upper === "EVENTS") && tokens[n + 2]?.upper === "OF");
     if (i >= 0 && tokens[i + 3] !== undefined) {
       edits.replace(tokens[i] as Tok, tokens[i + 3] as Tok, "");
     }
+    return;
+  }
+  if (kind === "MethodDef" && tokens[2]?.upper === "FOR" && tokens[3]?.upper === "ENTITY" && tokens[4]?.upper === "EVENT") {
+    rewriteEventHandlerDefinition(tokens, edits, context);
     return;
   }
   if (kind === "MethodDef" && rewriteHandlerDefinition(tokens, edits, context)) {
@@ -891,6 +921,74 @@ function rewriteDerivedTypes(tokens: Tok[], edits: SourceEdits, context: Rewrite
 }
 
 // ---------------------------------------------------------------------------------------------
+// RAP business events (D134)
+
+/**
+ * `RAISE ENTITY EVENT entity~event FROM tab.`: a call of the kernel, which checks the phase (the
+ * late save phase, as on SAP) and keeps the events until the LUW is committed.
+ */
+function rewriteRaiseEvent(tokens: Tok[], edits: SourceEdits, context: RewriteContext): void {
+  const last = tokens[tokens.length - 1] as Tok;
+  if (last.str !== "." || tokens[3] === undefined) {
+    throw new RewriteError("ABP005", "RAISE ENTITY EVENT entity~event FROM tab: statements cannot be chained", tokens[0]);
+  }
+  const { token: path, next } = gluePath(tokens, 3);
+  if (tokens[next]?.upper !== "FROM" || next + 1 >= tokens.length - 1) {
+    throw new RewriteError("ABP005", "RAISE ENTITY EVENT entity~event FROM tab: FROM missing", tokens[next] ?? path);
+  }
+  const event = resolveEvent(context.catalog, path, context.pool);
+  const operand = { tokens: tokens.slice(next + 1, -1) };
+  const hash = inferredTypeToken(operand);
+  const type = `${event.entity.bdef.iface}=>${derivedType.event(event.entity.index, event.index)}`;
+  const events = joinTokens(operand.tokens, hash === undefined ? undefined : new Map([[hash, type]]));
+  edits.replace(
+    tokens[0] as Tok,
+    last,
+    `${KERNEL}=>raise_event( bdef = ${literal(event.entity.bdef.behavior.name)} entity = ${literal(event.entity.behavior.alias)} event = ${literal(event.name)} events = ${events} ).`,
+  );
+}
+
+/**
+ * `METHODS m [FINAL] FOR ENTITY EVENT [IMPORTING] p FOR entity~event [q FOR entity~other …]`: a
+ * plain method with an importing parameter per event, typed TABLE FOR EVENT (optional when the
+ * method handles several events).
+ */
+function rewriteEventHandlerDefinition(tokens: Tok[], edits: SourceEdits, context: RewriteContext): void {
+  const last = tokens[tokens.length - 1] as Tok;
+  const end = last.str === "." || last.str === "," ? tokens[tokens.length - 2] : last;
+  if (end === undefined) {
+    return;
+  }
+  const params: Array<[string, string]> = [];
+  let i = 5;
+  if (tokens[i]?.upper === "IMPORTING") {
+    i++;
+  }
+  while (i < tokens.length && tokens[i] !== last) {
+    let name = tokens[i] as Tok;
+    // REFERENCE(p)
+    if (name.upper === "REFERENCE(" || (name.upper === "REFERENCE" && tokens[i + 1]?.str === "(")) {
+      const at = name.upper === "REFERENCE(" ? i + 1 : i + 2;
+      name = tokens[at] as Tok;
+      i = at + 1;
+      while (tokens[i] !== undefined && tokens[i]?.str !== ")") i++;
+    }
+    if (tokens[i + 1]?.upper !== "FOR" || tokens[i + 2] === undefined) {
+      throw new RewriteError("ABP005", "METHODS … FOR ENTITY EVENT p FOR entity~event: malformed definition", tokens[i] ?? tokens[0]);
+    }
+    const { token: path, next } = gluePath(tokens, i + 2);
+    const event = resolveEvent(context.catalog, path, context.pool);
+    params.push([name.str.toLowerCase(), `${event.entity.bdef.iface}=>${derivedType.event(event.entity.index, event.index)}`]);
+    i = next;
+  }
+  if (params.length === 0) {
+    throw new RewriteError("ABP005", "METHODS … FOR ENTITY EVENT without event", tokens[2]);
+  }
+  const optional = params.length > 1 ? " OPTIONAL" : "";
+  edits.replace(tokens[2] as Tok, end, `IMPORTING ${params.map(([n, t]) => `${n} TYPE ${t}${optional}`).join(" ")}`);
+}
+
+// ---------------------------------------------------------------------------------------------
 // Handler definitions
 
 function rewriteHandlerDefinition(tokens: Tok[], edits: SourceEdits, context: RewriteContext): boolean {
@@ -1061,8 +1159,27 @@ function emlCode(statement: EmlStatement, context: RewriteContext): string {
   if (statement.kind === "rollback") {
     return `${KERNEL}=>rollback( ).`;
   }
+  if (statement.kind === "commitEnd") {
+    return `${KERNEL}=>commit_end( ).`;
+  }
+  if (statement.kind === "convertKey") {
+    // D150: the final key of a %pid (or of a %pre with TEMPORARY), known after adjust_numbers
+    const resolved = resolvePath(catalog, statement.entity, undefined);
+    if (resolved.association !== undefined || resolved.action !== undefined) {
+      throw new RewriteError("ABP005", `CONVERT KEY OF names an entity: ${statement.entity.str}`, statement.entity);
+    }
+    const entity = resolved.entity;
+    if (entity.behavior.lateNumbering === undefined) {
+      throw new RewriteError("ABP006", `CONVERT KEY OF ${statement.entity.str}: the entity has no late numbering`, statement.entity);
+    }
+    const key = target(statement.to, entity.bdef.iface, derivedType.key(entity.index));
+    // `FROM TEMPORARY VALUE #( %pid = … %tmp = … )`: the # is the %pre of the entity
+    const pre = statement.temporary ? source(statement.from, entity.bdef.iface, `ts_e${entity.index}_pre`) : joinTokens(statement.from.tokens);
+    const exporting = ` EXPORTING bdef = ${literal(entity.bdef.behavior.name)} entity = ${literal(entity.behavior.entity)}${statement.temporary ? " temporary = abap_true" : ""} pre = ${pre}`;
+    return [...declarations, `${KERNEL}=>convert_key(${exporting} CHANGING key = ${key} ).`].join(" ");
+  }
   if (statement.kind === "commit") {
-    calls.push(`${KERNEL}=>commit(${statement.simulation ? " simulation = abap_true " : " "}).`);
+    calls.push(`${KERNEL}=>commit(${statement.simulation ? " simulation = abap_true" : ""}${statement.begin === true ? " begin = abap_true" : ""} ).`);
     for (const response of statement.responses) {
       const bdef = catalog.bdef(response.bdef.str);
       if (bdef === undefined) {
@@ -1211,11 +1328,11 @@ function emlCode(statement: EmlStatement, context: RewriteContext): string {
   ].join(" ");
 }
 
-/** The BDEF a class implements: `FOR BEHAVIOR OF x` in its definition, or the model. */
+/** The BDEF a class implements: `FOR BEHAVIOR OF x` (or `FOR EVENTS OF x`, D134) in its definition, or the model. */
 export function poolBdefOf(catalog: BdefCatalog, className: string, mainFile: abaplint.ABAPFile | undefined): BdefInfo | undefined {
   for (const statement of mainFile?.getStatements() ?? []) {
     const tokens = toks(statement.getTokens());
-    const i = tokens.findIndex((t, n) => t.upper === "FOR" && tokens[n + 1]?.upper === "BEHAVIOR" && tokens[n + 2]?.upper === "OF");
+    const i = tokens.findIndex((t, n) => t.upper === "FOR" && (tokens[n + 1]?.upper === "BEHAVIOR" || tokens[n + 1]?.upper === "EVENTS") && tokens[n + 2]?.upper === "OF");
     if (i >= 0 && tokens[i + 3] !== undefined) {
       const found = catalog.bdef((tokens[i + 3] as Tok).str);
       if (found !== undefined) {

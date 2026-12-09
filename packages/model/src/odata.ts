@@ -6,6 +6,7 @@
 import { edmTypeOf, type AbapType, type EdmEnum, type EdmType } from "./abap-types.js";
 import { getAnnotation, getBoolean } from "./annotations.js";
 import { baseEntityOf, entitySetOfEntity, findEntity, findEntityBehavior, isCalculatedField, same } from "./lookup.js";
+import { largeObjectOf, type MediaProperty } from "./media.js";
 import type { ActionModel, EntityBehaviorModel, EntityModel, FieldCharacteristic, FieldModel, Model } from "./model.js";
 
 export const SCHEMA_ALIAS = "SAP__self";
@@ -30,6 +31,8 @@ export interface ODataProperty {
   dynamic: boolean;
   /** A calculated element (D67): computed by the SQL views, ignored in request bodies. */
   calculated?: true;
+  /** D133: an attachment (`@Semantics.largeObject`), of type Edm.Stream. */
+  media?: MediaProperty;
 }
 
 export interface ODataNavigation {
@@ -398,7 +401,15 @@ export function buildODataService(model: Model): ODataService {
       if (getAnnotation(field.annotations, "Consumption.hidden") === true && !field.key && !entity.associations.some((a) => a.on.some((p) => same(p.source, field.name)))) {
         continue;
       }
-      const edm = edmTypeOfField(model, field.type);
+      // D133: a large object is a stream, read and written at its own URL
+      const declared = field.type.kind === "rawstring" ? largeObjectOf(field.annotations) : undefined;
+      // (the elements of the MIME type and of the file name, as the entity names them)
+      const elementName = (name: string | undefined): string | undefined => (name === undefined ? undefined : entity.fields.find((f) => same(f.name, name))?.name);
+      const media: MediaProperty | undefined =
+        declared === undefined
+          ? undefined
+          : (({ mimeType, fileName, ...rest }) => ({ ...rest, ...(elementName(mimeType) === undefined ? {} : { mimeType: elementName(mimeType) as string }), ...(elementName(fileName) === undefined ? {} : { fileName: elementName(fileName) as string }) }))(declared);
+      const edm: EdmType = media !== undefined ? { type: "Edm.Stream" } : edmTypeOfField(model, field.type);
       properties.push({
         name: field.name,
         field: field.name,
@@ -411,6 +422,7 @@ export function buildODataService(model: Model): ODataService {
         mandatory: characteristics.includes("mandatory") || characteristics.includes("mandatoryCreate"),
         dynamic: model.service.webApi !== true && characteristics.includes("featuresInstance"),
         ...(isCalculatedField(model, entity, field) ? { calculated: true as const } : {}),
+        ...(media === undefined ? {} : { media }),
       });
     }
     const entityType: ODataEntityType = {
