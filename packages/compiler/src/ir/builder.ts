@@ -250,6 +250,16 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
       }
     }
   }
+  // D158: the BO interfaces of the business objects of the model, for the EML of the behavior
+  // pools: their views, never exposed
+  for (const file of filesOfType(project, "BDEF").filter((f) => f.extension === "asbdef" && /^\s*interface\s*;/.test(withoutBdefComments(f.content)))) {
+    for (const match of file.content.matchAll(/define\s+behavior\s+for\s+([A-Za-z0-9_/]+)/gi)) {
+      const entity = entities.resolve(match[1] ?? "");
+      if (entity !== undefined && entity.kind === "projection" && entity.source !== undefined && required.has(entity.source.toUpperCase()) && !required.has(entity.name.toUpperCase())) {
+        required.set(entity.name.toUpperCase(), entity);
+      }
+    }
+  }
   // D157: the released entities of the components the sources name (views, joins, associations,
   // ABAP SQL), each read through a view of the application on the view of its component
   for (const use of uses) {
@@ -822,17 +832,40 @@ function checkBusinessObjects(entities: EntityModel[], behaviors: BehaviorModel[
       }
     }
   }
-  for (const behavior of behaviors.filter((b) => b.implementationType === "projection")) {
+  for (const behavior of behaviors.filter((b) => b.implementationType === "projection" || b.implementationType === "interface")) {
+    const isInterface = behavior.implementationType === "interface";
     for (const projected of behavior.entities) {
       const entity = entities.find((e) => same(e.name, projected.entity));
       if (entity === undefined || entity.kind !== "projection" || entity.source === undefined) {
-        diagnostics.error("BDEF026", `${projected.entity}: a projection BDEF must be defined on a projection view`, projected.src);
+        diagnostics.error("BDEF026", `${projected.entity}: a ${isInterface ? "BO interface" : "projection BDEF"} must be defined on a projection view`, projected.src);
+        continue;
+      }
+      // D158: a BO interface is defined on views with provider contract transactional_interface
+      // (written on the root view; its child views have none, as on SAP)
+      if (isInterface && (entity.root ? entity.providerContract !== "transactional_interface" : entity.providerContract !== undefined && entity.providerContract !== "transactional_interface")) {
+        diagnostics.error("BDEF026", `${projected.entity}: a BO interface must be defined on a projection view with provider contract transactional_interface`, projected.src);
         continue;
       }
       const base = findEntityBehavior(model, entity.source);
       if (base === undefined || base.behavior.implementationType !== "managed") {
         diagnostics.error("BDEF026", `${projected.entity}: the projected entity ${entity.source} has no managed behavior`, projected.src);
         continue;
+      }
+      if (isInterface) {
+        if (behavior.base !== undefined && behavior.base !== base.behavior.name) {
+          diagnostics.error("BDEF026", `${projected.entity}: a BO interface is defined on one business object (${behavior.base}, not ${base.behavior.name})`, projected.src);
+          continue;
+        }
+        behavior.base = base.behavior.name;
+        // EML on the interface reads and writes the elements of the base by their names
+        for (const field of entity.fields.filter((f) => f.draft !== true)) {
+          if (field.expression !== undefined || (field.baseField !== undefined && !same(field.baseField, field.name))) {
+            diagnostics.error("BDEF026", `${entity.name}.${field.name}: an element of a BO interface keeps the name of the element of ${entity.source} it projects (renamed and calculated elements are not supported, D158)`, field.src ?? projected.src);
+          }
+        }
+        if (projected.alias !== projected.entity && !same(projected.alias, base.entity.alias)) {
+          diagnostics.error("BDEF026", `${projected.entity}: the alias ${projected.alias} of a BO interface is the alias of its base entity (${base.entity.alias}, D158)`, projected.src);
+        }
       }
       for (const operation of projected.operations) {
         const baseOperation = base.entity.operations.find((o) => o.kind === operation.kind);
@@ -856,4 +889,9 @@ function checkBusinessObjects(entities: EntityModel[], behaviors: BehaviorModel[
       }
     }
   }
+}
+
+/** A BDEF source without its comments (D158: its header). */
+function withoutBdefComments(source: string): string {
+  return source.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, "");
 }

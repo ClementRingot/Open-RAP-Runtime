@@ -26,6 +26,7 @@ here (AGENTS.md, rule 4).
 | Does the application of `rapt new --template management` activate as is? | yes (D148) | step 6, `results/activation-management.md` |
 | A UI and a Web API binding of one service (variant `webapi`): both published? A PATCH through the Web API of a travel another user edits in a draft of the UI: status and message | both served by the application (D156); `409`, the instance is locked by the draft (durable lock) | step 3f, `results/webapi-lock.json` |
 | The release of a view for other software components: the abapGit file of the API state *Use System-Internally (C1)* of `ZRT_R_Travel`; the message when a view of another software component that is not released is read | `<name>.apis.xml`, element `APIS`, rows `API_STATES` with `COMPATIBILITY_CONTRACT` C1 and `RELEASE_STATE` RELEASED, the object named in the header or the file name (read from the sources of abapGit; CMP005 when not understood); else `released` of `rapt/config.json`; CMP001 `… is not released for use in other software components` (D157) | step 7, `results/release-c1.md` |
+| A BO interface (`interface;` BDEF over `ZRT_I_Travel_TP`, provider contract `transactional_interface`): does it activate as written by D158? The message of EML on it for an operation it does not use (`DELETE` without `use delete`), for a field it does not expose, and for `IN LOCAL MODE`; may an interface view rename an element (`Description as Purpose`)? | activates; ABP006 `… has no use delete`, `… has no field …`, `IN LOCAL MODE is not allowed on the BO interface …`; a renamed element is BDEF026 (D158) | step 8, `results/bo-interface.md` |
 
 Not on the trial, and why: notifications (D137, SAP Build Work Zone), print forms (D145, the
 Forms service by Adobe), intent-based navigation (D132, a launchpad), business catalogs and IAM
@@ -82,7 +83,15 @@ and not those of round 2: they all live on the same trial.
    `fixtures/travel/src/` of a workspace where a consumer declares `fixtures/travel` as its
    component `core` (no `released` list) and run `rapt check` on the consumer: a CMP005 warning
    means the format differs from the one of D157; note it with the file.
-8. **Bring back** the `results/` folders to `conformance/btp/<release>/round-3/` (exact texts, no
+8. **BO interface**, in the repository of step 1: add `ZRT_I_Travel_TP<ABF>` and
+   `ZRT_I_Booking_TP<ABF>` (projection views of the root and the child, `provider contract
+   transactional_interface` on the root) and the BDEF `interface;` of
+   `packages/runtime/test/bo-interface.test.ts`, renamed with the suffix; activate them, then
+   write in `deductDiscount` the `READ` and `MODIFY ENTITIES` on the interface instead of the
+   local mode, and activate; then try a `DELETE`, a field the interface does not expose, `IN LOCAL
+   MODE` and `Description as Purpose` in the interface view, one at a time: copy the messages
+   of the activation into `results/bo-interface.md` (exact texts).
+9. **Bring back** the `results/` folders to `conformance/btp/<release>/round-3/` (exact texts, no
    user name, key or host).
 
 The trial account lasts 30 days: the steps can be split over several sessions, in this order.

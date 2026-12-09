@@ -182,6 +182,7 @@ dependent ETag, remote APIs.
 | `use etag` | ✅ | |
 | Elements renamed or omitted in the projection | ✅ | |
 | `augment`, precheck and actions of the projection itself | ❌ | Planned after the MVP. |
+| BO interfaces: `interface;` BDEF over views with `provider contract transactional_interface`, `use` of the operations, actions and associations; EML on the interface runs the business object behind it, with its checks, in the LUW of the caller | 🟡 | D158 step 1; elements keep the names of the base, entities its aliases; tests `bo-interface.test.ts`. |
 
 ## CDS and service
 

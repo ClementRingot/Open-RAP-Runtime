@@ -4654,3 +4654,46 @@ _The issues moved to the repository itself once public: see D74._
   `components.test.ts` (an API state C1 released, deprecated with CMP006, C2 only and C1 not to
   be released over a `released` list, the object named by the file only; CMP005; the copies of
   a component and of its consumer with one suffix).
+
+## D158 — Business object interfaces, and EML across components in one LUW (step 1: BO interfaces)
+
+- **Context**: on SAP, a business object is used by others through its BO interface: a BDEF
+  `interface;` over projection views with `provider contract transactional_interface`, which
+  `use` the operations, actions and associations of the business object. EML on the interface
+  runs the business object behind it, with all its checks; released (C1), it is the way another
+  software component writes it, in the LUW of the caller. The design, in four steps, is in
+  [ROADMAP.md](ROADMAP.md); this decision covers the first: BO interfaces within one
+  application.
+- **Decision**:
+  - **Interface BDEF** (`ir/behaviors.ts`, `ir/builder.ts`): `interface;` is read as a
+    projection BDEF (`use create`, `use update`, `use delete`, `use action`, `use association`),
+    with `implementationType` `interface` and `base`, the managed BDEF of the projected
+    entities. Its root view has the provider contract `transactional_interface`, its child views
+    none, as on SAP; one business object per interface; otherwise BDEF026. Its views enter the
+    model with their business object, never exposed by a service.
+  - **Names**: an element of an interface view keeps the name of the element it projects, and an
+    interface entity the alias of its base entity: EML on the interface reads and writes the
+    base under those names (BDEF026 otherwise).
+  - **EML** (`gen/abap/rewrite.ts`, `interfaceBehavior`): the derived types of the interface come
+    from its views (the fields it exposes) and from the behavior of the base restricted to what it
+    uses; the statements run the base business object (`bdef` and `entity` of the base, the base
+    association behind a redirected one). An operation, action, association or field the
+    interface does not have is ABP006 at its position, and so is `IN LOCAL MODE` on an interface.
+    The runtime is unchanged: the checks of the base (authorization, feature control, `precheck`,
+    locks, `ETag`, determinations, validations, numbering) apply, and the changes join the
+    transactional buffer of the caller: one LUW (D23).
+- **Why**: rule 1 of AGENTS.md: the BO interface is the stable contract of SAP for using a business
+  object from outside its implementation, and the base of the cross-component EML of the next
+  steps. Running the base rather than a copy of its behavior keeps one implementation of each
+  check. Keeping the names is the price of a runtime that knows only the base: SAP allows a
+  renamed element, which would need a mapping of every row, control structure and message.
+- **Not covered**: renamed and calculated elements in an interface view, an alias other than the
+  one of the base, `use event`, `augment` and the precheck of the interface itself
+  ([KNOWN_GAPS.md](../KNOWN_GAPS.md)).
+- **Tests**: `runtime/test/bo-interface.test.ts` (the interface in the model; an action of the
+  fixture written with `READ` and `MODIFY ENTITIES` on the interface, the determination of the
+  base recalculating the total); `compiler/test/bo-interface.test.ts` (reads, reads by
+  association and updates on the interface; ABP006 for an operation, a field and an action the
+  interface does not have, and for the local mode; BDEF026 for a view that is not a
+  transactional interface, a renamed element and another alias).
+

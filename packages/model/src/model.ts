@@ -569,7 +569,7 @@ export interface EntityModel {
 // ---------------------------------------------------------------------------------------------
 // Behavior
 
-export type ImplementationType = "managed" | "projection";
+export type ImplementationType = "managed" | "projection" | "interface";
 
 export interface BehaviorModel {
   /** BDEF name, upper case: ZR_TRAVEL. */
@@ -585,6 +585,11 @@ export interface BehaviorModel {
   draft?: boolean;
   /** `with collaborative draft` (D59): several users edit a draft, invited by the action Share. */
   collaborativeDraft?: true;
+  /**
+   * D158: a BO interface (`interface;`): the managed BDEF it is defined on, upper case. EML on the
+   * interface runs the operations of that business object, restricted to what the interface uses.
+   */
+  base?: string;
   /** `use side effects;` of a projection BDEF: without it, SAP exposes no side effect of the base (D86). */
   useSideEffects?: true;
   /** The saver class of the behavior pool (`lsc_…`), for additional and unmanaged save. */

@@ -45,12 +45,50 @@ import { adjacent, joinTokens, SourceEdits, toks, type Tok } from "./tokens.js";
 // ---------------------------------------------------------------------------------------------
 // Catalog of the managed BDEFs
 
+/**
+ * D158: the behavior a BO interface gives to EML: the behavior of each base entity, under the
+ * name and alias of the interface entity, restricted to the operations, actions and
+ * associations the interface uses. `base` maps each interface entity to its base entity.
+ */
+export function interfaceBehavior(model: Model, iface: BehaviorModel): { behavior: BehaviorModel; base: Map<string, string> } | undefined {
+  const base = model.behaviors.find((b) => b.implementationType === "managed" && same(b.name, iface.base ?? ""));
+  if (base === undefined) {
+    return undefined;
+  }
+  const map = new Map<string, string>();
+  const entities: EntityBehaviorModel[] = [];
+  for (const used of iface.entities) {
+    const view = findEntity(model, used.entity);
+    const baseEntity = base.entities.find((e) => view?.source !== undefined && same(e.entity, view.source));
+    if (view === undefined || baseEntity === undefined) {
+      continue;
+    }
+    map.set(used.entity, baseEntity.entity);
+    entities.push({
+      ...baseEntity,
+      entity: used.entity,
+      alias: used.alias,
+      root: used.root,
+      operations: baseEntity.operations.filter((o) => !o.internal && used.operations.some((u) => u.kind === o.kind)),
+      actions: baseEntity.actions.filter((a) => !a.internal && used.actions.some((u) => same(u.name, a.name))),
+      associations: used.associations.flatMap((u) => {
+        const baseName = view.associations.find((a) => same(a.name, u.name))?.baseAssociation ?? u.name;
+        const found = baseEntity.associations.find((a) => same(a.name, baseName));
+        return found === undefined ? [] : [{ ...found, name: u.name, create: u.create && found.create && !found.createInternal }];
+      }),
+    });
+  }
+  return { behavior: { ...base, name: iface.name, implementationType: "interface", entities, ...(iface.draft === true || base.draft === true ? { draft: true } : {}) }, base: map };
+}
+
 export interface EntityInfo {
   bdef: BdefInfo;
   behavior: EntityBehaviorModel;
   cds: EntityModel;
   /** 1-based index of the entity in the BDEF (the `eN` of the derived type names). */
   index: number;
+  /** The entity the runtime runs: its own, or the base entity of a BO interface (D158). */
+  runtime: string;
 }
 
 export interface BdefInfo {
@@ -58,10 +96,16 @@ export interface BdefInfo {
   /** Name of the derived types interface, lower case. */
   iface: string;
   entities: EntityInfo[];
+  /** The BDEF the runtime runs: its own, or the base of a BO interface (D158). */
+  runtime: string;
+  /** D158: a BO interface (`interface;`) on the managed BDEF `runtime`. */
+  isInterface?: true;
 }
 
 export interface AssociationInfo {
   name: string;
+  /** The association the runtime follows (of the base entity, for a BO interface). */
+  runtime: string;
   /** 1-based index among the associations of the source entity (the `bN`). */
   index: number;
   target: EntityInfo;
@@ -72,11 +116,27 @@ export class BdefCatalog {
 
   public constructor(public readonly model: Model) {
     for (const behavior of model.behaviors.filter((b) => b.implementationType === "managed")) {
-      const info: BdefInfo = { behavior, iface: derivedTypesInterfaceName(behavior.name).toLowerCase(), entities: [] };
+      const info: BdefInfo = { behavior, iface: derivedTypesInterfaceName(behavior.name).toLowerCase(), entities: [], runtime: behavior.name };
       behavior.entities.forEach((entity, i) => {
         const cds = findEntity(model, entity.entity);
         if (cds !== undefined) {
-          info.entities.push({ bdef: info, behavior: entity, cds, index: i + 1 });
+          info.entities.push({ bdef: info, behavior: entity, cds, index: i + 1, runtime: entity.entity });
+        }
+      });
+      this.bdefs.push(info);
+    }
+    // D158: the BO interfaces, with the behavior of their base restricted to what they use
+    for (const behavior of model.behaviors.filter((b) => b.implementationType === "interface" && b.base !== undefined)) {
+      const effective = interfaceBehavior(model, behavior);
+      if (effective === undefined) {
+        continue;
+      }
+      const info: BdefInfo = { behavior: effective.behavior, iface: derivedTypesInterfaceName(behavior.name).toLowerCase(), entities: [], runtime: behavior.base as string, isInterface: true };
+      effective.behavior.entities.forEach((entity, i) => {
+        const cds = findEntity(model, entity.entity);
+        const runtime = effective.base.get(entity.entity);
+        if (cds !== undefined && runtime !== undefined) {
+          info.entities.push({ bdef: info, behavior: entity, cds, index: i + 1, runtime });
         }
       });
       this.bdefs.push(info);
@@ -111,7 +171,8 @@ export class BdefCatalog {
     for (const a of bdefAssociations(this.model, entity.bdef.behavior, entity.behavior)) {
       const target = entity.bdef.entities.find((e) => e.index === a.targetIndex);
       if (target !== undefined) {
-        result.push({ name: a.name, index: a.index, target });
+        const runtime = entity.bdef.isInterface === true ? (entity.cds.associations.find((c) => same(c.name, a.name))?.baseAssociation ?? a.name) : a.name;
+        result.push({ name: a.name, index: a.index, target, runtime });
       }
     }
     return result;
@@ -1175,7 +1236,7 @@ function emlCode(statement: EmlStatement, context: RewriteContext): string {
     const key = target(statement.to, entity.bdef.iface, derivedType.key(entity.index));
     // `FROM TEMPORARY VALUE #( %pid = … %tmp = … )`: the # is the %pre of the entity
     const pre = statement.temporary ? source(statement.from, entity.bdef.iface, `ts_e${entity.index}_pre`) : joinTokens(statement.from.tokens);
-    const exporting = ` EXPORTING bdef = ${literal(entity.bdef.behavior.name)} entity = ${literal(entity.behavior.entity)}${statement.temporary ? " temporary = abap_true" : ""} pre = ${pre}`;
+    const exporting = ` EXPORTING bdef = ${literal(entity.bdef.runtime)} entity = ${literal(entity.runtime)}${statement.temporary ? " temporary = abap_true" : ""} pre = ${pre}`;
     return [...declarations, `${KERNEL}=>convert_key(${exporting} CHANGING key = ${key} ).`].join(" ");
   }
   if (statement.kind === "commit") {
@@ -1187,7 +1248,7 @@ function emlCode(statement: EmlStatement, context: RewriteContext): string {
       }
       const failed = response.failed === undefined ? undefined : target(response.failed, bdef.iface, derivedType.failedLate);
       const reported = response.reported === undefined ? undefined : target(response.reported, bdef.iface, derivedType.reportedLate);
-      calls.push(call("commit_response", ` bdef = ${literal(bdef.behavior.name)}`, changingPart([["failed", failed], ["reported", reported]])));
+      calls.push(call("commit_response", ` bdef = ${literal(bdef.runtime)}`, changingPart([["failed", failed], ["reported", reported]])));
     }
     return [...declarations, ...calls].join(" ");
   }
@@ -1220,7 +1281,10 @@ function emlCode(statement: EmlStatement, context: RewriteContext): string {
     groupEntity.push(resolved.entity);
   }
   const iface = bdef.iface;
-  const B = literal(bdef.behavior.name);
+  const B = literal(bdef.runtime);
+  if (bdef.isInterface === true && statement.mode === "local") {
+    throw new RewriteError("ABP006", `IN LOCAL MODE is not allowed on the BO interface ${bdef.behavior.name}: it is for the business object in its own implementation`, statement.bdef ?? statement.groups[0]?.entity);
+  }
 
   const fieldArgs = (spec: FieldSpec, entity: EntityInfo, operation: "read" | "modify"): string => {
     switch (spec.kind) {
@@ -1247,9 +1311,18 @@ function emlCode(statement: EmlStatement, context: RewriteContext): string {
   statement.groups.forEach((group, g) => {
     const entity = groupEntity[g] as EntityInfo;
     const e = entity.index;
-    const E = literal(entity.behavior.entity);
+    const E = literal(entity.runtime);
     const head = ` bdef = ${B} entity = ${E}`;
+    // D158: EML on a BO interface runs only what the interface uses
+    const used = (kind: "create" | "update" | "delete"): void => {
+      if (bdef?.isInterface === true && !entity.behavior.operations.some((o) => o.kind === kind)) {
+        throw new RewriteError("ABP006", `${entity.behavior.alias} of the BO interface ${bdef.behavior.name} has no use ${kind}`, group.entity);
+      }
+    };
     for (const operation of group.operations) {
+      if (operation.kind === "create" || operation.kind === "update" || operation.kind === "delete") {
+        used(operation.kind);
+      }
       switch (operation.kind) {
         case "read": {
           const result = operation.result === undefined ? undefined : target(operation.result, iface, derivedType.readResult(e));
@@ -1267,7 +1340,7 @@ function emlCode(statement: EmlStatement, context: RewriteContext): string {
           calls.push(
             call(
               "read_by_association",
-              `${head} association = ${literal(association.name)}${fieldArgs(operation.fields, association.target, "read")} keys = ${source(operation.source, iface, derivedType.assocReadImport(e, b))}`,
+              `${head} association = ${literal(association.runtime)}${fieldArgs(operation.fields, association.target, "read")} keys = ${source(operation.source, iface, derivedType.assocReadImport(e, b))}`,
               changingPart([["result", result], ["link", link]]),
             ),
           );
@@ -1296,11 +1369,14 @@ function emlCode(statement: EmlStatement, context: RewriteContext): string {
           if (association === undefined) {
             throw new RewriteError("ABP006", `${entity.behavior.alias} has no association ${operation.association.str.replace(/^\\/, "")} to an entity of ${bdef?.behavior.name ?? ""}`, operation.association);
           }
+          if (bdef?.isInterface === true && !entity.behavior.associations.some((a) => same(a.name, association.name) && a.create)) {
+            throw new RewriteError("ABP006", `${entity.behavior.alias} of the BO interface ${bdef.behavior.name} has no use association ${association.name} { create; }`, operation.association);
+          }
           const autoFill = operation.autoFillCid ? " auto_fill_cid = abap_true" : "";
           calls.push(
             call(
               "create_by_association",
-              `${head} association = ${literal(association.name)}${fieldArgs(operation.fields, association.target, "modify")}${autoFill} rows = ${source(operation.source, iface, derivedType.assocCreate(e, association.index))}`,
+              `${head} association = ${literal(association.runtime)}${fieldArgs(operation.fields, association.target, "modify")}${autoFill} rows = ${source(operation.source, iface, derivedType.assocCreate(e, association.index))}`,
               "",
             ),
           );
