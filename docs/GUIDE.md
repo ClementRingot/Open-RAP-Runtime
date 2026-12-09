@@ -36,8 +36,11 @@ nothing else to install), then in the command palette (`Ctrl+Shift+P`):
 | Command | Effect |
 |---|---|
 | *RAP: New complete business object…* | `rapt new`: a complete managed BO (table, CDS, BDEF, behavior pool, service, binding), with initial data; possible in an empty folder. It first asks what the service is for: a Fiori application (UI) or a Web API for other systems ([D76](DECISIONS.md)) |
+| *RAP: New sales management application (template)…* | `rapt new --template management`: a complete application to start from, customers, products and sales orders with their items ([D148](DECISIONS.md)) |
 | *RAP: New RAP object…* | create object by object with the wizard, like *New ABAP Repository Object* of ADT: the types by category (Dictionary, Core Data Services, Behavior, Business Services, Source Code Library), a filter, a description, the fields of the type (source object, exposed entities, binding type…) |
 | *RAP: Choose the floorplan of the application…* | `rapt floorplan`: List Report, Worklist, Analytical List Page or Form Entry, with what each one needs; asked anyway before the first generation |
+| *RAP: New freestyle application…* | `rapt freestyle`: a freestyle SAPUI5 application in `webapps/<name>/`, as the *Basic* template of the SAP Fiori tools, with its tile in the launchpad ([D125](DECISIONS.md)) |
+| *RAP: Check with the UI5 linter* | `rapt ui5lint`: the findings of the UI5 linter on the freestyle applications and the extensions, in the Problems panel ([D130](DECISIONS.md)) |
 | *RAP: Show the intermediate representation* | `rapt ir`: the model (`model.json`) in an editor |
 | *RAP: Build the launchpad (all the applications)…* | `rapt launchpad`: the launchpad of the workspace and all its applications ([D69](DECISIONS.md)) |
 | *RAP: Start rapt dev* | builds, starts and opens the development launchpad; restarts on each save |
@@ -73,6 +76,24 @@ The integrated terminals of VS Code have the `rapt` command of the extension (se
 rapt new my-project Travel --prefix ZRT    # a complete managed BO
 rapt dev my-project                         # http://localhost:8080/: development launchpad
 ```
+
+To start from a complete application rather than one BO ([D148](DECISIONS.md)):
+
+```sh
+rapt new sales --template management        # customers, products, sales orders (prefix ZMG)
+rapt dev sales
+```
+
+It writes, in standard mode, customers and products numbered by number ranges, sales orders
+with their items in draft (item numbers, prices of the products, amounts, total, validations
+with a message class, *Confirm* and *Cancel Order* with feature control, a status text with its
+criticality), an Overview Page, a print form (*Print*: the PDF is kept in the order) and seed
+data; the lists export to spreadsheets. `--prefix` renames every object (Z or Y and at most 3 more
+characters, for the number range objects); `--mode enhanced` writes the print form as an HTML
+template the application renders without the Adobe Document Services. Its `README.md` lists the
+steps on SAP (number range objects, form template, service binding). [From zero to
+production](TUTORIAL.md) follows it from the first `rapt dev` to a server with users and their
+data, then to SAP.
 
 Install it with `npm install -g @open-rap/cli` (Node.js 22): the package installs the `rapt`
 command with everything it needs (runtime, OpenUI5, PGlite) ([D65](DECISIONS.md)). Without a
@@ -123,6 +144,8 @@ existing XML file is never changed.
 | Managed BO + unmanaged save on a custom entity | refused (BDEF027) | allowed ([D43](DECISIONS.md)) |
 | `field ( mandatory )` | a hint for the UI, as in RAP | checked on save, one message per field, without a validation to write |
 | Exposed element of a CDS enumerated type | refused as on SAP (CDS021) | OData `EnumType`: `"Status": "OPEN"`, labels and choice list in the UI ([D55](DECISIONS.md)) |
+| Extensions of the generated UI (`ui.extensions`, `ext/`) | refused (UIX004): write a freestyle application | custom sections, columns and actions, not portable to SAP Fiori elements ([D126](DECISIONS.md)) |
+| Change history of the object page (`ui.changeHistory`) | none (UIX005 for `true`): read the change documents with `cl_chdo_read_tools` | a *Change History* section on the object page of a change documents master ([D146](DECISIONS.md)) |
 
 `rapt check --mode enhanced` (or `build`, `dev`) overrides the mode of the file.
 
@@ -219,6 +242,14 @@ in `standard` mode, CDS021; in `enhanced` mode, the `$metadata` has an `EnumType
 carries the name of the member (`"Status": "OPEN"`) and `$filter=Status eq 'OPEN'` works.
 Complete example: `fixtures/table-entity`.
 
+#### Conversion exit ALPHA ([D150](DECISIONS.md))
+
+A CHAR domain with the conversion exit ALPHA (`<CONVEXIT>ALPHA</CONVEXIT>` in its `.doma.xml`)
+behaves as in SAP's OData: the database and the ABAP code keep the internal value with its
+leading zeros (`0000004711`), the service gives `4711` and takes `4711` as well as `0000004711`,
+in the payloads, the keys and `$filter`. A value that is not a number is kept as written. The
+other conversion exits are not applied (warning DDIC012).
+
 ### SAP standard views
 
 `I_Currency`, `I_UnitOfMeasure`, `I_Country`, `I_Language`, `I_Region`, `I_TimeZone` and their
@@ -277,6 +308,27 @@ Document Logging* flag is set (`<LOGFLAG>X</LOGFLAG>` in the `.dtel.xml`) or a C
 it saves the active instances (OData, EML, actions, draft activation) into `rapt_change_document`
 and `rapt_change_document_item`; the behavior pool reads them with
 `cl_chdo_read_tools=>changedocument_read`.
+In the enhanced mode, the object page of the master has a *Change History* section that lists them
+(date, user, object, field, old and new values; [D146](DECISIONS.md)); `"ui": { "changeHistory":
+false }` in `rapt/config.json` removes it.
+
+**Late numbering** ([D109](DECISIONS.md)): `late numbering` on the entities of a managed BO
+without draft; the saver class redefines `adjust_numbers`, which gives the final keys in the late
+save phase, and the OData responses carry them. A transaction owner (a background operation, an
+application job) reads the final keys of its creations with `CONVERT KEY`
+([D150](DECISIONS.md)), between `COMMIT ENTITIES BEGIN` and `COMMIT ENTITIES END`, as on SAP:
+
+```abap
+MODIFY ENTITIES OF zr_order ENTITY Order
+  CREATE FIELDS ( Description ) WITH VALUE #( ( %cid = 'O1' Description = 'New' ) )
+  MAPPED DATA(mapped).
+COMMIT ENTITIES BEGIN.
+CONVERT KEY OF zr_order FROM mapped-order[ 1 ]-%pid TO DATA(final_key).
+COMMIT ENTITIES END.
+```
+
+`FROM TEMPORARY VALUE #( %pid = … %tmp = … )` converts a `%pre`; the saver methods of another BO
+use `CONVERT KEY` without the `COMMIT ENTITIES` block.
 
 ### Behavior pool (ABAP)
 
@@ -291,16 +343,176 @@ Available released classes: JSON (`/ui2/cl_json`, `xco_cp_json`), encodings, dat
 background processing (`cl_bgmc_process_factory`) and e-mail (`cl_bcs_mail_message`)
 ([D41](DECISIONS.md)), HTTP client and OData client proxy ([REMOTE_APIS.md](REMOTE_APIS.md)).
 
+**Business events** ([D134](DECISIONS.md)). An entity declares its events in the BDEF
+(`event TravelAccepted;`, `event TravelChanged parameter ZRT_A_Change;` with a CDS abstract
+entity as payload); the saver raises them in `save_modified` (`with additional save`):
+
+```abap
+RAISE ENTITY EVENT zrt_r_travel~TravelAccepted
+  FROM VALUE #( FOR t IN update-travel ( %key-TravelUUID = t-TravelUUID ) ).
+```
+
+A global class `FOR EVENTS OF zrt_r_travel` consumes them with a local class inheriting from
+`cl_abap_behavior_event_handler` (`METHODS on_accepted FOR ENTITY EVENT travels FOR
+Travel~TravelAccepted.`): once the request is committed, each method runs as the same user in a
+transaction of its own, where it may change business objects with EML (saved at its end). An
+event binding (`<name>.evtb.json`, the abapGit file of an EVTB) sends each instance as a
+CloudEvent to `EVENTS_URL`. The events stay in the table `rapt_event` (state, delivery, error).
+Raising outside the late save phase is the runtime error `BEHAVIOR_ILLEGAL_STATEMENT`, as on SAP.
+
+**E-mail templates** ([D136](DECISIONS.md)). An e-mail template (`<name>.smtg.xml`, the abapGit
+file of an SMTG) has a CDS view and, by language, a subject, an HTML and a plain text whose
+placeholders `{{Element}}` are elements of the view. `cl_smtg_email_templ_renderer` fills them
+with the row of the keys and puts them into a mail:
+
+```abap
+DATA(mail) = cl_bcs_mail_message=>create_instance( ).
+mail->add_recipient( customer_mail ).
+cl_smtg_email_templ_renderer=>create_instance( iv_template_id = 'ZRT_TRAVEL_ACCEPTED' )->render_email_message(
+  io_message  = mail
+  iv_language = sy-langu
+  it_data_key = VALUE #( ( name = 'TravelUUID' value = travel-TravelUUID ) ) ).
+mail->send( ).
+```
+
+**Print forms** ([D145](DECISIONS.md)). As on SAP BTP, the data of a form comes from a service
+definition without binding (the RAP data services for print forms), the layout from a form of the
+project, and `cl_fp_ads_util` renders the PDF:
+
+```abap
+DATA(fdp) = cl_fp_fdp_services=>get_instance( iv_service_definition = 'ZRT_FP_TRAVEL' ).
+DATA(keys) = fdp->get_keys( ).
+keys[ name = 'TRAVELUUID' ]-value = travel-TravelUUID.
+DATA(xml) = fdp->read_to_xml( keys ).
+DATA(form) = cl_fp_form_reader=>create_form_reader( 'ZRT_TRAVEL_SHEET' ).
+cl_fp_ads_util=>render_pdf( EXPORTING iv_xml_data = xml iv_xdp_layout = form->get_layout( ) iv_locale = 'en_US'
+                            IMPORTING ev_pdf = pdf ).
+```
+
+A form is the folder `forms/<NAME>/` of the project: `form.json` (`{"dataProvider":
+"ZRT_FP_TRAVEL"}`) and its layout. `layout.xdp`, designed in Adobe LiveCycle Designer with the
+schema of `get_xsd( )`, is rendered by the SAP Forms Service by Adobe of the destination `ADS`
+(`DESTINATION_ADS_URL`, the URL of its REST API, with `DESTINATION_ADS_TOKEN_URL`, `_CLIENT_ID` and
+`_CLIENT_SECRET` from its service key). In the enhanced mode, `layout.html` is a template the
+application renders itself, without ADS:
+
+```html
+<body>
+  <header align="right">Travel sheet</header>
+  <h1>Travel {{TravelID}}</h1>
+  <table>
+    <tr><th>Booking</th><th align="right">Price</th></tr>
+    {{#each _Booking}}<tr><td>{{BookingID}}</td><td align="right">{{FlightPrice}} {{CurrencyCode}}</td></tr>{{/each}}
+  </table>
+  <footer align="center">Page {{page}} of {{pages}}</footer>
+</body>
+```
+
+The PDF is usually kept in an attachment element of the BO (`@Semantics.largeObject`), which the
+UI downloads.
+
+**Launchpad notifications** ([D137](DECISIONS.md)). As on SAP BTP, the code publishes them to the
+notification service of SAP Build Work Zone with the HTTP client, through the destination
+`SAP_Notifications`: first the notification type (once: its templates by language, with
+placeholders `{name}`, or `{{name}}` with `"TemplateLanguage": "Mustache"`, and its actions), then
+the notifications:
+
+```abap
+DATA(client) = cl_web_http_client_manager=>create_by_http_destination(
+                 cl_http_destination_provider=>create_by_cloud_destination( i_name       = 'SAP_Notifications'
+                                                                            i_authn_mode = if_a4c_cp_service=>service_specific ) ).
+DATA(request) = client->get_http_request( ).
+request->set_uri_path( '/Notification.svc/Notifications' ).
+request->set_content_type( 'application/json' ).
+request->set_text( |\{"NotificationTypeKey":"TravelAccepted","NotificationTypeVersion":"1","Priority":"High",| &&
+                   |"OriginId":"ZRT_TRAVEL_ACTIONS","NavigationTargetObject":"Travel","NavigationTargetAction":"manage",| &&
+                   |"Properties":[\{"Key":"travel_id","Value":"{ travel-TravelID }","Type":"String"\}],| &&
+                   |"TargetParameters":[\{"Key":"TravelID","Value":"{ travel-TravelID }"\}],| &&
+                   |"Recipients":[\{"RecipientId":"{ email }"\}]\}| ).
+DATA(response) = client->execute( if_web_http_client=>post ).   " 201
+```
+
+Without `DESTINATION_SAP_NOTIFICATIONS_URL`, the application serves that service itself; set it
+(with the OAuth client of Work Zone) and the same requests go to SAP Build Work Zone. The bell of
+the shell bar of the launchpad (and of an application opened behind it) lists the notifications of
+the user (its e-mail address, or its user name), in their language: pressed, one opens the
+application of its intent; closed, it is dismissed. Its buttons post the action to
+`ExecuteAction` of the destination named by `OriginId` (`DESTINATION_<ORIGIN>_URL`, with the path
+of `DESTINATION_<ORIGIN>_NOTIF_SERVICEPATH`), as Work Zone does. The application answers the bell
+at `<service path>$notifications`.
+
+**Application jobs** ([D135](DECISIONS.md)). A job catalog entry (`<name>.sajc.json`, the abapGit
+file of an SAJC) names the class of the job and its parameters; a job template
+(`<name>.sajt.json`, an SAJT) gives their values. The class implements `if_apj_rt_run` (its public
+attributes are the parameters, a `RANGE OF` for a select option) or the older pair
+`if_apj_dt_exec_object` and `if_apj_rt_exec_object`. `cl_apj_rt_api=>schedule_job` schedules a
+job of a template, once or periodically (minutes, hours, days, weeks, months), with values that
+override those of the template:
+
+```abap
+DATA start TYPE cl_apj_rt_api=>ty_start_info.
+GET TIME STAMP FIELD start-timestamp.
+cl_apj_rt_api=>schedule_job( iv_job_template_name = 'ZRT_CLOSE_TRAVELS_T'
+                             iv_job_text          = 'Close the old travels'
+                             is_start_info        = start
+                             IMPORTING ev_jobname = DATA(jobname) ev_jobcount = DATA(jobcount) ).
+```
+
+Once the request is committed, the scheduler of the application runs the job as the user who
+scheduled it, in a transaction of its own (its EML changes are saved by `COMMIT ENTITIES` or at
+its end); `get_job_status`, `cancel_job` and `get_job_runtime_info` work as on SAP. The jobs stay in
+the table `rapt_application_job` (status, error). There is no *Application Jobs* app: a job is
+scheduled by the application itself, from an action for instance.
+
+**Time zones** ([D131](DECISIONS.md)). As on SAP BTP, the system time zone is UTC (`sy-datum`,
+`sy-uzeit`, `GET TIME STAMP`, the administrative fields) and each user has their own: the
+`zoneinfo` claim of the identity provider (an IANA name such as `Europe/Paris`), else the variable
+`USER_TIME_ZONE` (`CET`, `Europe/Paris`), else UTC. It is a key of I_TimeZone: `sy-zonlo`,
+`cl_abap_context_info=>get_user_time_zone( )`, `xco_cp_time=>time_zone->user`, with `sy-datlo` and
+`sy-timlo` the date and time of the user, `$session.user_timezone` and `$session.user_date` in the
+views. `CONVERT TIME STAMP … TIME ZONE` follows the rules of the SAP time zones (`EST` with the
+daylight saving time of New York). The generated UI shows the dates and times
+(`Edm.DateTimeOffset`) in the time zone of the user; without one, in that of the browser.
+
 ### The `rapt/` configuration
 
 | File | Content | Decision |
 |---|---|---|
-| `config.json` | `{ "mode": "standard" \| "enhanced", "ui": { "floorplans": …, "overview": … } }` | [D45](DECISIONS.md), [D53](DECISIONS.md) |
+| `config.json` | `{ "mode": "standard" \| "enhanced", "ui": { "floorplans": …, "overview": …, "extensions": …, "changeHistory": false } }` | [D45](DECISIONS.md), [D53](DECISIONS.md), [D146](DECISIONS.md) |
 | `seed.json` | `{ "table": [ { "field": "value" } ] }`: data loaded on the first start of `rapt dev` (`SEED=auto`); random UUID keys | [D42](DECISIONS.md) |
 | `seed.sql` | data in SQL | [D42](DECISIONS.md) |
-| `authorizations.json` | roles of the IdP → authorization objects and values (`{claim:agency}`: value read from the token) | [D34](DECISIONS.md) |
+| `authorizations.json` | roles of the IdP → authorization objects and values (`{claim:agency}`: value read from the token); IAM apps, business catalogs and the catalogs of the roles | [D34](DECISIONS.md), [D139](DECISIONS.md) |
 | `number-ranges.json` | intervals of `cl_numberrange_runtime` (required in `standard` mode: `cx_nr_object_not_found` otherwise, D97) | [D40](DECISIONS.md) |
 | `mcp.json` | MCP tools and their descriptions | [D47](DECISIONS.md) |
+
+**Business catalogs** ([D139](DECISIONS.md)). As in the ABAP environment, `authorizations.json`
+can split the authorizations into IAM apps (a service binding and the authorizations it needs),
+business catalogs (IAM apps given together) and business roles, the roles of the identity
+provider, which get catalogs (and may keep authorizations of their own):
+
+```json
+{
+  "apps": {
+    "ZRT_TRAVEL_MANAGE": { "description": "Manage travels", "services": ["ZRT_UI_TRAVEL_O4"],
+      "authorizations": [{ "object": "ZAO_TRAVL", "fields": { "ACTVT": ["01", "02", "03"], "ZAGENCY": ["*"] } }] }
+  },
+  "catalogs": { "ZRT_BC_TRAVEL_MANAGE": { "description": "Travel management", "apps": ["ZRT_TRAVEL_MANAGE"] } },
+  "roles": {
+    "travel_manager": { "catalogs": ["ZRT_BC_TRAVEL_MANAGE"] },
+    "job_admin": { "catalogs": ["RAPT_BC_APPLICATION_JOBS"] }
+  }
+}
+```
+
+A role has the authorizations of the IAM apps of its catalogs (read by `AUTHORITY-CHECK` and the
+access controls). Once an IAM app lists the service, only the users with one of its catalogs may
+call it (403 otherwise); the development user without `DEV_ROLES` may always. A tile of the
+launchpad takes the catalogs of the IAM apps that list the service of its application, as the
+launchpad app descriptor item of an IAM app does on SAP; `"catalogs": ["ZRT_BC_TRAVEL_MANAGE"]` on
+the tile replaces them (`[]`: no catalog, the roles decide). Each
+administration app has its catalog: `RAPT_BC_APPLICATION_JOBS`, `RAPT_BC_APPLICATION_LOGS`,
+`RAPT_BC_SENT_EMAILS`, `RAPT_BC_NOTIFICATIONS`, `RAPT_BC_BUSINESS_EVENTS` (the role `ADMIN_ROLE` has
+them all). Diagnostics AUTH005 to AUTH007, LPD014.
 
 ## 6. The generated UI
 
@@ -310,6 +522,11 @@ The List Report and the Object Page follow the `@UI` annotations: `headerInfo`, 
 `presentationVariant` (sorting), `hidden`, `multiLineText`, `textArrangement`, criticality,
 `@Consumption.filter`. The complete list, annotation by annotation: [ANNOTATIONS.md](ANNOTATIONS.md).
 
+- **Language**: the texts of the UI itself (buttons, dialogs, messages of the UI, filter bar) and
+  of the launchpad are in English or in French, after the language of the browser, or
+  `?sap-ui-language=fr` in the address ([D127](DECISIONS.md)); dates and numbers follow it, and
+  the OData requests carry it (`$session.system_language`). The labels and titles of the
+  annotations stay as written in the sources.
 - **Filters**: conditions as in SAP Fiori, several per field:
 
   | Input | Meaning |
@@ -335,6 +552,12 @@ The List Report and the Object Page follow the `@UI` annotations: `headerInfo`, 
   filters, the visible columns and the sorting under a name, choose the default view. They are
   saved per user in the database of the application ([D51](DECISIONS.md)).
 - **Table settings** (gear icon): visible columns, sorting.
+- **Export to spreadsheet** (the spreadsheet icon of the toolbar of the List Report and of the
+  tables of the Object Page, [D143](DECISIONS.md)): an `.xlsx` file of the rows of the filters,
+  the search and the sorting, with the visible columns and their labels; numbers, amounts (their
+  currency), dates and times (in the time zone of the user) are cells of their type. *Export
+  As...* asks for the file name and can add a sheet with the filter settings. At most 100,000
+  rows; the rows are read with the rights of the user.
 - **Object Page**: edit, create, delete, actions (parameter dialog), editable tables of the
   compositions, value helps, breadcrumbs, messages of the BO.
 - The buttons follow the authorizations and the feature control of the user.
@@ -372,6 +595,179 @@ chosen. Both write `rapt/config.json` (the List Report too, once chosen):
 | `formEntry` | the Object Page, for creation only |
 | `overview` | `kpi`, `list`, `table`, `chart` cards of `rapt/config.json` |
 
+### Extending the generated UI: custom sections, columns and actions (enhanced mode)
+
+> **Enhanced mode only, not portable to SAP.** These extensions are those of Open RAP Runtime,
+> not the flexible programming model of SAP Fiori elements (`sap.fe`, part of SAPUI5 and licensed
+> by SAP): a Fiori elements application on SAP does not take them as they are. In standard mode
+> they are refused (UIX004). For a screen that runs as it is on SAP, write a freestyle SAPUI5
+> application (below).
+
+A page keeps its floorplan and gets blocks written by hand ([D126](DECISIONS.md)): XML fragments
+and JavaScript modules in the `ext/` folder of the project, placed by `ui.extensions` of
+`rapt/config.json` (with `"mode": "enhanced"`), with the names of the manifest of SAP Fiori
+elements.
+
+```json
+{ "ui": { "extensions": { "Travel": {
+  "objectPage": {
+    "sections": { "Planning": { "title": "Planning", "template": "ext/fragment/Planning",
+                                "position": { "placement": "After", "anchor": "Dates" } } },
+    "actions": { "print": { "text": "Print", "press": "ext/controller/Travel.print" } },
+    "controller": "ext/controller/TravelObjectPage"
+  },
+  "listReport": {
+    "columns": { "Days": { "header": "Days", "template": "ext/fragment/Days", "width": "6rem",
+                           "position": { "placement": "After", "anchor": "TravelID" } } },
+    "actions": { "export": { "text": "Export", "press": "ext/controller/Travel.exportCsv",
+                             "requiresSelection": true } }
+  }
+} } } }
+```
+
+```
+ext/fragment/Planning.fragment.xml   <core:FragmentDefinition>, bound to the instance
+ext/fragment/Days.fragment.xml       the cell of the column: one root control, bound to the row
+ext/controller/Travel.js             sap.ui.define: { print: function (oContext, aSelected) {…} }
+ext/controller/TravelObjectPage.js   sap.ui.define: { onInit: function () {…}, onAfterBinding: function (oContext) {…} }
+```
+
+- `anchor`: the id of a facet (`@UI.facet`, nested ones included) for a section, the property of a
+  line item for a column, or the key of another extension; without `anchor`, `Before` places at
+  the start and `After` at the end.
+- In a handler and in the controller extension, `this` is the extension API: `getView()`,
+  `getModel(name)`, `byId(id)`, `getBindingContext()`, `getSelectedContexts()`, `isEditMode()`,
+  `refresh()`, `invokeAction(name, context, parameters)` (an action of the service; a promise).
+- An action of an object page is disabled while editing; with `requiresSelection`, one of a list
+  report needs a selected row.
+- The compiler checks the settings (UIX001), the files of `ext/` (UIX002) and the anchors (UIX003).
+- Moving to SAP means rewriting them for `sap.fe`: the XML fragments fit with few changes in the
+  `webapp/ext/` folder of a Fiori elements application, but the handlers and the controller
+  extension use the extension API of Open RAP Runtime, not the `ExtensionAPI` of SAP.
+
+### Freestyle applications
+
+When neither a floorplan nor its extensions give the screen (a planning, a counter screen on a
+tablet…), write it as a freestyle SAPUI5 application, as one writes one next to a RAP service on
+SAP ([D125](DECISIONS.md)). It lives in the project, in `webapps/<name>/`, and uses the OData V4
+service of the project: the rules of the business object (validations, authorizations, locks)
+still apply.
+
+- **Generated by the SAP Fiori tools** (template *Basic*, OData V4, the service of the project):
+  put the `webapp/` folder in `webapps/<name>/`, or the whole project (package.json, ui5.yaml,
+  `webapp/`); only `webapp/` is served.
+- **Or with rapt**: `rapt freestyle . planning --title "Planning" --namespace z.cafe` writes the
+  same *Basic* template (App view with a router, an empty Main view, i18n, the OData V4 model on
+  the service), once: it is then your code. It also adds a tile to the launchpad of the workspace.
+
+Then:
+
+- `rapt dev` and `rapt build` copy the folder to `ui/webapps/<name>/`: the page is
+  `/ui/webapps/<name>/index.html`, with a tile on the development launchpad; each save reloads it.
+  The OpenUI5 resources are served next to it (`resources/sap-ui-core.js`), as the UI5 tooling
+  does.
+- In `launchpad.json`, a tile opens it with `"webapp"`: `{ "title": "Planning", "app": "travel",
+  "webapp": "planning", "intent": "Planning-display" }` (same origin and same sign-on as the
+  generated UI).
+- The compiler checks the manifest.json (WAPP001), warns about a data source that is not the
+  service of the project (WAPP002), a missing index.html (WAPP003), and a library the application
+  does not serve (WAPP004): it serves `sap.ui.core`, `sap.m`, `sap.f`, `sap.uxap`,
+  `sap.ui.layout`, `sap.ui.unified`, `sap.ui.table` and `sap.ui.fl` (`flexEnabled`) of OpenUI5.
+- OpenUI5 only (no library of SAPUI5 alone): the same `webapp` runs on SAPUI5 next to the service
+  on SAP, deployed with the SAP Fiori tools. The template is that of SAPUI5 1.136 and later
+  (manifest version 2, `minUI5Version` 1.136); for an older SAPUI5 system, lower `minUI5Version`
+  and set `_version` to `1.65.0`.
+
+### Attachments
+
+A document, a photo or a scan of an instance is an element of type RAWSTRING with
+`@Semantics.largeObject`, as in RAP ([D133](DECISIONS.md)):
+
+```cds
+      @Semantics.largeObject: { mimeType: 'MimeType', fileName: 'FileName',
+                                contentDispositionPreference: #INLINE,
+                                acceptableMimeTypes: [ 'application/pdf', 'image/*' ] }
+      attachment as Attachment,
+      @Semantics.mimeType: true
+      mime_type  as MimeType,
+      file_name  as FileName,
+```
+
+- The OData property is an `Edm.Stream`: the payload carries `Attachment@odata.mediaReadLink`
+  and `Attachment@odata.mediaContentType` instead of the content, which is read at its own URL
+  (`GET Travel(…)/Attachment`, with its MIME type and its file name), written by a `PUT` of the
+  file (its `Content-Type`, its name in `Content-Disposition: inline; filename*=UTF-8''…` or
+  `Slug`) and cleared by a `DELETE`. A write is an update of the instance: its behavior, its
+  validations and determinations, its locks and its `If-Match` apply; a type that is not accepted
+  gets 415.
+- In the generated UI, put the element in a field group or the identification of the object page:
+  a link opens it (its file name), and *Upload* and *Remove* change it, in edit mode of a draft
+  business object and in display mode of the others. In ABAP, the element is an `xstring`.
+- CDS024: the annotation on another type, or its `mimeType` or `fileName` not an element of the
+  entity.
+
+### Opening an application from the generated UI (intent-based navigation)
+
+A generated application opens another application of the launchpad (a freestyle application, the
+generated UI of another service, an external one) as SAP Fiori elements does, with the standard
+annotations ([D132](DECISIONS.md)), so the same sources give the same buttons and links on SAP:
+
+```cds
+  @UI: { lineItem:       [ { position: 10 },
+                           { type: #FOR_INTENT_BASED_NAVIGATION, semanticObject: 'TravelPlanner',
+                             semanticObjectAction: 'display', label: 'Plan Travel', requiresContext: true,
+                             semanticObjectBinding: [ { localElement: 'TravelID', element: 'Trip' } ] } ],
+         identification: [ { position: 10 },
+                           { type: #FOR_INTENT_BASED_NAVIGATION, semanticObject: 'TravelPlanner',
+                             semanticObjectAction: 'display', label: 'Plan Travel' } ] }
+  TravelID;
+
+  @Consumption.semanticObject: 'Agency'
+  @UI.lineItem: [ { position: 20, type: #WITH_INTENT_BASED_NAVIGATION, semanticObjectAction: 'display' } ]
+  AgencyID;
+```
+
+- `#FOR_INTENT_BASED_NAVIGATION` is a button: in the toolbar of the list report (`lineItem`,
+  enabled with a selected row when `requiresContext: true`) or in the header of the object page
+  (`identification`). `#WITH_INTENT_BASED_NAVIGATION` is a link on the value of the element; an
+  element with `@Consumption.semanticObject` alone is a link to the first application of its
+  semantic object. Without a semantic object (in the entry or on the element), CDS023.
+- The intent `SemanticObject-action` is resolved by the launchpad of the user: a button is shown,
+  and a link enabled, only when one of their tiles has that intent (as SAP Fiori elements hides
+  what the user cannot open). Standalone, without a launchpad, they stay hidden.
+- The application opens with the properties of the row or of the instance as parameters
+  (`?TravelID=…&AgencyID=…`, renamed by `semanticObjectBinding`), which a generated application
+  reads as its intent parameters (D128) and a freestyle one from its address.
+- A freestyle application declares its intents as on SAP, in `sap.app.crossNavigation.inbounds`
+  of its manifest.json (`rapt freestyle` writes `<Name>-display`): `rapt dev` gives it a tile for
+  each one, and a tile of `launchpad.json` with `"webapp"` and no `"intent"` takes the first one
+  (WAPP005 for an inbound without semantic object or action).
+
+### Checking the SAPUI5 code with the UI5 linter
+
+The [UI5 linter](https://github.com/UI5/linter) of SAP finds the deprecated APIs, the global
+variables, the synchronous loading and the outdated manifest entries. `rapt ui5lint .` runs it on
+the SAPUI5 code you write: each freestyle application of `webapps/` and the extensions (enhanced mode) of the
+generated UI in `ext/` ([D130](DECISIONS.md)). Its findings come as diagnostics of the project
+(UI5L001, `file:line:column`, the rule in parentheses); `--fix` lets it fix what it can in your
+files; in VS Code, *RAP: Check with the UI5 linter* shows them in the Problems panel.
+
+Install the linter yourself, in the project or the workspace (`npm install --save-dev
+@ui5/linter`) or globally (`npm install -g @ui5/linter`): Open RAP Runtime does not ship it, as it
+depends on `@sapui5/types`, under the SAP Developer License Agreement. Without it, `rapt ui5lint`
+says how to install it (UI5L002). The code that rapt writes (the generated UI, the launchpad, the
+documentation, the template of `rapt freestyle`) gives no finding.
+
+### Loading of the UI
+
+The UIs start from the bundles of a UI5 build ([D129](DECISIONS.md)), computed by the runtime from
+the OpenUI5 packages: `resources/sap-ui-core.js` (the core), the `library-preload.js` of the
+libraries and the `Component-preload.js` of each application (its files and the controls it
+uses), about 40 requests instead of several hundred. Nothing to build: a freestyle application
+gets its `Component-preload.js` as it is saved (a `Component-preload.js` of its own wins). To
+debug with the sources one by one, add `sap-ui-debug=true` to the address, as on SAP; the
+environment variable `UI_BUNDLE=off` turns the bundles off.
+
 ## 7. Developing: `rapt dev`
 
 ```sh
@@ -383,7 +779,8 @@ rapt dev my-project [--port 8080] [--host 0.0.0.0] [--mode enhanced]
 - `http://localhost:8080/`: the **development launchpad** — the application (with the number of
   its instances), the **documentation** (this documentation, with search), the `$metadata` and,
   with `rapt/mcp.json`, the MCP server ([D49](DECISIONS.md)).
-- Data kept between builds; database reset when the schema changes.
+- Data kept between builds: the tables are adjusted when the schema changes (`SCHEMA=convert`,
+  [D140](DECISIONS.md)); the database is reset only when they cannot be.
 - No sign-in (`AUTH_MODE=none`); `DEV_ROLES` and `DEV_ATTRIBUTES` simulate a user and their
   authorizations.
 
@@ -491,6 +888,60 @@ separately. The content is organized in groups, or in **spaces and pages** ([D48
 }
 ```
 
+**KPI tiles** ([D147](DECISIONS.md)): a tile with `kpi` rather than `count` shows an aggregate of
+a measure of an entity set, read through the launchpad with the access controls of the user, with
+its unit and colored by its criticality, as the criticality calculation of `@UI.dataPoint`:
+
+```json
+{ "title": "Revenue", "app": "travel", "refresh": 60,
+  "kpi": { "entitySet": "Travel", "measure": "TotalPrice", "aggregation": "sum",
+           "filter": "CurrencyCode eq 'EUR'", "unit": "EUR", "decimals": 2,
+           "criticality": { "improvementDirection": "maximize",
+                            "toleranceRangeLowValue": 10000, "deviationRangeLowValue": 5000 } } }
+```
+
+`aggregation` is `sum` (the default with a `measure`), `min`, `max`, `average` or `count` (the
+default without one); `improvementDirection` is `maximize` (the low range values), `minimize` (the
+high ones) or `target` (both): positive within the tolerance range, critical within the deviation
+range, negative outside. A measure with a currency or a unit is aggregated over the whole filter:
+filter on one currency. LPD015 reports a malformed `kpi`.
+
+**Intent parameters** ([D128](DECISIONS.md)): as in SAP Fiori elements, the parameters given to
+an application open one instance or fill its filter bar. `/go/Travel-manage?TravelID=00000002`
+(or `/#Travel-manage?TravelID=00000002`, or `/apps/travel/ui/index.html?TravelID=00000002`) opens
+the object page of that travel when the parameters give the key of the entity set, or its
+`@ObjectModel.semanticKey`; otherwise the parameters that are filter fields fill the filter bar,
+over the default variant (`?OverallStatus=O&CustomerID=1`). A tile gives fixed ones with
+`parameters`: `{ "title": "Open Travels", "app": "travel", "intent": "Travel-manageOpen",
+"parameters": { "OverallStatus": "O" } }` (LPD013 when malformed). A freestyle application
+(D125) reads them from its own address.
+
+**Administration apps** ([D138](DECISIONS.md)): the users with the role `rapt_admin` (`ADMIN_ROLE`
+to name another one; the development user of `rapt dev` has every role), or with the business
+catalog of an administration app ([D139](DECISIONS.md)), get an *Administration* space with a tile
+per service of the framework the applications use (and whose catalog they have): *Application Jobs* (the jobs
+of `cl_apj_rt_api`; schedule a job template once or periodically, cancel a job not started,
+restart one), *Application Logs* (the logs of `cl_bali_log` and their messages), *Sent E-Mails*
+(the message as sent; send again through `MAIL_SMTP_URL`), *Notifications* (the types and the
+notifications of every user; delete them) and *Business Events* (their state and delivery). The
+tiles open one OpenUI5 app with a tab per area, which lists the rows of every application; each
+application answers at `<service path>$admin/<area>` (403 without the role or the catalog), in the `standard` and
+`enhanced` modes alike.
+
+**Without an identity provider** ([D142](DECISIONS.md)): `IDENTITY=on` makes the launchpad (or
+an application alone) an OpenID Connect provider at `/identity`, for an installation without
+Keycloak, SAP Cloud Identity Services or Entra ID. Its users are kept in its database
+(`DATABASE_URL`, or `PGLITE_DIR`); `IDENTITY_ADMIN_PASSWORD` creates the first administrator
+(`admin`, `IDENTITY_ADMIN`) at the first start, who chooses a new password at the first login.
+The tile *Maintain Business Users* of the Administration space (catalog `RAPT_BC_BUSINESS_USERS`,
+which `ADMIN_ROLE` has) creates users with a temporary password, gives them their business roles
+(the roles of `rapt/authorizations.json`) and claims (`agency: 070001`), locks them and resets
+their passwords. The applications behind the launchpad sign in with it as with any provider:
+`AUTH_MODE=oidc`, `OIDC_ISSUER=<launchpad>/identity`, `OIDC_DISCOVERY_URL=<internal URL of the
+launchpad>/identity`, `OIDC_CLIENT_ID=rapt-app`; `docker compose --env-file identity.env --profile
+identity up --build` starts it all. Technical clients (client credentials) are listed in
+`IDENTITY_CLIENTS`.
+
 **The launchpad in development** ([D75](DECISIONS.md)): `rapt launchpad dev launchpad.json`
 starts `rapt dev` for each application with sources (`source`), each on the port of its `url`
 (`http://localhost:8081/`…), and the launchpad in front of them on `http://localhost:8090/`
@@ -515,6 +966,34 @@ In VS Code, *Build the application…* asks which one.
 - `rapt abapgit my-project`: the XML files to import the repository into SAP with abapGit
   (`--check` in CI).
 - Deployment (Docker, SAP BTP Cloud Foundry, local network, HTTPS): [DEPLOYMENT.md](DEPLOYMENT.md).
+
+**A new version on a database with data** ([D140](DECISIONS.md)). At start-up, the application
+adjusts the tables that exist to `db/schema.sql`, as the activation of a changed table adjusts
+the database on SAP: a new field gets its initial value, a longer type keeps the values (NUMC: with
+leading zeros), a changed key is rebuilt, and the views are recreated, all in one transaction
+(each change on the log: `schema: zrt_travel.note: new column character varying(20)`). A change
+that may lose data (a field removed, a shorter or other type: a table conversion on SAP) stops
+the start with the list of such changes; `SCHEMA=convert` applies them. The tables of removed
+objects are kept.
+
+**Backup and restore** ([D141](DECISIONS.md)). `node server.mjs backup backup.jsonl.gz` (or
+`npm run backup -- backup.jsonl.gz`) writes every table of the application in one snapshot;
+`node server.mjs restore backup.jsonl.gz` applies the schema and replaces the data, the
+application stopped. `-` streams it (`docker compose exec -T app node server.mjs backup - >
+backup.jsonl.gz`). The same file goes from PGlite to PostgreSQL, and from an earlier version of
+the application to a newer one. See [DEPLOYMENT.md](DEPLOYMENT.md).
+
+**Mass import** ([D144](DECISIONS.md)). `node server.mjs import Travel travels.xlsx` (or
+`npm run import -- Travel travels.xlsx`) creates an instance for each row of a CSV, Excel or JSON
+file through the behavior of the BO, as a user of the UI would: managed numbering,
+determinations, validations, a draft activated, a child (`import Booking`) created by its parent
+named in its columns. The headers are the names of the properties or their labels (an *Export* of
+the List Report, D143, imports back); the read-only fields are skipped. A refused row is reported
+with its line and the messages of the BO, the others are saved (exit code 1).
+`--update` changes the instances whose keys a row gives (a draft: Edit, the changes, Activate);
+`--time-zone Europe/Paris` reads the dates and times without a zone; `--user` names the user of
+the import (default `RAPT_IMPORT`, every authorization). JSON may nest the compositions (deep
+create: `{"TravelID": "…", "_Booking": [{…}]}`).
 
 The folder of a generated application:
 
@@ -541,8 +1020,11 @@ Dockerfile, docker-compose.yml, keycloak/, manifest.yml   container, PostgreSQL,
 | `rapt build <src> --out <dir>` | generated application |
 | `rapt dev <src> [--fe-check]` | development loop; `--fe-check`: where to point an SAP Fiori elements application (§7) |
 | `rapt new <src> <Entity> [--prefix ZRT] [--description …] [--binding-type webapi]` | complete BO, added to the launchpad of the workspace; with `--binding-type webapi`, a Web API (no UI, not in the launchpad) |
+| `rapt new <src> --template management [--prefix ZMG] [--mode enhanced]` | a sales management application to start from (D148), added to the launchpad of the workspace |
 | `rapt generate <src> <type> <name> [--from X] [--for Y] [--expose A,B] [--root]` | one object |
 | `rapt floorplan <src> [<EntitySet> <floorplan>]` | floorplan of a root entity set; the application is added to the launchpad |
+| `rapt freestyle <src> <name> [--title t] [--namespace ns]` | a new freestyle SAPUI5 application in `webapps/<name>/` (the *Basic* template of the SAP Fiori tools), and its tile in the launchpad (D125) |
+| `rapt ui5lint <src> [--fix]` | the UI5 linter (installed by you) on the freestyle applications and the extensions (`ext/`); `--fix`: its fixes in the files (D130) |
 | `rapt abapgit <src> [--check]` | missing abapGit XML files; `--suffix XYZ --out <dir>`: a renamed copy for a shared SAP system (§7) |
 | `rapt conformance compare <src> --sap <metadata.xml> [--suffix XYZ] [--out f]` | differences between the `$metadata` of the service and the one SAP BTP generated for the same sources ([D90](DECISIONS.md)) |
 | `rapt mcp <src>` | MCP tools (`rapt/mcp.json`) |
@@ -564,10 +1046,13 @@ and `rapt floorplan`: `--launchpad <file>` (another launchpad) and `--no-launchp
 | `PUBLIC_URL` | `http://localhost:<PORT>/` | public address (OIDC); Cloud Foundry route |
 | `DATABASE_URL`, `DATABASE_CA` | — | PostgreSQL and certificate; bound Cloud Foundry service |
 | `PGLITE_DIR` | — | embedded database (development) |
-| `SCHEMA` | `apply` | `skip`: schema managed separately |
+| `SCHEMA` | `apply` | `apply`: creates the tables and adjusts those that exist, refusing a loss of data; `convert`: also with a loss of data (a dropped column, a narrowed type); `skip`: schema managed separately (D140) |
 | `SEED` | — | `auto`: initial data on the first start |
 | `AUTH_MODE` | `none` | `oidc`: bearer tokens and browser sessions |
+| `IDENTITY`, `IDENTITY_ADMIN`, `IDENTITY_ADMIN_PASSWORD`, `IDENTITY_CLIENTS`, `IDENTITY_REDIRECT_ORIGINS` | `off`, `admin` | `on`: the built-in identity provider at `/identity`, its users in the database, the first administrator, the technical clients (JSON), the other origins the browser may come back to; the application signs its users in with it (D142) |
 | `DEV_USER`, `DEV_ROLES`, `DEV_ATTRIBUTES` | — | development user |
+| `ADMIN_ROLE` | `rapt_admin` | role of the administrators: the administration apps of the launchpad and `$admin` of the applications (D138) |
+| `USER_TIME_ZONE` | UTC | time zone of the users whose token has no `zoneinfo` claim (and of the development user): a SAP key of I_TimeZone (`CET`) or an IANA name (`Europe/Paris`) (D131) |
 | `DEV_OAUTH`, `DEV_OAUTH_CLIENTS` | `on` in `rapt dev` | development OAuth 2.0 server under `/oauth` (D60) |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_AUDIENCE`, `OIDC_REQUIRED_ROLE` | — | identity provider |
 | `OIDC_MCP_SCOPES` | — | scopes the MCP clients ask for, in the metadata of `/mcp` (D113) |
@@ -578,10 +1063,14 @@ and `rapt floorplan`: `--launchpad <file>` (another launchpad) and `--no-launchp
 | `DESTINATION_<NAME>_TOKEN_URL`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_CLIENT_AUTH`, `_SCOPE`, `_TOKEN_PARAMS` | `_CLIENT_AUTH`: `basic` | OAuth 2.0 client credentials of a remote API (D122) |
 | `DESTINATION_<NAME>_CLIENT_CERT`, `_CLIENT_KEY`, `_CLIENT_KEY_PASSPHRASE`, `_CA`, `_CLIENT_KEY_ID` | — | X.509 client certificate, certificate authority of the server, `kid` of a client assertion (D124) |
 | `DESTINATION_<NAME>_OAUTH1_CONSUMER_KEY`, `_CONSUMER_SECRET`, `_TOKEN`, `_TOKEN_SECRET`, `_SIGNATURE_METHOD`, `_REALM` | `HMAC-SHA1` | OAuth 1.0 of a remote API (D124) |
+| `DESTINATION_ADS_URL` (and the OAuth 2.0 variables of the destination `ADS`) | — | the REST API of the SAP Forms Service by Adobe, which renders the XDP layouts of the print forms (D145) |
 | `DESTINATION_<NAME>_REFRESH_TOKEN` | — | OAuth 2.0 refresh token of a remote API, replaced in the database (encrypted) when the provider rotates it (D123) |
 | `MAIL_SMTP_URL`, `MAIL_FROM` | — | e-mails |
+| `EVENTS_URL`, `EVENTS_SOURCE`, `EVENTS_AUTHORIZATION` | —, `/default/open-rap-runtime` | RAP business events with an event binding: the URL the CloudEvents are POSTed to, their `source`, the Authorization header sent (D134) |
+| `JOBS`, `JOBS_POLL_SECONDS` | —, `30` | application jobs: `off` runs no job in this instance; the seconds between two looks for the jobs whose start has come (D135) |
 | `MCP` | — | `off`: no MCP server |
 | `UI` | — | `off`: no UI |
+| `UI_BUNDLE` | — | `off`: the OpenUI5 modules one by one, without the preload bundles (D129) |
 | `LOG_LEVEL` | `info` | log |
 
 ## 12b. Web APIs and OAuth 2.0
@@ -647,12 +1136,14 @@ An agent uses rapt in either of two ways ([D64](DECISIONS.md)):
 |---|---|
 | `rapt_projects` | the RAP projects of the workspace |
 | `rapt_check` | diagnostics of a project (compiled, nothing written): errors first, errors and warnings by default (`severity`), at most 50 (`limit`); `counts` has them all |
-| `rapt_metadata` | the `$metadata` (or, `format: "ir"`, the model) the sources give; `entity`: only what is about one entity or entity set ([D125](DECISIONS.md)) |
+| `rapt_metadata` | the `$metadata` (or, `format: "ir"`, the model) the sources give; `entity`: only what is about one entity or entity set ([D153](DECISIONS.md)) |
 | `rapt_conformance` | `rapt conformance compare`: the `$metadata` against the one of SAP BTP, a file of the workspace |
-| `rapt_request` | an HTTP request to the application built from the sources, with its own development database: status, headers, body, logs ([D125](DECISIONS.md)) |
+| `rapt_request` | an HTTP request to the application built from the sources, with its own development database: status, headers, body, logs ([D153](DECISIONS.md)) |
 | `rapt_object_types` | the object types of `rapt_generate` and the floorplans |
-| `rapt_generate`, `rapt_new_business_object` | create an object, or a complete business object |
+| `rapt_generate`, `rapt_new_business_object`, `rapt_new_from_template` | create an object, a complete business object, or an application from a template (D148) |
 | `rapt_floorplan`, `rapt_abapgit` | floorplan of the UI, abapGit XML files |
+| `rapt_freestyle` | a new freestyle SAPUI5 application (`webapps/<name>/`, the *Basic* template of the SAP Fiori tools, D125), for a screen no floorplan gives |
+| `rapt_ui5lint` | the findings of the UI5 linter on the freestyle applications and the extensions (D130) |
 | `rapt_docs_search`, `rapt_docs_read` | the documentation of Open RAP Runtime (this guide, codes, annotations, known gaps…) |
 
 Then:

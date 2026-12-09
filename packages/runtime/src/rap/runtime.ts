@@ -10,7 +10,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { sql, type Kysely } from "kysely";
 import { ABAP_SQL_SCHEMA, type Model } from "@open-rap/model";
-import { AbapBridge, abapLanguage, loadAbap, setSystemFields } from "../abap/bridge.js";
+import { AbapBridge, abapLanguage, loadAbap, setSystemFields, timeZoneSettings } from "../abap/bridge.js";
 import { abapGlobal } from "../abap/convert.js";
 import { AbapSqlClient } from "../abap/sql.js";
 import { Authorizations } from "../auth/authorizations.js";
@@ -39,6 +39,8 @@ export interface BackgroundLuw {
   rolledBack: boolean;
   /** The responses of the last COMMIT ENTITIES, for RESPONSE OF. */
   responses?: Responses;
+  /** D150: between COMMIT ENTITIES BEGIN and COMMIT ENTITIES END (CONVERT KEY is allowed). */
+  commitBlock?: boolean;
 }
 
 export interface LuwContext {
@@ -50,6 +52,17 @@ export interface LuwContext {
   /** Work started when the LUW ends, committed or rolled back (a refresh token the provider replaced, D123). */
   afterEnd: AfterCommit[];
   background?: BackgroundLuw;
+  /** The application job that runs in the LUW (D135): get_job_runtime_info and its parameter values. */
+  job?: JobLuw;
+}
+
+/** An application job that runs (D135). */
+export interface JobLuw {
+  name: string;
+  count: string;
+  catalog: string;
+  template: string;
+  values: Array<{ name: string; sign: string; option: string; low: string; high: string }>;
 }
 
 export class RapRuntime {
@@ -124,7 +137,7 @@ export class RapRuntime {
    * it throws), ABAP serialized with the other LUWs. After the commit, the work the LUW registered
    * (background processes, mails) starts, each in its own LUW.
    */
-  public async transaction<T>(db: Kysely<unknown>, user: User, language: string, fn: (tx: Transaction) => Promise<T>, options: { background?: BackgroundLuw } = {}): Promise<T> {
+  public async transaction<T>(db: Kysely<unknown>, user: User, language: string, fn: (tx: Transaction) => Promise<T>, options: { background?: BackgroundLuw; job?: JobLuw } = {}): Promise<T> {
     const afterCommit: AfterCommit[] = [];
     const afterEnd: AfterCommit[] = [];
     const run = async (): Promise<T> =>
@@ -133,14 +146,14 @@ export class RapRuntime {
         if (this.customRead !== undefined) {
           services.customRead = this.customRead;
         }
-        // D103: the user and the language of the LUW for the views that read $session
-        await sql`SELECT set_config('rapt.user', ${user.abapName}, true), set_config('rapt.language', ${abapLanguage(language)}, true)`.execute(trx);
+        // D103, D131: the user, the language and the time zone of the LUW for the views that read $session
+        await sql`SELECT set_config('rapt.user', ${user.abapName}, true), set_config('rapt.language', ${abapLanguage(language)}, true), ${sql.join(timeZoneSettings(user))}`.execute(trx);
         const tx = new Transaction(services, trx as unknown as Kysely<unknown>, user);
         if (options.background !== undefined && !options.background.controlled) {
           // a transactionally uncontrolled operation may write the database at any time
           tx.inSaver = true;
         }
-        const context: LuwContext = { tx, user, language, statements: [], afterCommit, afterEnd, ...(options.background === undefined ? {} : { background: options.background }) };
+        const context: LuwContext = { tx, user, language, statements: [], afterCommit, afterEnd, ...(options.background === undefined ? {} : { background: options.background }), ...(options.job === undefined ? {} : { job: options.job }) };
         return this.storage.run(context, async () => {
           setSystemFields(user, language);
           return fn(tx);

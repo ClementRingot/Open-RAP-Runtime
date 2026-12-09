@@ -18,8 +18,9 @@ import path from "node:path";
 import { generateAbapGitFiles } from "../authoring/abapgit.js";
 import { FLOORPLAN_CATALOG, OBJECT_CATALOG } from "../authoring/catalog.js";
 import { floorplans } from "../authoring/floorplan.js";
+import { newFreestyleApp } from "../authoring/freestyle.js";
 import { generateObject } from "../authoring/generate.js";
-import { newBusinessObject } from "../authoring/new.js";
+import { newBusinessObject, newFromTemplate, NEW_TEMPLATES } from "../authoring/new.js";
 import { generateApplication } from "../build.js";
 import { compareMetadata } from "../conformance/metadata.js";
 import { countDiagnostics, type Diagnostic } from "../diagnostics.js";
@@ -27,6 +28,7 @@ import { documentationSources } from "../gen/docs/index.js";
 import { headingId } from "../gen/docs/markdown.js";
 import { loadProject } from "../input/project.js";
 import { registerApp } from "../launchpad/workspace.js";
+import { ui5Lint } from "../ui5lint.js";
 import { COMPILER_VERSION } from "../version.js";
 import { AgentPreview } from "./preview.js";
 
@@ -154,15 +156,16 @@ export class AgentServer {
     await Promise.all(previews.map((p) => p.close()));
   }
 
-  private preview(root: string, service: string | undefined, mode: string | undefined): AgentPreview {
+  private async preview(root: string, service: string | undefined, mode: string | undefined): Promise<AgentPreview> {
     const key = JSON.stringify([root, service ?? "", mode ?? ""]);
     let preview = this.previews.get(key);
     if (preview === undefined) {
-      // one application per project: another service or mode of the same project replaces it (same folder .rapt/agent)
-      for (const [other, existing] of this.previews) {
+      // one application per project: another service or mode of the same project replaces it (same
+      // folder .rapt/agent); its server is stopped first, so that it no longer writes its PGlite files
+      for (const [other, existing] of [...this.previews]) {
         if (existing.root === root) {
-          void existing.close();
           this.previews.delete(other);
+          await existing.close();
         }
       }
       preview = new AgentPreview(root, {
@@ -368,7 +371,7 @@ export class AgentServer {
           const root = this.project(args);
           const requestPath = str(args, "path");
           if (requestPath === undefined) throw new ToolError("path is required, e.g. Travel?$top=5");
-          const preview = this.preview(root, str(args, "service"), str(args, "mode"));
+          const preview = await this.preview(root, str(args, "service"), str(args, "mode"));
           const prepared = await preview.prepare(args["reset"] === true);
           if (!prepared.ok) {
             return { project: this.relative(root), ok: false, error: prepared.error, ...(prepared.counts === undefined ? {} : { counts: prepared.counts }), diagnostics: (prepared.diagnostics ?? []).slice(0, 50) };
@@ -456,6 +459,36 @@ export class AgentServer {
         },
       },
       {
+        name: "rapt_new_from_template",
+        title: "Create an application from a template",
+        description:
+          "Writes a complete application to start from (D148), activatable on SAP. management: a sales management application, customers, products and sales orders with their items (draft), numbering by number ranges, status with actions, value helps, validations with a message class, an Overview Page, a print form, seed data. The project folder is created when it does not exist. Never overwrites a file.",
+        inputSchema: {
+          type: "object",
+          required: ["template"],
+          properties: {
+            project: { type: "string", description: "Folder of the project, relative to the workspace (created if needed). Default: the workspace." },
+            template: { type: "string", enum: [...NEW_TEMPLATES] },
+            prefix: { type: "string", description: "Prefix of the object names: Z or Y and at most 3 more letters or digits (ZMG by default)." },
+            mode: { type: "string", enum: ["standard", "enhanced"], description: "standard (default): as on SAP, the print form rendered by the Adobe Document Services; enhanced: an HTML print form rendered by the application." },
+            launchpad: { type: "boolean", description: "Add the application to the launchpad of the workspace (default true)." },
+          },
+        },
+        run: (args) => {
+          const given = str(args, "project");
+          const root = given === undefined ? this.workspace : path.resolve(this.workspace, given);
+          if (path.relative(this.workspace, root).startsWith("..")) throw new ToolError(`${given ?? ""}: outside the workspace`);
+          const template = str(args, "template");
+          if (template === undefined) throw new ToolError("template is required");
+          const prefix = str(args, "prefix");
+          const mode = str(args, "mode");
+          const result = newFromTemplate(root, template, { ...(prefix === undefined ? {} : { prefix }), ...(mode === undefined ? {} : { mode }) });
+          if (result.error !== undefined) throw new ToolError(result.error);
+          const launchpad = args["launchpad"] === false ? undefined : registerApp(root);
+          return { project: this.relative(root), written: result.written, ...(launchpad === undefined ? {} : { launchpad: { ...launchpad, file: this.relative(launchpad.file) } }), next: "rapt_check, then the user runs rapt dev; README.md describes the application" };
+        },
+      },
+      {
         name: "rapt_floorplan",
         title: "Floorplan of the UI",
         description:
@@ -467,6 +500,43 @@ export class AgentServer {
           // as rapt floorplan: the application is created once its floorplan is chosen (D69)
           const launchpad = "file" in result && args["launchpad"] !== false ? registerApp(result.root) : undefined;
           return { ...result, root: this.relative(result.root), ...(launchpad === undefined ? {} : { launchpad: { ...launchpad, file: this.relative(launchpad.file) } }) };
+        },
+      },
+      {
+        name: "rapt_freestyle",
+        title: "Start a freestyle application",
+        description:
+          "Writes, once, a new freestyle SAPUI5 application in webapps/<name>/ of the project (D125), as the Basic template of the SAP Fiori tools writes it (App view with a router, empty Main view, i18n, the OData V4 model on the service of the project), for a screen that the floorplans of SAP Fiori elements and their extensions (D126) do not give. The folder is then ordinary UI5 code to write (views, controllers, i18n); it uses the OData V4 service of the project, so the rules of the business object still apply. Adds its tile to the launchpad of the workspace.",
+        inputSchema: {
+          type: "object",
+          required: ["name"],
+          properties: {
+            project: PROJECT,
+            name: { type: "string", description: "Folder name: lower-case letters, digits and -." },
+            title: { type: "string" },
+            namespace: { type: "string", description: "Namespace of the application id (z.cafe gives z.cafe.<name>)." },
+            launchpad: { type: "boolean", description: "Add the tile to the launchpad of the workspace (default true)." },
+          },
+        },
+        run: (args) => {
+          const options = Object.fromEntries((["title", "namespace"] as const).flatMap((k) => (str(args, k) === undefined ? [] : [[k, str(args, k) as string]])));
+          const result = newFreestyleApp(this.project(args), str(args, "name"), options);
+          if (!result.ok) throw new ToolError(result.error);
+          const launchpad = args["launchpad"] === false ? undefined : registerApp(result.root, { webapp: { name: result.name, title: result.title, icon: "sap-icon://add-document" } });
+          return { ...result, root: this.relative(result.root), dir: this.relative(result.dir), ...(launchpad === undefined ? {} : { launchpad: { ...launchpad, file: this.relative(launchpad.file) } }), next: "write the views and controllers; the user opens it from rapt dev" };
+        },
+      },
+      {
+        name: "rapt_ui5lint",
+        title: "Check the SAPUI5 code with the UI5 linter",
+        description:
+          "Runs the UI5 linter (@ui5/linter, installed in the project or globally by the user) on the SAPUI5 code written by hand: the freestyle applications of webapps/ and the extensions of the generated UI in ext/ (D130). Returns its findings (deprecated APIs, globals, manifest…) as diagnostics: file, line, column, severity, code UI5L001, message with the rule. Run it after writing views or controllers; fix: true lets the linter fix what it can. Without the linter, a UI5L002 warning says how to install it: ask the user, do not install it yourself.",
+        inputSchema: { type: "object", properties: { project: PROJECT, fix: { type: "boolean", description: "Let the linter fix what it can in the files." } } },
+        run: (args) => {
+          const root = this.project(args);
+          const result = ui5Lint(root, { fix: args["fix"] === true });
+          const items = result.diagnostics.sorted().map((d) => ({ ...d, ...(d.file === undefined ? {} : { file: this.relative(path.join(root, ...d.file.split("/"))) }) }));
+          return { project: this.relative(root), ok: !result.diagnostics.hasErrors(), linter: result.linter !== undefined, targets: result.targets, counts: countDiagnostics(items), diagnostics: items };
         },
       },
       {

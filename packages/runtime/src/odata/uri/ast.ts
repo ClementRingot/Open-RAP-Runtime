@@ -34,6 +34,11 @@ export interface QueryOptions {
   search?: string;
   /** `$apply` (data aggregation, D52): filter, then one groupby or aggregate. */
   apply?: ApplyStep[];
+  /**
+   * D133: the stream property whose content is read (never from the URL); the others are read as
+   * whether they have one.
+   */
+  streamContent?: string;
 }
 
 /** An aggregate of `$apply`: `Price with sum as Total`, `$count as Count`. */

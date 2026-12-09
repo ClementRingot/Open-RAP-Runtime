@@ -10,6 +10,10 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { generateAbapGitFiles, srvbXml } from "./abapgit.js";
+import { loadProject } from "../input/project.js";
+import { buildModel } from "../ir/builder.js";
+import { draftTableFiles } from "./draft-tables.js";
+import { MANAGEMENT_DEFAULT_PREFIX, managementTemplate, templatePrefixError } from "./templates/management.js";
 
 export interface NewBoOptions {
   /** Prefix of the object names (default Z): ZRT → table zrt_travel, ZRT_R_Travel, ZBP_RT_R_TRAVEL. */
@@ -435,5 +439,69 @@ export function newBusinessObject(dir: string, entity: string, options: NewBoOpt
   }
   const abapGit = generateAbapGitFiles(root, { packageDescription: names.description });
   written.push(...abapGit.written.filter((f) => !written.includes(f)));
+  return { written };
+}
+
+/** The templates of `rapt new --template` (D148). */
+export const NEW_TEMPLATES = ["management"] as const;
+
+export interface NewTemplateOptions {
+  /** Prefix of the object names (default ZMG): Z or Y and at most 3 more letters or digits. */
+  prefix?: string;
+  /** standard (default) or enhanced: the mode of rapt/config.json, and the layout of the print form. */
+  mode?: string;
+}
+
+/** Writes the sources of a template into the project `dir` (created if needed): `rapt new <src> --template <name>`. */
+export function newFromTemplate(dir: string, template: string, options: NewTemplateOptions = {}): NewBoResult {
+  if (!(NEW_TEMPLATES as readonly string[]).includes(template)) {
+    return { written: [], error: `${template}: unknown template (${NEW_TEMPLATES.join(", ")})` };
+  }
+  const prefix = (options.prefix ?? MANAGEMENT_DEFAULT_PREFIX).toUpperCase();
+  const prefixError = templatePrefixError(prefix);
+  if (prefixError !== undefined) {
+    return { written: [], error: prefixError };
+  }
+  const mode = options.mode ?? "standard";
+  if (mode !== "standard" && mode !== "enhanced") {
+    return { written: [], error: `${mode}: the mode is standard or enhanced` };
+  }
+  const root = path.resolve(dir);
+  const dotAbapGit = path.join(root, ".abapgit.xml");
+  const folder = existsSync(dotAbapGit) ? (/<STARTING_FOLDER>([^<]*)<\/STARTING_FOLDER>/.exec(readFileSync(dotAbapGit, "utf8"))?.[1] ?? "/src/") : "/src/";
+  const src = path.join(root, folder.replace(/^\/+/, ""));
+  const { sources, project } = managementTemplate(prefix, mode);
+  const files: [string, string][] = [...Object.entries(sources).map(([file, content]): [string, string] => [path.join(src, file), content]), ...Object.entries(project).map(([file, content]): [string, string] => [path.join(root, ...file.split("/")), content])];
+  const existing = files.filter(([file]) => existsSync(file)).map(([file]) => path.relative(root, file).split(path.sep).join("/"));
+  if (existing.length > 0) {
+    return { written: [], error: `already present: ${existing.join(", ")}` };
+  }
+  const written: string[] = [];
+  for (const [file, content] of files) {
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, content);
+    written.push(path.relative(root, file).split(path.sep).join("/"));
+  }
+  const gitignore = path.join(root, ".gitignore");
+  const ignored = existsSync(gitignore) ? readFileSync(gitignore, "utf8") : "";
+  const missing = [".rapt/", "node_modules/"].filter((line) => !ignored.split(/\r?\n/).includes(line));
+  if (missing.length > 0) {
+    appendFileSync(gitignore, `${ignored === "" || ignored.endsWith("\n") ? "" : "\n"}${missing.join("\n")}\n`);
+    written.push(".gitignore");
+  }
+  const abapGit = generateAbapGitFiles(root, { packageDescription: "Sales management" });
+  written.push(...abapGit.written.filter((f) => !written.includes(f)));
+  // the draft tables SAP needs (D99): the project imports into SAP as it is
+  const loaded = loadProject(root);
+  const model = buildModel(loaded).model;
+  if (model !== undefined) {
+    for (const table of draftTableFiles(model, new Set(loaded.files.filter((f) => f.type === "TABL").map((f) => f.name)))) {
+      const file = path.join(src, table.fileName);
+      if (table.errors.length === 0 && !existsSync(file)) {
+        writeFileSync(file, table.content);
+        written.push(path.relative(root, file).split(path.sep).join("/"));
+      }
+    }
+  }
   return { written };
 }

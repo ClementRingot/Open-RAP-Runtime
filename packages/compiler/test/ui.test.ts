@@ -77,6 +77,20 @@ describe("UI files", () => {
     expect(view).toMatch(/<uxap:ObjectPageSubSection id="sub_Booking" title="[^"]*" showTitle="false">/);
   });
 
+  it("offers the export to spreadsheet of the tables (D143)", () => {
+    expect(files.map((f) => f.path)).toContain("controller/export.js");
+    const list = file("view/TravelList.view.xml");
+    expect(list).toContain('<MenuButton id="export" icon="sap-icon://excel-attachment" tooltip="{i18n>exportToSpreadsheet}" buttonMode="Split" useDefaultActionOnly="true" defaultAction=".onExport"');
+    expect(list).toContain('<MenuItem id="exportMenuExportAs" text="{i18n>exportAs}">');
+    // the export before the table settings, as in SAP Fiori elements
+    expect(list.indexOf('id="export"')).toBeLessThan(list.indexOf('id="tableSettings"'));
+    const object = file("view/TravelObject.view.xml");
+    expect(object).toContain('<MenuButton id="table_Booking_export"');
+    expect(object).toContain('<core:CustomData key="section" value="Booking"/>');
+    expect(file("controller/List.controller.js")).toContain('"rapt/app/controller/export"');
+    expect(file("controller/export.js")).toContain('fetch(sService + "$export"');
+  });
+
   it("routes the List Report and the Object Pages", () => {
     const manifest = JSON.parse(file("manifest.json")) as { "sap.ui5": { routing: { routes: Array<{ pattern: string; name: string }> } } };
     expect(manifest["sap.ui5"].routing.routes.map((r) => [r.pattern, r.name])).toEqual([

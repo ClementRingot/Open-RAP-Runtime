@@ -117,9 +117,13 @@ export class Transaction {
   private readonly newDrafts: Array<{ bo: BoEntity; row: Row; uuid: string }> = [];
   /** D109: the final keys given by adjust_numbers, by the buffer id of the preliminary key. */
   private readonly renumbered = new Map<string, Row>();
+  /** D150: the final keys by preliminary identifier (`<entity>|pid:<%pid>`, `<entity>|tmp:<%tmp>`), for CONVERT KEY. */
+  private readonly convertedKeys = new Map<string, Row>();
   private pidCounter = 0;
   /** The saver runs (save_modified, cleanup): the only place where ABAP SQL may write. */
   public inSaver = false;
+  /** D134: the late save phase (adjust_numbers, save_modified): RAISE ENTITY EVENT is allowed. */
+  public lateSave = false;
 
   public constructor(
     private readonly services: TransactionServices,
@@ -828,11 +832,15 @@ export class Transaction {
       }
       const reported = this.bridge.response(first, "reported", true);
       const failed = saver.withFailed ? this.bridge.response(first, "failed", true) : undefined;
+      // an uncontrolled background operation may write at any time: its inSaver stays on (D150)
+      const wasInSaver = this.inSaver;
       this.inSaver = true;
+      this.lateSave = true;
       try {
         await this.bridge.call(saver.adjustNumbers, { mapped, reported, ...(failed === undefined ? {} : { failed }) });
       } finally {
-        this.inSaver = false;
+        this.inSaver = wasInSaver;
+        this.lateSave = false;
       }
       responses.add(await this.bridge.readResponses(first, failed, reported));
       // the final keys, by %pid (or by the preliminary key %tmp)
@@ -885,10 +893,27 @@ export class Transaction {
       this.instances.delete(oldId);
       this.instances.set(this.id(instance.bo, after), instance);
       this.renumbered.set(oldId, after);
+      const entity = instance.bo.entity.name.toUpperCase();
+      if (instance.pid !== undefined) {
+        this.convertedKeys.set(`${entity}|pid:${instance.pid.toUpperCase()}`, after);
+      }
+      this.convertedKeys.set(`${entity}|tmp:${keyString(instance.bo, before)}`, after);
       if (instance.cid !== undefined) {
         this.cids.set(instance.cid, { bo: instance.bo, key: after });
       }
     }
+  }
+
+  /**
+   * D150: CONVERT KEY: the final key of the instance with this %pid (or, with TEMPORARY and an
+   * initial %pid, this preliminary key %tmp), once adjust_numbers gave it; else undefined.
+   */
+  public convertKey(bo: BoEntity, pid: string, tmp?: Row): Row | undefined {
+    const entity = bo.entity.name.toUpperCase();
+    if (pid !== "" && !/^0+$/.test(pid)) {
+      return this.convertedKeys.get(`${entity}|pid:${pid.toUpperCase()}`);
+    }
+    return tmp === undefined ? undefined : this.convertedKeys.get(`${entity}|tmp:${keyString(bo, tmp)}`);
   }
 
   /** D109: the final key of an instance created with late numbering, after the save (else the key itself). */
@@ -1664,14 +1689,18 @@ export class Transaction {
       }
       const reported = this.bridge.response(first, "reported", true);
       const failed = saver.withFailed ? this.bridge.response(first, "failed", true) : undefined;
+      const wasInSaver = this.inSaver;
       this.inSaver = true;
+      this.lateSave = true;
       try {
         await this.bridge.call(saver.saveModified, { create, update, delete: remove, reported, ...(failed === undefined ? {} : { failed }) });
+        this.lateSave = false;
         if (saver.cleanup !== undefined) {
           await this.bridge.call(saver.cleanup, {});
         }
       } finally {
-        this.inSaver = false;
+        this.inSaver = wasInSaver;
+        this.lateSave = false;
       }
       responses.add(await this.bridge.readResponses(first, failed, reported));
     }

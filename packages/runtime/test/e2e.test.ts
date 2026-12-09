@@ -117,6 +117,11 @@ describe.skipIf(!BUILT)("generated application, end to end", () => {
     expect(ui.status).toBe(200);
     const theme = await fetch(`${base}/resources/sap/m/themes/sap_horizon/library.css`);
     expect(theme.status).toBe(200);
+    // next to a freestyle application, as the UI5 tooling serves them (D125): resources/sap-ui-core.js
+    const core = await fetch(`${base}/ui/webapps/planning/resources/sap-ui-core.js`);
+    expect(core.status).toBe(200);
+    expect(core.headers.get("content-type")).toContain("javascript");
+    expect((await fetch(`${base}/ui/webapps/planning/resources/sap/m/Nope.js`)).status).toBe(404);
   });
 
   it("creates a travel: numbering, determinations, admin fields", async () => {

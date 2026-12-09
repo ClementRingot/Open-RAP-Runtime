@@ -83,7 +83,7 @@ export function manifest(layout: UiLayout): string {
   }
   return `${JSON.stringify(
     {
-      "_version": "1.65.0",
+      "_version": "2.0.0",
       "sap.app": {
         id: "rapt.app",
         type: "application",
@@ -104,7 +104,7 @@ export function manifest(layout: UiLayout): string {
           layout: { dataSource: "layout", type: "sap.ui.model.json.JSONModel" },
         },
         routing: {
-          config: { routerClass: "sap.m.routing.Router", type: "View", viewType: "XML", path: "rapt.app.view", controlId: "app", controlAggregation: "pages", async: true },
+          config: { routerClass: "sap.m.routing.Router", type: "View", viewType: "XML", path: "rapt.app.view", controlId: "app", controlAggregation: "pages" },
           routes,
           targets,
         },
@@ -124,7 +124,7 @@ export function manifest(layout: UiLayout): string {
 export const APP_VIEW = `<mvc:View controllerName="rapt.app.controller.App" xmlns:mvc="sap.ui.core.mvc" xmlns="sap.m" xmlns:f="sap.f" displayBlock="true" height="100%">
   <Page id="shell" showHeader="{= !!\${ui>/shell} }" enableScrolling="false" class="raptShell">
     <customHeader>
-      <f:ShellBar id="shellBar" title="{ui>/shell/title}" secondTitle="{ui>/shell/launchpad}" homeIcon="{ui>/shell/logo}" homeIconTooltip="Home" homeIconPressed=".onHome" avatarPressed=".onAvatarPressed">
+      <f:ShellBar id="shellBar" title="{ui>/shell/title}" secondTitle="{ui>/shell/launchpad}" homeIcon="{ui>/shell/logo}" homeIconTooltip="{i18n>home}" homeIconPressed=".onHome" avatarPressed=".onAvatarPressed">
         <f:profile>
           <Avatar id="avatar" initials="{ui>/shell/user/initials}" tooltip="{ui>/shell/user/name}"/>
         </f:profile>
@@ -138,12 +138,27 @@ export const APP_VIEW = `<mvc:View controllerName="rapt.app.controller.App" xmln
 `;
 
 export const APP_CONTROLLER = `sap.ui.define([
-  "sap/ui/core/mvc/Controller"
-], function (Controller) {
+  "sap/ui/core/mvc/Controller",
+  "rapt/app/controller/notifications"
+], function (Controller, notifications) {
   "use strict";
 
   /** The shell bar of the launchpad the application is served behind (D37). */
   return Controller.extend("rapt.app.controller.App", {
+    onInit: function () {
+      // D137: the bell of the notifications, once the configuration of the launchpad is read
+      var that = this;
+      var oUi = this.getOwnerComponent().getModel("ui");
+      var fnAttach = function () {
+        var oShell = oUi.getProperty("/shell");
+        if (oShell && oShell.config) {
+          notifications.attach(that.byId("shellBar"), oShell.config);
+        }
+      };
+      oUi.bindProperty("/shell").attachChange(fnAttach);
+      fnAttach();
+    },
+
     onHome: function () {
       window.location.assign(this.getView().getModel("ui").getProperty("/shell/home") || "/");
     },
@@ -162,8 +177,11 @@ export const COMPONENT = `sap.ui.define([
   "sap/m/ResponsivePopover",
   "sap/m/VBox",
   "sap/m/Text",
-  "sap/m/Button"
-], function (UIComponent, JSONModel, Messaging, ResponsivePopover, VBox, Text, Button) {
+  "sap/m/Button",
+  "sap/ui/model/resource/ResourceModel",
+  "rapt/app/controller/texts",
+  "sap/base/i18n/Localization"
+], function (UIComponent, JSONModel, Messaging, ResponsivePopover, VBox, Text, Button, ResourceModel, texts, Localization) {
   "use strict";
 
   return UIComponent.extend("rapt.app.Component", {
@@ -174,13 +192,29 @@ export const COMPONENT = `sap.ui.define([
       var oUi = new JSONModel({ editMode: false, createMode: false, draft: false, busy: false, tableSelected: false, childSelected: false, permissions: {}, user: undefined, collab: { users: [] } });
       var that = this;
       this._aUserCallbacks = [];
+      // the parameters of the intent the application was opened with (D128): ?TravelID=2, read
+      // once by the start page when the application opens on it (no route in the address)
+      this._mStartup = {};
+      var sHash = window.location.hash || "";
+      if (sHash === "" || sHash === "#" || sHash === "#/") {
+        var mStartup = this._mStartup;
+        new URLSearchParams(window.location.search).forEach(function (sValue, sName) {
+          if (sName.indexOf("sap-") !== 0) {
+            (mStartup[sName] = mStartup[sName] || []).push(sValue);
+          }
+        });
+      }
       this.setModel(oUi, "ui");
       this.setModel(Messaging.getMessageModel(), "message");
       // the creations the user may perform (global authorization): Create is hidden otherwise
       var sService = this.getManifestEntry("/sap.app/dataSources/mainService/uri");
-      fetch(sService + "$permissions", { credentials: "same-origin", headers: { accept: "application/json" } })
+      this._pPermissions = fetch(sService + "$permissions", { credentials: "same-origin", headers: { accept: "application/json" } })
         .then(function (oResponse) { return oResponse.ok ? oResponse.json() : {}; })
         .then(function (oPermissions) {
+          // the dates and times in the time zone of the user (D131), before the first view
+          if (oPermissions.$timeZone) {
+            Localization.setTimezone(oPermissions.$timeZone);
+          }
           oUi.setProperty("/permissions", oPermissions);
           // the user, for the draft markers (D58)
           oUi.setProperty("/user", oPermissions.$user || "");
@@ -195,8 +229,26 @@ export const COMPONENT = `sap.ui.define([
           .catch(function () { return undefined; });
       };
       fnJson("/launchpad/config").then(function (oLaunchpad) {
+        // the intents of the applications of the user (D132): the buttons and links of
+        // intent-based navigation are shown for them only
+        var aTargets = [];
+        var mIntents = {};
+        var fnId = function (sText) { return sText.replace(/[^A-Za-z0-9_]/g, "_"); };
+        ((oLaunchpad && oLaunchpad.groups) || []).forEach(function (oGroup) {
+          (oGroup.tiles || []).forEach(function (oTile) {
+            var sIntent = String(oTile.intent || "").split("?")[0];
+            var iDash = sIntent.indexOf("-");
+            if (iDash > 0 && oTile.target) {
+              aTargets.push({ intent: sIntent, target: oTile.target, external: !!oTile.external });
+              mIntents[fnId(sIntent.slice(0, iDash) + "_" + sIntent.slice(iDash + 1))] = true;
+              mIntents[fnId(sIntent.slice(0, iDash))] = true;
+            }
+          });
+        });
+        oUi.setProperty("/intentTargets", aTargets);
+        oUi.setProperty("/intents", mIntents);
         if (oLaunchpad && oLaunchpad.user) {
-          oUi.setProperty("/shell", { title: sTitle, launchpad: oLaunchpad.title, home: oLaunchpad.home || "/", logo: oLaunchpad.logo || "", user: oLaunchpad.user, logout: oLaunchpad.logout || "" });
+          oUi.setProperty("/shell", { title: sTitle, launchpad: oLaunchpad.title, home: oLaunchpad.home || "/", logo: oLaunchpad.logo || "", user: oLaunchpad.user, logout: oLaunchpad.logout || "", config: { notifications: oLaunchpad.notifications || [], groups: oLaunchpad.groups || [] } });
           return;
         }
         // standalone with browser sessions (D115): no shell bar, the avatar and the user menu
@@ -208,7 +260,43 @@ export const COMPONENT = `sap.ui.define([
           }
         });
       });
-      this.getRouter().initialize();
+      // the pages of the routes once their controllers can start
+      this._ready().then(function () {
+        that.getRouter().initialize();
+      });
+    },
+
+    /**
+     * The texts in the language of the user (D127) and layout.json, which the controllers read as
+     * they start: the views wait for them (D129: with the preloads, a view can come before the
+     * data of a JSON model).
+     */
+    _ready: function () {
+      if (!this._pReady) {
+        var oLayout = this.getModel("layout");
+        // (dataLoaded() does not wait for a request not started yet)
+        var pLayout = oLayout.getProperty("/pages") ? Promise.resolve() : new Promise(function (resolve) {
+          oLayout.attachEventOnce("requestCompleted", resolve);
+          oLayout.attachEventOnce("requestFailed", resolve);
+        });
+        // (the permissions: the time zone of the user, D131; a failure is caught above)
+        this._pReady = Promise.all([texts.ready, pLayout, this._pPermissions]);
+      }
+      return this._pReady;
+    },
+
+    /** The views once the texts and the layout are loaded: the i18n model (D127). */
+    createContent: function () {
+      var that = this;
+      var aArguments = arguments;
+      return this._ready().then(function (aReady) {
+        var oBundle = aReady[0];
+        that.setModel(new ResourceModel({ bundle: oBundle, async: true }), "i18n");
+        // in the scope of the component, as a view created by the component itself
+        return that.runAsOwner(function () {
+          return UIComponent.prototype.createContent.apply(that, aArguments);
+        });
+      });
     },
 
     /**
@@ -226,13 +314,13 @@ export const COMPONENT = `sap.ui.define([
           aItems.push(new Text(this.createId("userId"), { text: oShell.user.id }));
         }
         if (sAbapName && sAbapName !== String(oShell.user.id).toUpperCase() && sAbapName !== String(oShell.user.name).toUpperCase()) {
-          aItems.push(new Text(this.createId("userAbapName"), { text: "User name: " + sAbapName }));
+          aItems.push(new Text(this.createId("userAbapName"), { text: texts("userName", [sAbapName]) }));
         }
         if (oShell.user.roles && oShell.user.roles.length > 0) {
-          aItems.push(new Text(this.createId("userRoles"), { text: "Roles: " + oShell.user.roles.join(", ") }).addStyleClass("sapUiTinyMarginTop"));
+          aItems.push(new Text(this.createId("userRoles"), { text: texts("roles", [oShell.user.roles.join(", ")]) }).addStyleClass("sapUiTinyMarginTop"));
         }
         if (!oShell.logout) {
-          aItems.push(new Text({ text: "Development user (no login)" }));
+          aItems.push(new Text({ text: texts("developmentUser") }));
         }
         this._oUserMenu = new ResponsivePopover(this.createId("userMenu"), { title: oShell.user.name, placement: "Bottom", contentMinWidth: "12rem" });
         if (aItems.length > 0) {
@@ -240,7 +328,7 @@ export const COMPONENT = `sap.ui.define([
         }
         if (oShell.logout) {
           this._oUserMenu.setBeginButton(new Button(this.createId("logout"), {
-            text: "Sign Out",
+            text: texts("signOut"),
             icon: "sap-icon://log",
             press: function () {
               window.location.assign(oShell.logout);
@@ -250,6 +338,13 @@ export const COMPONENT = `sap.ui.define([
         this._oUserMenu.setModel(oUi, "ui");
       }
       this._oUserMenu.openBy(oOpener);
+    },
+
+    /** The parameters of the intent, once (D128): { name: [values] }. */
+    takeStartupParameters: function () {
+      var mStartup = this._mStartup || {};
+      this._mStartup = {};
+      return mStartup;
     },
 
     /** Calls back with the user once known (from $permissions). */
@@ -308,15 +403,211 @@ export const SUPPORT = `sap.ui.define([
   "sap/m/Text",
   "sap/ui/model/Filter",
   "sap/m/Select",
-  "sap/ui/core/Item"
-], function (Dialog, Button, Label, Input, DatePicker, CheckBox, SimpleForm, Messaging, TableSelectDialog, Column, ColumnListItem, Text, Filter, Select, Item) {
+  "sap/ui/core/Item",
+  "sap/m/MessageBox",
+  "rapt/app/controller/texts"
+], function (Dialog, Button, Label, Input, DatePicker, CheckBox, SimpleForm, Messaging, TableSelectDialog, Column, ColumnListItem, Text, Filter, Select, Item, MessageBox, texts) {
   "use strict";
 
   function pad(n) {
     return String(n).padStart(2, "0");
   }
 
+  /** The draft state of an instance, not a parameter of an intent (D132). */
+  var DRAFT_PROPERTIES = ["IsActiveEntity", "HasActiveEntity", "HasDraftEntity", "DraftUUID"];
+
   var support = {
+    /**
+     * The extensions of a page (D126), as the flexible programming model of SAP Fiori elements: the
+     * ExtensionAPI given to the controller extension and to the handlers of the custom actions,
+     * the controller extension loaded (onInit, then onAfterBinding on each instance shown).
+     */
+    extend: function (oController, sKind) {
+      var oPage = support.page(oController, oController._sSet);
+      var oExt = (oPage.extensions || {})[sKind];
+      if (!oExt) {
+        return undefined;
+      }
+      var oView = oController.getView();
+      var oApi = {
+        getView: function () { return oView; },
+        getModel: function (sName) { return oView.getModel(sName); },
+        byId: function (sId) { return oView.byId(sId); },
+        getBindingContext: function () { return oView.getBindingContext(); },
+        getSelectedContexts: function () {
+          var oTable = oView.byId("table");
+          return oTable && oTable.getSelectedContexts ? oTable.getSelectedContexts() : [];
+        },
+        isEditMode: function () { return !!oView.getModel("ui").getProperty("/editMode"); },
+        /** The instance again (object page) or the list (list report). */
+        refresh: function () {
+          var oBinding = oView.getElementBinding() || (oView.byId("table") && oView.byId("table").getBinding("items"));
+          if (oBinding) {
+            oBinding.refresh();
+          }
+        },
+        /** An action of the service on a context (bound) or on the service (unbound): resolves its result. */
+        invokeAction: function (sName, oContext, mParameters) {
+          var sNamespace = oView.getModel("layout").getProperty("/namespace");
+          var oAction = oView.getModel().bindContext((oContext ? sNamespace + "." : "/") + sName + "(...)", oContext || undefined);
+          Object.keys(mParameters || {}).forEach(function (sKey) { oAction.setParameter(sKey, mParameters[sKey]); });
+          return oAction.invoke("$auto").then(function (oResult) {
+            oController.getOwnerComponent().markStale();
+            return oResult;
+          });
+        }
+      };
+      var oState = { api: oApi, config: oExt, module: undefined, context: undefined, ready: undefined };
+      if (oExt.controller) {
+        oState.ready = new Promise(function (resolve) {
+          sap.ui.require([oExt.controller], function (oModule) {
+            oState.module = oModule || {};
+            if (typeof oState.module.onInit === "function") {
+              oState.module.onInit.call(oApi);
+            }
+            resolve();
+          }, function () { resolve(); });
+        });
+      }
+      return oState;
+    },
+
+    /** The instance shown by an object page with extensions (D126): onAfterBinding(oContext). */
+    extensionBound: function (oState, oContext) {
+      if (!oState || !oState.ready) {
+        return;
+      }
+      oState.ready.then(function () {
+        if (oState.module && typeof oState.module.onAfterBinding === "function") {
+          oState.module.onAfterBinding.call(oState.api, oContext);
+        }
+      });
+    },
+
+    /**
+     * A custom action (D126): its handler, called as in SAP Fiori elements with the ExtensionAPI as
+     * this, the context (the instance, or the first selected row) and the selected contexts.
+     */
+    extensionAction: function (oState, oEvent) {
+      var sKey = oEvent.getSource().data("extension");
+      var oAction = oState && (oState.config.actions || []).find(function (a) { return a.key === sKey; });
+      if (!oAction) {
+        return;
+      }
+      var aSelected = oState.api.getSelectedContexts();
+      var oContext = oState.api.getBindingContext() || aSelected[0];
+      sap.ui.require([oAction.module], function (oModule) {
+        var fn = oModule && oModule[oAction.method];
+        if (typeof fn !== "function") {
+          throw new Error(oAction.module + " has no function " + oAction.method);
+        }
+        fn.call(oState.api, oContext, aSelected);
+      });
+    },
+
+    /**
+     * Intent-based navigation (D132), as SAP Fiori elements does it: to the application of the
+     * launchpad for the semantic object and the action of the button or the link (none: the first
+     * application of the semantic object), with the properties of the contexts as parameters of
+     * the intent (the semantic object mapping renames them), in a new window for an external one.
+     */
+    navigateByIntent: function (oController, oSource, aContexts) {
+      var oUi = oController.getOwnerComponent().getModel("ui");
+      var sObject = oSource.data("semanticObject");
+      var sAction = oSource.data("action") || "";
+      var mMapping = {};
+      String(oSource.data("mapping") || "").split(",").forEach(function (sPair) {
+        var i = sPair.indexOf(":");
+        if (i > 0) {
+          mMapping[sPair.slice(0, i)] = sPair.slice(i + 1);
+        }
+      });
+      var oTarget = (oUi.getProperty("/intentTargets") || []).find(function (t) {
+        return sAction ? t.intent === sObject + "-" + sAction : t.intent.indexOf(sObject + "-") === 0;
+      });
+      if (!oTarget) {
+        return undefined;
+      }
+      var oParameters = new URLSearchParams();
+      var mSeen = {};
+      (aContexts || []).forEach(function (oContext) {
+        var oData = (oContext && oContext.getObject()) || {};
+        Object.keys(oData).forEach(function (sName) {
+          var vValue = oData[sName];
+          // the properties of the instance: neither annotations, controls, navigations nor draft state
+          if (sName.indexOf("@") >= 0 || sName.indexOf("__") === 0 || DRAFT_PROPERTIES.indexOf(sName) >= 0 || vValue === null || vValue === undefined || typeof vValue === "object") {
+            return;
+          }
+          var sParameter = mMapping[sName] || sName;
+          if (!mSeen[sParameter + "=" + vValue]) {
+            mSeen[sParameter + "=" + vValue] = true;
+            oParameters.append(sParameter, String(vValue));
+          }
+        });
+      });
+      var sQuery = oParameters.toString();
+      var iHash = oTarget.target.indexOf("#");
+      var sBase = iHash < 0 ? oTarget.target : oTarget.target.slice(0, iHash);
+      var sUrl = sBase + (sQuery ? (sBase.indexOf("?") < 0 ? "?" : "&") + sQuery : "") + (iHash < 0 ? "" : oTarget.target.slice(iHash));
+      if (oTarget.external) {
+        window.open(sUrl, "_blank", "noopener");
+      } else {
+        window.location.assign(sUrl);
+      }
+      return sUrl;
+    },
+
+    /** The URL of the content of an attachment of a context (D133). */
+    streamUrl: function (oController, oContext, sProperty) {
+      var sService = oController.getOwnerComponent().getManifestEntry("/sap.app/dataSources/mainService/uri");
+      var sLink = oContext.getProperty(sProperty + "@odata.mediaReadLink");
+      // (the V4 model gives the link resolved against the service: an absolute path)
+      if (sLink) {
+        return sLink.charAt(0) === "/" || /^https?:/.test(sLink) ? sLink : sService + sLink;
+      }
+      return sService + oContext.getPath().slice(1) + "/" + sProperty;
+    },
+
+    /** Opens the content of an attachment (D133), in a new window. */
+    openStream: function (oController, oSource) {
+      window.open(support.streamUrl(oController, oSource.getBindingContext(), oSource.data("property")), "_blank", "noopener");
+    },
+
+    /**
+     * Uploads (PUT, a file) or removes (DELETE) the content of an attachment (D133), at its own
+     * URL, with the ETag of the instance and the CSRF token of the model; the instance is read
+     * again (its ETag, its file name and its MIME type), an error shown in a message box.
+     */
+    writeStream: function (oController, oSource, oFile) {
+      var oContext = oSource.getBindingContext();
+      var oModel = oContext.getModel();
+      var sProperty = oSource.data("property");
+      var sService = oController.getOwnerComponent().getManifestEntry("/sap.app/dataSources/mainService/uri");
+      var sUrl = sService + oContext.getPath().slice(1) + "/" + sProperty;
+      var sToken = (oModel.getHttpHeaders(true) || {})["X-CSRF-Token"];
+      var pToken = sToken ? Promise.resolve(sToken) : fetch(sService, { method: "HEAD", credentials: "same-origin", headers: { "X-CSRF-Token": "Fetch" } }).then(function (oResponse) {
+        return oResponse.headers.get("X-CSRF-Token") || "";
+      });
+      return pToken.then(function (sCsrf) {
+        var mHeaders = { "If-Match": oContext.getProperty("@odata.etag") || "*", "X-CSRF-Token": sCsrf };
+        if (oFile) {
+          mHeaders["Content-Type"] = oFile.type || "application/octet-stream";
+          mHeaders["Content-Disposition"] = "inline; filename*=UTF-8''" + encodeURIComponent(oFile.name);
+        }
+        return fetch(sUrl, { method: oFile ? "PUT" : "DELETE", credentials: "same-origin", headers: mHeaders, body: oFile || undefined });
+      }).then(function (oResponse) {
+        if (!oResponse.ok) {
+          return oResponse.json().catch(function () { return {}; }).then(function (oBody) {
+            throw new Error((oBody.error && oBody.error.message) || texts("requestFailed"));
+          });
+        }
+        oContext.refresh();
+        return undefined;
+      }).catch(function (oError) {
+        MessageBox.error(oError.message);
+      });
+    },
+
     page: function (oController, sSet) {
       return oController.getOwnerComponent().getModel("layout").getProperty("/pages").find(function (p) {
         return p.set === sSet;
@@ -406,7 +697,7 @@ export const SUPPORT = `sap.ui.define([
             }
           }),
           endButton: new Button({
-            text: "Cancel",
+            text: texts("cancel"),
             press: function () {
               oDialog.close();
               resolve(null);
@@ -628,7 +919,7 @@ export const SUPPORT = `sap.ui.define([
       if (aMessages.length > 0) {
         return aMessages.map(function (m) { return m.getMessage(); }).join("\\n");
       }
-      return oError && oError.message ? oError.message : "The request failed";
+      return oError && oError.message ? oError.message : texts("requestFailed");
     }
   };
   return support;
@@ -645,8 +936,9 @@ export const SUPPORT = `sap.ui.define([
 export const FILTERS = `sap.ui.define([
   "sap/ui/model/Filter",
   "sap/ui/model/FilterOperator",
-  "sap/ui/core/format/DateFormat"
-], function (Filter, FilterOperator, DateFormat) {
+  "sap/ui/core/format/DateFormat",
+  "rapt/app/controller/texts"
+], function (Filter, FilterOperator, DateFormat, texts) {
   "use strict";
 
   var NUMERIC = { integer: true, decimal: true, amount: true };
@@ -654,28 +946,28 @@ export const FILTERS = `sap.ui.define([
   var PREFIXES = [["!=", "NE"], [">=", "GE"], ["<=", "LE"], [">", "GT"], ["<", "LT"], ["=", "EQ"]];
   var SIGNS = { EQ: "=", NE: "!=", GT: ">", GE: ">=", LT: "<", LE: "<=" };
   var EMPTY = "<empty>";
-  /** The operators of "Define Conditions"; an exclusion names the operator it negates. */
+  /** The operators of "Define Conditions" (their texts: op_<operator> of the i18n files, D127); an exclusion names the operator it negates. */
   var OPERATORS = {
-    EQ: { text: "equal to", values: 1 },
-    Contains: { text: "contains", values: 1 },
-    StartsWith: { text: "starts with", values: 1 },
-    EndsWith: { text: "ends with", values: 1 },
-    BT: { text: "between", values: 2 },
-    LT: { text: "less than", values: 1 },
-    LE: { text: "less than or equal to", values: 1 },
-    GT: { text: "greater than", values: 1 },
-    GE: { text: "greater than or equal to", values: 1 },
-    Empty: { text: "empty", values: 0 },
-    NE: { text: "not equal to", values: 1, exclude: "EQ" },
-    NotContains: { text: "does not contain", values: 1, exclude: "Contains" },
-    NotStartsWith: { text: "does not start with", values: 1, exclude: "StartsWith" },
-    NotEndsWith: { text: "does not end with", values: 1, exclude: "EndsWith" },
-    NB: { text: "not between", values: 2, exclude: "BT" },
-    NOTLT: { text: "not less than", values: 1, exclude: "LT" },
-    NOTLE: { text: "not less than or equal to", values: 1, exclude: "LE" },
-    NOTGT: { text: "not greater than", values: 1, exclude: "GT" },
-    NOTGE: { text: "not greater than or equal to", values: 1, exclude: "GE" },
-    NotEmpty: { text: "not empty", values: 0, exclude: "Empty" }
+    EQ: { values: 1 },
+    Contains: { values: 1 },
+    StartsWith: { values: 1 },
+    EndsWith: { values: 1 },
+    BT: { values: 2 },
+    LT: { values: 1 },
+    LE: { values: 1 },
+    GT: { values: 1 },
+    GE: { values: 1 },
+    Empty: { values: 0 },
+    NE: { values: 1, exclude: "EQ" },
+    NotContains: { values: 1, exclude: "Contains" },
+    NotStartsWith: { values: 1, exclude: "StartsWith" },
+    NotEndsWith: { values: 1, exclude: "EndsWith" },
+    NB: { values: 2, exclude: "BT" },
+    NOTLT: { values: 1, exclude: "LT" },
+    NOTLE: { values: 1, exclude: "LE" },
+    NOTGT: { values: 1, exclude: "GT" },
+    NOTGE: { values: 1, exclude: "GE" },
+    NotEmpty: { values: 0, exclude: "Empty" }
   };
   var COMPARISONS = ["EQ", "BT", "LT", "LE", "GT", "GE"];
   var PATTERNS = { Contains: true, StartsWith: true, EndsWith: true, NotContains: true, NotStartsWith: true, NotEndsWith: true };
@@ -764,7 +1056,7 @@ export const FILTERS = `sap.ui.define([
 
     /** The label of an operator ("equal to"), and the number of its values (0, 1 or 2). */
     label: function (sOp) {
-      return OPERATORS[sOp] ? OPERATORS[sOp].text : sOp;
+      return OPERATORS[sOp] ? texts("op_" + sOp) : sOp;
     },
 
     valueCount: function (sOp) {
@@ -1034,8 +1326,9 @@ export const CONDITIONS = `sap.ui.define([
   "sap/m/ScrollContainer",
   "sap/ui/model/json/JSONModel",
   "rapt/app/controller/support",
-  "rapt/app/controller/filters"
-], function (Dialog, Button, IconTabBar, IconTabFilter, VBox, HBox, FlexItemData, Select, Item, Input, DatePicker, TimePicker, SearchField, Table, Column, Text, Title, Tokenizer, Token, ScrollContainer, JSONModel, support, filters) {
+  "rapt/app/controller/filters",
+  "rapt/app/controller/texts"
+], function (Dialog, Button, IconTabBar, IconTabFilter, VBox, HBox, FlexItemData, Select, Item, Input, DatePicker, TimePicker, SearchField, Table, Column, Text, Title, Tokenizer, Token, ScrollContainer, JSONModel, support, filters, texts) {
   "use strict";
 
   function blank(sOp) {
@@ -1120,7 +1413,7 @@ export const CONDITIONS = `sap.ui.define([
             oTokenizer.addToken(new Token({ key: "r" + i, text: filters.display(oField, oCondition) }));
           }
         });
-        oTitle.setText("Selected Items and Conditions (" + oTokenizer.getTokens().length + ")");
+        oTitle.setText(texts("selectedItemsAndConditions", [oTokenizer.getTokens().length]));
       };
 
       var removeRow = function (i) {
@@ -1154,7 +1447,7 @@ export const CONDITIONS = `sap.ui.define([
         }
         oControl.bindProperty("visible", { path: "cond>op", formatter: function (sOp) { return filters.valueCount(sOp) > (bSecond ? 1 : 0); } });
         oControl.bindProperty("valueState", { path: "cond>error", formatter: function (bError) { return bError ? "Error" : "None"; } });
-        oControl.setValueStateText("Enter a valid value");
+        oControl.setValueStateText(texts("enterValidValue"));
         oControl.setLayoutData(new FlexItemData({ growFactor: 1, baseSize: "0" }));
         return oControl.addStyleClass("raptConditionValue");
       };
@@ -1179,7 +1472,7 @@ export const CONDITIONS = `sap.ui.define([
                 new Button({
                   icon: "sap-icon://decline",
                   type: "Transparent",
-                  tooltip: "Remove Condition",
+                  tooltip: texts("removeCondition"),
                   press: function () {
                     removeRow(Number(oContext.getPath().split("/").pop()));
                     refresh();
@@ -1191,7 +1484,7 @@ export const CONDITIONS = `sap.ui.define([
         }
       });
       var oAdd = new Button(oView.createId("conditionsAdd"), {
-        text: "Add",
+        text: texts("add"),
         icon: "sap-icon://add",
         visible: !bSingle,
         press: function () {
@@ -1249,8 +1542,8 @@ export const CONDITIONS = `sap.ui.define([
           expandable: false,
           selectedKey: aItems.length === 0 && aInitial.length > 0 ? "define" : "select",
           items: [
-            new IconTabFilter({ key: "select", text: "Search and Select", content: [oSelect] }),
-            new IconTabFilter({ key: "define", text: "Define Conditions", content: [oDefine] })
+            new IconTabFilter({ key: "select", text: texts("searchAndSelect"), content: [oSelect] }),
+            new IconTabFilter({ key: "define", text: texts("defineConditions"), content: [oDefine] })
           ]
         }).addStyleClass("sapUiNoContentPadding")
         : oSelect || oDefine;
@@ -1281,7 +1574,7 @@ export const CONDITIONS = `sap.ui.define([
         draggable: true,
         content: [new VBox({ items: [oMain, oTitle, oTokenizer] }).addStyleClass("sapUiSmallMargin")],
         beginButton: new Button(oView.createId("conditionsOk"), {
-          text: "OK",
+          text: texts("ok"),
           type: "Emphasized",
           press: function () {
             var bError = false;
@@ -1311,7 +1604,7 @@ export const CONDITIONS = `sap.ui.define([
           }
         }),
         endButton: new Button(oView.createId("conditionsCancel"), {
-          text: "Cancel",
+          text: texts("cancel"),
           press: function () {
             oDialog.close();
           }
@@ -1349,7 +1642,7 @@ export const CONDITIONS = `sap.ui.define([
  * columns, bars, line, pie, donut — from the groups of a `$apply` (OpenUI5 has no chart library:
  * sap.viz exists in SAPUI5 only). Clicking a column selects its dimension value (event select).
  */
-export const CHART = `sap.ui.define(["sap/ui/core/Control"], function (Control) {
+export const CHART = `sap.ui.define(["sap/ui/core/Control", "rapt/app/controller/texts"], function (Control, texts) {
   "use strict";
 
   var COLORS = ["var(--sapChart_OrderedColor_1, #168eff)", "var(--sapChart_OrderedColor_2, #c87b00)", "var(--sapChart_OrderedColor_3, #75980b)", "var(--sapChart_OrderedColor_4, #df1278)", "var(--sapChart_OrderedColor_5, #8b47d7)", "var(--sapChart_OrderedColor_6, #049f9a)"];
@@ -1372,7 +1665,7 @@ export const CHART = `sap.ui.define(["sap/ui/core/Control"], function (Control) 
         type: { type: "string", defaultValue: "column" },
         height: { type: "sap.ui.core.CSSSize", defaultValue: "16rem" },
         selected: { type: "string", defaultValue: "" },
-        noDataText: { type: "string", defaultValue: "No data" }
+        noDataText: { type: "string", defaultValue: "" }
       },
       events: { select: { parameters: { value: { type: "string" } } } }
     },
@@ -1407,7 +1700,7 @@ export const CHART = `sap.ui.define(["sap/ui/core/Control"], function (Control) 
       var sType = this.getType();
       var sSelected = this.getSelected();
       if (aRows.length === 0) {
-        return "<div class='raptChartEmpty'>" + esc(this.getNoDataText()) + "</div>";
+        return "<div class='raptChartEmpty'>" + esc(this.getNoDataText() || texts("noData")) + "</div>";
       }
       var W = 640, H = 260, L = 56, B = 48, T = 12, R = 12;
       var aParts = ["<svg viewBox='0 0 " + W + " " + H + "' width='100%' height='100%' preserveAspectRatio='xMidYMid meet' role='img'>"];
@@ -1518,6 +1811,18 @@ export const OVERVIEW_CONTROLLER = `sap.ui.define([
   var oNumber = NumberFormat.getFloatInstance({ style: "short", maxFractionDigits: 1 });
 
   return Controller.extend("rapt.app.controller.Overview", {
+    /** Opens an attachment of a card (D133). */
+    onStreamOpen: function (oEvent) {
+      support.openStream(this, oEvent.getSource());
+    },
+
+    /** Intent-based navigation (D132): a link of a card, with its row. */
+    onIntentNavigation: function (oEvent) {
+      var oSource = oEvent.getSource();
+      var oContext = oSource.getBindingContext();
+      support.navigateByIntent(this, oSource, oContext ? [oContext] : []);
+    },
+
     /** The avatar in the title of the page, standalone (D116): the menu of the user. */
     onUserMenu: function (oEvent) {
       this.getOwnerComponent().openUserMenu(oEvent.getSource());
@@ -1648,8 +1953,10 @@ export const LIST_CONTROLLER = `sap.ui.define([
   "rapt/app/controller/support",
   "rapt/app/controller/filters",
   "rapt/app/controller/conditions",
-  "rapt/app/controller/variants"
-], function (Controller, Filter, Sorter, JSONModel, MessageBox, MessageToast, Token, SelectDialog, StandardListItem, P13nPopup, SelectionPanel, SortPanel, support, filters, conditions, variants) {
+  "rapt/app/controller/variants",
+  "rapt/app/controller/export",
+  "rapt/app/controller/texts"
+], function (Controller, Filter, Sorter, JSONModel, MessageBox, MessageToast, Token, SelectDialog, StandardListItem, P13nPopup, SelectionPanel, SortPanel, support, filters, conditions, variants, exporter, texts) {
   "use strict";
 
   function id(sName) {
@@ -1666,12 +1973,14 @@ export const LIST_CONTROLLER = `sap.ui.define([
 
     onInit: function () {
       this._sSet = this.byId("page").data("set");
+      // the extensions of the page (D126): the controller extension, the custom actions
+      this._oExtension = support.extend(this, "listReport");
       var oPage = this._page();
       var oVisible = {};
       oPage.list.filterFields.forEach(function (f) {
         oVisible[f.property] = oPage.list.selectionFields.some(function (s) { return s.property === f.property; });
       });
-      this._oLr = new JSONModel({ visible: oVisible, columns: {}, sort: [], active: 0, summary: "Filtered By: None", tableTitle: oPage.typeNamePlural, count: undefined, variant: STANDARD, defaultVariant: STANDARD, modified: false, variants: [{ key: STANDARD, title: oPage.typeNamePlural, author: "", changeable: false, favorite: true }], view: "both", chartSelection: "", tab: "all", tabCounts: {} });
+      this._oLr = new JSONModel({ visible: oVisible, columns: {}, sort: [], active: 0, summary: texts("filteredBy", [texts("none")]), tableTitle: oPage.typeNamePlural, count: undefined, variant: STANDARD, defaultVariant: STANDARD, modified: false, variants: [{ key: STANDARD, title: oPage.typeNamePlural, author: "", changeable: false, favorite: true }], view: "both", chartSelection: "", tab: "all", tabCounts: {} });
       this._aFilters = [];
       this.getView().setModel(this._oLr, "lr");
       this._oStandard = this._state();
@@ -1723,7 +2032,76 @@ export const LIST_CONTROLLER = `sap.ui.define([
         if (sDefault !== STANDARD || that._bFilterDefaults) {
           that._selectVariant(sDefault);
         }
+        that._startup();
       });
+    },
+
+    /**
+     * The parameters of the intent the application was opened with (D128), as the list report of
+     * SAP Fiori elements: the key or the semantic key of one instance opens its object page; the
+     * other parameters that are filter fields fill the filter bar, over the default variant.
+     */
+    _startup: function () {
+      var oComponent = this.getOwnerComponent();
+      if (oComponent.getModel("layout").getProperty("/start") !== this._sSet) {
+        return;
+      }
+      var mParams = oComponent.takeStartupParameters();
+      if (Object.keys(mParams).length === 0) {
+        return;
+      }
+      var oPage = this._page();
+      var that = this;
+      var fnCovers = function (aProperties) {
+        return aProperties.length > 0 && aProperties.every(function (p) { return mParams[p] && mParams[p].length === 1; });
+      };
+      var aTechnical = oPage.keys.filter(function (k) { return k !== "IsActiveEntity"; });
+      var aKey = fnCovers(aTechnical) ? aTechnical : fnCovers(oPage.semanticKey || []) ? oPage.semanticKey : null;
+      if (!aKey) {
+        this._startupFilters(mParams);
+        return;
+      }
+      var sFilter = aKey.map(function (p) {
+        var sEdm = oPage.fields[p] ? oPage.fields[p].edm : "Edm.String";
+        var sValue = mParams[p][0];
+        return p + " eq " + (sEdm === "Edm.String" ? "'" + sValue.replace(/'/g, "''") + "'" : sValue);
+      }).join(" and ");
+      var aSelect = oPage.keys.slice();
+      fetch(this._service() + this._sSet + "?$top=3&$select=" + encodeURIComponent(aSelect.join(",")) + "&$filter=" + encodeURIComponent(sFilter), { credentials: "same-origin", headers: { accept: "application/json" } })
+        .then(function (oResponse) { return oResponse.ok ? oResponse.json() : { value: [] }; })
+        .catch(function () { return { value: [] }; })
+        .then(function (oData) {
+          var aRows = oData.value || [];
+          // a draft and its active instance are one instance: the active one
+          var aActive = aRows.filter(function (r) { return r.IsActiveEntity !== false; });
+          var oRow = aActive.length === 1 ? aActive[0] : aRows.length === 1 ? aRows[0] : null;
+          if (oRow) {
+            oComponent.getRouter().navTo(that._sSet + "Object", { key: support.keyPredicate(oPage, oRow) }, true);
+          } else {
+            that._startupFilters(mParams);
+          }
+        });
+    },
+
+    /** The parameters of the intent that are filter fields, in the filter bar (D128). */
+    _startupFilters: function (mParams) {
+      var oState = this._state();
+      var bAny = false;
+      Object.keys(mParams).forEach(function (sName) {
+        var oField = this._field(sName);
+        if (!oField) {
+          return;
+        }
+        bAny = true;
+        oState.filters[sName] = oField.kind === "boolean" || oField.kind === "enum" ? mParams[sName][0] : mParams[sName].map(function (v) { return "=" + v; });
+        if (oState.visible.indexOf(sName) < 0) {
+          oState.visible.push(sName);
+        }
+      }, this);
+      if (bAny) {
+        this._applyState(oState);
+        this._oLr.setProperty("/modified", true);
+      }
     },
 
     _page: function () {
@@ -1830,7 +2208,7 @@ export const LIST_CONTROLLER = `sap.ui.define([
       var oCondition = filters.parse(this._field(oControl.data("property")), sText);
       if (!oCondition) {
         oControl.setValueState("Error");
-        oControl.setValueStateText("Enter a valid value or condition (=, !=, >, >=, <, <=, a...b, *x*)");
+        oControl.setValueStateText(texts("enterValidCondition"));
         return false;
       }
       var oField = this._field(oControl.data("property"));
@@ -1897,7 +2275,7 @@ export const LIST_CONTROLLER = `sap.ui.define([
           var bEmpty = oControl.getTokens ? oControl.getTokens().length === 0 && oControl.getValue() === "" : oControl.getSelectedKey() === "";
           oControl.setValueState(bEmpty ? "Error" : "None");
           if (bEmpty) {
-            oControl.setValueStateText("Fill in this filter");
+            oControl.setValueStateText(texts("fillInFilter"));
             bValid = false;
           }
         }
@@ -2077,10 +2455,10 @@ export const LIST_CONTROLLER = `sap.ui.define([
         aLabels.push(oField.label + (Array.isArray(vValue) && vValue.length > 1 ? " (" + vValue.length + ")" : ""));
       }, this);
       if (oState.search && oState.search.trim() !== "") {
-        aLabels.unshift("Search");
+        aLabels.unshift(texts("search"));
       }
       this._oLr.setProperty("/active", aLabels.length);
-      this._oLr.setProperty("/summary", "Filtered By: " + (aLabels.length === 0 ? "None" : aLabels.join(", ")));
+      this._oLr.setProperty("/summary", texts("filteredBy", [aLabels.length === 0 ? texts("none") : aLabels.join(", ")]));
     },
 
     onClearFilters: function () {
@@ -2098,7 +2476,7 @@ export const LIST_CONTROLLER = `sap.ui.define([
       var that = this;
       var oVisible = this._oLr.getProperty("/visible");
       var oDialog = new SelectDialog({
-        title: "Adapt Filters",
+        title: texts("adaptFilters"),
         multiSelect: true,
         rememberSelections: false,
         items: this._page().list.filterFields.map(function (f) {
@@ -2140,17 +2518,17 @@ export const LIST_CONTROLLER = `sap.ui.define([
       var oTable = this._page().list.table;
       var oColumns = this._oLr.getProperty("/columns");
       var aSort = this._oLr.getProperty("/sort");
-      var oSelection = new SelectionPanel({ title: "Columns", showHeader: true, enableCount: true, enableReorder: false });
+      var oSelection = new SelectionPanel({ title: texts("columns"), showHeader: true, enableCount: true, enableReorder: false });
       oSelection.setP13nData(oTable.columns.map(function (c) {
         return { key: c.property, label: c.label, visible: oColumns[c.property] !== false };
       }));
-      var oSort = new SortPanel({ title: "Sort" });
+      var oSort = new SortPanel({ title: texts("sort") });
       oSort.setP13nData(oTable.columns.map(function (c) {
         var oSorted = aSort.find(function (s) { return s.key === c.property; });
         return { key: c.property, label: c.label, sorted: !!oSorted, descending: oSorted ? oSorted.descending : false };
       }));
       var oPopup = new P13nPopup({
-        title: "View Settings",
+        title: texts("viewSettings"),
         panels: [oSelection, oSort],
         close: function (oClose) {
           if (oClose.getParameter("reason") === "Ok") {
@@ -2219,7 +2597,7 @@ export const LIST_CONTROLLER = `sap.ui.define([
           return { key: v.key, title: v.title, favorite: v.favorite, content: v.content };
         })
       }).catch(function () {
-        MessageToast.show("The view could not be saved");
+        MessageToast.show(texts("viewNotSaved"));
       });
     },
 
@@ -2270,10 +2648,77 @@ export const LIST_CONTROLLER = `sap.ui.define([
       var oBinding = this.byId("table").getBinding("items");
       var bKnown = oBinding && oBinding.isLengthFinal();
       this._oLr.setProperty("/tableTitle", bKnown ? sPlural + " (" + iTotal + ")" : sPlural);
+      this._oLr.setProperty("/count", bKnown ? iTotal : undefined);
+    },
+
+    /** Export to spreadsheet (D143): the visible columns, the rows of the filters. */
+    onExport: function () {
+      this._export(false);
+    },
+
+    onExportMenu: function (oEvent) {
+      this._export(oEvent.getParameter("item").data("exportAs") === "true");
+    },
+
+    _export: function (bAs) {
+      var oPage = this._page();
+      var oColumns = this._oLr.getProperty("/columns") || {};
+      var oTable = this.byId("table");
+      var aColumns = exporter.columns(oTable, oPage.list.table.columns, this._sSet, function (f) {
+        return oColumns[f.property] !== false;
+      });
+      var mSettings = { title: oPage.typeNamePlural, fileName: oPage.typeNamePlural };
+      if (bAs) {
+        exporter.exportAs(this.getView(), oTable, aColumns, mSettings, this._exportFilters.bind(this));
+      } else {
+        exporter.run(oTable, aColumns, mSettings);
+      }
+    },
+
+    /** The filter settings of an export: the search, then each filter field with a value. */
+    _exportFilters: function () {
+      var that = this;
+      var aRows = [];
+      var oSearch = this.byId("search");
+      if (oSearch && oSearch.getValue()) {
+        aRows.push({ label: texts("search"), value: oSearch.getValue() });
+      }
+      var oEditing = this.byId("filter_EditingStatus");
+      if (oEditing && oEditing.getSelectedKey()) {
+        aRows.push({ label: texts("editingStatus"), value: oEditing.getSelectedItem().getText() });
+      }
+      this._page().list.filterFields.forEach(function (f) {
+        var oControl = that.byId("filter_" + id(f.property));
+        if (!oControl) {
+          return;
+        }
+        var sValue = oControl.getTokens ? oControl.getTokens().map(function (t) { return t.getText(); }).join("; ") : (oControl.getSelectedKey() ? oControl.getSelectedItem().getText() : "");
+        if (sValue) {
+          aRows.push({ label: f.label, value: sValue });
+        }
+      });
+      return aRows;
     },
 
     onSelectionChange: function () {
       this.getView().getModel("ui").setProperty("/tableSelected", !!this.byId("table").getSelectedItem());
+    },
+
+    /** A custom action of the table toolbar (D126). */
+    onExtensionAction: function (oEvent) {
+      support.extensionAction(this._oExtension, oEvent);
+    },
+
+    /** Opens an attachment of a row (D133). */
+    onStreamOpen: function (oEvent) {
+      support.openStream(this, oEvent.getSource());
+    },
+
+    /** Intent-based navigation (D132): a button of the toolbar (the selected row), a link of a row. */
+    onIntentNavigation: function (oEvent) {
+      var oSource = oEvent.getSource();
+      var oContext = oSource.getBindingContext();
+      support.navigateByIntent(this, oSource, oContext ? [oContext] : this.byId("table").getSelectedContexts());
     },
 
     onItemPress: function (oEvent) {
@@ -2307,14 +2752,14 @@ export const LIST_CONTROLLER = `sap.ui.define([
       }
       var oContext = oItem.getBindingContext();
       var that = this;
-      MessageBox.confirm("Delete this object?", {
+      MessageBox.confirm(texts("deleteObject"), {
         onClose: function (sAction) {
           if (sAction !== MessageBox.Action.OK) {
             return;
           }
           oContext.delete("$auto").then(function () {
             that.getView().getModel("ui").setProperty("/tableSelected", false);
-            MessageToast.show("Object deleted");
+            MessageToast.show(texts("objectDeleted"));
           }, function (oError) {
             MessageBox.error(support.errorText(oError));
           });
@@ -2353,6 +2798,169 @@ export const LIST_CONTROLLER = `sap.ui.define([
  * The views (variants) of a user: saved by the service (`$variants`, a table of the database,
  * per user), in the local storage of the browser when the service does not keep them.
  */
+/**
+ * Export to spreadsheet (D143): the rows of a table, with its filters, search and sort order
+ * (`requestDownloadUrl` of its list binding), its visible columns, their labels and types, written
+ * to an .xlsx file by the service (`$export`); "Export As..." asks for the file name and whether
+ * to include the filter settings, as the export of SAP Fiori elements.
+ */
+export const EXPORT = `sap.ui.define([
+  "sap/m/Dialog",
+  "sap/m/Button",
+  "sap/m/Label",
+  "sap/m/Input",
+  "sap/m/CheckBox",
+  "sap/m/VBox",
+  "sap/m/MessageBox",
+  "sap/m/MessageToast",
+  "sap/base/i18n/Localization",
+  "rapt/app/controller/texts"
+], function (Dialog, Button, Label, Input, CheckBox, VBox, MessageBox, MessageToast, Localization, texts) {
+  "use strict";
+
+  var TYPES = { integer: "number", decimal: "number", amount: "number", date: "date", datetime: "datetime", time: "time", boolean: "boolean" };
+
+  /** The CSRF token of the service: the one of the model, else fetched. */
+  function token(oModel, sService) {
+    var sToken = (oModel.getHttpHeaders(true) || {})["X-CSRF-Token"];
+    return sToken ? Promise.resolve(sToken) : fetch(sService, { method: "HEAD", credentials: "same-origin", headers: { "X-CSRF-Token": "Fetch" } }).then(function (oResponse) {
+      return oResponse.headers.get("X-CSRF-Token") || "";
+    });
+  }
+
+  /** The message of an OData error, else the text of the response. */
+  function errorText(sText) {
+    try {
+      var oError = JSON.parse(sText).error;
+      return (oError && (oError.message || oError)) || sText;
+    } catch (e) {
+      return sText;
+    }
+  }
+
+  /** Saves a file in the browser. */
+  function save(oBlob, sName) {
+    var oLink = document.createElement("a");
+    var sUrl = URL.createObjectURL(oBlob);
+    oLink.href = sUrl;
+    oLink.download = sName;
+    oLink.style.display = "none";
+    document.body.appendChild(oLink);
+    oLink.click();
+    document.body.removeChild(oLink);
+    setTimeout(function () {
+      URL.revokeObjectURL(sUrl);
+    }, 1000);
+  }
+
+  var exporter = {
+    /** The columns of an export: the fields shown, their type, decimals, unit, text and values. */
+    columns: function (oTable, aFields, sSet, fnVisible) {
+      var oMeta = oTable.getModel().getMetaModel();
+      return aFields.filter(function (f) {
+        return f.kind !== "stream" && (!fnVisible || fnVisible(f));
+      }).map(function (f) {
+        var oColumn = { label: f.label, property: f.property, type: TYPES[f.kind] || "string" };
+        if (oColumn.type === "number") {
+          var vScale = oMeta.getObject("/" + sSet + "/" + f.property + "/$Scale");
+          if (typeof vScale === "number") {
+            oColumn.scale = vScale;
+          } else if (f.kind === "integer" || (f.edm === "Edm.Decimal" && vScale === undefined)) {
+            oColumn.scale = 0;
+          }
+          if (f.unit) {
+            oColumn.unit = f.unit;
+          }
+        }
+        if (f.text) {
+          oColumn.text = f.text.property;
+          oColumn.arrangement = f.text.arrangement;
+        }
+        if (f.options) {
+          oColumn.options = {};
+          f.options.forEach(function (o) {
+            oColumn.options[o.key] = o.text;
+          });
+        }
+        return oColumn;
+      });
+    },
+
+    /**
+     * Exports the rows of a table. mSettings: title (of the sheet), fileName, filters (the filter
+     * settings, [{ label, value }], included when asked for).
+     */
+    run: function (oTable, aColumns, mSettings) {
+      var oModel = oTable.getModel();
+      var sService = oModel.getServiceUrl();
+      var sFileName = mSettings.fileName || mSettings.title;
+      oTable.setBusy(true);
+      return oTable.getBinding("items").requestDownloadUrl().then(function (sUrl) {
+        var sFull = sUrl.charAt(0) === "/" || sUrl.indexOf("://") > 0 ? sUrl : sService + sUrl;
+        return token(oModel, sService).then(function (sToken) {
+          var oBody = { url: sFull, title: mSettings.title, fileName: sFileName, columns: aColumns, timeZone: Localization.getTimezone(), yes: texts("yes"), no: texts("no") };
+          if (mSettings.filters) {
+            oBody.filters = { title: texts("filters"), rows: mSettings.filters };
+          }
+          return fetch(sService + "$export", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "content-type": "application/json", accept: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/json", "X-CSRF-Token": sToken },
+            body: JSON.stringify(oBody)
+          });
+        });
+      }).then(function (oResponse) {
+        if (!oResponse.ok) {
+          return oResponse.text().then(function (sText) {
+            throw new Error(errorText(sText) || oResponse.statusText);
+          });
+        }
+        return oResponse.blob().then(function (oBlob) {
+          save(oBlob, sFileName + ".xlsx");
+          oTable.setBusy(false);
+          MessageToast.show(texts("exportFinished"));
+        });
+      }).then(null, function (oError) {
+        oTable.setBusy(false);
+        MessageBox.error(texts("exportFailed", [oError && oError.message ? oError.message : String(oError)]));
+      });
+    },
+
+    /** "Export As...": the file name, the filter settings, then the export. */
+    exportAs: function (oView, oTable, aColumns, mSettings, fnFilters) {
+      var oFileName = new Input("exportFileName", { value: mSettings.fileName || mSettings.title, width: "100%" });
+      var oFilters = new CheckBox("exportIncludeFilters", { text: texts("includeFilterSettings"), visible: !!fnFilters });
+      var oDialog = new Dialog("exportAsDialog", {
+        title: texts("exportAs"),
+        contentWidth: "24rem",
+        content: [new VBox({ items: [new Label({ text: texts("fileName"), labelFor: oFileName }), oFileName, oFilters] }).addStyleClass("sapUiSmallMargin")],
+        beginButton: new Button("exportConfirm", {
+          text: texts("export"),
+          type: "Emphasized",
+          press: function () {
+            var sName = oFileName.getValue().trim();
+            var mRun = { title: mSettings.title, fileName: sName || mSettings.fileName || mSettings.title };
+            if (fnFilters && oFilters.getSelected()) {
+              mRun.filters = fnFilters();
+            }
+            oDialog.close();
+            exporter.run(oTable, aColumns, mRun);
+          }
+        }),
+        endButton: new Button({ text: texts("cancel"), press: function () { oDialog.close(); } }),
+        afterClose: function () {
+          oDialog.destroy();
+        }
+      });
+      oView.addDependent(oDialog);
+      oDialog.open();
+    }
+  };
+
+  return exporter;
+});
+`;
+
 export const VARIANTS = `sap.ui.define([], function () {
   "use strict";
 
@@ -2432,8 +3040,12 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
   "sap/m/Button",
   "sap/m/Input",
   "sap/m/Label",
-  "sap/m/VBox"
-], function (Controller, Messaging, MessageBox, MessageToast, MessagePopover, MessageItem, History, support, Dialog, Button, Input, Label, VBox) {
+  "sap/m/VBox",
+  "rapt/app/controller/export",
+  "rapt/app/controller/texts",
+  "sap/ui/model/json/JSONModel",
+  "sap/ui/core/format/DateFormat"
+], function (Controller, Messaging, MessageBox, MessageToast, MessagePopover, MessageItem, History, support, Dialog, Button, Input, Label, VBox, exporter, texts, JSONModel, DateFormat) {
   "use strict";
 
   return Controller.extend("rapt.app.controller.Object", {
@@ -2444,8 +3056,14 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
 
     onInit: function () {
       this._sSet = this.byId("page").data("set");
+      // the extensions of the page (D126): the controller extension, the custom actions
+      this._oExtension = support.extend(this, "objectPage");
       var oRouter = this.getOwnerComponent().getRouter();
       oRouter.getRoute(this._sSet + "Object").attachPatternMatched(this._onObjectMatched, this);
+      // the change history (D146): the items of the change documents of the instance
+      if (this.byId("changeHistory")) {
+        this.getView().setModel(new JSONModel([]), "history");
+      }
       var oNew = oRouter.getRoute(this._sSet + "New");
       if (oNew) {
         oNew.attachPatternMatched(this._onNewMatched, this);
@@ -2493,8 +3111,8 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
       var bEmpty = String(sKey || "").trim() === "" && String(sValue || "").trim() === "";
       if (bEmpty) {
         oControl.setValueState("Error");
-        oControl.setValueStateText("Fill in this field");
-      } else if (oControl.getValueStateText() === "Fill in this field") {
+        oControl.setValueStateText(texts("fillInField"));
+      } else if (oControl.getValueStateText() === texts("fillInField")) {
         oControl.setValueState("None");
         oControl.setValueStateText("");
       }
@@ -2524,6 +3142,73 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
       }
     },
 
+    /**
+     * The change history (D146): the change documents of the instance, newest first, one row per
+     * item, read from $changes/<set>(<key>) with the rights of the user (the active instance).
+     */
+    _loadChangeHistory: function () {
+      var oModel = this.getView().getModel("history");
+      if (!oModel) {
+        return;
+      }
+      var sKey = this._sHistoryKey;
+      if (!sKey) {
+        oModel.setData([]);
+        return;
+      }
+      var sService = this.getOwnerComponent().getManifestEntry("/sap.app/dataSources/mainService/uri");
+      var sPath = this._sSet + "(" + sKey.replace("IsActiveEntity=false", "IsActiveEntity=true") + ")";
+      var oDateTime = DateFormat.getDateTimeInstance({ style: "medium" });
+      var oDate = DateFormat.getDateInstance({ style: "medium" });
+      var oTime = DateFormat.getTimeInstance({ style: "medium" });
+      var mChange = { I: texts("changeCreated"), U: texts("changeUpdated"), D: texts("changeDeleted"), J: texts("changeCreated"), E: texts("changeDeleted") };
+      var fnValue = function (sType, sValue) {
+        if (sValue === undefined || sValue === null || sValue === "") {
+          return "";
+        }
+        var a;
+        if (sType === "date" && (a = /^(\d{4})-(\d{2})-(\d{2})$/.exec(sValue))) {
+          return oDate.format(new Date(Number(a[1]), Number(a[2]) - 1, Number(a[3])));
+        }
+        if (sType === "time" && (a = /^(\d{2}):(\d{2}):(\d{2})$/.exec(sValue))) {
+          return oTime.format(new Date(1970, 0, 1, Number(a[1]), Number(a[2]), Number(a[3])));
+        }
+        if (sType === "dateTime" && !isNaN(Date.parse(sValue))) {
+          return oDateTime.format(new Date(sValue));
+        }
+        if (sType === "boolean") {
+          return sValue === "true" ? texts("yes") : texts("no");
+        }
+        return String(sValue);
+      };
+      fetch(sService + "$changes/" + sPath, { credentials: "same-origin", headers: { accept: "application/json" } })
+        .then(function (r) { return r.ok ? r.json() : { value: [] }; })
+        .then(function (oData) {
+          var aRows = [];
+          (oData.value || []).forEach(function (oDocument) {
+            var sChangedOn = oDateTime.format(new Date(oDocument.changedAt));
+            (oDocument.items || []).forEach(function (oItem) {
+              aRows.push({
+                changeNumber: oDocument.changeNumber,
+                changedOn: sChangedOn,
+                user: oDocument.user,
+                object: oItem.object,
+                instance: oItem.instance,
+                field: oItem.label || "",
+                change: mChange[oItem.change] || oItem.change,
+                oldValue: fnValue(oItem.type, oItem.oldValue),
+                newValue: fnValue(oItem.type, oItem.newValue)
+              });
+            });
+          });
+          oModel.setData(aRows);
+        }, function () { oModel.setData([]); });
+    },
+
+    onChangeHistoryRefresh: function () {
+      this._loadChangeHistory();
+    },
+
     _loadCollabUsers: function () {
       var oContext = this.getView().getBindingContext();
       var oUi = this._ui();
@@ -2548,12 +3233,12 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
     /** Invites a user to the collaborative draft: the action Share (D59). */
     onInvite: function () {
       var that = this;
-      var oInput = new Input({ placeholder: "User ID", width: "100%" });
+      var oInput = new Input({ placeholder: texts("userId"), width: "100%" });
       var oDialog = new Dialog({
-        title: "Invite Users",
-        content: [new VBox({ items: [new Label({ text: "User", labelFor: oInput }), oInput] }).addStyleClass("sapUiSmallMargin")],
+        title: texts("inviteUsers"),
+        content: [new VBox({ items: [new Label({ text: texts("user"), labelFor: oInput }), oInput] }).addStyleClass("sapUiSmallMargin")],
         beginButton: new Button({
-          text: "Invite",
+          text: texts("invite"),
           type: "Emphasized",
           press: function () {
             var sUser = oInput.getValue().trim();
@@ -2569,7 +3254,7 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
             });
           }
         }),
-        endButton: new Button({ text: "Cancel", press: function () { oDialog.close(); } }),
+        endButton: new Button({ text: texts("cancel"), press: function () { oDialog.close(); } }),
         afterClose: function () { oDialog.destroy(); }
       });
       this.getView().addDependent(oDialog);
@@ -2585,10 +3270,13 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
       // a draft (D54): edited at once, each change saved in the draft
       var bDraft = /IsActiveEntity=false/.test(sKey);
       this._ui().setProperty("/draft", bDraft);
+      this._sHistoryKey = sKey;
+      this._loadChangeHistory();
       this.getView().bindElement({
         path: "/" + this._sSet + "(" + sKey + ")",
         parameters: { $$updateGroupId: bDraft ? "$auto" : "changes" }
       });
+      support.extensionBound(this._oExtension, this.getView().getBindingContext());
       this._stopCollab();
       if (bDraft) {
         // each change is saved in the draft: "Saving draft..." then "Draft saved" (D58)
@@ -2650,6 +3338,7 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
     },
 
     _onNewMatched: function (oEvent) {
+      this._sHistoryKey = undefined;
       if (oEvent) {
         this._bFormEntry = false;
       }
@@ -2660,7 +3349,41 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
       Messaging.removeAllMessages();
       this.getView().unbindElement();
       this.getView().setBindingContext(oContext);
+      support.extensionBound(this._oExtension, oContext);
       this._mode(true, true);
+    },
+
+    /** A custom action of the header (D126). */
+    onExtensionAction: function (oEvent) {
+      support.extensionAction(this._oExtension, oEvent);
+    },
+
+    /** Opens an attachment (D133). */
+    onStreamOpen: function (oEvent) {
+      support.openStream(this, oEvent.getSource());
+    },
+
+    /** Uploads the file chosen for an attachment (D133). */
+    onStreamUpload: function (oEvent) {
+      var oUploader = oEvent.getSource();
+      var aFiles = oEvent.getParameter("files") || [];
+      if (aFiles.length > 0) {
+        support.writeStream(this, oUploader, aFiles[0]).then(function () {
+          oUploader.clear();
+        });
+      }
+    },
+
+    /** Removes an attachment (D133). */
+    onStreamRemove: function (oEvent) {
+      support.writeStream(this, oEvent.getSource(), undefined);
+    },
+
+    /** Intent-based navigation (D132): a button of the header, a link of the instance or of a row. */
+    onIntentNavigation: function (oEvent) {
+      var oSource = oEvent.getSource();
+      var oContext = oSource.getBindingContext() || this.getView().getBindingContext();
+      support.navigateByIntent(this, oSource, oContext ? [oContext] : []);
     },
 
     _back: function () {
@@ -2678,20 +3401,20 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
       if (this._ui().getProperty("/draft")) {
         // leaving a draft, as Fiori Elements: keep it for later, or discard it (D58)
         var oContext = this.getView().getBindingContext();
-        MessageBox.show("Do you want to keep the draft of your changes?", {
-          title: "Leave Page",
-          actions: ["Keep Draft", "Discard Draft", MessageBox.Action.CANCEL],
-          emphasizedAction: "Keep Draft",
+        MessageBox.show(texts("keepDraftQuestion"), {
+          title: texts("leavePage"),
+          actions: [texts("keepDraft"), texts("discardDraft"), MessageBox.Action.CANCEL],
+          emphasizedAction: texts("keepDraft"),
           onClose: function (sAction) {
-            if (sAction === "Keep Draft") {
+            if (sAction === texts("keepDraft")) {
               that._stopCollab();
               that.getOwnerComponent().markStale();
               fnLeave();
-            } else if (sAction === "Discard Draft" && oContext) {
+            } else if (sAction === texts("discardDraft") && oContext) {
               oContext.delete("$auto").then(function () {
                 that._stopCollab();
                 that.getOwnerComponent().markStale();
-                MessageToast.show("Draft discarded");
+                MessageToast.show(texts("draftDiscarded"));
                 fnLeave();
               }, function (oError) {
                 MessageBox.error(support.errorText(oError));
@@ -2705,7 +3428,7 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
         fnLeave();
         return;
       }
-      MessageBox.confirm("Discard the changes?", {
+      MessageBox.confirm(texts("discardChanges"), {
         onClose: function (sAction) {
           if (sAction === MessageBox.Action.OK) {
             oModel.resetChanges("changes");
@@ -2769,7 +3492,7 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
       support.checkValueHelp(this.getView(), oHelp, oContext, sValue).then(function (bFound) {
         if (!bFound && oHelp.validation) {
           oControl.setValueState("Error");
-          oControl.setValueStateText("Enter a valid value: " + sValue + " is not in " + oHelp.label);
+          oControl.setValueStateText(texts("enterValidValueOf", [sValue, oHelp.label]));
         } else {
           oControl.setValueState("None");
         }
@@ -2830,18 +3553,19 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
             that.getOwnerComponent().setTransient(undefined);
             if (that._bFormEntry) {
               // form entry: a new, empty form
-              MessageToast.show("Object created");
+              MessageToast.show(texts("objectCreated"));
               that._newTransient();
               that._onNewMatched();
               return;
             }
             that._mode(false, false);
-            MessageToast.show("Object created");
+            MessageToast.show(texts("objectCreated"));
             that.getOwnerComponent().getRouter().navTo(that._sSet + "Object", { key: support.keyOf(oContext.getPath()) }, true);
           });
         }
         that._mode(false, false);
-        MessageToast.show("Changes saved");
+        MessageToast.show(texts("changesSaved"));
+        that._loadChangeHistory();
       }, function (oError) {
         oUi.setProperty("/busy", false);
         MessageBox.error(support.errorText(oError));
@@ -2859,7 +3583,7 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
       }).then(function (oActive) {
         oUi.setProperty("/busy", false);
         that.getOwnerComponent().markStale();
-        MessageToast.show(oUi.getProperty("/createMode") ? "Object created" : "Changes saved");
+        MessageToast.show(texts(oUi.getProperty("/createMode") ? "objectCreated" : "changesSaved"));
         that.getOwnerComponent().getRouter().navTo(that._sSet + "Object", { key: support.keyOf(oActive.getPath()) }, true);
       }, function (oError) {
         oUi.setProperty("/busy", false);
@@ -2872,12 +3596,12 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
         // draft (D54): Discard, back to the active instance (or the list)
         var that = this;
         var oContext = this.getView().getBindingContext();
-        MessageBox.confirm(that._bHasActive ? "Discard all changes?" : "Discard this draft?", {
-          title: "Discard Draft",
-          actions: ["Discard", MessageBox.Action.CANCEL],
-          emphasizedAction: "Discard",
+        MessageBox.confirm(texts(that._bHasActive ? "discardAllChanges" : "discardThisDraft"), {
+          title: texts("discardDraft"),
+          actions: [texts("discard"), MessageBox.Action.CANCEL],
+          emphasizedAction: texts("discard"),
           onClose: function (sAction) {
-            if (sAction !== "Discard") {
+            if (sAction !== texts("discard")) {
               return;
             }
             that._stopCollab();
@@ -2886,7 +3610,7 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
             // DELETE of the draft root discards the draft (D54)
             oContext.delete("$auto").then(function () {
               that.getOwnerComponent().markStale();
-              MessageToast.show("Draft discarded");
+              MessageToast.show(texts("draftDiscarded"));
               if (bHasActive) {
                 that.getOwnerComponent().getRouter().navTo(that._sSet + "Object", { key: sActive }, true);
               } else {
@@ -2915,14 +3639,14 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
     onDelete: function () {
       var oContext = this.getView().getBindingContext();
       var that = this;
-      MessageBox.confirm("Delete this object?", {
+      MessageBox.confirm(texts("deleteObject"), {
         onClose: function (sAction) {
           if (sAction !== MessageBox.Action.OK) {
             return;
           }
           oContext.delete("$auto").then(function () {
             that.getOwnerComponent().markStale();
-            MessageToast.show("Object deleted");
+            MessageToast.show(texts("objectDeleted"));
             that._back();
           }, function (oError) {
             MessageBox.error(support.errorText(oError));
@@ -2966,6 +3690,41 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
       if (oItem) {
         oItem.getBindingContext().delete(this._ui().getProperty("/draft") ? "$auto" : "changes");
         this._ui().setProperty("/childSelected", false);
+      }
+    },
+
+    /** Export to spreadsheet of a child table (D143). */
+    onExportChild: function (oEvent) {
+      this._exportChild(oEvent.getSource(), false);
+    },
+
+    onExportChildMenu: function (oEvent) {
+      this._exportChild(oEvent.getSource().getParent(), oEvent.getParameter("item").data("exportAs") === "true");
+    },
+
+    _exportChild: function (oButton, bAs) {
+      var sSection = oButton.data("section");
+      var oTable = this.byId(oButton.data("table"));
+      var find = function (aSections) {
+        for (var i = 0; i < aSections.length; i++) {
+          var oSection = aSections[i];
+          var oFound = oSection.id === sSection && oSection.kind === "table" ? oSection : oSection.sections ? find(oSection.sections) : undefined;
+          if (oFound) {
+            return oFound;
+          }
+        }
+        return undefined;
+      };
+      var oSection = find(this._page().sections || []);
+      if (!oSection) {
+        return;
+      }
+      var aColumns = exporter.columns(oTable, oSection.table.columns, oSection.table.set);
+      var mSettings = { title: oSection.label, fileName: oSection.label };
+      if (bAs) {
+        exporter.exportAs(this.getView(), oTable, aColumns, mSettings);
+      } else {
+        exporter.run(oTable, aColumns, mSettings);
       }
     },
 

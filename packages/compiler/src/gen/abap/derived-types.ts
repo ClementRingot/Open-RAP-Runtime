@@ -269,6 +269,22 @@ export function generateDerivedTypes(model: Model, behavior: BehaviorModel): Der
       writeAction(w, model, behavior, e, a, action);
     });
 
+    // D134: RAP business events, TABLE FOR EVENT: the key of the instance (%key) and the
+    // payload (%param, the fields of the abstract entity of the parameter)
+    (entity.events ?? []).forEach((event, i) => {
+      const v = i + 1;
+      const parameter = event.parameter === undefined ? undefined : findEntity(model, event.parameter);
+      const hasParameter = parameter !== undefined && parameter.fields.length > 0;
+      if (hasParameter) {
+        w.structure(derivedType.eventParam(e, v), parameter.fields.map((f) => ({ component: abapName(f.name), type: abapTypeText(f.type) })));
+      }
+      w.structure(
+        derivedType.eventRow(e, v),
+        [{ include: derivedType.key(e), as: "%key" }, ...(hasParameter ? [{ component: "%param", type: derivedType.eventParam(e, v) }] : [])],
+        derivedType.event(e, v),
+      );
+    });
+
     // associations
     for (const association of associations) {
       const b = association.index;

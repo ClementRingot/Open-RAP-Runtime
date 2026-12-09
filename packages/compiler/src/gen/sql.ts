@@ -283,19 +283,28 @@ function selectSql(model: Model, entity: EntityModel, castTo?: FieldModel[]): st
   const from = sourceEntity?.sqlView ?? source.toLowerCase();
   // D104: with joins, every column is qualified by the alias of its data source
   const primary = entity.joins === undefined ? "" : `${quoteIdentifier(entity.joins.alias.toLowerCase())}.`;
-  const qualify = (alias: string | undefined, name: string): string => (alias === undefined ? `${primary}${quoteIdentifier(name)}` : `${quoteIdentifier(alias.toLowerCase())}.${quoteIdentifier(name)}`);
-  const plainColumn = (field: FieldModel): string =>
-    qualify(undefined, sourceEntity === undefined ? field.column ?? field.name.toLowerCase() : field.baseField ?? field.name);
-  const refs: SqlRefs = {
-    column: (name, _type, alias) => qualify(alias, name),
-    element: (name) => {
-      const target = findField(entity, name);
-      return target === undefined ? "NULL" : fieldSql(target);
-    },
-    path: (e) => pathSql(model, e.from === "self" ? entity : sourceEntity, e, (name) => (e.from === "self" ? refs.element(name, e.type) : quoteIdentifier(name))),
+  const refsOf = (prefix: string): { refs: SqlRefs; fieldSql: (field: FieldModel) => string } => {
+    const qualify = (alias: string | undefined, name: string): string => (alias === undefined ? `${prefix}${quoteIdentifier(name)}` : `${quoteIdentifier(alias.toLowerCase())}.${quoteIdentifier(name)}`);
+    const plainColumn = (field: FieldModel): string =>
+      qualify(undefined, sourceEntity === undefined ? field.column ?? field.name.toLowerCase() : field.baseField ?? field.name);
+    const fieldSql = (field: FieldModel): string =>
+      field.expression === undefined ? plainColumn(field) : calculatedColumn(field.expression, field.type, sqlType, refs);
+    const refs: SqlRefs = {
+      column: (name, _type, alias) => qualify(alias, name),
+      element: (name) => {
+        const target = findField(entity, name);
+        return target === undefined ? "NULL" : fieldSql(target);
+      },
+      // D100: the columns the correlated subquery of a path compares are qualified by the relation
+      // of the view, else a column of the same name in the target would be compared with itself
+      path: (e) => {
+        const outer = prefix === "" ? refsOf(`${quoteIdentifier(from)}.`).refs : refs;
+        return pathSql(model, e.from === "self" ? entity : sourceEntity, e, (name) => (e.from === "self" ? outer.element(name, e.type) : outer.column(name, e.type)));
+      },
+    };
+    return { refs, fieldSql };
   };
-  const fieldSql = (field: FieldModel): string =>
-    field.expression === undefined ? plainColumn(field) : calculatedColumn(field.expression, field.type, sqlType, refs);
+  const { refs, fieldSql } = refsOf(primary);
   const columns = entity.fields
     .filter((field) => field.draft !== true)
     .map((field, i) => {
@@ -842,7 +851,10 @@ function frameworkTables(model: Model): string {
   const background = model.services?.background === true;
   const mail = model.services?.mail === true;
   const changeDocuments = model.services?.changeDocuments === true;
-  if (!numberRanges && !applicationLog && !background && !mail && !changeDocuments) {
+  const events = model.services?.events === true;
+  const jobs = model.services?.jobs === true;
+  const notifications = model.services?.notifications === true;
+  if (!numberRanges && !applicationLog && !background && !mail && !changeDocuments && !events && !jobs && !notifications) {
     return "";
   }
   const literal = (value: string): string => `'${value.replace(/'/g, "''")}'`;
@@ -914,6 +926,87 @@ CREATE TABLE IF NOT EXISTS "rapt_application_log_item" (
   "created_at" timestamptz NOT NULL DEFAULT now(),
   "sent_at" timestamptz
 );`);
+  }
+  if (events) {
+    // D134: the RAP business events raised, one row per instance
+    parts.push(`CREATE TABLE IF NOT EXISTS "rapt_event" (
+  "event_id" text PRIMARY KEY,
+  "bdef" text NOT NULL,
+  "entity" text NOT NULL,
+  "event" text NOT NULL,
+  "event_key" jsonb NOT NULL,
+  "payload" jsonb NOT NULL,
+  "state" text NOT NULL,
+  "delivery" text NOT NULL DEFAULT '',
+  "error_text" text NOT NULL DEFAULT '',
+  "event_user" text NOT NULL DEFAULT '',
+  "created_at" timestamptz NOT NULL DEFAULT now(),
+  "processed_at" timestamptz
+);`);
+  }
+  if (jobs) {
+    // D135: the application jobs, one row per run (a periodic job is a chain of the same job name)
+    parts.push(`CREATE TABLE IF NOT EXISTS "rapt_application_job" (
+  "job_name" text NOT NULL,
+  "job_count" text NOT NULL,
+  "template_name" text NOT NULL,
+  "catalog_name" text NOT NULL,
+  "class_name" text NOT NULL,
+  "job_text" text NOT NULL DEFAULT '',
+  "parameters" jsonb NOT NULL,
+  "start_at" timestamptz NOT NULL,
+  "period_unit" text NOT NULL DEFAULT '',
+  "period_value" integer NOT NULL DEFAULT 0,
+  "time_zone" text NOT NULL DEFAULT '',
+  "end_type" text NOT NULL DEFAULT '',
+  "end_iterations" integer NOT NULL DEFAULT 0,
+  "end_at" timestamptz,
+  "iteration" integer NOT NULL DEFAULT 1,
+  "status" text NOT NULL,
+  "status_text" text NOT NULL DEFAULT '',
+  "error_text" text NOT NULL DEFAULT '',
+  "job_user" text NOT NULL DEFAULT '',
+  "job_identity" jsonb NOT NULL,
+  "job_language" text NOT NULL DEFAULT '',
+  "created_at" timestamptz NOT NULL DEFAULT now(),
+  "started_at" timestamptz,
+  "finished_at" timestamptz,
+  PRIMARY KEY ("job_name", "job_count")
+);`);
+  }
+  if (notifications) {
+    // D137: the notification service of SAP Build Work Zone, served by the application: the
+    // notification types, and the notifications, one row per recipient
+    parts.push(`CREATE TABLE IF NOT EXISTS "rapt_notification_type" (
+  "id" uuid PRIMARY KEY,
+  "type_key" text NOT NULL,
+  "type_version" text NOT NULL,
+  "templates" jsonb NOT NULL DEFAULT '[]',
+  "actions" jsonb NOT NULL DEFAULT '[]',
+  "delivery_channels" jsonb NOT NULL DEFAULT '[]',
+  UNIQUE ("type_key", "type_version")
+);
+CREATE TABLE IF NOT EXISTS "rapt_notification" (
+  "id" uuid PRIMARY KEY,
+  "notification_id" uuid NOT NULL,
+  "origin_id" text NOT NULL DEFAULT '',
+  "type_key" text NOT NULL,
+  "type_version" text NOT NULL,
+  "priority" text NOT NULL DEFAULT 'Neutral',
+  "recipient" text NOT NULL,
+  "actor_id" text NOT NULL DEFAULT '',
+  "actor_type" text NOT NULL DEFAULT '',
+  "actor_display_text" text NOT NULL DEFAULT '',
+  "actor_image_url" text NOT NULL DEFAULT '',
+  "properties" jsonb NOT NULL DEFAULT '[]',
+  "navigation_target_object" text NOT NULL DEFAULT '',
+  "navigation_target_action" text NOT NULL DEFAULT '',
+  "target_parameters" jsonb NOT NULL DEFAULT '[]',
+  "is_read" boolean NOT NULL DEFAULT false,
+  "created_at" timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS "rapt_notification_recipient" ON "rapt_notification" ("recipient", "created_at");
+CREATE INDEX IF NOT EXISTS "rapt_notification_notification" ON "rapt_notification" ("notification_id");`);
   }
   if (changeDocuments) {
     // D119: the change documents of the managed runtime, as CDHDR (header) and CDPOS (items)

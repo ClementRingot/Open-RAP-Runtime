@@ -1,5 +1,5 @@
 /**
- * The application of a project for `rapt_request` of `rapt agent` (decision D125): the
+ * The application of a project for `rapt_request` of `rapt agent` (decision D153): the
  * development build of `rapt dev` (D38), in its own folder `.rapt/agent`, with its own embedded
  * PGlite database, on a free local port. An agent sends OData requests to it to test the behavior
  * of what it wrote (determinations, validations, actions, feature control), not only that it
@@ -7,7 +7,8 @@
  *
  * It is built on the first request and rebuilt when a source changed since the last build; the
  * server runs in a child process, as in rapt dev (the transpiled ABAP sets global state). The
- * database keeps its data between requests, is reset when the schema changes, and on demand.
+ * database keeps its data between requests: its tables are adjusted to a changed schema (D140),
+ * reset only when they cannot be (D151), and emptied on demand.
  */
 
 import { readdirSync, rmSync, statSync } from "node:fs";

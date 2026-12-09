@@ -44,6 +44,11 @@ export interface AbapType {
   dataElement?: string;
   /** A CDS enumerated type (D55): its name, upper case (`Model.enumTypes`); the type is its base type. */
   enumType?: string;
+  /**
+   * D150: the conversion exit of the domain, applied at the OData boundary as on SAP: ALPHA only
+   * (a CHAR field: leading zeros added to a number on input, removed on output).
+   */
+  conversionExit?: "ALPHA";
 }
 
 export type EdmTypeName =
@@ -59,7 +64,9 @@ export type EdmTypeName =
   | "Edm.TimeOfDay"
   | "Edm.DateTimeOffset"
   | "Edm.Guid"
-  | "Edm.Binary";
+  | "Edm.Binary"
+  /** D133: a RAWSTRING with `@Semantics.largeObject`, read and written at its own URL. */
+  | "Edm.Stream";
 
 export interface EdmType {
   type: EdmTypeName;
@@ -68,6 +75,8 @@ export interface EdmType {
   scale?: number;
   /** NUMC: the value is a string of digits (Common.IsDigitSequence). */
   digitSequence?: boolean;
+  /** D150: the ALPHA conversion exit (the value is internal with leading zeros, external without). */
+  alpha?: boolean;
   /**
    * Enhanced mode (D55): the property has the OData enumeration type of a CDS enumerated type.
    * `type` stays the Edm type of the base type, the type of the values inside the runtime.
@@ -103,6 +112,10 @@ export function isNumeric(t: AbapType): boolean {
 export function edmTypeOf(t: AbapType): EdmType {
   switch (t.kind) {
     case "char":
+      if (t.conversionExit === "ALPHA") {
+        return { type: "Edm.String", maxLength: t.length ?? 1, alpha: true };
+      }
+      return t.length !== undefined ? { type: "Edm.String", maxLength: t.length } : { type: "Edm.String" };
     case "sstring":
     case "cuky":
     case "unit":

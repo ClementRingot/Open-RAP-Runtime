@@ -1,9 +1,9 @@
-/** rapt_request of rapt agent (D125): OData requests to the application built from the sources. */
+/** rapt_request of rapt agent (D153): OData requests to the application built from the sources. */
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
-import { sourceFingerprint } from "../src/agent/preview.js";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { AgentPreview, sourceFingerprint } from "../src/agent/preview.js";
 import { AgentServer } from "../src/agent/server.js";
 import { fixtureVariant } from "./helpers.js";
 
@@ -71,6 +71,28 @@ describe("rapt_request", () => {
       writeFileSync(bdef, source);
     }
     expect(await request({ path: "Travel/$count" })).toMatchObject({ ok: true, rebuilt: true, status: 200 });
+  }, 180_000);
+
+  it("stops the application of another mode before building in the same folder", async () => {
+    const previews = (server as unknown as { previews: Map<string, AgentPreview> }).previews;
+    const [old] = [...previews.values()];
+    expect(old).toBeDefined();
+    let stopped = false;
+    const close = old!.close.bind(old);
+    old!.close = async () => {
+      await close();
+      stopped = true;
+    };
+    const started: boolean[] = [];
+    const prepare = vi.spyOn(AgentPreview.prototype, "prepare").mockImplementation(async function (this: AgentPreview, reset?: boolean) {
+      started.push(stopped);
+      prepare.mockRestore();
+      return this.prepare(reset);
+    });
+    // the same database: the data of the other mode is still there
+    expect(await request({ path: "Travel/$count", mode: "enhanced" })).toMatchObject({ ok: true, rebuilt: true, status: 200, body: "0" });
+    expect(started).toEqual([true]);
+    expect([...previews.values()]).toHaveLength(1);
   }, 180_000);
 
   it("refuses a request without path", async () => {

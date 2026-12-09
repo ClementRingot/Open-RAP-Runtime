@@ -69,6 +69,48 @@ of each one), then give their routes to the launchpad
 (`cf set-env launchpad APP_TRAVEL_URL https://travel.cfapps…`); the launchpad and its
 applications share `SESSION_SECRET` and the same OIDC client.
 
+The backup of the database: *Backup and restore* below (`node server.mjs backup -` through
+`cf ssh`, in the environment of the application, writes it to your machine).
+
+## Backup and restore ([D141](DECISIONS.md))
+
+```sh
+node server.mjs backup backup.jsonl.gz      # npm run backup -- backup.jsonl.gz
+node server.mjs restore backup.jsonl.gz     # stop the application first
+docker compose exec -T app node server.mjs backup - > backup.jsonl.gz
+docker compose exec -T app node server.mjs restore - < backup.jsonl.gz
+```
+
+The commands use the database of the start (`DATABASE_URL`, the bound service on Cloud Foundry,
+`PGLITE_DIR`). A backup is a logical copy of every table of the application in one snapshot
+(gzipped JSON lines), the same for PostgreSQL and PGlite: a development database can be
+restored on a server, and a backup of an earlier version is restored into the tables of the
+current one (the new columns take their initial value). A restore applies the schema, creates
+the tables of the runtime (users, keys, variants), then replaces the data of the tables of the
+backup, in one transaction; the number ranges of the runtime (change documents, ABAP user names)
+continue after the restored numbers. A table that is not in the backup but refers to one of its
+tables (a table of your own with a foreign key) is emptied with it, and named in the output
+([D151](DECISIONS.md)). The tools of PostgreSQL
+(`pg_dump`, the backups of a managed service) remain the choice for very large databases and
+point-in-time recovery.
+
+## Mass import ([D144](DECISIONS.md))
+
+```sh
+node server.mjs import Travel travels.xlsx           # npm run import -- Travel travels.xlsx
+node server.mjs import Booking bookings.csv          # children: the keys of their parent in a column
+node server.mjs import Travel changes.csv --update   # the rows whose keys name an instance change it
+docker compose exec app node server.mjs import Travel /data/travels.csv
+```
+
+The rows of a CSV, Excel (`.xlsx`, its first sheet) or JSON file go through the service, one
+request each, as the user `RAPT_IMPORT` (`--user`) with every authorization: numbering,
+determinations and validations run as for a user of the UI, a draft is activated, a child is
+created by its parent. A refused row is reported with its line and the messages of the BO, the
+others are saved: correct the reported rows and import them again. The headers are the names of
+the properties or their labels, as the *Export* of a table writes them (D143). The application
+may keep running.
+
 ## A machine of the network
 
 ```sh

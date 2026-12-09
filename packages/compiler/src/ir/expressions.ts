@@ -238,7 +238,7 @@ class Resolver {
       if (variable === "client" && rest.length === 2) {
         return { kind: "session", variable: "client", type: { kind: "clnt", length: 3 } };
       }
-      // the user time zone is UTC (D40): user_date is the system date
+      // the time zone of the user and the date there (D131)
       if (variable === "user_timezone" && rest.length === 2) {
         return { kind: "session", variable: "user_timezone", type: { kind: "char", length: 6 } };
       }

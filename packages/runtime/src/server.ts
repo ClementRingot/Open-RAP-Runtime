@@ -18,15 +18,16 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { FastifyInstance } from "fastify";
 import { PGliteDialect, sql } from "kysely";
-import type { LaunchpadModel, McpToolsModel, Model } from "@open-rap/model";
+import { adminAreas, type LaunchpadModel, type McpToolsModel, type Model } from "@open-rap/model";
 import { registerDevLaunchpad } from "./launchpad/dev.js";
 import { platformEnvironment } from "./platform.js";
 import { createApp } from "./app.js";
 import type { DevOAuthClient } from "./auth/dev-oauth.js";
 import { authFromEnvironment } from "./auth/environment.js";
-import { Authorizations, rolesFromJson } from "./auth/authorizations.js";
+import { Authorizations, authorizationsFromJson } from "./auth/authorizations.js";
 import { applySchema, createDatabase, createPostgresDatabase, PGLITE_PARSERS, type Database } from "./db/database.js";
 import { applySeed } from "./db/seed.js";
+import { identityEnvironment, identityFromEnvironment } from "./identity/environment.js";
 import { RapRuntime } from "./rap/runtime.js";
 
 export interface StartOptions {
@@ -47,7 +48,7 @@ export interface RunningServer {
   close(): Promise<void>;
 }
 
-async function databaseFromEnvironment(env: Record<string, string | undefined>): Promise<Database> {
+export async function databaseFromEnvironment(env: Record<string, string | undefined>): Promise<Database> {
   const url = env["DATABASE_URL"];
   if (url !== undefined && url !== "") {
     return createPostgresDatabase(url, env["DATABASE_CA"] === undefined ? {} : { ca: env["DATABASE_CA"] });
@@ -66,11 +67,13 @@ async function databaseFromEnvironment(env: Record<string, string | undefined>):
 
 export async function start(options: StartOptions): Promise<RunningServer> {
   // on Cloud Foundry: the route and the bound PostgreSQL service (D50)
-  const env = platformEnvironment(options.env ?? process.env);
+  const platform = platformEnvironment(options.env ?? process.env);
   const dir = path.resolve(options.dir);
-  const port = Number(env["PORT"] ?? 8080);
-  const host = env["HOST"] ?? "0.0.0.0";
-  const publicUrl = env["PUBLIC_URL"] ?? `http://localhost:${port}/`;
+  const port = Number(platform["PORT"] ?? 8080);
+  const host = platform["HOST"] ?? "0.0.0.0";
+  const publicUrl = platform["PUBLIC_URL"] ?? `http://localhost:${port}/`;
+  // D142: with IDENTITY=on, the users sign in with the built-in identity provider
+  const env = identityEnvironment(platform, publicUrl, port);
   const model = JSON.parse(readFileSync(path.join(dir, "model", "model.json"), "utf8")) as Model;
   const metadata = readFileSync(path.join(dir, "odata", "metadata.xml"), "utf8");
   // the roles of rapt/authorizations.json, or of the file AUTHORIZATIONS_FILE (D34)
@@ -78,11 +81,17 @@ export async function start(options: StartOptions): Promise<RunningServer> {
   const authorizations =
     file === undefined || file === ""
       ? new Authorizations(model.authorizations)
-      : new Authorizations({ objects: model.authorizations?.objects ?? [], roles: rolesFromJson(JSON.parse(readFileSync(path.resolve(file), "utf8"))) });
+      : new Authorizations(authorizationsFromJson(JSON.parse(readFileSync(path.resolve(file), "utf8")), model.authorizations?.objects ?? []));
   const auth = authFromEnvironment(env, publicUrl, authorizations.claims());
   const db = options.db ?? (await databaseFromEnvironment(env));
-  if ((env["SCHEMA"] ?? "apply") !== "skip") {
-    await applySchema(db, readFileSync(path.join(dir, "db", "schema.sql"), "utf8"));
+  // SCHEMA: apply (adjusts the tables, refuses a loss of data), convert (also with a loss of data,
+  // as a table conversion on SAP), skip (the schema is managed separately) (D140)
+  const schemaMode = env["SCHEMA"] ?? "apply";
+  if (schemaMode !== "skip") {
+    if (schemaMode !== "apply" && schemaMode !== "convert") {
+      throw new Error(`SCHEMA=${schemaMode}: apply, convert or skip`);
+    }
+    await applySchema(db, readFileSync(path.join(dir, "db", "schema.sql"), "utf8"), { convert: schemaMode === "convert", log: (line) => process.stderr.write(`${line}\n`) });
   }
   if (env["SEED"] === "auto") {
     const rows = await applySeed(db, model, dir);
@@ -90,6 +99,7 @@ export async function start(options: StartOptions): Promise<RunningServer> {
       process.stderr.write(`seed data loaded (${rows} rows)\n`);
     }
   }
+  const identity = await identityFromEnvironment(env, db, publicUrl, { title: model.service.name, roles: () => authorizations.roleNames(), log: (line) => process.stderr.write(`${line}\n`) });
   const rap = model.abap === undefined ? undefined : await RapRuntime.load(model, path.join(dir, "abap"));
   if (rap !== undefined) {
     rap.authorizations = authorizations;
@@ -99,6 +109,8 @@ export async function start(options: StartOptions): Promise<RunningServer> {
   // the development launchpad of rapt dev (D49): home/launchpad.json of the development build
   const devFile = path.join(dir, "home", "launchpad.json");
   const devLaunchpad = existsSync(devFile) && env["DEV_LAUNCHPAD"] !== "off" ? (JSON.parse(readFileSync(devFile, "utf8")) as LaunchpadModel) : undefined;
+  // `/`: the development launchpad, else the generated UI, else (a Web API) its first freestyle application (D125)
+  const home = devLaunchpad !== undefined ? "/home/index.html" : existsSync(path.join(uiDir, "index.html")) ? undefined : model.webapps?.[0]?.path;
   const mcpFile = path.join(dir, "mcp", "tools.json");
   const mcp = existsSync(mcpFile) && env["MCP"] !== "off" ? (JSON.parse(readFileSync(mcpFile, "utf8")) as McpToolsModel) : undefined;
   const devClients = env["DEV_OAUTH_CLIENTS"];
@@ -109,12 +121,14 @@ export async function start(options: StartOptions): Promise<RunningServer> {
     db,
     auth,
     ...(devOAuth === undefined ? {} : { devOAuth }),
+    ...(identity === undefined ? {} : { identity }),
     logger: { level: env["LOG_LEVEL"] ?? "info" },
     ...(rap === undefined ? {} : { rap }),
     authorizations,
+    ...(env["ADMIN_ROLE"] === undefined || env["ADMIN_ROLE"] === "" ? {} : { adminRole: env["ADMIN_ROLE"] }),
     ...(env["SESSION_SECRET"] === undefined ? {} : { csrfSecret: env["SESSION_SECRET"] }),
-    ...(existsSync(uiDir) && env["UI"] !== "off" ? { ui: { dir: uiDir, resourcesFrom: dir, ...(devLaunchpad === undefined ? {} : { home: "/home/index.html" }) } } : {}),
-    ...(devLaunchpad === undefined ? {} : { extend: (instance, services) => registerDevLaunchpad(instance, { dir, config: devLaunchpad, authenticator: services.authenticator }) }),
+    ...(existsSync(uiDir) && env["UI"] !== "off" ? { ui: { dir: uiDir, resourcesFrom: dir, bundle: env["UI_BUNDLE"] !== "off", ...(home === undefined ? {} : { home }) } } : {}),
+    ...(devLaunchpad === undefined ? {} : { extend: (instance, services) => registerDevLaunchpad(instance, { dir, config: devLaunchpad, authenticator: services.authenticator, ...(model.services?.notifications === true ? { notifications: `${model.service.path}$notifications` } : {}), application: { title: model.service.name, servicePath: model.service.path, areas: adminAreas(model.services), catalogs: authorizations.catalogsByRole() }, ...(env["ADMIN_ROLE"] === undefined || env["ADMIN_ROLE"] === "" ? {} : { adminRole: env["ADMIN_ROLE"] }) }) }),
     ...(mcp === undefined ? {} : { mcp }),
   });
   let url = publicUrl;

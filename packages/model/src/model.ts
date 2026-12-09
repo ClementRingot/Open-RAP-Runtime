@@ -52,6 +52,70 @@ export interface UiConfigModel {
   floorplans?: Record<string, Floorplan>;
   /** An Overview Page as start page. */
   overview?: { title: string; cards: OverviewCardModel[] };
+  /** Extensions of the generated pages, by entity set (D126), as the flexible programming model of SAP Fiori elements. */
+  extensions?: Record<string, UiEntitySetExtensions>;
+  /**
+   * D146 (enhanced mode): the change history section of the object pages of the change documents
+   * masters (default true in enhanced mode; `false` turns it off).
+   */
+  changeHistory?: boolean;
+}
+
+/**
+ * Where an extension goes (D126), as in the manifest of SAP Fiori elements: before or after an
+ * anchor (the id of a `@UI.facet`, the property of a column, the key of another extension); without
+ * an anchor, at the end (After) or at the start (Before).
+ */
+export interface UiExtensionPosition {
+  placement: "Before" | "After";
+  anchor?: string;
+}
+
+/**
+ * Paths of the extension files, relative to the project and without extension (`ext/fragment/X`
+ * for `ext/fragment/X.fragment.xml`, `ext/controller/X` for `ext/controller/X.js`); copied to the
+ * `ui/ext/` folder of the application, module `rapt/app/ext/…`.
+ */
+export interface UiCustomSection {
+  key: string;
+  title: string;
+  /** An XML fragment, bound to the instance of the page. */
+  template: string;
+  position?: UiExtensionPosition;
+}
+
+export interface UiCustomColumn {
+  key: string;
+  header: string;
+  /** An XML fragment, bound to the row. */
+  template: string;
+  width?: string;
+  position?: UiExtensionPosition;
+}
+
+export interface UiCustomAction {
+  key: string;
+  text: string;
+  /** `ext/controller/Module.method`: called with the ExtensionAPI as `this`, the context and the selected contexts. */
+  press: string;
+  /** List report: enabled when a row is selected. */
+  requiresSelection?: boolean;
+}
+
+export interface UiPageExtensions {
+  /** Object page: sections of their own. */
+  sections?: UiCustomSection[];
+  /** List report: columns of their own. */
+  columns?: UiCustomColumn[];
+  /** Buttons of the header (object page) or of the table toolbar (list report). */
+  actions?: UiCustomAction[];
+  /** A controller extension: a module whose `onInit` and `onAfterBinding(oContext)` the page calls. */
+  controller?: string;
+}
+
+export interface UiEntitySetExtensions {
+  listReport?: UiPageExtensions;
+  objectPage?: UiPageExtensions;
 }
 
 /**
@@ -91,7 +155,47 @@ export interface Model {
   /** Intervals of the number ranges (D40): `rapt/number-ranges.json` next to the sources. */
   numberRanges?: NumberRangeIntervalModel[];
   /** Services of the clean-room framework the behavior pools use, with tables of their own (D40). */
-  services?: { numberRanges?: boolean; applicationLog?: boolean; background?: boolean; mail?: boolean; changeDocuments?: boolean };
+  services?: { numberRanges?: boolean; applicationLog?: boolean; background?: boolean; mail?: boolean; changeDocuments?: boolean; events?: boolean; jobs?: boolean; notifications?: boolean };
+  /** D136: the e-mail templates (SMTG) of the project. */
+  mailTemplates?: MailTemplateModel[];
+  /** D145: the service definitions without binding the print forms read their data from (cl_fp_fdp_services). */
+  formDataProviders?: FormDataProviderModel[];
+  /** D145: the print forms of the project (`forms/<NAME>/`), read by cl_fp_form_reader. */
+  forms?: FormModel[];
+  /** D135: the application job catalog entries (SAJC) and templates (SAJT) of the project. */
+  jobs?: { catalogs: JobCatalogModel[]; templates: JobTemplateModel[] };
+  /** D134: the local consumers of the RAP business events and the event bindings. */
+  events?: { handlers: EventHandlerModel[]; bindings: EventBindingModel[] };
+  /** Freestyle OpenUI5 applications of the project (D125): `webapps/<name>/`, served at `/ui/webapps/<name>/`. */
+  webapps?: WebappModel[];
+}
+
+/**
+ * A freestyle OpenUI5 application written by hand (D125), next to the generated UI: the folder
+ * `webapps/<name>/` of the project (a UI5 `webapp`: manifest.json, Component.js…), copied as it
+ * is to `ui/webapps/<name>/` of the generated application.
+ */
+export interface WebappModel {
+  /** Folder name: lower-case letters, digits and "-". */
+  name: string;
+  /** `sap.app.id` of its manifest.json. */
+  id: string;
+  /** `sap.app.title` of its manifest.json (else the name). */
+  title: string;
+  /** `sap.app.description`, when given. */
+  description?: string;
+  /** The page that starts it, relative to the application: `/ui/webapps/<name>/index.html`. */
+  path: string;
+  /**
+   * The intents of `sap.app.crossNavigation.inbounds` of its manifest.json (D132), the navigation
+   * targets of the launchpad: `Travel-plan`, with the title of the inbound when it has one.
+   */
+  inbounds?: Array<{ intent: string; title?: string }>;
+}
+
+/** The path of a freestyle application in its application (D125). */
+export function webappPath(name: string): string {
+  return `/ui/webapps/${name}/index.html`;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -118,16 +222,40 @@ export interface RoleAuthorizationModel {
   fields: Record<string, AuthorizationValue[]>;
 }
 
-/** A role of the identity provider (a business role) and its authorizations. */
+/**
+ * A role of the identity provider (a business role) and its authorizations: its own and those of
+ * the IAM apps of its business catalogs (D139), merged.
+ */
 export interface RoleModel {
   name: string;
   description?: string;
   authorizations: RoleAuthorizationModel[];
+  /** D139: the business catalogs of the role. */
+  catalogs?: string[];
+}
+
+/** D139: an IAM app: the services it gives access to and the authorizations they need. */
+export interface IamAppModel {
+  name: string;
+  description?: string;
+  /** Service bindings (or definitions), upper case. */
+  services: string[];
+  authorizations: RoleAuthorizationModel[];
+}
+
+/** D139: a business catalog: IAM apps given together to the business roles. */
+export interface BusinessCatalogModel {
+  name: string;
+  description?: string;
+  apps: string[];
 }
 
 export interface AuthorizationsModel {
   objects: AuthorizationObjectModel[];
   roles: RoleModel[];
+  /** D139: the IAM apps and the business catalogs of rapt/authorizations.json. */
+  apps?: IamAppModel[];
+  catalogs?: BusinessCatalogModel[];
 }
 
 /** A condition of an access control: a tree of comparisons on the elements of the entity. */
@@ -661,6 +789,145 @@ export interface EntityBehaviorModel {
   precheckHandlers: Record<string, HandlerRef>;
   /** D119: RAP change documents of the entity. */
   changeDocuments?: ChangeDocumentsModel;
+  /** D134: the RAP business events of the entity (`event Name [parameter P];`), in BDEF order. */
+  events?: EventModel[];
+  src?: SourceRef;
+}
+
+/** D134: a RAP business event: raised by RAISE ENTITY EVENT in the late save phase. */
+export interface EventModel {
+  name: string;
+  /** The CDS abstract entity of the payload (`parameter`), as written. */
+  parameter?: string;
+  src?: SourceRef;
+}
+
+/**
+ * D134: a RAP event handler method: a method `FOR ENTITY EVENT` of a local class inheriting from
+ * cl_abap_behavior_event_handler, in a global class `FOR EVENTS OF`. Called after the commit of
+ * the LUW that raised the event, in a LUW of its own.
+ */
+export interface EventHandlerModel {
+  /** The global class (`FOR EVENTS OF`), upper case. */
+  globalClass: string;
+  /** Runtime class key of the local class: `CLAS-ZCL_TRAVEL_EVENTS-LCL_HANDLER`. */
+  classKey: string;
+  className: string;
+  /** Method name, lower case. */
+  method: string;
+  /** The BDEF and the entity (alias) of the event, the event as written in the BDEF. */
+  bdef: string;
+  entity: string;
+  event: string;
+  /** The name of the importing parameter of this event, lower case. */
+  param: string;
+  src?: SourceRef;
+}
+
+/**
+ * D134: an event binding (EVTB, `<name>.evtb.json`): the type of the CloudEvents of an event,
+ * `<producerNamespace>.<boName>.<boOperation>.v<version>`.
+ */
+export interface EventBindingModel {
+  name: string;
+  type: string;
+  bdef: string;
+  entity: string;
+  event: string;
+}
+
+// ---------------------------------------------------------------------------------------------
+// E-mail templates (D136)
+
+/** The texts of an e-mail template in one language: `{{Element}}` are the placeholders. */
+export interface MailTemplateContentModel {
+  /** The one-character ABAP language (E, D, F…). */
+  language: string;
+  subject: string;
+  html: string;
+  text: string;
+}
+
+/** An e-mail template (`<name>.smtg.xml`): a CDS view gives the values of its placeholders. */
+export interface MailTemplateModel {
+  name: string;
+  cdsView: string;
+  description?: string;
+  /** The plain text is made from the HTML when a content has none. */
+  plainTextFromHtml?: boolean;
+  contents: MailTemplateContentModel[];
+  src?: SourceRef;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Print forms (D145)
+
+/**
+ * A service definition without binding read by the RAP data services for print forms
+ * (cl_fp_fdp_services): its exposed entities, the root node the data starts from.
+ */
+export interface FormDataProviderModel {
+  /** Service definition name, upper case. */
+  name: string;
+  /** `@ObjectModel.leadingEntity.name` of the service definition: the CDS entity of the root node. */
+  leadingEntity?: string;
+  entitySets: Array<{ name: string; entity: string }>;
+}
+
+/**
+ * A print form (`forms/<NAME>/`): its layout, an XDP template of Adobe LiveCycle Designer
+ * rendered by the Adobe Document Services, or (enhanced mode) an HTML template of its own
+ * rendered by the application.
+ */
+export interface FormModel {
+  /** Form name, upper case. */
+  name: string;
+  /** The service definition of its data (`dataProvider` of form.json), upper case. */
+  dataProvider?: string;
+  fontEmbed?: boolean;
+  dataOptimized?: boolean;
+  layoutKind: "xdp" | "html";
+  /** The layout, as text. */
+  layout: string;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Application jobs (D135)
+
+/** A parameter of a job catalog entry: a public attribute of the class, or a selname. */
+export interface JobParameterModel {
+  name: string;
+  title?: string;
+  mandatory?: boolean;
+  hidden?: boolean;
+  readOnly?: boolean;
+}
+
+/** An application job catalog entry (`<name>.sajc.json`): the class that runs the job. */
+export interface JobCatalogModel {
+  name: string;
+  className: string;
+  /** `run`: IF_APJ_RT_RUN (public attributes); `legacy`: IF_APJ_DT_EXEC_OBJECT and IF_APJ_RT_EXEC_OBJECT. */
+  kind: "run" | "legacy";
+  text?: string;
+  parameters: JobParameterModel[];
+  src?: SourceRef;
+}
+
+/** A value range of a job parameter, as in a selection table. */
+export interface JobValueRangeModel {
+  sign: string;
+  option: string;
+  low: string;
+  high: string;
+}
+
+/** An application job template (`<name>.sajt.json`): a catalog entry and its parameter values. */
+export interface JobTemplateModel {
+  name: string;
+  catalog: string;
+  text?: string;
+  parameters: Array<{ name: string; ranges: JobValueRangeModel[] }>;
   src?: SourceRef;
 }
 

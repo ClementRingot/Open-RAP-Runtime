@@ -172,6 +172,20 @@ export function enumMember(edm: EdmType, value: unknown): NonNullable<EdmType["e
   return typeof value === "number" || typeof value === "string" ? members.find((m) => m.value === Number(value)) : undefined;
 }
 
+/**
+ * D150: the ALPHA conversion exit on input (CONVERSION_EXIT_ALPHA_INPUT): a value made of digits
+ * only is right-aligned with leading zeros to the length of the field; another value is kept.
+ */
+export function alphaInput(value: string, length: number | undefined): string {
+  const text = value.replace(/^\s+/, "").replace(/\s+$/, "");
+  return /^\d+$/.test(text) && length !== undefined && text.length <= length ? text.padStart(length, "0") : text;
+}
+
+/** D150: the ALPHA conversion exit on output (CONVERSION_EXIT_ALPHA_OUTPUT): leading zeros of a number removed. */
+export function alphaOutput(value: string): string {
+  return /^\d+$/.test(value) ? value.replace(/^0+/, "") : value;
+}
+
 /** Canonical → OData JSON value. */
 export function toJson(edm: EdmType, value: CanonicalValue, ieee754: boolean): JsonValue {
   if (value === null) {
@@ -199,6 +213,8 @@ export function toJson(edm: EdmType, value: CanonicalValue, ieee754: boolean): J
     case "Edm.Int32":
     case "Edm.Double":
       return Number(value);
+    case "Edm.String":
+      return edm.alpha === true && typeof value === "string" ? alphaOutput(value) : value;
     default:
       return value;
   }
@@ -236,6 +252,9 @@ export function fromJson(t: AbapType, edm: EdmType, value: unknown, property: st
       if (edm.digitSequence === true) {
         if (!/^\d*$/.test(value)) throw bad("digit sequence");
         return value === "" ? initialValue(t) : value.padStart(edm.maxLength ?? value.length, "0");
+      }
+      if (edm.alpha === true) {
+        return alphaInput(value, edm.maxLength);
       }
       return t.kind === "string" ? value : value.replace(/\s+$/, "");
     }
@@ -276,6 +295,8 @@ export function fromJson(t: AbapType, edm: EdmType, value: unknown, property: st
       if (typeof value !== "string" || !GUID.test(value)) throw bad("GUID");
       return value.toLowerCase();
     case "Edm.Binary":
+    // D133: the content of a stream, given by a PUT on its URL (base64)
+    case "Edm.Stream":
       if (typeof value !== "string") throw bad("base64 binary");
       return Buffer.from(value, "base64url").toString("hex").toUpperCase();
   }
@@ -330,6 +351,9 @@ export function literalToCanonical(t: AbapType, edm: EdmType, literal: UrlLitera
   switch (edm.type) {
     case "Edm.String":
       if (literal.type !== "string") throw bad();
+      if (edm.alpha === true) {
+        return alphaInput(String(literal.value), edm.maxLength);
+      }
       return edm.digitSequence === true && /^\d+$/.test(String(literal.value)) ? String(literal.value).padStart(edm.maxLength ?? 0, "0") : String(literal.value);
     case "Edm.Guid":
       if (literal.type !== "guid" && !(literal.type === "string" && GUID.test(String(literal.value)))) throw bad();
@@ -359,6 +383,7 @@ export function literalToCanonical(t: AbapType, edm: EdmType, literal: UrlLitera
       if (literal.type !== "int" && literal.type !== "decimal") throw bad();
       return edm.type === "Edm.Double" ? Number(literal.value) : String(literal.value);
     case "Edm.Binary":
+    case "Edm.Stream":
       throw bad();
   }
   void t;

@@ -16,6 +16,7 @@
  *     "title": "Travels",
  *     "tiles": [{ "title": "Manage Travels", "app": "travel", "intent": "Travel-manage",
  *                 "icon": "sap-icon://flight", "count": "Travel", "roles": ["travel_agent"] }]
+ *   (D139: or "catalogs": ["Z_BC_TRAVEL"], the business catalogs of rapt/authorizations.json)
  *   }]
  * }
  * ```
@@ -23,7 +24,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { authorizationClaims, LAUNCHPAD_RESERVED_PATHS, type LaunchpadApp, type LaunchpadGroup, type LaunchpadModel, type LaunchpadPage, type LaunchpadSpace, type LaunchpadTile, type Model } from "@open-rap/model";
+import { ADMIN_CATALOG_NAMES, adminAreas, authorizationClaims, catalogsByRole, findEntity, KPI_AGGREGATIONS, serviceCatalogs, LAUNCHPAD_RESERVED_PATHS, webappPath, type KpiAggregation, type KpiCriticality, type LaunchpadApp, type LaunchpadKpi, type LaunchpadGroup, type LaunchpadModel, type LaunchpadPage, type LaunchpadSpace, type LaunchpadTile, type Model } from "@open-rap/model";
 import type { Diagnostics, Location } from "../diagnostics.js";
 
 interface AppSource {
@@ -58,11 +59,19 @@ interface TileSource {
   icon?: unknown;
   intent?: unknown;
   app?: unknown;
+  /** A freestyle application of the application (D125): the folder name in webapps/. */
+  webapp?: unknown;
+  /** D128: the parameters of the intent, given to the application (filters, or the key of an instance). */
+  parameters?: unknown;
   url?: unknown;
   count?: unknown;
+  /** D147: a KPI tile: `{ entitySet, measure, aggregation, filter, unit, decimals, criticality }`. */
+  kpi?: unknown;
   /** D98: refresh interval of the count, in seconds. */
   refresh?: unknown;
   roles?: unknown;
+  /** D139: the business catalogs of the tile. */
+  catalogs?: unknown;
 }
 
 /** What the launchpad knows of a generated application. */
@@ -193,6 +202,89 @@ function countPath(tile: TileSource, app: ResolvedApp | undefined, name: string,
   return `${servicePath}${entitySet}/$count${filter === undefined ? "" : `?$filter=${encodeURIComponent(filter)}`}`;
 }
 
+/** The numeric ABAP types: the measures of a KPI. */
+const NUMERIC = new Set(["int1", "int2", "int4", "int8", "dec", "curr", "quan", "fltp", "decfloat16", "decfloat34"]);
+
+/**
+ * D147: `kpi`: `{ "entitySet", "measure", "aggregation", "filter", "unit", "decimals",
+ * "criticality": { "improvementDirection", "toleranceRangeLowValue", … } }`, the aggregate of a
+ * numeric property of an entity set of the service of the application.
+ */
+function kpiOf(tile: TileSource, app: ResolvedApp | undefined, name: string, at: Location, diagnostics: Diagnostics): LaunchpadKpi | undefined {
+  if (tile.kpi === undefined) {
+    return undefined;
+  }
+  const error = (message: string): undefined => {
+    diagnostics.error("LPD015", `tile ${name}: kpi ${message}`, at);
+    return undefined;
+  };
+  const spec = tile.kpi as Record<string, unknown> | null;
+  if (typeof spec !== "object" || spec === null || Array.isArray(spec)) {
+    return error('is { "entitySet", "measure", "aggregation", "filter", "unit", "decimals", "criticality" }');
+  }
+  for (const key of Object.keys(spec)) {
+    if (!["entitySet", "measure", "aggregation", "filter", "unit", "decimals", "criticality"].includes(key)) return error(`has an unknown setting ${key}`);
+  }
+  if (tile.count !== undefined) return error("and count cannot be given together");
+  const entitySet = text(spec["entitySet"]);
+  if (entitySet === undefined) return error("needs an entitySet");
+  const aggregation = (spec["aggregation"] ?? (spec["measure"] === undefined ? "count" : "sum")) as KpiAggregation;
+  if (!(KPI_AGGREGATIONS as readonly unknown[]).includes(aggregation)) return error(`aggregation is ${KPI_AGGREGATIONS.join(", ")}`);
+  const measure = text(spec["measure"]);
+  if (aggregation !== "count" && measure === undefined) return error(`needs a measure for the aggregation ${aggregation}`);
+  if (app === undefined || app.servicePaths.length === 0) return error("needs the app of the tile, whose services the launchpad knows");
+  const servicePath = app.servicePaths[0] as string;
+  if (app.model !== undefined) {
+    const set = app.model.service.entitySets.find((s) => s.name === entitySet);
+    if (set === undefined) return error(`entitySet: the service of ${app.id} has no entity set ${entitySet} (${app.model.service.entitySets.map((s) => s.name).join(", ")})`);
+    if (measure !== undefined && aggregation !== "count") {
+      const field = findEntity(app.model, set.entity)?.fields.find((f) => f.name === measure);
+      if (field === undefined) return error(`measure: ${entitySet} has no property ${measure}`);
+      if (!NUMERIC.has(field.type.kind)) return error(`measure: ${entitySet}.${measure} is not a number`);
+    }
+  }
+  const filter = text(spec["filter"]);
+  const result: LaunchpadKpi = {
+    aggregation,
+    path:
+      aggregation === "count"
+        ? `${servicePath}${entitySet}/$count${filter === undefined ? "" : `?$filter=${encodeURIComponent(filter)}`}`
+        : `${servicePath}${entitySet}?$apply=${encodeURIComponent(`${filter === undefined ? "" : `filter(${filter})/`}aggregate(${measure as string} with ${aggregation} as Value)`)}`,
+  };
+  const unit = text(spec["unit"]);
+  if (spec["unit"] !== undefined && unit === undefined) return error("unit is a text");
+  if (unit !== undefined) result.unit = unit;
+  if (spec["decimals"] !== undefined) {
+    const decimals = spec["decimals"];
+    if (typeof decimals !== "number" || !Number.isInteger(decimals) || decimals < 0 || decimals > 6) return error("decimals is a whole number from 0 to 6");
+    result.decimals = decimals;
+  }
+  if (spec["criticality"] !== undefined) {
+    const raw = spec["criticality"] as Record<string, unknown> | null;
+    const direction = raw?.["improvementDirection"];
+    if (typeof raw !== "object" || raw === null || (direction !== "maximize" && direction !== "minimize" && direction !== "target")) {
+      return error('criticality needs an improvementDirection: "maximize", "minimize" or "target"');
+    }
+    const criticality: KpiCriticality = { improvementDirection: direction };
+    for (const key of Object.keys(raw)) {
+      if (key === "improvementDirection") continue;
+      if (!["toleranceRangeLowValue", "deviationRangeLowValue", "toleranceRangeHighValue", "deviationRangeHighValue"].includes(key)) return error(`criticality has an unknown setting ${key}`);
+      if (typeof raw[key] !== "number") return error(`criticality.${key} is a number`);
+      criticality[key as "toleranceRangeLowValue"] = raw[key] as number;
+    }
+    const low = criticality.deviationRangeLowValue ?? criticality.toleranceRangeLowValue;
+    const high = criticality.deviationRangeHighValue ?? criticality.toleranceRangeHighValue;
+    if ((direction !== "minimize" && low === undefined) || (direction !== "maximize" && high === undefined)) {
+      return error(`criticality ${direction} needs the ${direction === "maximize" ? "low" : direction === "minimize" ? "high" : "low and high"} range values`);
+    }
+    if ((criticality.deviationRangeLowValue ?? -Infinity) > (criticality.toleranceRangeLowValue ?? Infinity) || (criticality.deviationRangeHighValue ?? Infinity) < (criticality.toleranceRangeHighValue ?? -Infinity)) {
+      return error("criticality: the deviation range is outside the tolerance range (deviationRangeLowValue ≤ toleranceRangeLowValue, toleranceRangeHighValue ≤ deviationRangeHighValue)");
+    }
+    result.criticality = criticality;
+  }
+  return result;
+}
+
 export function resolveLaunchpad(file: string, diagnostics: Diagnostics, options: ResolveOptions = {}): LaunchpadResolution | undefined {
   const at: Location = { file };
   let source: { title?: unknown; apps?: unknown; groups?: unknown; spaces?: unknown; claims?: unknown };
@@ -241,6 +333,8 @@ export function resolveLaunchpad(file: string, diagnostics: Diagnostics, options
     }
   }
   const knownRoles = new Set([...roles.keys(), "rapt_user"]);
+  // D139: the business catalogs of the applications and those of the administration apps
+  const knownCatalogs = new Set([...apps.flatMap((a) => (a.model?.authorizations?.catalogs ?? []).map((c) => c.name)), ...ADMIN_CATALOG_NAMES]);
   // without roles in the applications, the roles of the tiles are those of the identity provider only
   const checkRoles = roles.size > 0;
 
@@ -265,17 +359,31 @@ export function resolveLaunchpad(file: string, diagnostics: Diagnostics, options
         diagnostics.error("LPD002", `tile ${name}: give either app (an application of the launchpad) or url`, at);
         continue;
       }
-      if (app?.model?.service.webApi === true) {
+      const webapp = text(tile.webapp);
+      if (tile.webapp !== undefined) {
+        // a freestyle application of the application (D125)
+        if (webapp === undefined || app === undefined) {
+          diagnostics.error("LPD012", `tile ${name}: webapp is the name of a freestyle application (webapps/<name>/) of the application given by app`, at);
+          continue;
+        }
+        if (app.model !== undefined && !(app.model.webapps ?? []).some((w) => w.name === webapp)) {
+          const known = (app.model.webapps ?? []).map((w) => w.name);
+          diagnostics.error("LPD012", `tile ${name}: the application ${app.id} has no freestyle application ${webapp} (${known.length === 0 ? "none: add a folder webapps/<name>/ to its sources, or run rapt freestyle" : known.join(", ")})`, at);
+          continue;
+        }
+      }
+      if (app?.model?.service.webApi === true && webapp === undefined) {
         // an OData V4 - Web API has no UI to open (D76): the tile is left out
         diagnostics.warning("LPD011", `tile ${name}: the application ${app.id} is an OData V4 - Web API (${app.model.service.binding}), without UI; the tile is left out (remove it, or give ${app.id} a UI binding)`, at);
         continue;
       }
-      const tileTitle = text(tile.title) ?? app?.title;
+      const tileTitle = text(tile.title) ?? (webapp === undefined ? undefined : app?.model?.webapps?.find((w) => w.name === webapp)?.title) ?? app?.title;
       if (tileTitle === undefined) {
         diagnostics.error("LPD001", `tile ${t + 1} of ${title} needs a title`, at);
         continue;
       }
-      const intent = text(tile.intent);
+      // D132: else the first inbound of the freestyle application (sap.app.crossNavigation)
+      const intent = text(tile.intent) ?? (webapp === undefined || tile.intent !== undefined ? undefined : app?.model?.webapps?.find((w) => w.name === webapp)?.inbounds?.[0]?.intent);
       if (tile.intent !== undefined && (intent === undefined || !INTENT.test(intent))) {
         diagnostics.error("LPD004", `tile ${name}: the intent is SemanticObject-action (found ${JSON.stringify(tile.intent)})`, at);
         continue;
@@ -293,13 +401,33 @@ export function resolveLaunchpad(file: string, diagnostics: Diagnostics, options
           roles.set(role, { name: role });
         }
       }
+      if (tile.catalogs !== undefined && (!Array.isArray(tile.catalogs) || tile.catalogs.some((c) => typeof c !== "string" || c === ""))) {
+        diagnostics.error("LPD014", `tile ${name}: catalogs is a list of business catalog names`, at);
+        continue;
+      }
+      const declaredCatalogs = ((tile.catalogs as string[] | undefined) ?? []).map((c) => c.toUpperCase());
+      for (const catalog of declaredCatalogs.filter((c) => !knownCatalogs.has(c))) {
+        diagnostics.error("LPD014", `tile ${name}: no business catalog ${catalog} in the authorizations of the applications`, at);
+      }
+      // D139: as in the SAP Fiori launchpad, the tile of an application comes with the catalogs of
+      // the IAM apps of its service (when the tile names none)
+      const appService = app?.model?.service;
+      const serviceGrants = tile.catalogs === undefined && appService !== undefined ? serviceCatalogs(app?.model?.authorizations, [appService.binding, appService.name]) : undefined;
+      const tileCatalogs = serviceGrants ?? declaredCatalogs;
       let id = slug(text(tile.id) ?? intent ?? tileTitle);
       for (let n = 2; ids.has(id); n++) {
         id = `${slug(text(tile.id) ?? intent ?? tileTitle)}-${n}`;
       }
       ids.add(id);
-      const target = app === undefined ? (url as string) : `/apps/${app.id}/ui/index.html`;
-      const resolved: LaunchpadTile = { id, title: tileTitle, target, external: !target.startsWith("/"), roles: tileRoles };
+      const parameters = tile.parameters;
+      if (parameters !== undefined && (typeof parameters !== "object" || parameters === null || Array.isArray(parameters) || Object.entries(parameters).some(([k, v]) => k === "" || !["string", "number", "boolean"].includes(typeof v)))) {
+        diagnostics.error("LPD013", `tile ${name}: parameters is an object of names and values (text, number or boolean): { "OverallStatus": "O" }`, at);
+        continue;
+      }
+      const query = parameters === undefined ? "" : Object.entries(parameters as Record<string, string | number | boolean>).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`).join("&");
+      const base = app === undefined ? (url as string) : `/apps/${app.id}${webapp === undefined ? "/ui/index.html" : webappPath(webapp)}`;
+      const target = query === "" ? base : `${base}${base.includes("?") ? "&" : "?"}${query}`;
+      const resolved: LaunchpadTile = { id, title: tileTitle, target, external: !target.startsWith("/"), roles: tileRoles, ...(tileCatalogs.length === 0 ? {} : { catalogs: tileCatalogs }) };
       const optional: Array<["subtitle" | "info" | "icon", unknown]> = [
         ["subtitle", tile.subtitle],
         ["info", tile.info],
@@ -313,12 +441,14 @@ export function resolveLaunchpad(file: string, diagnostics: Diagnostics, options
       }
       if (intent !== undefined) resolved.intent = intent;
       if (app !== undefined) resolved.app = app.id;
-      const count = countPath(tile, app, name, at, diagnostics);
+      const kpi = kpiOf(tile, app, name, at, diagnostics);
+      const count = tile.kpi === undefined ? countPath(tile, app, name, at, diagnostics) : undefined;
       if (count !== undefined) resolved.count = count;
+      if (kpi !== undefined) resolved.kpi = kpi;
       if (tile.refresh !== undefined) {
         // D98: the count read again every n seconds (at least 10), as the dynamic tiles of SAP
-        if (typeof tile.refresh !== "number" || !Number.isInteger(tile.refresh) || tile.refresh < 10 || count === undefined) {
-          diagnostics.error("LPD006", `tile ${name}: refresh is a number of seconds of at least 10, for a tile with a count`, at);
+        if (typeof tile.refresh !== "number" || !Number.isInteger(tile.refresh) || tile.refresh < 10 || (count === undefined && kpi === undefined)) {
+          diagnostics.error("LPD006", `tile ${name}: refresh is a number of seconds of at least 10, for a tile with a count or a kpi`, at);
         } else {
           resolved.refresh = tile.refresh;
         }
@@ -380,7 +510,7 @@ export function resolveLaunchpad(file: string, diagnostics: Diagnostics, options
   const claims = [...new Set([...apps.flatMap((a) => authorizationClaims(a.model?.authorizations)), ...extra])].sort();
   const model: LaunchpadModel = {
     title: text(source.title) ?? "Launchpad",
-    apps: apps.map((a) => ({ id: a.id, title: a.title, url: a.url, servicePaths: a.servicePaths })),
+    apps: apps.map((a) => ({ id: a.id, title: a.title, url: a.url, servicePaths: a.servicePaths, ...(a.model?.services?.notifications === true ? { notifications: true } : {}), ...(adminAreas(a.model?.services).length === 0 ? {} : { admin: adminAreas(a.model?.services) }), ...(Object.keys(catalogsByRole(a.model?.authorizations)).length === 0 ? {} : { catalogs: catalogsByRole(a.model?.authorizations) }) })),
     groups,
     ...(spaces === undefined ? {} : { spaces }),
     claims,

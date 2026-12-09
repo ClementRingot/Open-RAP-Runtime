@@ -80,6 +80,16 @@ describe("EML parser", () => {
     expect(operation?.kind === "read" ? operation.source.tokens.map((t) => t.str).join("") : "").toBe("ls_data-result");
   });
 
+  it("reads CONVERT KEY and COMMIT ENTITIES BEGIN … END (D150)", () => {
+    expect(parseEml(statementTokens("COMMIT ENTITIES BEGIN RESPONSE OF zrt_r_order FAILED DATA(f)."))).toMatchObject({ kind: "commit", begin: true, simulation: false, responses: [{ bdef: { str: "zrt_r_order" } }] });
+    expect(parseEml(statementTokens("COMMIT ENTITIES END."))).toEqual({ kind: "commitEnd" });
+    expect(parseEml(statementTokens("CONVERT KEY OF zrt_r_order FROM ls_mapped-%pid TO DATA(key)."))).toMatchObject({ kind: "convertKey", entity: { str: "zrt_r_order" }, temporary: false });
+    const temporary = parseEml(statementTokens("CONVERT KEY OF zrt_r_order FROM TEMPORARY VALUE #( %pid = m-%pid %tmp = m-%key ) TO key."));
+    expect(temporary).toMatchObject({ kind: "convertKey", temporary: true });
+    expect(temporary.kind === "convertKey" ? temporary.to.tokens.map((t) => t.str) : []).toEqual(["key"]);
+    expect(() => parseEml(statementTokens("CONVERT KEY OF (name) FROM pid TO key."))).toThrow(/dynamic entity name/);
+  });
+
   it("rejects the dynamic form", () => {
     expect(() => parseEml(statementTokens("MODIFY ENTITIES OPERATIONS lt_operations FAILED DATA(f)."))).toThrow(/OPERATIONS/);
   });
@@ -154,6 +164,11 @@ describe("ABAP generation of the fixture", () => {
     const { diagnostics } = await generate({ [ABP]: (c) => c.replace("FIELDS ( BeginDate EndDate )", "FIELDS ( BeginDate EndDat )") });
     const line = readFixture(ABP).split("\n").findIndex((l) => l.includes("FIELDS ( BeginDate EndDate )")) + 1;
     expect(diagnostics).toContainEqual(expect.objectContaining({ code: "ABP006", message: "Travel has no field EndDat", file: `src/${ABP}`, line }));
+  });
+
+  it("refuses CONVERT KEY of an entity without late numbering (D150)", async () => {
+    const { diagnostics } = await generate({ [ABP]: (c) => c.replace("  METHOD get_instance_features.", "  METHOD get_instance_features.\n    CONVERT KEY OF zrt_r_travel FROM '00' TO DATA(final_key).") });
+    expect(diagnostics).toContainEqual(expect.objectContaining({ code: "ABP006", message: "CONVERT KEY OF zrt_r_travel: the entity has no late numbering", file: `src/${ABP}` }));
   });
 
   it("types feature control with the operations, actions and fields declared with features only", async () => {

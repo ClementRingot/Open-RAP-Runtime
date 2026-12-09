@@ -2,6 +2,8 @@
 
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest, type FastifyServerOptions } from "fastify";
 import type { McpToolsModel, Model } from "@open-rap/model";
+import { adminAreas, BUSINESS_USERS_CATALOG, DEFAULT_ADMIN_ROLE, ianaTimeZone } from "@open-rap/model";
+import type { IdentityProvider } from "./identity/provider.js";
 import { registerMcp } from "./mcp/server.js";
 import { AuthenticationError, Authenticator, type AuthOptions } from "./auth/auth.js";
 import { DevOAuthServer, type DevOAuthClient } from "./auth/dev-oauth.js";
@@ -17,12 +19,17 @@ import { ReadEngine } from "./odata/read.js";
 import { ServiceRuntime } from "./odata/service.js";
 import { ODataError } from "./odata/errors.js";
 import { RapWriteHandler } from "./odata/write.js";
+import { keyOfJson, readChangeHistory } from "./rap/change-history.js";
 import type { RapRuntime } from "./rap/runtime.js";
 import { registerUi, type UiOptions } from "./ui/plugin.js";
 import { UiVariants, VariantError } from "./ui/variants.js";
+import { exportDisposition, exportTarget, exportWorkbook, parseExportRequest, readExportRows } from "./ui/export.js";
 import { BUSINESS_USER_TABLE, BusinessUsers } from "./auth/business-users.js";
 import { AbapUsers } from "./auth/abap-users.js";
 import type { Kysely } from "kysely";
+import { startJobScheduler } from "./abap/jobs.js";
+import { Notifications } from "./abap/notifications.js";
+import { Administration } from "./admin.js";
 
 export interface AppOptions {
   model: Model;
@@ -30,8 +37,12 @@ export interface AppOptions {
   metadata: string;
   db: Database;
   auth?: AuthOptions;
+  /** D138: the role of the administrators (default `rapt_admin`; `ADMIN_ROLE` of startApp). */
+  adminRole?: string;
   /** Secret of the CSRF tokens (default: random per process). */
   csrfSecret?: string;
+  /** D135: the scheduler of the application jobs (default true; false for a command, D144). */
+  jobs?: boolean;
   logger?: FastifyServerOptions["logger"];
   /** Factory of the write handler, given the service and the reads (default: the managed RAP runtime of `rap`). */
   writes?: (service: ServiceRuntime, read: ReadEngine, db: Database) => WriteHandler;
@@ -48,6 +59,8 @@ export interface AppOptions {
    * tokens accepted as bearer tokens; `true` for the default clients.
    */
   devOAuth?: boolean | DevOAuthClient[];
+  /** D142: the built-in identity provider under /identity (`IDENTITY=on`). */
+  identity?: IdentityProvider;
   /** Extra plugins (UI, login routes), registered after the service. */
   extend?: (app: FastifyInstance, services: AppServices) => Promise<void> | void;
 }
@@ -80,7 +93,7 @@ function send(reply: FastifyReply, response: ODataResponse): FastifyReply {
     reply.header(name, value);
   }
   // a Buffer keeps the Content-Type as written (Fastify rewrites JSON media types of strings)
-  return reply.send(Buffer.from(response.body ?? "", "utf8"));
+  return reply.send(Buffer.isBuffer(response.body) ? response.body : Buffer.from(response.body ?? "", "utf8"));
 }
 
 export async function createApp(options: AppOptions): Promise<FastifyInstance> {
@@ -94,6 +107,20 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   }
   const writes = options.writes?.(service, read, options.db) ?? (options.rap === undefined ? undefined : new RapWriteHandler(service, read, options.db as unknown as Kysely<unknown>, options.rap));
   const handler = new ODataHandler(service, read, options.metadata, writes);
+  // D135: the scheduler of the application jobs, from the start of the application to its stop
+  if (options.rap !== undefined && options.db !== undefined && options.model.services?.jobs === true && options.jobs !== false) {
+    const rap = options.rap;
+    const db = options.db as unknown as Kysely<unknown>;
+    let stop: () => void = () => undefined;
+    app.addHook("onReady", async () => {
+      stop = startJobScheduler(rap, db);
+    });
+    app.addHook("onClose", async () => stop());
+  }
+  // D137: the launchpad notifications of the users, read and acted on by the bell of the shell bar
+  const notifications = options.db !== undefined && options.model.services?.notifications === true ? new Notifications(options.db as unknown as Kysely<unknown>) : undefined;
+  // D138: the administration of the application, for the administration apps of the launchpad
+  const administration = options.db !== undefined && adminAreas(options.model.services).length > 0 ? new Administration(options.db as unknown as Kysely<unknown>, options.rap, options.adminRole ?? DEFAULT_ADMIN_ROLE, authorizations) : undefined;
   const servicePath = options.model.service.path;
   handler.setServicePath(servicePath);
   const authenticator = new Authenticator(options.auth ?? { mode: "none" });
@@ -109,10 +136,23 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   const businessUsers = options.model.tables.some((t) => t.name === BUSINESS_USER_TABLE) ? new BusinessUsers(() => options.db) : undefined;
   const abapUsers = new AbapUsers(() => options.db);
   const sessions = auth?.mode === "oidc" && auth.session !== undefined ? new OidcSessions(authenticator, { ...auth, session: auth.session }) : undefined;
+  // D142: the identity provider; its users are administered with the catalog RAPT_BC_BUSINESS_USERS
+  if (options.identity !== undefined) {
+    const adminRole = options.adminRole ?? DEFAULT_ADMIN_ROLE;
+    options.identity.options.administrator ??= async (request) => {
+      const user = (request.headers.authorization === undefined ? sessions?.user(request) : undefined) ?? (await authenticator.fromAuthorization(request.headers.authorization));
+      return user !== undefined && (authorizations.isUnrestricted(user) || authorizations.catalogsOf(user, adminRole).includes(BUSINESS_USERS_CATALOG.name)) ? user : undefined;
+    };
+    options.identity.register(app);
+  }
 
   // bodies are read as text: the OData layer parses JSON (decimals as strings) and multipart
   app.removeAllContentTypeParsers();
-  app.addContentTypeParser("*", { parseAs: "string" }, (_request, body, done) => done(null, body));
+  // D133: but the bytes of a PUT that is not JSON (the content of a stream property)
+  app.addContentTypeParser("*", { parseAs: "buffer" }, (request, body, done) => {
+    const type = String(request.headers["content-type"] ?? "").toLowerCase();
+    done(null, request.method === "PUT" && type !== "" && !type.startsWith("application/json") ? body : (body as Buffer).toString("utf8"));
+  });
 
   app.decorateRequest("user", undefined);
 
@@ -165,6 +205,8 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
     };
     if (typeof request.body === "string") {
       odataRequest.body = request.body;
+    } else if (Buffer.isBuffer(request.body)) {
+      odataRequest.data = request.body;
     }
     const ieee754 = isIeee754(headers);
     const extra: Record<string, string> = {};
@@ -176,12 +218,19 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
       return send(reply, failure);
     }
     const ctx: HandlerContext = { user, ieee754, language: (headers["accept-language"] ?? "en").split(",")[0]?.trim() ?? "en" };
+    // D139: a service an IAM app lists, for the users with a business catalog of that IAM app
+    // (the administration, $admin, checks the catalogs of the administration apps)
+    if (odataRequest.path !== "$admin" && !odataRequest.path.startsWith("$admin/") && !authorizations.serviceAllowed(user, [options.model.service.binding, options.model.service.name])) {
+      return send(reply, errorResponse(new ODataError(403, "FORBIDDEN", `no business catalog of the user gives access to the service ${options.model.service.binding || options.model.service.name}`), ieee754));
+    }
     if (request.method === "HEAD") {
       return send(reply, { status: 200, headers: { "OData-Version": "4.0", ...extra } });
     }
     if (odataRequest.path === "$permissions" && request.method === "GET") {
       // the operations of the entity sets the user may perform (creation), for the UI (D36)
-      const permissions = { ...(writes instanceof RapWriteHandler ? await withReader(user, () => writes.permissions(ctx)) : {}), $user: user.abapName };
+      // D131: the time zone of the user (IANA), when it has one, for the dates and times of the UI
+      const timeZone = user.timeZone === undefined ? undefined : ianaTimeZone(user.timeZone);
+      const permissions = { ...(writes instanceof RapWriteHandler ? await withReader(user, () => writes.permissions(ctx)) : {}), $user: user.abapName, ...(timeZone === undefined ? {} : { $timeZone: timeZone }) };
       return send(reply, { status: 200, headers: { "Content-Type": "application/json", "Cache-Control": "no-store", ...extra }, body: JSON.stringify(permissions) });
     }
     if (odataRequest.path === "$variants" && (request.method === "GET" || request.method === "PUT")) {
@@ -203,6 +252,83 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
         }
         throw error;
       }
+    }
+    if ((odataRequest.path === "$admin" || odataRequest.path.startsWith("$admin/")) && administration !== undefined && (request.method === "GET" || request.method === "POST")) {
+      let body: Record<string, unknown> = {};
+      try {
+        const parsed: unknown = request.method === "POST" ? JSON.parse(odataRequest.body ?? "{}") : {};
+        body = parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
+      } catch {
+        // an empty operation: 400
+      }
+      const answer = await administration.handle(user, ctx.language, request.method, odataRequest.path.slice("$admin".length), body);
+      return send(reply, { status: answer.status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store", ...extra }, body: JSON.stringify(answer.body ?? {}) });
+    }
+    if (odataRequest.path === "$notifications" && notifications !== undefined && (request.method === "GET" || request.method === "POST")) {
+      const json = { "Content-Type": "application/json", "Cache-Control": "no-store", ...extra };
+      if (request.method === "GET") {
+        return send(reply, { status: 200, headers: json, body: JSON.stringify(await notifications.list(user, ctx.language)) });
+      }
+      let body: { operation?: unknown; id?: unknown; action?: unknown };
+      try {
+        body = (JSON.parse(odataRequest.body ?? "{}") as typeof body | null) ?? {};
+      } catch {
+        body = {};
+      }
+      const id = typeof body.id === "string" && body.id !== "" ? body.id : undefined;
+      const bad = (message: string): FastifyReply => send(reply, { status: 400, headers: json, body: JSON.stringify({ error: message }) });
+      switch (body.operation) {
+        case "read":
+          await notifications.markRead(user, id);
+          return send(reply, { status: 204, headers: extra });
+        case "dismiss":
+          if (id === undefined) return bad("the id of the notification is required");
+          return send(reply, (await notifications.dismiss(user, id)) ? { status: 204, headers: extra } : { status: 404, headers: json, body: JSON.stringify({ error: `no notification ${id}` }) });
+        case "action": {
+          if (id === undefined || typeof body.action !== "string" || body.action === "") return bad("the id of the notification and the action are required");
+          const result = await notifications.action(user, id, body.action);
+          return send(reply, { status: result.status, headers: json, body: JSON.stringify({ success: result.success, message: result.message }) });
+        }
+        default:
+          return bad('the operation is "read", "dismiss" or "action"');
+      }
+    }
+    if (odataRequest.path.startsWith("$changes/") && request.method === "GET" && options.model.mode === "enhanced" && options.model.ui?.changeHistory !== false && writes instanceof RapWriteHandler && options.db !== undefined) {
+      // D146: the change history of the object page, the change documents of an instance the user may read
+      const json = { "Content-Type": "application/json", "Cache-Control": "no-store", ...extra };
+      const target = odataRequest.path.slice("$changes/".length);
+      const set = /^([A-Za-z_][A-Za-z0-9_]*)\(.*\)$/.exec(target)?.[1];
+      const info = set === undefined ? undefined : writes.sets.get(set);
+      if (info === undefined || info.bo.behavior.changeDocuments?.kind !== "master") {
+        return send(reply, errorResponse(new ODataError(404, "NOT_FOUND", `${target} has no change documents`), ieee754));
+      }
+      const select = info.info.type.keys.join(",");
+      const instance = await withReader(user, () => handler.handle({ method: "GET", path: target, query: `$select=${encodeURIComponent(select)}`, headers: { ...headers, accept: "application/json" } }, { ...ctx, ieee754: false }), ctx.language);
+      if (instance.status !== 200) {
+        return send(reply, { ...instance, headers: { ...instance.headers, ...extra } });
+      }
+      const body = JSON.parse(Buffer.isBuffer(instance.body) ? instance.body.toString("utf8") : String(instance.body ?? "{}")) as Record<string, unknown>;
+      const baseKey = writes.baseKey(info, keyOfJson(info, body));
+      const documents = await readChangeHistory(options.db as unknown as Kysely<unknown>, info, baseKey, (entity) => writes.setOfBase(entity), (entity) => writes.rap.bo.find(entity));
+      return send(reply, { status: 200, headers: json, body: JSON.stringify({ value: documents ?? [] }) });
+    }
+    if (odataRequest.path === "$export" && request.method === "POST") {
+      // D143: export to spreadsheet, the rows of a table of the UI with its query and the rights of the user
+      const json = { "Content-Type": "application/json", "Cache-Control": "no-store", ...extra };
+      const parsed = parseExportRequest(odataRequest.body);
+      const target = typeof parsed === "string" ? undefined : exportTarget(parsed.url, servicePath);
+      if (typeof parsed === "string" || target === undefined) {
+        return send(reply, errorResponse(new ODataError(400, "BAD_REQUEST", typeof parsed === "string" ? parsed : "url is a collection of the service"), ieee754));
+      }
+      const read = await readExportRows((query) => withReader(user, () => handler.handle({ method: "GET", path: target.path, query, headers: { ...headers, accept: "application/json" } }, { ...ctx, ieee754: false }), ctx.language), target.query);
+      if ("error" in read) {
+        return send(reply, { status: read.error.status, headers: json, ...(read.error.body === undefined ? {} : { body: read.error.body }) });
+      }
+      return send(reply, {
+        status: 200,
+        headers: { "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": exportDisposition(parsed.fileName), "Cache-Control": "no-store", ...extra },
+        body: exportWorkbook(parsed, read.rows),
+      });
     }
     const response = await withReader(user, () => handler.handle(odataRequest, ctx), ctx.language);
     response.headers = { ...response.headers, ...extra };

@@ -13,6 +13,11 @@ import { installRefreshTokenStore } from "../abap/oauth-store.js";
 import { installUtilities } from "../abap/utils.js";
 import { installBackground } from "../abap/background.js";
 import { installMail } from "../abap/mail.js";
+import { installEvents } from "../abap/events.js";
+import { installJobs } from "../abap/jobs.js";
+import { installMailTemplates } from "../abap/mail-templates.js";
+import { installForms } from "../abap/forms.js";
+import { installNotifications } from "../abap/notifications.js";
 import { abapGlobal, abapString, appendRow, component, getAbapValue, rowsOf, type AbapData } from "../abap/convert.js";
 import { isInitial } from "../values.js";
 import { entityOfTable, type BoEntity } from "./bo.js";
@@ -289,6 +294,13 @@ export function installKernel(runtime: RapRuntime): void {
   // background processing (bgPF) and e-mails, after the commit of the LUW (D41)
   installBackground(kernel, runtime);
   installMail(kernel, runtime);
+  // RAP business events, consumed after the commit of the LUW (D134)
+  installEvents(kernel, runtime);
+  installJobs(kernel, runtime);
+  installMailTemplates(kernel, runtime);
+  // print forms: cl_fp_fdp_services, cl_fp_form_reader, cl_fp_ads_util (D145)
+  installForms(kernel, runtime);
+  installNotifications(kernel, runtime);
 
   // AUTHORITY-CHECK: the transpiler calls the kernel class KERNEL_AUTHORITY_CHECK (D34)
   abap.Classes["KERNEL_AUTHORITY_CHECK"] = {

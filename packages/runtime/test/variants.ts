@@ -885,3 +885,165 @@ export function numberingByAssociationVariant(): Record<string, string | ((conte
     },
   };
 }
+
+/** A field of a table of the travel (D133): `<DD03P>` of abapGit. */
+const tableField = (name: string, datatype: string, inttype: string, length: string, intlen: string): string =>
+  `    <DD03P>\n     <FIELDNAME>${name}</FIELDNAME>\n     <ADMINFIELD>0</ADMINFIELD>\n     <INTTYPE>${inttype}</INTTYPE>\n     <INTLEN>${intlen}</INTLEN>\n     <DATATYPE>${datatype}</DATATYPE>\n     <LENG>${length}</LENG>\n     <MASK>  ${datatype}</MASK>\n    </DD03P>\n`;
+
+/**
+ * An attachment of the travel (D133): a RAWSTRING with `@Semantics.largeObject`, its MIME type
+ * and its file name, PDF and images only, shown in a section of the object page.
+ */
+export function attachmentVariant(): Record<string, string | ((content: string) => string)> {
+  const lf = (c: string): string => c.replace(/\r\n/g, "\n");
+  return {
+    "zrt_travel.tabl.xml": (c) => {
+      const text = lf(c);
+      const at = text.indexOf("    <DD03P>\n     <FIELDNAME>OVERALL_STATUS</FIELDNAME>");
+      return `${text.slice(0, at)}${tableField("ATTACHMENT", "RSTR", "y", "000000", "000008")}${tableField("MIME_TYPE", "CHAR", "C", "000128", "000256")}${tableField("FILE_NAME", "CHAR", "C", "000128", "000256")}${text.slice(at)}`;
+    },
+    "zrt_r_travel.ddls.asddls": (c) =>
+      edit(lf(c), [
+        [
+          "      @EndUserText.label: 'Status'\n",
+          "      @EndUserText.label: 'Attachment'\n      @Semantics.largeObject: { mimeType: 'MimeType', fileName: 'FileName', contentDispositionPreference: #INLINE, acceptableMimeTypes: [ 'application/pdf', 'image/*' ] }\n      attachment            as Attachment,\n      @EndUserText.label: 'Attachment Type'\n      @Semantics.mimeType: true\n      mime_type             as MimeType,\n      @EndUserText.label: 'File Name'\n      file_name             as FileName,\n      @EndUserText.label: 'Status'\n",
+        ],
+      ]),
+    "zrt_c_travel.ddls.asddls": (c) => edit(lf(c), [["      OverallStatus,\n", "      Attachment,\n      MimeType,\n      FileName,\n      OverallStatus,\n"]]),
+    "zrt_r_travel.bdef.asbdef": (c) => edit(lf(c), [["    OverallStatus      = overall_status;\n", "    Attachment         = attachment;\n    MimeType           = mime_type;\n    FileName           = file_name;\n    OverallStatus      = overall_status;\n"]]),
+    "zrt_c_travel.ddlx.asddlxs": (c) =>
+      edit(lf(c), [
+        [
+          "               { id: 'Booking', purpose: #STANDARD",
+          "               { id: 'Attachment', purpose: #STANDARD, type: #FIELDGROUP_REFERENCE, targetQualifier: 'Attachment', label: 'Attachment', position: 35 },\n               { id: 'Booking', purpose: #STANDARD",
+        ],
+        ["  @UI.identification: [ { position: 40 } ]\n  Description;", "  @UI.identification: [ { position: 40 } ]\n  Description;\n\n  @UI.fieldGroup: [ { qualifier: 'Attachment', position: 10 } ]\n  Attachment;\n\n  @UI.hidden: true\n  MimeType;\n\n  @UI.hidden: true\n  FileName;"],
+      ]),
+  };
+}
+
+const NOTIFICATION_PUBLISHER = `CLASS zcl_rt_travel_notif DEFINITION PUBLIC FINAL CREATE PUBLIC.
+  PUBLIC SECTION.
+    "! Publishes a notification to the notification service of SAP Build Work Zone: its status and its answer.
+    CLASS-METHODS publish
+      IMPORTING travel_id     TYPE string
+                agency_id     TYPE string
+                recipient     TYPE string
+                type_key      TYPE string
+      RETURNING VALUE(result) TYPE string.
+  PRIVATE SECTION.
+    CLASS-METHODS send
+      IMPORTING path          TYPE string
+                body          TYPE string OPTIONAL
+      RETURNING VALUE(result) TYPE string
+      RAISING   cx_http_dest_provider_error cx_web_http_client_error cx_web_message_error.
+ENDCLASS.
+
+CLASS zcl_rt_travel_notif IMPLEMENTATION.
+  METHOD send.
+    DATA(client) = cl_web_http_client_manager=>create_by_http_destination(
+                     cl_http_destination_provider=>create_by_cloud_destination( i_name       = 'SAP_Notifications'
+                                                                                i_authn_mode = if_a4c_cp_service=>service_specific ) ).
+    DATA(request) = client->get_http_request( ).
+    request->set_uri_path( path ).
+    request->set_header_fields( VALUE #( ( name = if_web_http_header=>accept value = if_web_http_header=>accept_application_json ) ) ).
+    DATA(method) = if_web_http_client=>get.
+    IF body IS NOT INITIAL.
+      request->set_content_type( 'application/json' ).
+      request->set_text( body ).
+      method = if_web_http_client=>post.
+    ENDIF.
+    DATA(response) = client->execute( method ).
+    result = |{ response->get_status( )-code } { response->get_text( ) }|.
+    client->close( ).
+  ENDMETHOD.
+
+  METHOD publish.
+    TRY.
+        DATA(types) = send( '/NotificationType.svc/NotificationTypes' ).
+        IF types NS '"TravelAccepted"'.
+          send( path = '/NotificationType.svc/NotificationTypes'
+                body = |\\{"NotificationTypeKey":"TravelAccepted","NotificationTypeVersion":"1","Templates":[| &&
+                       |\\{"Language":"en","TemplatePublic":"A travel was accepted","TemplateSensitive":"Travel \\{travel_id\\} accepted",| &&
+                       |"TemplateGrouped":"Travels accepted","Subtitle":"By \\{agency\\}"\\},| &&
+                       |\\{"Language":"fr","TemplateLanguage":"Mustache","TemplatePublic":"Un voyage a été accepté",| &&
+                       |"TemplateSensitive":"Voyage \\{\\{travel_id\\}\\} accepté","TemplateGrouped":"Voyages acceptés","Subtitle":"Par \\{\\{agency\\}\\}"\\}],| &&
+                       |"Actions":[\\{"ActionId":"Confirm","Language":"en","ActionText":"Confirm","GroupActionText":"Confirm all","Nature":"POSITIVE"\\},| &&
+                       |\\{"ActionId":"Confirm","Language":"fr","ActionText":"Confirmer","GroupActionText":"Tout confirmer","Nature":"POSITIVE"\\},| &&
+                       |\\{"ActionId":"Fail","Language":"en","ActionText":"Fail","GroupActionText":"Fail all","Nature":"NEGATIVE"\\},| &&
+                       |\\{"ActionId":"Fail","Language":"fr","ActionText":"Échouer","GroupActionText":"Tout échouer","Nature":"NEGATIVE"\\}]\\}| ).
+        ENDIF.
+        IF types NS '"TravelReminder"'.
+          send( path = '/NotificationType.svc/NotificationTypes'
+                body = |\\{"NotificationTypeKey":"TravelReminder","NotificationTypeVersion":"1","Templates":[| &&
+                       |\\{"Language":"en","TemplatePublic":"A reminder","TemplateSensitive":"Reminder for \\{travel_id\\}","TemplateGrouped":"Reminders","Subtitle":"Reminder"\\}]\\}| ).
+        ENDIF.
+        IF type_key = 'TravelReminder'.
+          result = send( path = '/Notification.svc/Notifications'
+                         body = |\\{"NotificationTypeKey":"TravelReminder","NotificationTypeVersion":"1","Priority":"Low","Recipients":[\\{"RecipientId":"{ recipient }"\\}]\\}| ).
+          RETURN.
+        ENDIF.
+        result = send( path = '/Notification.svc/Notifications'
+                       body = |\\{"OriginId":"ZRT_TRAVEL_ACTIONS","NotificationTypeKey":"{ type_key }","NotificationTypeVersion":"1","Priority":"High",| &&
+                              |"ActorId":"{ sy-uname }","ActorDisplayText":"Agency","NavigationTargetObject":"Travel","NavigationTargetAction":"manage",| &&
+                              |"Properties":[\\{"Key":"travel_id","Language":"en","Value":"{ travel_id }","Type":"String"\\},| &&
+                              |\\{"Key":"travel_id","Language":"fr","Value":"No { travel_id }","Type":"String"\\},| &&
+                              |\\{"Key":"agency","Value":"{ agency_id }","Type":"String"\\}],| &&
+                              |"TargetParameters":[\\{"Key":"TravelID","Value":"{ travel_id }"\\}],| &&
+                              |"Recipients":[\\{"RecipientId":"{ recipient }"\\}]\\}| ).
+      CATCH cx_http_dest_provider_error cx_web_http_client_error cx_web_message_error INTO DATA(error).
+        result = error->get_text( ).
+    ENDTRY.
+  ENDMETHOD.
+ENDCLASS.
+`;
+
+const NOTIFICATION_PUBLISHER_XML = `<?xml version="1.0" encoding="utf-8"?>
+<abapGit version="v1.0.0" serializer="LCL_OBJECT_CLAS" serializer_version="v1.0.0">
+ <asx:abap xmlns:asx="http://www.sap.com/abapxml" version="1.0">
+  <asx:values>
+   <VSEOCLASS>
+    <CLSNAME>ZCL_RT_TRAVEL_NOTIF</CLSNAME>
+    <LANGU>E</LANGU>
+    <DESCRIPT>Notifications of the travels</DESCRIPT>
+    <STATE>1</STATE>
+    <CLSCCINCL>X</CLSCCINCL>
+    <FIXPT>X</FIXPT>
+    <UNICODE>X</UNICODE>
+   </VSEOCLASS>
+  </asx:values>
+ </asx:abap>
+</abapGit>
+`;
+
+const NOTIFY = `
+    READ ENTITIES OF zrt_r_travel IN LOCAL MODE
+      ENTITY Travel
+        FIELDS ( TravelID AgencyID ) WITH CORRESPONDING #( keys )
+      RESULT DATA(notified).
+    LOOP AT notified INTO DATA(notified_travel).
+      " SAP Build Work Zone identifies the recipient by its e-mail address; the application also by its user name
+      DATA(recipient) = CONV string( sy-uname ).
+      DATA(published) = zcl_rt_travel_notif=>publish( travel_id = CONV #( notified_travel-TravelID ) agency_id = CONV #( notified_travel-AgencyID )
+                                                      recipient = recipient type_key = 'TravelAccepted' ).
+      zcl_rt_travel_notif=>publish( travel_id = CONV #( notified_travel-TravelID ) agency_id = CONV #( notified_travel-AgencyID )
+                                    recipient = recipient type_key = 'TravelReminder' ).
+      DATA(unknown) = zcl_rt_travel_notif=>publish( travel_id = CONV #( notified_travel-TravelID ) agency_id = CONV #( notified_travel-AgencyID )
+                                                    recipient = recipient type_key = 'Unknown' ).
+      APPEND VALUE #( %msg = new_message_with_text( severity = if_abap_behv_message=>severity-warning
+                                                    text     = |{ published(3) }; { unknown }| ) ) TO reported-travel.
+    ENDLOOP.
+`;
+
+/**
+ * D137: acceptTravel notifies its user through the notification service of SAP Build Work Zone
+ * (destination SAP_Notifications), whose types the class ZCL_RT_TRAVEL_NOTIF publishes first; a
+ * notification of an unknown type is refused (its answer in a warning).
+ */
+export function notificationsVariant(): Record<string, string | ((content: string) => string)> {
+  return {
+    [ABP]: (c) => edit(c, [["  ENDMETHOD.\n\n  METHOD deductDiscount.", `${NOTIFY}  ENDMETHOD.\n\n  METHOD deductDiscount.`]]),
+    "zcl_rt_travel_notif.clas.abap": NOTIFICATION_PUBLISHER,
+    "zcl_rt_travel_notif.clas.xml": NOTIFICATION_PUBLISHER_XML,
+  };
+}

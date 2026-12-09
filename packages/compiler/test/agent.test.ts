@@ -35,11 +35,23 @@ describe("rapt agent", () => {
       "rapt_object_types",
       "rapt_generate",
       "rapt_new_business_object",
+      "rapt_new_from_template",
       "rapt_floorplan",
+      "rapt_freestyle",
+      "rapt_ui5lint",
       "rapt_abapgit",
       "rapt_docs_search",
       "rapt_docs_read",
     ]);
+  });
+
+  it("creates an application from a template (D148)", async () => {
+    const server = new AgentServer(workspace);
+    const created = await call(server, "rapt_new_from_template", { project: "sales", template: "management", prefix: "ZSA", launchpad: false });
+    expect(created?.isError).toBe(false);
+    expect(created?.structuredContent).toMatchObject({ project: "sales", written: expect.arrayContaining(["src/zsa_r_salesorder.bdef.asbdef"]) });
+    expect((await call(server, "rapt_new_from_template", { project: "other", template: "crm" }))?.isError).toBe(true);
+    rmSync(path.join(workspace, "sales"), { recursive: true, force: true });
   });
 
   it("creates a business object, checks it, adds an object, sets the floorplan", async () => {
@@ -61,6 +73,12 @@ describe("rapt agent", () => {
     const plans = await call(server, "rapt_floorplan");
     expect(plans?.structuredContent).toMatchObject({ sets: [{ set: "Order", floorplan: "listReport", chosen: false }] });
     expect((await call(server, "rapt_floorplan", { entitySet: "Order", floorplan: "worklist" }))?.structuredContent).toMatchObject({ file: "rapt/config.json", floorplan: "worklist", launchpad: { added: false } });
+    // a freestyle application (D125), and its tile next to the one of the application
+    expect((await call(server, "rapt_freestyle", { name: "orders" }))?.structuredContent).toMatchObject({ ok: true, name: "orders", id: "orders", launchpad: { added: true, tile: { webapp: "orders" } } });
+    // the UI5 linter of the user on it (D130): without one, how to install it; with one, no finding
+    const lint = (await call(server, "rapt_ui5lint"))?.structuredContent as { ok: boolean; linter: boolean; diagnostics: Array<{ code: string }> };
+    expect(lint).toMatchObject({ project: "shop", ok: true });
+    if (!lint.linter) expect(lint.diagnostics.map((d) => d.code)).toEqual(["UI5L002"]);
     expect((await call(server, "rapt_abapgit", { check: true }))?.structuredContent).toMatchObject({ written: [] });
   }, 120_000);
 
@@ -95,7 +113,7 @@ describe("rapt agent", () => {
     expect((await call(fixtures, "rapt_check", { project: "travel" }))?.structuredContent).toMatchObject({ ok: true });
   }, 120_000);
 
-  it("lists the errors first, from a severity, at most a limit (D125)", () => {
+  it("lists the errors first, from a severity, at most a limit (D153)", () => {
     const d = (severity: Diagnostic["severity"], code: string): Diagnostic => ({ severity, code, message: code });
     const items = [d("info", "I1"), d("warning", "W1"), d("error", "E1"), d("warning", "W2"), d("error", "E2")];
     expect(selectDiagnostics(items, "warning", 50).shown.map((x) => x.code)).toEqual(["E1", "E2", "W1", "W2"]);
@@ -104,7 +122,7 @@ describe("rapt agent", () => {
     expect(selectDiagnostics(items, "error", 50).shown.map((x) => x.code)).toEqual(["E1", "E2"]);
   });
 
-  it("filters the diagnostics of rapt_check, the counts stay complete (D125)", async () => {
+  it("filters the diagnostics of rapt_check, the counts stay complete (D153)", async () => {
     // a warning: CDS007, metadata extension without @Metadata.allowExtensions
     const variant = fixtureVariant({ "zrt_c_booking.ddls.asddls": (c) => c.replace("@Metadata.allowExtensions: true\n", "") });
     try {
@@ -124,7 +142,7 @@ describe("rapt agent", () => {
     }
   }, 120_000);
 
-  it("shows the $metadata and the model, of one entity or whole (D125)", async () => {
+  it("shows the $metadata and the model, of one entity or whole (D153)", async () => {
     const server = new AgentServer(FIXTURE_DIR);
     const travel = (await call(server, "rapt_metadata", { entity: "Travel" }))?.structuredContent as { entitySet: string; metadata: string; servicePath: string };
     expect(travel.entitySet).toBe("Travel");
@@ -150,7 +168,7 @@ describe("rapt agent", () => {
     expect((await call(server, "rapt_metadata", { entity: "ZRT_R_Travel" }))?.content?.[0]?.text).toContain("not exposed");
   }, 120_000);
 
-  it("compares the $metadata with the one of SAP (D125)", async () => {
+  it("compares the $metadata with the one of SAP (D153)", async () => {
     const variant = fixtureVariant({});
     try {
       const server = new AgentServer(variant.dir);
@@ -177,7 +195,7 @@ describe("rapt agent", () => {
     expect(parts.join("")).not.toContain('Name="other"');
   });
 
-  it("answers the protocol errors of JSON-RPC (D125)", async () => {
+  it("answers the protocol errors of JSON-RPC (D153)", async () => {
     const server = new AgentServer(workspace);
     const reply = async (message: Record<string, unknown>): Promise<{ id?: unknown; result?: Record<string, unknown>; error?: { code: number; message: string } } | undefined> =>
       (await server.handle(message as Parameters<AgentServer["handle"]>[0])) as never;
@@ -226,7 +244,7 @@ describe("rapt agent", () => {
     child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} })}\n`);
     child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
     child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "rapt_projects", arguments: {} } })}\n`);
-    // a line that is not JSON, then a batch (D125)
+    // a line that is not JSON, then a batch (D153)
     child.stdin.write("{not json\n");
     child.stdin.write(`${JSON.stringify([{ jsonrpc: "2.0", id: 3, method: "ping" }, { jsonrpc: "2.0", method: "notifications/initialized" }, { jsonrpc: "2.0", id: 4, method: "ping" }])}\n`);
     child.stdin.end();
