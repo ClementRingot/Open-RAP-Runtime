@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { runCommand } from "../src/command.js";
 import { backupDatabase, restoreDatabase } from "../src/db/backup.js";
 import { applySchema, createDatabase, PGLITE_PARSERS, type Database } from "../src/db/database.js";
+import { createRuntimeTables } from "../src/db/runtime-tables.js";
 import { B1, B2, generatedFixture, generatedVariant, T1, T2 } from "./helpers.js";
 
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -97,6 +98,45 @@ describe("backup and restore", () => {
       { travel_id: "00000001", note: "" },
       { travel_id: "00000002", note: "" },
     ]);
+  }, 120_000);
+
+  it("restores the tables of the runtime into a new database and moves its sequences past the restored numbers", async () => {
+    const { schema } = await generatedFixture();
+    const changeDocuments = `CREATE SEQUENCE IF NOT EXISTS "rapt_change_number_seq";
+      CREATE TABLE IF NOT EXISTS "rapt_change_document" ("objectclas" text NOT NULL, "objectid" text NOT NULL, "changenr" text NOT NULL, PRIMARY KEY ("objectclas", "objectid", "changenr"))`;
+    const source = await database(`${schema}\n${changeDocuments};`);
+    await createRuntimeTables(source);
+    await sql`INSERT INTO rapt_abap_user (idp_id, abap_name) VALUES ('first.user@example.com', 'CB9980000001'), ('second.user@example.com', 'CB9980000002')`.execute(source);
+    await sql`INSERT INTO rapt_identity_user (user_id, name) VALUES ('admin', 'Admin')`.execute(source);
+    await sql`INSERT INTO rapt_change_document (objectclas, objectid, changenr) VALUES ('ZRT_TRAVEL_CD', 'T1', '0000000001'), ('ZRT_TRAVEL_CD', 'T1', '0000000002')`.execute(source);
+    const file = path.join(folder(), "runtime.jsonl.gz");
+    await backupDatabase(source, file);
+    // a new database: the schema of the application only
+    const target = await database(`${schema}\n${changeDocuments};`);
+    const restored = await restoreDatabase(target, file);
+    expect(restored.skipped).toEqual([]);
+    expect((await sql<{ user_id: string }>`SELECT user_id FROM rapt_identity_user`.execute(target)).rows).toEqual([{ user_id: "admin" }]);
+    expect((await sql<{ n: string }>`SELECT nextval('rapt_change_number_seq')::text AS n`.execute(target)).rows[0]?.n).toBe("3");
+    expect((await sql<{ n: string }>`SELECT nextval('rapt_abap_user_seq')::text AS n`.execute(target)).rows[0]?.n).toBe("9980000003");
+  }, 120_000);
+
+  it("empties and reports a table outside the backup that refers to a restored table", async () => {
+    const { schema } = await generatedFixture();
+    const source = await database(schema);
+    await fill(source);
+    const file = path.join(folder(), "notes.jsonl.gz");
+    await backupDatabase(source, file);
+    const target = await database(schema);
+    await fill(target);
+    await sql.raw(`CREATE TABLE "booking_note" ("booking_uuid" uuid REFERENCES "zrt_booking" ("booking_uuid"), "note" text)`).execute(target);
+    await sql.raw(`CREATE TABLE "other" ("id" integer)`).execute(target);
+    await sql`INSERT INTO "booking_note" VALUES (${B1}, 'kept?')`.execute(target);
+    await sql`INSERT INTO "other" VALUES (1)`.execute(target);
+    const restored = await restoreDatabase(target, file);
+    expect(restored.emptied).toEqual(["booking_note"]);
+    expect(restored.untouched).toContain("other");
+    expect(restored.untouched).not.toContain("booking_note");
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM "other"`.execute(target)).rows[0]?.n).toBe(1);
   }, 120_000);
 
   it("refuses a file that is not a backup, and changes nothing", async () => {

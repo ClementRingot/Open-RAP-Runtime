@@ -217,7 +217,7 @@ const JOBS = table(
     column("{i18n>error}", `<Text text="{error}" maxLines="2"/>`, { minScreenWidth: "Desktop" }),
     column(
       "",
-      `<HBox justifyContent="End"><Button text="{i18n>cancelJob}" visible="{= \${status} === 'S' }" press=".onCancelJob" type="Transparent"/><Button text="{i18n>restart}" visible="{= \${status} !== 'S' &amp;&amp; \${status} !== 'R' }" press=".onRestartJob" type="Transparent"/></HBox>`,
+      `<HBox justifyContent="End"><Button text="{i18n>cancelJob}" visible="{= \${status} === 'S' || \${status} === 'R' }" press=".onCancelJob" type="Transparent"/><Button text="{i18n>restart}" visible="{= \${status} !== 'S' &amp;&amp; \${status} !== 'R' }" press=".onRestartJob" type="Transparent"/></HBox>`,
     ),
   ],
 );

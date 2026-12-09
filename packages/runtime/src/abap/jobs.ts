@@ -178,7 +178,12 @@ class JobScheduler {
         WHERE job_name = ${next.job_name} AND job_count = ${next.job_count} AND status = 'S' RETURNING *`.execute(this.db);
       const job = claimed.rows[0];
       if (job !== undefined) {
-        await this.chain(job);
+        try {
+          await this.chain(job);
+        } catch (error) {
+          // the run still happens (and ends): only the next one of the chain is missing
+          process.stderr.write(`open-rap-runtime: application job ${job.job_name}: the next run could not be scheduled: ${(error as Error).message}\n`);
+        }
         await this.run(job);
       }
     }
@@ -234,8 +239,9 @@ class JobScheduler {
       error = name !== undefined ? `${name}: ${this.runtime.bridge.exceptionText(e)}` : e instanceof Error ? e.message : String(e);
       process.stderr.write(`open-rap-runtime: application job ${job.template_name} ${job.job_name} ${job.job_count} failed: ${error}\n`);
     }
+    // a run canceled by an administrator meanwhile (stuck, D138) stays canceled
     await sql`UPDATE rapt_application_job SET status = ${status}, status_text = ${STATUS_TEXT[status] ?? ""}, error_text = ${error}, finished_at = now()
-      WHERE job_name = ${job.job_name} AND job_count = ${job.job_count}`.execute(this.db);
+      WHERE job_name = ${job.job_name} AND job_count = ${job.job_count} AND status = 'R'`.execute(this.db);
   }
 }
 
@@ -467,8 +473,14 @@ export async function cancelJob(db: Kysely<unknown>, name: string, count: string
   if (status === undefined) {
     return `the job ${name} ${count} does not exist`;
   }
+  if (status === "R") {
+    // a run that does not end (its application stopped during it): failed, so that it can be restarted
+    await sql`UPDATE rapt_application_job SET status = 'A', status_text = ${STATUS_TEXT["A"] ?? ""}, error_text = 'canceled during its run', finished_at = now()
+      WHERE job_name = ${name} AND job_count = ${count} AND status = 'R'`.execute(db);
+    return undefined;
+  }
   if (status !== "S") {
-    return `the job ${name} ${count} is ${STATUS_TEXT[status] ?? status}: only a scheduled job can be canceled`;
+    return `the job ${name} ${count} is ${STATUS_TEXT[status] ?? status}: only a scheduled job or a job in process can be canceled`;
   }
   await sql`DELETE FROM rapt_application_job WHERE job_name = ${name} AND status = 'S'`.execute(db);
   return undefined;

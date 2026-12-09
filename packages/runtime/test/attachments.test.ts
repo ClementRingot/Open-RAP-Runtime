@@ -79,6 +79,26 @@ describe("attachments (D133)", () => {
     expect(cleared).not.toHaveProperty("Attachment@odata.mediaReadLink");
     expect(cleared).toMatchObject({ MimeType: "", FileName: "" });
   });
+
+  it("serves an active MIME type as a sandboxed download, a passive one inline", async () => {
+    const put = await t.app.inject({ method: "PUT", url: `${travel}/Attachment`, headers: { "content-type": "application/pdf", "if-match": "*" }, payload: "<script>alert(1)</script>" });
+    expect(put.statusCode, put.body).toBe(204);
+    const inline = await t.app.inject({ method: "GET", url: `${travel}/Attachment` });
+    expect(inline.headers["content-type"]).toBe("application/pdf");
+    expect(String(inline.headers["content-disposition"])).toMatch(/^inline/);
+
+    // the MIME type element is written through the entity, as any other element
+    for (const mime of ["text/html", "image/svg+xml", "text/html\r\nX-Injected: 1"]) {
+      const patch = await t.app.inject({ method: "PATCH", url: travel, headers: { ...JSON_HEADERS, "content-type": "application/json", "if-match": "*" }, payload: { MimeType: mime } });
+      expect(patch.statusCode, patch.body).toBeLessThan(300);
+      const content = await t.app.inject({ method: "GET", url: `${travel}/Attachment` });
+      expect(content.statusCode).toBe(200);
+      expect(content.headers["content-security-policy"]).toBe("default-src 'none'; sandbox");
+      expect(String(content.headers["content-disposition"])).toMatch(/^attachment/);
+      expect(content.headers["x-injected"]).toBeUndefined();
+    }
+    await t.app.inject({ method: "DELETE", url: `${travel}/Attachment`, headers: { "if-match": "*" } });
+  });
 });
 
 const browserType = chromium();

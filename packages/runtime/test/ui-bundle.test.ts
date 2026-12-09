@@ -124,6 +124,11 @@ describe("preload bundles (D129)", () => {
     expect(modules.has("sap/ui/table/library.js")).toBe(true);
     expect(modules.has("sap/ui/core/Core.js")).toBe(false);
     expect(await resources.get("sap/nope/library-preload.js")).toBeUndefined();
+    // the names come from requests: what does not exist is not kept
+    const internals = resources as unknown as { sources: Map<string, string>; libraryPreloads: Map<string, unknown> };
+    for (let i = 0; i < 20; i++) await resources.get(`sap/nope${i}/library-preload.js`);
+    expect([...internals.sources.keys()].filter((k) => k.startsWith("sap/nope"))).toEqual([]);
+    expect([...internals.libraryPreloads.keys()].filter((k) => k.startsWith("sap/nope"))).toEqual([]);
   });
 
   it("writes the preload of an application: its files and the OpenUI5 modules they need", () => {

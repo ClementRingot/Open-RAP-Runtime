@@ -6,6 +6,7 @@
 
 import { randomBytes, randomInt, scrypt as scryptCallback, timingSafeEqual, type ScryptOptions } from "node:crypto";
 import { sql, type Kysely } from "kysely";
+import { createRuntimeTables, IDENTITY_DDL } from "../db/runtime-tables.js";
 import { exportJWK, generateKeyPair, importJWK, type JWK, type SignJWT } from "jose";
 
 const scrypt = (password: string, salt: Buffer, length: number, options: ScryptOptions): Promise<Buffer> =>
@@ -117,12 +118,7 @@ export class IdentityStore {
   /** The tables, created at the first use. */
   public init(): Promise<void> {
     this.ready ??= (async () => {
-      await sql
-        .raw(
-          `CREATE TABLE IF NOT EXISTS ${USER_TABLE} (user_id text PRIMARY KEY, password_hash text, name text, email text, roles text NOT NULL DEFAULT '[]', attributes text NOT NULL DEFAULT '{}', time_zone text, locked boolean NOT NULL DEFAULT false, must_change_password boolean NOT NULL DEFAULT false, failed_logins integer NOT NULL DEFAULT 0, locked_until timestamptz, last_login timestamptz, created_at timestamptz NOT NULL DEFAULT now(), changed_at timestamptz NOT NULL DEFAULT now())`,
-        )
-        .execute(this.db);
-      await sql.raw(`CREATE TABLE IF NOT EXISTS ${KEY_TABLE} (kid text PRIMARY KEY, private_jwk text NOT NULL, created_at timestamptz NOT NULL DEFAULT now())`).execute(this.db);
+      await createRuntimeTables(this.db, IDENTITY_DDL);
     })();
     this.ready.catch(() => (this.ready = undefined));
     return this.ready;
@@ -212,13 +208,16 @@ export class IdentityStore {
       await verifyPassword(password, "scrypt$16384$8$1$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
       return { error: "invalid" };
     }
+    // the password is always checked (the same work for every name): a locked user is told so only
+    // with the right password, else the name of a locked user could be found
+    const valid = await verifyPassword(password, row.password_hash);
     if (row.locked) {
-      return { error: "locked" };
+      return { error: valid ? "locked" : "invalid" };
     }
     if (row.locked_until !== null && new Date(row.locked_until).getTime() > Date.now()) {
       return { error: "invalid" };
     }
-    if (!(await verifyPassword(password, row.password_hash))) {
+    if (!valid) {
       await sql`
         UPDATE ${sql.table(USER_TABLE)} SET failed_logins = failed_logins + 1,
           locked_until = CASE WHEN failed_logins + 1 >= ${MAX_FAILURES} THEN now() + make_interval(secs => ${LOCK_SECONDS}) ELSE locked_until END

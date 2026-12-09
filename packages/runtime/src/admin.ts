@@ -56,7 +56,13 @@ export class Administration {
     if (allowed.length === 0) {
       return fail(403, `the administration needs the role ${this.adminRole} or a business catalog of an administration app`);
     }
-    const [area = "", id] = path.split("/").filter((s) => s !== "").map(decodeURIComponent);
+    let segments: string[];
+    try {
+      segments = path.split("/").filter((s) => s !== "").map(decodeURIComponent);
+    } catch {
+      return fail(400, `malformed path: ${path}`);
+    }
+    const [area = "", id] = segments;
     if (area === "") {
       return ok({ areas: allowed });
     }

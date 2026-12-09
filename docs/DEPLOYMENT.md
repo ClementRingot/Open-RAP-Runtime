@@ -85,8 +85,12 @@ The commands use the database of the start (`DATABASE_URL`, the bound service on
 `PGLITE_DIR`). A backup is a logical copy of every table of the application in one snapshot
 (gzipped JSON lines), the same for PostgreSQL and PGlite: a development database can be
 restored on a server, and a backup of an earlier version is restored into the tables of the
-current one (the new columns take their initial value). A restore applies the schema, then
-replaces the data of the tables of the backup, in one transaction. The tools of PostgreSQL
+current one (the new columns take their initial value). A restore applies the schema, creates
+the tables of the runtime (users, keys, variants), then replaces the data of the tables of the
+backup, in one transaction; the number ranges of the runtime (change documents, ABAP user names)
+continue after the restored numbers. A table that is not in the backup but refers to one of its
+tables (a table of your own with a foreign key) is emptied with it, and named in the output
+([D151](DECISIONS.md)). The tools of PostgreSQL
 (`pg_dump`, the backups of a managed service) remain the choice for very large databases and
 point-in-time recovery.
 

@@ -17,6 +17,11 @@ import { toJson, type CanonicalValue } from "../values.js";
 import { acceptsMimeType, type ODataProperty } from "@open-rap/model";
 import { isHierarchical, parseQueryOptions, parseQueryString, parseResourcePath } from "./uri/parser.js";
 
+/** A MIME type as a header can carry it: `type/subtype`, with parameters. */
+const MIME_TYPE = /^[A-Za-z0-9!#$&^_.+-]+\/[A-Za-z0-9!#$&^_.+-]+(\s*;[\x20-\x7e]*)?$/;
+/** The types a browser shows without running anything: kept inline; the others are downloaded, sandboxed (D133). */
+const PASSIVE_TYPES = /^(image\/(png|jpeg|gif|webp|bmp|avif|x-icon|vnd\.microsoft\.icon)|application\/pdf|text\/plain|text\/csv|audio\/[a-z0-9.+-]+|video\/[a-z0-9.+-]+)$/;
+
 export interface ODataRequest {
   method: string;
   /** Path relative to the service root, without query. */
@@ -325,10 +330,18 @@ export class ODataHandler {
       if (content === null || content === undefined || content === "") {
         return { status: 204, headers: { "OData-Version": "4.0" }, body: "" };
       }
-      const mimeType = stream.media.mimeType === undefined ? "" : String(row[stream.media.mimeType] ?? "");
+      const stored = stream.media.mimeType === undefined ? "" : String(row[stream.media.mimeType] ?? "").trim();
       const fileName = stream.media.fileName === undefined ? "" : String(row[stream.media.fileName] ?? "");
-      const headers: Record<string, string> = { "Content-Type": mimeType || "application/octet-stream", "OData-Version": "4.0", "X-Content-Type-Options": "nosniff" };
-      headers["Content-Disposition"] = `${stream.media.disposition}${fileName === "" ? "" : `; filename="${fileName.replace(/["\\\r\n]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(fileName)}`}`;
+      // the type comes from the uploader: a malformed one is sent as bytes, and a type a browser
+      // runs (HTML, SVG, XML…) is downloaded in a sandbox, never shown on the origin of the app
+      const mimeType = MIME_TYPE.test(stored) ? stored : "application/octet-stream";
+      const passive = PASSIVE_TYPES.test(mimeType.split(";")[0]?.trim().toLowerCase() ?? "");
+      const headers: Record<string, string> = { "Content-Type": mimeType, "OData-Version": "4.0", "X-Content-Type-Options": "nosniff" };
+      if (!passive) {
+        headers["Content-Security-Policy"] = "default-src 'none'; sandbox";
+      }
+      const disposition = passive ? stream.media.disposition : "attachment";
+      headers["Content-Disposition"] = `${disposition}${fileName === "" ? "" : `; filename="${fileName.replace(/["\\\r\n]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(fileName)}`}`;
       return { status: 200, headers, body: Buffer.from(String(content), "hex") };
     }
     let segments = target.segments;

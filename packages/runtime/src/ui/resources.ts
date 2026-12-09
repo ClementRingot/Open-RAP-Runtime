@@ -63,9 +63,9 @@ export interface Ui5ResourcesOptions {
 export class Ui5Resources {
   private readonly roots: string[];
   private readonly bundle: boolean;
-  private readonly sources = new Map<string, string | undefined>();
+  private readonly sources = new Map<string, string>();
   private bootstrap: { content: string; modules: Set<string> } | undefined | null = null;
-  private readonly libraryPreloads = new Map<string, { content: string; modules: Set<string> } | undefined>();
+  private readonly libraryPreloads = new Map<string, { content: string; modules: Set<string> }>();
   private readonly packages: { name: string; version: string }[];
   private readonly themes = new Map<string, Promise<ThemeBuild>>();
   private builder: LessBuilder | undefined;
@@ -122,10 +122,14 @@ export class Ui5Resources {
     return undefined;
   }
 
-  /** A source of the packages, read once (the bundles are made of them). */
+  /**
+   * A source of the packages, read once (the bundles are made of them). Only the files that exist
+   * are kept: the names come from requests, a cache of the missing ones would grow without end.
+   */
   private readSource = (name: string): string | undefined => {
-    if (this.sources.has(name)) {
-      return this.sources.get(name);
+    const cached = this.sources.get(name);
+    if (cached !== undefined) {
+      return cached;
     }
     let source: string | undefined;
     for (const root of this.roots) {
@@ -136,7 +140,9 @@ export class Ui5Resources {
         // next package
       }
     }
-    this.sources.set(name, source);
+    if (source !== undefined) {
+      this.sources.set(name, source);
+    }
     return source;
   };
 
@@ -164,10 +170,13 @@ export class Ui5Resources {
   }
 
   private libraryPreload(namespace: string): { content: string; modules: Set<string> } | undefined {
-    if (!this.libraryPreloads.has(namespace)) {
-      this.libraryPreloads.set(namespace, libraryBundle(namespace, this.readSource, this.bootstrapModules()?.modules ?? new Set()));
+    let preload = this.libraryPreloads.get(namespace);
+    if (preload === undefined) {
+      // the preload of a library that exists (the namespace comes from the request)
+      preload = libraryBundle(namespace, this.readSource, this.bootstrapModules()?.modules ?? new Set());
+      if (preload !== undefined) this.libraryPreloads.set(namespace, preload);
     }
-    return this.libraryPreloads.get(namespace);
+    return preload;
   }
 
   /**

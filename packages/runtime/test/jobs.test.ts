@@ -303,6 +303,15 @@ describe("the administration of application jobs (D138)", () => {
     expect((await admin("POST", { operation: "cancel", jobName, jobCount })).status).toBe(409);
   });
 
+  it("cancels a run that does not end (its application stopped during it): failed, and restartable", async () => {
+    const scheduled = await admin("POST", { operation: "schedule", template: "ZRT_TRAVEL_JOB_T", startAt: "2099-01-01T08:00:00Z" });
+    const { jobName, jobCount } = scheduled.body as { jobName: string; jobCount: string };
+    await rows(`UPDATE rapt_application_job SET status = 'R', started_at = now() WHERE job_name = '${jobName}' RETURNING job_name`);
+    expect((await admin("POST", { operation: "cancel", jobName, jobCount })).status).toBe(200);
+    expect(await rows(`SELECT status, error_text FROM rapt_application_job WHERE job_name = '${jobName}'`)).toEqual([{ status: "A", error_text: "canceled during its run" }]);
+    expect((await admin("POST", { operation: "cancel", jobName, jobCount })).status).toBe(409);
+  });
+
   it("refuses an unknown template or periodicity", async () => {
     expect((await admin("POST", { operation: "schedule", template: "NOTHING" })).body).toEqual({ error: "the job template NOTHING does not exist" });
     expect((await admin("POST", { operation: "schedule", template: "ZRT_TRAVEL_JOB_T", periodUnit: "Y", periodValue: 1 })).status).toBe(400);

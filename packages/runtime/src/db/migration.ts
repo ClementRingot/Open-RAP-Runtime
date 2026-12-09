@@ -14,7 +14,7 @@ import { splitStatements } from "./database.js";
 export interface SchemaChange {
   table: string;
   column?: string;
-  kind: "add-column" | "drop-column" | "change-type" | "change-default" | "change-null" | "change-key";
+  kind: "add-column" | "drop-column" | "change-type" | "change-default" | "change-null" | "change-key" | "restore-foreign-key";
   /** The statements, in order. */
   statements: string[];
   /** Data may be lost: a column dropped, a type narrowed or converted (a table conversion on SAP). */
@@ -152,7 +152,7 @@ function columnChanges(table: string, live: Table, next: Table): SchemaChange[] 
   const nextNames = new Set(next.columns.map((c) => c.name));
   const keyChanged = (live.key?.columns ?? []).join("\u0001") !== (next.key?.columns ?? []).join("\u0001");
   if (keyChanged && live.key !== undefined) {
-    // the foreign keys on it go too: the script adds them again
+    // the foreign keys on it go too: the script adds its own again, the others are restored (planMigration)
     changes.push({ table, kind: "change-key", statements: [`ALTER TABLE ${t} DROP CONSTRAINT ${quote(live.key.name)} CASCADE`], destructive: false, description: `${table}: primary key (${live.key.columns.join(", ")}) dropped` });
   }
   for (const column of next.columns) {
@@ -233,7 +233,9 @@ export async function planMigration<DB>(trx: Kysely<DB>, script: string): Promis
       changes.push(...columnChanges(name, existing, table));
     }
   }
-  const changed = [...new Set(changes.map((c) => c.table))];
+  changes.push(...(await foreignKeysToRestore(trx, current.schema, live, next, changes, script)));
+  // (a foreign key added again changes no column: the views on its table stay)
+  const changed = [...new Set(changes.filter((c) => c.kind !== "restore-foreign-key").map((c) => c.table))];
   const views =
     changed.length === 0
       ? []
@@ -247,6 +249,48 @@ export async function planMigration<DB>(trx: Kysely<DB>, script: string): Promis
             ORDER BY 1`.execute(trx)
         ).rows.map((r) => r.name);
   return { changes, views };
+}
+
+/**
+ * The foreign keys that the drop of a changed primary key takes with it (CASCADE) and that the
+ * script does not add again (made by hand, or by an older script): added again after the new
+ * primary key when they reference its columns; else they are lost, a destructive change (it
+ * needs SCHEMA=convert) rather than one that goes unseen.
+ */
+async function foreignKeysToRestore<DB>(trx: Kysely<DB>, schema: string, live: Map<string, Table>, next: Map<string, Table>, changes: SchemaChange[], script: string): Promise<SchemaChange[]> {
+  const rekeyed = [...new Set(changes.filter((c) => c.kind === "change-key" && live.get(c.table)?.key !== undefined).map((c) => c.table))];
+  if (rekeyed.length === 0) {
+    return [];
+  }
+  const { rows } = await sql<{ name: string; child_schema: string; child: string; definition: string; columns: string; referenced: string; parent: string }>`
+    SELECT con.conname AS name, cn.nspname AS child_schema, c.relname AS child, pg_get_constraintdef(con.oid) AS definition, r.relname AS parent,
+      (SELECT string_agg(a.attname, chr(1)) FROM unnest(con.conkey) AS k(attnum) JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = k.attnum) AS columns,
+      (SELECT string_agg(a.attname, chr(1)) FROM unnest(con.confkey) AS k(attnum) JOIN pg_attribute a ON a.attrelid = con.confrelid AND a.attnum = k.attnum) AS referenced
+    FROM pg_constraint con JOIN pg_class c ON c.oid = con.conrelid JOIN pg_namespace cn ON cn.oid = c.relnamespace
+      JOIN pg_class r ON r.oid = con.confrelid JOIN pg_namespace rn ON rn.oid = r.relnamespace
+    WHERE con.contype = 'f' AND rn.nspname = ${schema} AND r.relname = ANY(${rekeyed})
+    ORDER BY 1`.execute(trx);
+  const remains = (table: string, schemaName: string, columns: string[]): boolean => {
+    const target = schemaName === schema ? (next.get(table) ?? live.get(table)) : undefined;
+    // a table of another schema is not adjusted: its columns stay
+    return target === undefined ? schemaName !== schema : columns.every((name) => target.columns.some((c) => c.name === name));
+  };
+  const sameColumns = (a: string[], b: string[]): boolean => a.length === b.length && a.every((c) => b.includes(c));
+  return rows
+    .filter((row) => !script.includes(`"${row.name}"`))
+    .map((row): SchemaChange => {
+      const referenced = row.referenced.split("\u0001");
+      const fits = sameColumns(referenced, next.get(row.parent)?.key?.columns ?? []) && remains(row.child, row.child_schema, row.columns.split("\u0001"));
+      return fits
+        ? {
+            table: row.child,
+            kind: "restore-foreign-key",
+            statements: [`ALTER TABLE ${quote(row.child_schema)}.${quote(row.child)} ADD CONSTRAINT ${quote(row.name)} ${row.definition}`],
+            destructive: false,
+            description: `${row.child}: foreign key ${row.name} to ${row.parent} added again`,
+          }
+        : { table: row.child, kind: "restore-foreign-key", statements: [], destructive: true, description: `${row.child}: foreign key ${row.name} dropped, (${referenced.join(", ")}) is no longer the key of ${row.parent}` };
+    });
 }
 
 /** Thrown when the adjustment would lose data and the conversion is not allowed. */

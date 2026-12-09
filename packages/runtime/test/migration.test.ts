@@ -94,6 +94,31 @@ describe("adjustment of the database to a new schema", () => {
     ]);
   });
 
+  it("adds again the foreign keys that a changed primary key drops, or refuses to lose them without SCHEMA=convert", async () => {
+    const db = await database();
+    await applySchema(db, V1.replace(`PRIMARY KEY ("id")`, `PRIMARY KEY ("id", "num")`));
+    // a table of the project's own, outside the script, with a foreign key to the table
+    await sql.raw(`CREATE TABLE "note" ("id" varchar(4), "num" varchar(4), FOREIGN KEY ("id", "num") REFERENCES "t" ("id", "num"))`).execute(db);
+    await sql`INSERT INTO "t" ("id", "num") VALUES ('A', '0001')`.execute(db);
+    await sql`INSERT INTO "note" ("id", "num") VALUES ('A', '0001')`.execute(db);
+    const constraints = async () => (await sql<{ conname: string }>`SELECT conname FROM pg_constraint WHERE contype = 'f' AND conrelid = '"note"'::regclass`.execute(db)).rows.map((r) => r.conname);
+    const before = await constraints();
+    expect(before).toHaveLength(1);
+
+    // the same columns in another order: the foreign key is added again
+    const reordered = await applySchema(db, V1.replace(`PRIMARY KEY ("id")`, `PRIMARY KEY ("num", "id")`));
+    expect(reordered.changes.map((c) => c.description)).toContain(`note: foreign key ${before[0]} to t added again`);
+    expect(await constraints()).toEqual(before);
+    await expect(sql`INSERT INTO "note" ("id", "num") VALUES ('Z', '0009')`.execute(db)).rejects.toThrow(/foreign key/);
+
+    // a key without its columns: the foreign key would be lost, a conversion
+    const v3 = V1.replace(`PRIMARY KEY ("id")`, `"part" varchar(2) NOT NULL,\n  PRIMARY KEY ("id", "num", "part")`);
+    await expect(applySchema(db, v3)).rejects.toThrow(SchemaConversionError);
+    expect(await constraints()).toEqual(before);
+    await applySchema(db, v3, { convert: true });
+    expect(await constraints()).toEqual([]);
+  });
+
   it("adjusts the tables of a changed BO and recreates its views", async () => {
     const db = await database();
     await applySchema(db, (await generatedFixture()).schema);

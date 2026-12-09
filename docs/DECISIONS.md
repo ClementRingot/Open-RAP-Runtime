@@ -4292,3 +4292,52 @@ _The issues moved to the repository itself once public: see D74._
   not a number); `runtime/test/rap-late-numbering.test.ts` (a background operation converting the
   keys of two creations, with and without `TEMPORARY`); `runtime/test/odata-write.test.ts`
   (`$value` of an entity).
+
+## D151 — Fixes from the review of D125 to D150
+
+- **Context**: a review of the features D125 to D150 before their pull requests found defects
+  that a test did not show: data a restore left inconsistent, content an attachment could run in
+  the browser, and endpoints that answered 500 or kept what they should not.
+- **Decision**:
+  - Restore (D141): the tables of the runtime that the schema does not create (ABAP users,
+    users and keys of the identity provider, UI variants, refresh tokens) are created before the
+    restore, so that a backup goes into a new database whole (`db/runtime-tables.ts`, one
+    definition for the stores and the restore). The sequences continue after the restored
+    numbers (change numbers of D119, `CB` names of D114), never going back. A table outside the
+    backup whose foreign key refers to a restored table is emptied with it and named in the
+    output of `restore` (`emptied`), instead of a `TRUNCATE … CASCADE` that emptied it unseen.
+  - Stream properties (D133): the MIME type stored with the content is written by the client.
+    A type that is not a valid media type is sent as `application/octet-stream`; a type that a
+    browser runs or renders as a document (HTML, SVG, XML, JavaScript…) is sent with
+    `Content-Disposition: attachment` and `Content-Security-Policy: default-src 'none'; sandbox`.
+    Images, PDF, text, audio and video stay `inline`, with `X-Content-Type-Options: nosniff`.
+  - The role `*` (every role and authorization) is the development user's: it is removed from
+    the roles of a token or a session, the administration of the users (D142) refuses it, and
+    the checks of the administrator of the users look at the development user, as
+    `Authorizations.isUnrestricted` does.
+  - Identity provider (D142): the password is checked before a user locked by an administrator
+    is told so (the same work and answer as a wrong password otherwise). A body that is not a
+    JSON object, or malformed client credentials, are an error of the request, never 500; the
+    same for a malformed path of `$admin` (D138).
+  - `rapt dev`: the development database is reset only when the start failed on the adjustment
+    of the tables after a change of the schema (D140), not on any failed start; the schema of
+    the database is remembered once the server has started.
+  - Schema adjustment (D140): the foreign keys that the drop of a changed primary key takes with
+    it, and that the script does not add again (a table of the project's own), are added again
+    when they reference the columns of the new key; otherwise their loss is a destructive change
+    (`SCHEMA=convert`).
+  - UI5 resources (D129): the sources and library preloads that do not exist are not cached (the
+    names come from requests).
+  - Application jobs (D135): a failure to schedule the next run of a chain no longer leaves the
+    current run "In Process"; a run that stays "In Process" because its application stopped can
+    be canceled in the *Application Jobs* app (it becomes "Failed", restartable).
+- **Why**: the integrity of the data and the security of the application come before the
+  convenience of a feature; each of these was a way to lose data unseen or to run content on the
+  origin of the application.
+- **Tests**: `runtime/test/backup.test.ts` (a new database, the sequences, an emptied table);
+  `runtime/test/attachments.test.ts` (HTML, SVG and a malformed type, a PDF inline);
+  `runtime/test/auth.test.ts` and `identity.test.ts` (`*`, a locked user, malformed bodies);
+  `runtime/test/admin.test.ts` (a malformed path); `compiler/test/dev.test.ts` (a failed start
+  keeps the data); `runtime/test/migration.test.ts` (a foreign key added again, then refused);
+  `runtime/test/ui-bundle.test.ts` (no cache of missing names); `runtime/test/jobs.test.ts` (the
+  cancel of a run in process).

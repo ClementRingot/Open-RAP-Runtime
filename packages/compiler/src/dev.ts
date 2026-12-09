@@ -117,6 +117,8 @@ const GENERATED = ["model", "db", "odata", "abap", "ui", "mcp", "home", "docs"];
 /** The line a development server writes once it listens. */
 export const READY = "rapt-dev-ready";
 const SCHEMA_STAMP = ".schema.sql";
+/** The messages of the runtime when it cannot adjust the tables (D140: migration.ts). */
+const SCHEMA_FAILURE = /schema adjustment failed|the new schema converts tables with data loss/;
 
 /**
  * The real path of a folder or file that exists (else the path): on Windows, fs.watch of a short
@@ -142,6 +144,8 @@ export class DevSession {
   /** The model of the running build (the launchpad of `rapt launchpad dev` reads its service, D75). */
   public model: Model | undefined;
   private server: ChildProcess | undefined;
+  /** Whether the last start failed on the adjustment of the tables. */
+  private schemaFailed = false;
   /** One watcher per folder: the recursive fs.watch of Linux loses files replaced by a rename. */
   private readonly watchers = new Map<string, FSWatcher>();
   private timer: NodeJS.Timeout | undefined;
@@ -203,10 +207,11 @@ export class DevSession {
     }
     this.linkNodeModules(runtimeNodeModules);
     writeFileSync(path.join(this.outDir, "dev-server.mjs"), devServer(pathToFileURL(path.join(this.runtimeDir!, "dist", "index.js")).href));
-    const schemaChanged = this.schemaChanged();
+    const schema = this.schema();
     let started = await this.startServer();
-    if (!started && schemaChanged && this.resetDatabase()) {
-      // the tables could not be adjusted (a new key on rows, a type without conversion)
+    if (!started && schema.changed && this.schemaFailed && this.resetDatabase()) {
+      // the tables could not be adjusted (a new key on rows, a type without conversion); any
+      // other failure (an error of the code, a port in use) keeps the development data
       started = await this.startServer();
     }
     if (!started) {
@@ -214,6 +219,8 @@ export class DevSession {
       this.emit({ type: "server-failed" });
       return { ok: false, diagnostics };
     }
+    // the schema of the database, once the server has adjusted it
+    writeFileSync(path.join(this.outDir, SCHEMA_STAMP), schema.content);
     this.model = result.model;
     this.emit({ type: "ready", url: this.uiUrl });
     this.showFeCheck(result.model);
@@ -359,12 +366,11 @@ export class DevSession {
    * Whether the schema changed since the previous start: the server adjusts the tables
    * (SCHEMA=convert, D140), and the development database is dropped only when it cannot.
    */
-  private schemaChanged(): boolean {
-    const schema = readFileSync(path.join(this.outDir, "db", "schema.sql"), "utf8");
+  private schema(): { content: string; changed: boolean } {
+    const content = readFileSync(path.join(this.outDir, "db", "schema.sql"), "utf8");
     const stamp = path.join(this.outDir, SCHEMA_STAMP);
     const previous = existsSync(stamp) ? readFileSync(stamp, "utf8") : undefined;
-    writeFileSync(stamp, schema);
-    return previous !== undefined && previous !== schema;
+    return { content, changed: previous !== undefined && previous !== content };
   }
 
   /** Drops the PGlite database (development data); false with DATABASE_URL. */
@@ -396,6 +402,7 @@ export class DevSession {
       ...(dir === undefined ? {} : { PGLITE_DIR: dir }),
     };
     const child = spawn(process.execPath, [path.join(this.outDir, "dev-server.mjs")], { cwd: this.outDir, env, stdio: ["ignore", "pipe", "pipe", "ipc"] });
+    this.schemaFailed = false;
     this.server = child;
     return new Promise((resolve) => {
       let ready = false;
@@ -411,6 +418,8 @@ export class DevSession {
               ready = true;
               resolve(true);
             } else if (line !== "") {
+              // the runtime could not adjust the tables to the new schema (D140)
+              if (!ready && SCHEMA_FAILURE.test(line)) this.schemaFailed = true;
               this.emit({ type: "log", stream: name, line });
             }
           }

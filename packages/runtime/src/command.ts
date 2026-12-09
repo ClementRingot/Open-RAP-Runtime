@@ -80,6 +80,9 @@ export async function runCommand(args: string[], options: CommandOptions): Promi
     for (const table of result.skipped) {
       err(`restore: table ${table} of the backup is not in the database, not restored`);
     }
+    for (const table of result.emptied) {
+      err(`restore: table ${table} is not in the backup and refers to a restored table: emptied`);
+    }
     out(`backup restored: ${result.tables.length} tables, ${result.tables.reduce((n, t) => n + t.rows, 0)} rows`);
     return 0;
   } catch (error) {

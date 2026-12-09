@@ -113,7 +113,8 @@ export class Authenticator {
     if (id === "") {
       throw new AuthenticationError(`the token has no ${claim} or sub claim`);
     }
-    const roles = rolesOf(payload, options.rolesClaim);
+    // "*" (every role, every authorization) is the development user's: never the role of a token
+    const roles = rolesOf(payload, options.rolesClaim).filter((r) => r !== "*");
     if (options.requiredRole !== undefined && !roles.includes(options.requiredRole)) {
       throw new AuthenticationError(`the role ${options.requiredRole} is required`, 403);
     }

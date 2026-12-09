@@ -15,6 +15,7 @@ import { createInterface } from "node:readline";
 import { pipeline } from "node:stream/promises";
 import { createGunzip, createGzip } from "node:zlib";
 import { sql, type Kysely } from "kysely";
+import { createRuntimeTables } from "./runtime-tables.js";
 
 export const BACKUP_FORMAT = "rapt-backup";
 export const BACKUP_VERSION = 1;
@@ -146,6 +147,40 @@ export interface RestoreResult {
   skipped: string[];
   /** Tables of the database the backup does not have: left as they are. */
   untouched: string[];
+  /**
+   * Tables of the database the backup does not have, emptied because they refer (by a foreign
+   * key) to a restored table: their rows would refer to the replaced rows.
+   */
+  emptied: string[];
+}
+
+/**
+ * The sequences of the runtime, set after a restore past the highest number of their table, so
+ * that the next number is not one the backup already has (change numbers D119, ABAP user names).
+ */
+const SEQUENCES: Array<{ sequence: string; table: string; max: string }> = [
+  { sequence: "rapt_change_number_seq", table: "rapt_change_document", max: `max(changenr::bigint) FILTER (WHERE changenr ~ '^[0-9]+$')` },
+  { sequence: "rapt_abap_user_seq", table: "rapt_abap_user", max: `max(substring(abap_name from 3)::bigint) FILTER (WHERE abap_name ~ '^CB[0-9]{10}$')` },
+];
+
+/** The tables that refer to these ones by a foreign key, directly or through other tables. */
+async function referencingTables<DB>(db: Kysely<DB>, tables: string[]): Promise<Set<string>> {
+  const references = (
+    await sql<{ child: string; parent: string }>`
+      SELECT ch.relname AS child, pa.relname AS parent FROM pg_constraint con
+        JOIN pg_class ch ON ch.oid = con.conrelid JOIN pg_class pa ON pa.oid = con.confrelid
+        JOIN pg_namespace n ON n.oid = ch.relnamespace
+      WHERE con.contype = 'f' AND n.nspname = current_schema() AND ch.oid <> pa.oid`.execute(db)
+  ).rows;
+  const found = new Set<string>();
+  const queue = [...tables];
+  for (let table = queue.shift(); table !== undefined; table = queue.shift()) {
+    for (const ref of references.filter((r) => r.parent === table && !found.has(r.child))) {
+      found.add(ref.child);
+      queue.push(ref.child);
+    }
+  }
+  return found;
 }
 
 /**
@@ -164,11 +199,21 @@ export async function restoreLines<DB>(db: Kysely<DB>, lines: AsyncIterable<stri
     if ((header.version ?? 0) > BACKUP_VERSION) {
       throw new Error(`backup version ${header.version}: this runtime reads version ${BACKUP_VERSION} and earlier`);
     }
+    // the tables the runtime creates at their first use: a new database has them too
+    await createRuntimeTables(trx);
     const live = new Set(await orderedTables(trx));
     const restored = (header.tables ?? []).filter((t) => live.has(t));
-    const result: RestoreResult = { tables: [], skipped: (header.tables ?? []).filter((t) => !live.has(t)), untouched: [...live].filter((t) => !(header.tables ?? []).includes(t)) };
+    // the tables outside the backup that refer to a restored one are emptied with it, and said so
+    const referencing = await referencingTables(trx, restored);
+    const emptied = [...live].filter((t) => !restored.includes(t) && referencing.has(t));
+    const result: RestoreResult = {
+      tables: [],
+      skipped: (header.tables ?? []).filter((t) => !live.has(t)),
+      untouched: [...live].filter((t) => !(header.tables ?? []).includes(t) && !emptied.includes(t)),
+      emptied,
+    };
     if (restored.length > 0) {
-      await sql.raw(`TRUNCATE ${restored.map(quote).join(", ")} CASCADE`).execute(trx);
+      await sql.raw(`TRUNCATE ${[...restored, ...emptied].map(quote).join(", ")}`).execute(trx);
     }
     let table: string | undefined;
     let columns: string[] = [];
@@ -213,6 +258,13 @@ export async function restoreLines<DB>(db: Kysely<DB>, lines: AsyncIterable<stri
       }
     }
     await close();
+    for (const { sequence, table, max } of SEQUENCES) {
+      const exists = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_class c JOIN pg_namespace ns ON ns.oid = c.relnamespace
+        WHERE ns.nspname = current_schema() AND c.relkind = 'S' AND c.relname = ${sequence}`.execute(trx)).rows[0]?.n;
+      if (exists === 1 && restored.includes(table)) {
+        await sql.raw(`SELECT setval('${sequence}', m) FROM (SELECT ${max} AS m FROM ${quote(table)}) AS t WHERE m IS NOT NULL AND m >= (SELECT last_value FROM ${quote(sequence)})`).execute(trx);
+      }
+    }
     return result;
   });
 }

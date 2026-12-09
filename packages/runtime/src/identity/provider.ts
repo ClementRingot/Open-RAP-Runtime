@@ -85,7 +85,13 @@ function bodyOf(request: FastifyRequest): Record<string, unknown> {
   }
   const type = String(request.headers["content-type"] ?? "");
   if (type.startsWith("application/json")) {
-    return raw === "" ? {} : (JSON.parse(raw) as Record<string, unknown>);
+    // a body that is not a JSON object is an empty one: the endpoint then says what is missing (400)
+    try {
+      const parsed: unknown = raw === "" ? {} : JSON.parse(raw);
+      return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
+    } catch {
+      return {};
+    }
   }
   return Object.fromEntries(new URLSearchParams(raw));
 }
@@ -323,8 +329,12 @@ ${error === undefined ? "" : `<div class="error" id="error">${escapeHtml(error)}
       if (basic !== undefined) {
         const decoded = Buffer.from(basic, "base64").toString("utf8");
         const colon = decoded.indexOf(":");
-        clientId = decodeURIComponent(decoded.slice(0, colon));
-        clientSecret = decodeURIComponent(decoded.slice(colon + 1));
+        try {
+          clientId = decodeURIComponent(decoded.slice(0, colon));
+          clientSecret = decodeURIComponent(decoded.slice(colon + 1));
+        } catch {
+          return this.tokenError(reply, 401, "invalid_client", "malformed client credentials");
+        }
       }
       const client = this.client(clientId);
       if (client === undefined || (client.clientSecret !== undefined && client.clientSecret !== clientSecret)) {
@@ -413,6 +423,8 @@ ${error === undefined ? "" : `<div class="error" id="error">${escapeHtml(error)}
       if (body["roles"] !== undefined) {
         if (!Array.isArray(body["roles"]) || body["roles"].some((r) => typeof r !== "string")) return "roles: a list of strings";
         changes.roles = [...new Set((body["roles"] as string[]).map((r) => r.trim()).filter((r) => r !== ""))];
+        // "*" is the role of the development user, all authorizations: never one of a user of the provider
+        if (changes.roles.includes("*")) return "roles: * is not a role";
       }
       if (body["attributes"] !== undefined) {
         const attributes = body["attributes"];

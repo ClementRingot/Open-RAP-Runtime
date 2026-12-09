@@ -83,6 +83,11 @@ describe("users of the identity provider", () => {
     // the right password, during the lock: the same answer
     expect(await store.authenticate("lena", "first password 1")).toEqual({ error: "invalid" });
     await store.update("lena", { locked: false });
+    // locked by an administrator: said only to the one who knows the password
+    await store.update("lena", { locked: true });
+    expect(await store.authenticate("lena", "wrong")).toEqual({ error: "invalid" });
+    expect(await store.authenticate("lena", "first password 1")).toEqual({ error: "locked" });
+    await store.update("lena", { locked: false });
     expect("user" in (await store.authenticate(" LENA ", "first password 1"))).toBe(true);
     expect(await store.authenticate("nobody", "first password 1")).toEqual({ error: "invalid" });
   });
@@ -152,6 +157,12 @@ describe("OpenID Connect endpoints", () => {
     const wrong = await app.inject({ method: "POST", url: "/identity/token", ...form({ grant_type: "client_credentials", client_id: "jobs", client_secret: "x" }) });
     expect(wrong.statusCode).toBe(401);
     expect((await app.inject({ method: "POST", url: "/identity/token", ...form({ grant_type: "client_credentials", client_id: "rapt-app" }) })).json()).toMatchObject({ error: "unauthorized_client" });
+    // malformed credentials and bodies: an error of OAuth, never 500
+    const malformed = `Basic ${Buffer.from("jobs%E0:s3cret").toString("base64")}`;
+    expect((await app.inject({ method: "POST", url: "/identity/token", payload: "grant_type=client_credentials", headers: { "content-type": "application/x-www-form-urlencoded", authorization: malformed } })).statusCode).toBe(401);
+    for (const payload of ["{", "null", "[]"]) {
+      expect((await app.inject({ method: "POST", url: "/identity/token", payload, headers: { "content-type": "application/json" } })).statusCode).toBe(401);
+    }
   });
 
   it("send the browser back after the logout, only to its own origin", async () => {
@@ -193,6 +204,10 @@ describe("administration of the users", () => {
     await store.create("boss", "boss password 1");
     expect((await app.inject({ method: "DELETE", url: "/identity/admin/users/boss" })).json()).toMatchObject({ error: { message: "you cannot delete yourself" } });
     expect((await app.inject({ method: "PATCH", url: "/identity/admin/users/boss", headers: { "content-type": "application/json" }, payload: '{"locked":true}' })).statusCode).toBe(400);
+    // "*" is the development user's: no user of the provider gets it
+    const star = await app.inject({ method: "POST", url: "/identity/admin/users", headers: { "content-type": "application/json" }, payload: JSON.stringify({ id: "eve", roles: ["*"] }) });
+    expect(star.statusCode).toBe(400);
+    expect(star.json()).toMatchObject({ error: { message: "roles: * is not a role" } });
     administrator = undefined;
     try {
       const response = await app.inject({ url: "/identity/admin/users" });

@@ -136,7 +136,7 @@ export function launchpadView(config: LaunchpadModel, user: User, logout: string
   if (managed.length > 0) {
     view.admin = { ui: options.adminUi ?? "/ui/admin/index.html", apps: managed };
   }
-  if (options.usersUi !== undefined && (user.roles.includes("*") || catalogs.includes(BUSINESS_USERS_CATALOG.name))) {
+  if (options.usersUi !== undefined && ((user.authenticatedBy === "development" && user.roles.includes("*")) || catalogs.includes(BUSINESS_USERS_CATALOG.name))) {
     view.users = options.usersUi;
   }
   return view;
@@ -200,7 +200,7 @@ export async function createLaunchpad(options: LaunchpadOptions): Promise<Fastif
     const adminRole = options.adminRole ?? DEFAULT_ADMIN_ROLE;
     options.identity.options.administrator ??= async (request) => {
       const user = (request.headers.authorization === undefined ? sessions?.user(request) : undefined) ?? (await authenticator.fromAuthorization(request.headers.authorization));
-      return user !== undefined && (user.roles.includes("*") || launchpadCatalogs(config, user.roles, adminRole).includes(BUSINESS_USERS_CATALOG.name)) ? user : undefined;
+      return user !== undefined && ((user.authenticatedBy === "development" && user.roles.includes("*")) || launchpadCatalogs(config, user.roles, adminRole).includes(BUSINESS_USERS_CATALOG.name)) ? user : undefined;
     };
     options.identity.options.roles ??= () => launchpadRoles(config, adminRole);
     options.identity.register(app);

@@ -85,6 +85,16 @@ describe("rapt dev", () => {
     expect(lines.some((l) => l.includes("schema: zrt_travel.description: character varying(256) → character varying(300)"))).toBe(true);
     expect(lines.some((l) => l.includes("development database is reset"))).toBe(false);
     expect(await count(base)).toBe(2);
+
+    // a change of the schema and a start that fails for another reason: the data is kept
+    const env = (dev as unknown as { env: Record<string, string | undefined> }).env;
+    env["AUTH_MODE"] = "oidc";
+    writeFileSync(table, readFileSync(table, "utf8").replace("<LENG>000300</LENG>", "<LENG>000310</LENG>"));
+    expect((await dev.rebuild()).ok).toBe(false);
+    env["AUTH_MODE"] = "none";
+    expect((await dev.rebuild()).ok).toBe(true);
+    expect(lines.some((l) => l.includes("development database is reset"))).toBe(false);
+    expect(await count(base)).toBe(2);
   });
 
   it("rebuilds on changes, also of a file replaced by a rename", async () => {

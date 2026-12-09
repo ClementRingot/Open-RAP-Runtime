@@ -74,5 +74,7 @@ describe("client credentials tokens (D60)", () => {
     const authenticator = new Authenticator({ mode: "oidc", issuer: "https://idp.example.com", rolesClaim: "scope" });
     const user = authenticator.userFromClaims({ sub: "6f1c0a52", client_id: "billing-batch", scope: "travel_manager reporting" }, "bearer");
     expect(user).toMatchObject({ id: "billing-batch", abapName: "BILLING-BATC", roles: ["travel_manager", "reporting"] });
+    // "*" is the development user's: a token does not give it
+    expect(authenticator.userFromClaims({ sub: "eve", scope: "* reporting" }, "bearer").roles).toEqual(["reporting"]);
   });
 });

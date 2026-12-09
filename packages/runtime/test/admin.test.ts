@@ -46,6 +46,10 @@ describe("the administration of an application (D138)", () => {
     expect(items.status).toBe(200);
     expect((items.body["value"] as Array<{ severity: string }>).map((i) => i.severity)).toEqual(["I", "W", "E"]);
     expect((await admin("/logs/NOTHING")).status).toBe(404);
+    // a malformed path or body: 400, never 500
+    expect((await admin("/logs/%E0%A4%A")).status).toBe(400);
+    const nothing = await app.app.inject({ method: "POST", url: `${SERVICE}$admin/logs`, headers: JSON_HEADERS, payload: "null" });
+    expect(nothing.statusCode).toBeLessThan(500);
   });
 
   it("is for the administrators only", async () => {

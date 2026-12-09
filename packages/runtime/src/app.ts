@@ -141,7 +141,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
     const adminRole = options.adminRole ?? DEFAULT_ADMIN_ROLE;
     options.identity.options.administrator ??= async (request) => {
       const user = (request.headers.authorization === undefined ? sessions?.user(request) : undefined) ?? (await authenticator.fromAuthorization(request.headers.authorization));
-      return user !== undefined && (user.roles.includes("*") || authorizations.catalogsOf(user, adminRole).includes(BUSINESS_USERS_CATALOG.name)) ? user : undefined;
+      return user !== undefined && (authorizations.isUnrestricted(user) || authorizations.catalogsOf(user, adminRole).includes(BUSINESS_USERS_CATALOG.name)) ? user : undefined;
     };
     options.identity.register(app);
   }
@@ -256,7 +256,8 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
     if ((odataRequest.path === "$admin" || odataRequest.path.startsWith("$admin/")) && administration !== undefined && (request.method === "GET" || request.method === "POST")) {
       let body: Record<string, unknown> = {};
       try {
-        body = request.method === "POST" ? (JSON.parse(odataRequest.body ?? "{}") as Record<string, unknown>) : {};
+        const parsed: unknown = request.method === "POST" ? JSON.parse(odataRequest.body ?? "{}") : {};
+        body = parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
       } catch {
         // an empty operation: 400
       }
@@ -270,7 +271,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
       }
       let body: { operation?: unknown; id?: unknown; action?: unknown };
       try {
-        body = JSON.parse(odataRequest.body ?? "{}") as typeof body;
+        body = (JSON.parse(odataRequest.body ?? "{}") as typeof body | null) ?? {};
       } catch {
         body = {};
       }
