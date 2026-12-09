@@ -11,127 +11,14 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Kysely } from "kysely";
 import { abapGlobal } from "../src/abap/convert.js";
 import { nextStart } from "../src/abap/jobs.js";
-import { edit, generatedVariant, SERVICE, writableApp, type TestApp } from "./helpers.js";
+import { generatedVariant, SERVICE, variantChanges, writableApp, type TestApp } from "./helpers.js";
 
-const ABP = "zbp_rt_r_travel.clas.locals_imp.abap";
 const NS = "com.sap.gateway.srvd.zrt_ui_travel.v0001";
 const JSON_HEADERS = { "content-type": "application/json;charset=UTF-8;IEEE754Compatible=true", accept: "application/json;odata.metadata=minimal;IEEE754Compatible=true", "if-match": "*" };
 
-const RUN_CLASS = `CLASS zcl_rt_travel_job DEFINITION PUBLIC FINAL CREATE PUBLIC.
-  PUBLIC SECTION.
-    INTERFACES if_apj_rt_run.
-    DATA p_text TYPE c LENGTH 40.
-    DATA s_id TYPE RANGE OF zrt_travel-travel_id.
-ENDCLASS.
-
-CLASS zcl_rt_travel_job IMPLEMENTATION.
-  METHOD if_apj_rt_run~execute.
-    DATA name TYPE cl_apj_rt_api=>ty_jobname.
-    DATA count TYPE cl_apj_rt_api=>ty_jobcount.
-    DATA template TYPE cl_apj_rt_api=>ty_template_name.
-    DATA status TYPE cl_apj_rt_api=>ty_job_status.
-    TRY.
-        cl_apj_rt_api=>get_job_runtime_info( IMPORTING ev_jobname = name ev_jobcount = count ev_template_name = template ).
-        cl_apj_rt_api=>get_job_status( EXPORTING iv_jobname = name iv_jobcount = count IMPORTING ev_job_status = status ).
-      CATCH cx_apj_rt.
-        RAISE EXCEPTION NEW cx_apj_rt_run( ).
-    ENDTRY.
-    SELECT travel_uuid FROM zrt_travel WHERE travel_id IN @s_id INTO TABLE @DATA(travels).
-    MODIFY ENTITIES OF zrt_r_travel
-      ENTITY Travel
-        UPDATE FIELDS ( Description )
-        WITH VALUE #( FOR travel IN travels ( TravelUUID = travel-travel_uuid Description = |{ p_text } { template } { status } { sy-uname }| ) ).
-  ENDMETHOD.
-ENDCLASS.
-`;
-
-const LEGACY_CLASS = `CLASS zcl_rt_travel_legacy_job DEFINITION PUBLIC FINAL CREATE PUBLIC.
-  PUBLIC SECTION.
-    INTERFACES if_apj_dt_exec_object.
-    INTERFACES if_apj_rt_exec_object.
-ENDCLASS.
-
-CLASS zcl_rt_travel_legacy_job IMPLEMENTATION.
-  METHOD if_apj_dt_exec_object~get_parameters.
-    et_parameter_def = VALUE #( ( selname = 'P_FAIL' kind = if_apj_dt_exec_object=>parameter datatype = 'C' length = 1 param_text = 'Fail' changeable_ind = abap_true ) ).
-    et_parameter_val = VALUE #( ( selname = 'P_FAIL' kind = if_apj_dt_exec_object=>parameter sign = 'I' option = 'EQ' low = 'X' ) ).
-  ENDMETHOD.
-
-  METHOD if_apj_rt_exec_object~execute.
-    LOOP AT it_parameters INTO DATA(parameter) WHERE selname = 'P_FAIL' AND low = 'X'.
-      RAISE EXCEPTION NEW cx_apj_rt_content( ).
-    ENDLOOP.
-  ENDMETHOD.
-ENDCLASS.
-`;
-
-const classXml = (name: string): string => `<?xml version="1.0" encoding="utf-8"?>
-<abapGit version="v1.0.0" serializer="LCL_OBJECT_CLAS" serializer_version="v1.0.0">
- <asx:abap xmlns:asx="http://www.sap.com/abapxml" version="1.0">
-  <asx:values>
-   <VSEOCLASS>
-    <CLSNAME>${name}</CLSNAME>
-    <LANGU>E</LANGU>
-    <DESCRIPT>Application job</DESCRIPT>
-    <STATE>1</STATE>
-    <CLSCCINCL>X</CLSCCINCL>
-    <FIXPT>X</FIXPT>
-    <UNICODE>X</UNICODE>
-   </VSEOCLASS>
-  </asx:values>
- </asx:abap>
-</abapGit>
-`;
-
-const catalog = (className: string, parameters: object[]): string =>
-  JSON.stringify({ formatVersion: "1", header: { description: "Travel job", originalLanguage: "en" }, generalInformation: { className }, parameters }, null, 2);
-
-const template = (catalogName: string, parameters: object): string =>
-  JSON.stringify({ formatVersion: "1", header: { description: "Travel job template", originalLanguage: "en" }, generalInformation: { catalogName }, parameters }, null, 2);
-
-const SCHEDULE = `
-    DATA start TYPE cl_apj_rt_api=>ty_start_info.
-    DATA scheduling TYPE cl_apj_rt_api=>ty_scheduling_info.
-    DATA ending TYPE cl_apj_rt_api=>ty_end_info.
-    GET TIME STAMP FIELD start-timestamp.
-    scheduling-periodic_granularity = cl_apj_rt_api=>period_minutes.
-    scheduling-periodic_value = 1.
-    ending-type = cl_apj_rt_api=>period_end_by_nr_of_executions.
-    ending-max_iterations = 2.
-    TRY.
-        cl_apj_rt_api=>schedule_job(
-          iv_job_template_name   = 'ZRT_TRAVEL_JOB_T'
-          iv_job_text            = 'Accepted travels'
-          is_start_info          = start
-          is_scheduling_info     = scheduling
-          is_end_info            = ending
-          it_job_parameter_value = VALUE #( ( name = 'P_TEXT' t_value = VALUE #( ( sign = 'I' option = 'EQ' low = 'Accepted' ) ) ) ) ).
-        cl_apj_rt_api=>schedule_job(
-          iv_job_template_name = 'ZRT_TRAVEL_LEGACY_T'
-          is_start_info        = start ).
-      CATCH cx_apj_rt INTO DATA(error).
-        reported-travel = VALUE #( ( %msg = new_message_with_text( text = error->get_text( ) ) ) ).
-    ENDTRY.
-`;
-
+/** The variant `jobs` of fixtures/variants.json (D135), also imported on the SAP BTP trial (round 3). */
 export function jobsVariant(): Record<string, string | ((content: string) => string)> {
-  return {
-    [ABP]: (c) => edit(c, [["  METHOD acceptTravel.\n", `  METHOD acceptTravel.\n${SCHEDULE}`]]),
-    "zcl_rt_travel_job.clas.abap": RUN_CLASS,
-    "zcl_rt_travel_job.clas.xml": classXml("ZCL_RT_TRAVEL_JOB"),
-    "zcl_rt_travel_legacy_job.clas.abap": LEGACY_CLASS,
-    "zcl_rt_travel_legacy_job.clas.xml": classXml("ZCL_RT_TRAVEL_LEGACY_JOB"),
-    "zrt_travel_job.sajc.json": catalog("ZCL_RT_TRAVEL_JOB", [
-      { name: "P_TEXT", title: "Text", mandatory: true },
-      { name: "S_ID", title: "Travels" },
-    ]),
-    "zrt_travel_job_t.sajt.json": template("ZRT_TRAVEL_JOB", {
-      singleValueParameters: [{ name: "P_TEXT", value: "Template" }],
-      valueRangesParameters: [{ name: "S_ID", valueRanges: [{ sign: "include", option: "between", low: "00000450", high: "00000459" }] }],
-    }),
-    "zrt_travel_legacy.sajc.json": catalog("ZCL_RT_TRAVEL_LEGACY_JOB", [{ name: "P_FAIL", title: "Fail" }]),
-    "zrt_travel_legacy_t.sajt.json": template("ZRT_TRAVEL_LEGACY", {}),
-  };
+  return variantChanges("jobs");
 }
 
 let app: TestApp;

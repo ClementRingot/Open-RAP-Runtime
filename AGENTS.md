@@ -9,7 +9,7 @@ writes an `AGENTS.md` in the projects it creates.
 A TypeScript compiler (pnpm monorepo) that turns the sources of a RAP BO (abapGit format) into a
 Node.js application: OData V4, RAP managed runtime, ABAP transpiled by abaplint, PostgreSQL,
 OpenUI5 UI. Read [README.md](README.md), [docs/GUIDE.md](docs/GUIDE.md) and the list of decisions
-[docs/DECISIONS.md](docs/DECISIONS.md) (D1 to D153) first.
+[docs/DECISIONS.md](docs/DECISIONS.md) (D1 to D154) first.
 
 ```
 packages/model/      types of the IR (model.json) and shared derivations (OData, value helps, MCP)
@@ -23,6 +23,8 @@ packages/cli/        npm package @open-rap/cli: the rapt command with what rapt 
 fixtures/travel      reference BO (must stay importable and activatable on SAP)
 fixtures/custom-entity   custom entity, enhanced mode
 fixtures/table-entity    BO on a table entity, simple and enumerated types, enhanced mode
+fixtures/variants        files the variants of fixtures/variants.json add (tests and the SAP BTP trial)
+conformance/btp          the rounds on the SAP BTP trial: what is still to settle (round-N.md), the results
 site/                    project website (GitHub Pages, site.yml workflow, docs rendered by scripts/build-site.mjs)
 ```
 
@@ -56,6 +58,9 @@ after a change to the compiler.
    KNOWN_GAPS.md with the workaround; no upstream issue is required.
 4. **One decision per feature**: add a `Dnn` entry to docs/DECISIONS.md (context, decision, why,
    tests), update docs/FEATURES.md, docs/DIAGNOSTICS.md (new codes), KNOWN_GAPS.md and the guide.
+   A behavior that SAP must confirm (an assumption where its documentation is silent, a new object
+   type for abapGit) adds its question to the open round of `conformance/btp/` (`round-N.md`),
+   with the variant of `fixtures/variants.json` that shows it on the SAP BTP trial.
 5. **Positioned diagnostics**: `file:line:column`, one code per problem (`CDS0xx`, `BDEF0xx`,
    `ABP0xx`…), the right severity; never an uncaught exception on a wrong source.
 6. **Tests**: each feature has its tests (compiler and runtime; browser for the UI). Variants of

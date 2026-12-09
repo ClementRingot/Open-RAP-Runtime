@@ -1,0 +1,11 @@
+{
+  "formatVersion": "1",
+  "header": {
+    "description": "Travel job template",
+    "originalLanguage": "en"
+  },
+  "generalInformation": {
+    "catalogName": "ZRT_TRAVEL_LEGACY"
+  },
+  "parameters": {}
+}

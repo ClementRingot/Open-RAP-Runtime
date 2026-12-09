@@ -125,5 +125,159 @@
     ]
    ]
   }
+ },
+ "attachment": {
+  "description": "Round 3 (D133): an attachment of the travel, a RAWSTRING with @Semantics.largeObject, its MIME type and its file name (PDF and images), in a section of the object page: the $metadata of a stream property, then PUT and GET of its content.",
+  "files": {
+   "zrt_travel.tabl.xml": [
+    [
+     "    <DD03P>\n     <FIELDNAME>OVERALL_STATUS</FIELDNAME>",
+     "    <DD03P>\n     <FIELDNAME>ATTACHMENT</FIELDNAME>\n     <ADMINFIELD>0</ADMINFIELD>\n     <INTTYPE>y</INTTYPE>\n     <INTLEN>000008</INTLEN>\n     <DATATYPE>RSTR</DATATYPE>\n     <LENG>000000</LENG>\n     <MASK>  RSTR</MASK>\n    </DD03P>\n    <DD03P>\n     <FIELDNAME>MIME_TYPE</FIELDNAME>\n     <ADMINFIELD>0</ADMINFIELD>\n     <INTTYPE>C</INTTYPE>\n     <INTLEN>000256</INTLEN>\n     <DATATYPE>CHAR</DATATYPE>\n     <LENG>000128</LENG>\n     <MASK>  CHAR</MASK>\n    </DD03P>\n    <DD03P>\n     <FIELDNAME>FILE_NAME</FIELDNAME>\n     <ADMINFIELD>0</ADMINFIELD>\n     <INTTYPE>C</INTTYPE>\n     <INTLEN>000256</INTLEN>\n     <DATATYPE>CHAR</DATATYPE>\n     <LENG>000128</LENG>\n     <MASK>  CHAR</MASK>\n    </DD03P>\n    <DD03P>\n     <FIELDNAME>OVERALL_STATUS</FIELDNAME>"
+    ]
+   ],
+   "zrt_r_travel.ddls.asddls": [
+    [
+     "      @EndUserText.label: 'Status'\n",
+     "      @EndUserText.label: 'Attachment'\n      @Semantics.largeObject: { mimeType: 'MimeType', fileName: 'FileName', contentDispositionPreference: #INLINE, acceptableMimeTypes: [ 'application/pdf', 'image/*' ] }\n      attachment            as Attachment,\n      @EndUserText.label: 'Attachment Type'\n      @Semantics.mimeType: true\n      mime_type             as MimeType,\n      @EndUserText.label: 'File Name'\n      file_name             as FileName,\n      @EndUserText.label: 'Status'\n"
+    ]
+   ],
+   "zrt_c_travel.ddls.asddls": [
+    [
+     "      OverallStatus,\n",
+     "      Attachment,\n      MimeType,\n      FileName,\n      OverallStatus,\n"
+    ]
+   ],
+   "zrt_r_travel.bdef.asbdef": [
+    [
+     "    OverallStatus      = overall_status;\n",
+     "    Attachment         = attachment;\n    MimeType           = mime_type;\n    FileName           = file_name;\n    OverallStatus      = overall_status;\n"
+    ]
+   ],
+   "zrt_c_travel.ddlx.asddlxs": [
+    [
+     "               { id: 'Booking', purpose: #STANDARD",
+     "               { id: 'Attachment', purpose: #STANDARD, type: #FIELDGROUP_REFERENCE, targetQualifier: 'Attachment', label: 'Attachment', position: 35 },\n               { id: 'Booking', purpose: #STANDARD"
+    ],
+    [
+     "  @UI.identification: [ { position: 40 } ]\n  Description;",
+     "  @UI.identification: [ { position: 40 } ]\n  Description;\n\n  @UI.fieldGroup: [ { qualifier: 'Attachment', position: 10 } ]\n  Attachment;\n\n  @UI.hidden: true\n  MimeType;\n\n  @UI.hidden: true\n  FileName;"
+    ]
+   ]
+  }
+ },
+ "events": {
+  "description": "Round 3 (D134): the events TravelCreated and DescriptionChanged (with a parameter), raised in save_modified (additional save), consumed locally by ZCL_RT_TRAVEL_EVENTS, and an event binding. Does each object activate, and is the event consumed after the commit?",
+  "add": "fixtures/variants/events",
+  "files": {
+   "zrt_r_travel.bdef.asbdef": [
+    [
+     "managed implementation in class zbp_rt_r_travel unique;",
+     "managed with additional save implementation in class zbp_rt_r_travel unique;"
+    ],
+    [
+     "  internal action reCalcTotalPrice;",
+     "  internal action reCalcTotalPrice;\n\n  event TravelCreated;\n  event DescriptionChanged parameter ZRT_A_Discount;"
+    ]
+   ],
+   "zbp_rt_r_travel.clas.locals_imp.abap": [
+    [
+     "=>mk-on ) TO reported-booking.\n      ENDIF.\n    ENDLOOP.\n  ENDMETHOD.\n\nENDCLASS.\n",
+     "=>mk-on ) TO reported-booking.\n      ENDIF.\n    ENDLOOP.\n  ENDMETHOD.\n\nENDCLASS.\n\nCLASS lsc_zrt_r_travel DEFINITION INHERITING FROM cl_abap_behavior_saver.\n  PROTECTED SECTION.\n    METHODS save_modified REDEFINITION.\nENDCLASS.\n\nCLASS lsc_zrt_r_travel IMPLEMENTATION.\n  METHOD save_modified.\n    IF create-travel IS NOT INITIAL.\n      RAISE ENTITY EVENT zrt_r_travel~TravelCreated\n        FROM VALUE #( FOR created IN create-travel ( %key-TravelUUID = created-TravelUUID ) ).\n    ENDIF.\n    DATA changes TYPE TABLE FOR EVENT zrt_r_travel~DescriptionChanged.\n    LOOP AT update-travel INTO DATA(updated) WHERE %control-Description = if_abap_behv=>mk-on.\n      APPEND VALUE #( %key-TravelUUID = updated-TravelUUID %param-DiscountPercent = 10 ) TO changes.\n    ENDLOOP.\n    IF changes IS NOT INITIAL.\n      RAISE ENTITY EVENT zrt_r_travel~DescriptionChanged FROM changes.\n    ENDIF.\n  ENDMETHOD.\nENDCLASS.\n"
+    ]
+   ]
+  }
+ },
+ "jobs": {
+  "description": "Round 3 (D135): a job catalog entry and a template for ZCL_RT_TRAVEL_JOB (IF_APJ_RT_RUN) and for a class of the older interfaces; acceptTravel schedules the job with cl_apj_rt_api. Does scheduling in a behavior implementation work on SAP, and with which values does the job run?",
+  "add": "fixtures/variants/jobs",
+  "files": {
+   "zbp_rt_r_travel.clas.locals_imp.abap": [
+    [
+     "  METHOD acceptTravel.\n",
+     "  METHOD acceptTravel.\n\n    DATA start TYPE cl_apj_rt_api=>ty_start_info.\n    DATA scheduling TYPE cl_apj_rt_api=>ty_scheduling_info.\n    DATA ending TYPE cl_apj_rt_api=>ty_end_info.\n    GET TIME STAMP FIELD start-timestamp.\n    scheduling-periodic_granularity = cl_apj_rt_api=>period_minutes.\n    scheduling-periodic_value = 1.\n    ending-type = cl_apj_rt_api=>period_end_by_nr_of_executions.\n    ending-max_iterations = 2.\n    TRY.\n        cl_apj_rt_api=>schedule_job(\n          iv_job_template_name   = 'ZRT_TRAVEL_JOB_T'\n          iv_job_text            = 'Accepted travels'\n          is_start_info          = start\n          is_scheduling_info     = scheduling\n          is_end_info            = ending\n          it_job_parameter_value = VALUE #( ( name = 'P_TEXT' t_value = VALUE #( ( sign = 'I' option = 'EQ' low = 'Accepted' ) ) ) ) ).\n        cl_apj_rt_api=>schedule_job(\n          iv_job_template_name = 'ZRT_TRAVEL_LEGACY_T'\n          is_start_info        = start ).\n      CATCH cx_apj_rt INTO DATA(error).\n        reported-travel = VALUE #( ( %msg = new_message_with_text( text = error->get_text( ) ) ) ).\n    ENDTRY.\n"
+    ]
+   ]
+  }
+ },
+ "mail": {
+  "description": "Round 3 (D136): the e-mail template ZRT_TRAVEL_ACCEPTED (SMTG), rendered by cl_smtg_email_templ_renderer in acceptTravel; an unknown template raises cx_smtg_email_common.",
+  "add": "fixtures/variants/mail",
+  "files": {
+   "zbp_rt_r_travel.clas.locals_imp.abap": [
+    [
+     "  ENDMETHOD.\n\n  METHOD deductDiscount.",
+     "\n    TRY.\n        DATA(mail) = cl_bcs_mail_message=>create_instance( ).\n        mail->set_sender( 'noreply@example.com' ).\n        mail->add_recipient( 'customer@example.com' ).\n        DATA(renderer) = cl_smtg_email_templ_renderer=>create_instance( iv_template_id = 'ZRT_TRAVEL_ACCEPTED' ).\n        renderer->render_email_message( io_message  = mail\n                                        iv_language = sy-langu\n                                        it_data_key = VALUE #( FOR k IN keys ( name = 'TravelUUID' value = k-TravelUUID ) ) ).\n        mail->send( ).\n        cl_smtg_email_templ_renderer=>create_instance( iv_template_id = 'ZRT_NOTHING' ).\n      CATCH cx_bcs_mail cx_smtg_email_common INTO DATA(mail_error).\n        APPEND VALUE #( %msg = new_message_with_text( severity = if_abap_behv_message=>severity-warning text = mail_error->get_text( ) ) ) TO reported-travel.\n    ENDTRY.\n  ENDMETHOD.\n\n  METHOD deductDiscount."
+    ]
+   ]
+  }
+ },
+ "changedocs": {
+  "description": "Round 3 (D119): change documents of Travel (master, object ZRT_TRAVEL_CD) and Booking (dependent), read back by the function changeDocs with cl_chdo_read_tools: the object ID, the table keys and the values SAP writes.",
+  "add": "fixtures/variants/changedocs",
+  "files": {
+   "zrt_travel.tabl.xml": [
+    [
+     "<FIELDNAME>DESCRIPTION</FIELDNAME>\n     <ADMINFIELD>0</ADMINFIELD>\n     <INTTYPE>C</INTTYPE>\n     <INTLEN>000512</INTLEN>\n     <DATATYPE>CHAR</DATATYPE>\n     <LENG>000256</LENG>\n     <MASK>  CHAR</MASK>",
+     "<FIELDNAME>DESCRIPTION</FIELDNAME>\n     <ROLLNAME>ZRT_CD_DESCRIPTION</ROLLNAME>\n     <ADMINFIELD>0</ADMINFIELD>\n     <COMPTYPE>E</COMPTYPE>"
+    ],
+    [
+     "<FIELDNAME>OVERALL_STATUS</FIELDNAME>\n     <ADMINFIELD>0</ADMINFIELD>\n     <INTTYPE>C</INTTYPE>\n     <INTLEN>000002</INTLEN>\n     <DATATYPE>CHAR</DATATYPE>\n     <LENG>000001</LENG>\n     <MASK>  CHAR</MASK>",
+     "<FIELDNAME>OVERALL_STATUS</FIELDNAME>\n     <ROLLNAME>ZRT_CD_STATUS</ROLLNAME>\n     <ADMINFIELD>0</ADMINFIELD>\n     <COMPTYPE>E</COMPTYPE>"
+    ]
+   ],
+   "zrt_booking.tabl.xml": [
+    [
+     "<FIELDNAME>BOOKING_STATUS</FIELDNAME>\n     <ADMINFIELD>0</ADMINFIELD>\n     <INTTYPE>C</INTTYPE>\n     <INTLEN>000002</INTLEN>\n     <DATATYPE>CHAR</DATATYPE>\n     <LENG>000001</LENG>\n     <MASK>  CHAR</MASK>",
+     "<FIELDNAME>BOOKING_STATUS</FIELDNAME>\n     <ROLLNAME>ZRT_CD_STATUS</ROLLNAME>\n     <ADMINFIELD>0</ADMINFIELD>\n     <COMPTYPE>E</COMPTYPE>"
+    ]
+   ],
+   "zrt_r_travel.bdef.asbdef": [
+    [
+     "etag master LocalLastChangedAt\n{\n  create;",
+     "etag master LocalLastChangedAt\nchangedocuments master ( ZRT_TRAVEL_CD )\n{\n  create;"
+    ],
+    [
+     "  internal action reCalcTotalPrice;",
+     "  internal action reCalcTotalPrice;\n  function changeDocs result [0..*] ZRT_A_ChangeDoc;"
+    ],
+    [
+     "authorization dependent by _Travel\netag master LocalLastChangedAt\n{",
+     "authorization dependent by _Travel\netag master LocalLastChangedAt\nchangedocuments dependent by _Travel\n{\n  changedocuments ( create : data, update : none, delete : data );"
+    ]
+   ],
+   "zrt_c_travel.bdef.asbdef": [
+    [
+     "  use action copyTravel;",
+     "  use action copyTravel;\n  use function changeDocs;"
+    ]
+   ],
+   "zbp_rt_r_travel.clas.locals_imp.abap": [
+    [
+     "    METHODS validateMandatory FOR VALIDATE ON SAVE\n      IMPORTING keys FOR Travel~validateMandatory.\nENDCLASS.",
+     "    METHODS validateMandatory FOR VALIDATE ON SAVE\n      IMPORTING keys FOR Travel~validateMandatory.\n\n    METHODS changeDocs FOR READ\n      IMPORTING keys FOR FUNCTION Travel~changeDocs RESULT result.\nENDCLASS."
+    ],
+    [
+     "CLASS lhc_travel IMPLEMENTATION.\n",
+     "CLASS lhc_travel IMPLEMENTATION.\n\n  METHOD changeDocs.\n    DATA objectids TYPE cl_chdo_read_tools=>tt_r_objectid.\n    DATA documents TYPE cl_chdo_read_tools=>tt_cdredadd_tab.\n    DATA later TYPE cl_chdo_read_tools=>tt_cdredadd_tab.\n    DATA headers TYPE cl_chdo_read_tools=>tt_cdredadd_tab.\n    LOOP AT keys INTO DATA(key).\n      CLEAR objectids.\n      APPEND VALUE #( sign = 'I' option = 'EQ' low = key-TravelUUID ) TO objectids.\n      TRY.\n          cl_chdo_read_tools=>changedocument_read( EXPORTING i_objectclass = 'ZRT_TRAVEL_CD'\n                                                             it_objectid   = objectids\n                                                   IMPORTING et_cdredadd_tab = documents ).\n          \" nothing changed after the end of the year 9999; the headers only, without their items\n          cl_chdo_read_tools=>changedocument_read( EXPORTING i_objectclass    = 'ZRT_TRAVEL_CD'\n                                                             it_objectid      = objectids\n                                                             i_date_of_change = '99991231'\n                                                   IMPORTING et_cdredadd_tab  = later ).\n          cl_chdo_read_tools=>changedocument_read( EXPORTING i_objectclass   = 'ZRT_TRAVEL_CD'\n                                                             it_objectid     = objectids\n                                                             is_read_options = VALUE #( only_headers = abap_true )\n                                                   IMPORTING et_cdredadd_tab = headers ).\n        CATCH cx_chdo_read_error.\n          CONTINUE.\n      ENDTRY.\n      LOOP AT documents INTO DATA(document).\n        APPEND VALUE #( %tky   = key-%tky\n                        %param = VALUE #( ChangeNumber    = document-changenr\n                                          ObjectId        = document-objectid\n                                          UserName        = document-username\n                                          TableName       = document-tabname\n                                          FieldName       = document-fname\n                                          ChangeIndicator = document-chngind\n                                          OldValue        = document-f_old\n                                          NewValue        = document-f_new ) ) TO result.\n      ENDLOOP.\n      LOOP AT later INTO DATA(future).\n        APPEND VALUE #( %tky = key-%tky %param = VALUE #( ChangeNumber = future-changenr TableName = 'LATER' ) ) TO result.\n      ENDLOOP.\n      LOOP AT headers INTO DATA(header).\n        APPEND VALUE #( %tky   = key-%tky\n                        %param = VALUE #( ChangeNumber = header-changenr TableName = 'HEADER' FieldName = header-fname ) ) TO result.\n      ENDLOOP.\n    ENDLOOP.\n  ENDMETHOD.\n"
+    ]
+   ]
+  }
+ },
+ "alpha": {
+  "description": "Round 3 (D150): AgencyID typed with a domain with the conversion exit ALPHA: its values in the payloads, the keys and $filter. A repository of its own: the type of a field of the table changes.",
+  "add": "fixtures/variants/alpha",
+  "files": {
+   "zrt_travel.tabl.xml": [
+    [
+     "<FIELDNAME>AGENCY_ID</FIELDNAME>\n     <ADMINFIELD>0</ADMINFIELD>\n     <INTTYPE>N</INTTYPE>\n     <INTLEN>000012</INTLEN>\n     <DATATYPE>NUMC</DATATYPE>\n     <LENG>000006</LENG>\n     <MASK>  NUMC</MASK>",
+     "<FIELDNAME>AGENCY_ID</FIELDNAME>\n     <ROLLNAME>ZRT_AGENCY_ID</ROLLNAME>\n     <ADMINFIELD>0</ADMINFIELD>\n     <COMPTYPE>E</COMPTYPE>"
+    ]
+   ]
+  }
+ },
+ "checks": {
+  "description": "Round 3: the class ZRT_CL_ROUND3_CHECKS, run in ADT (F9) on the trial: the packed division of D152 and the time zone of the user of D131, to compare with the values of Open RAP Runtime (round-3.md).",
+  "add": "fixtures/variants/checks",
+  "files": {}
  }
 }

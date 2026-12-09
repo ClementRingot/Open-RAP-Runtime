@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<abapGit version="v1.0.0" serializer="LCL_OBJECT_CHDO" serializer_version="v1.0.0">
+ <asx:abap xmlns:asx="http://www.sap.com/abapxml" version="1.0">
+  <asx:values>
+   <CHDO>
+    <OBJECTS>
+     <TCDOBS>
+      <OBJECT>ZRT_TRAVEL_CD</OBJECT>
+      <TABNAME>ZRT_TRAVEL</TABNAME>
+     </TCDOBS>
+     <TCDOBS>
+      <OBJECT>ZRT_TRAVEL_CD</OBJECT>
+      <TABNAME>ZRT_BOOKING</TABNAME>
+      <MULTCASE>X</MULTCASE>
+     </TCDOBS>
+    </OBJECTS>
+    <OBJECTS_TEXT>
+     <TCDOBTS>
+      <SPRAS>E</SPRAS>
+      <OBJECT>ZRT_TRAVEL_CD</OBJECT>
+      <OBTEXT>Travel change documents</OBTEXT>
+     </TCDOBTS>
+    </OBJECTS_TEXT>
+   </CHDO>
+  </asx:values>
+ </asx:abap>
+</abapGit>

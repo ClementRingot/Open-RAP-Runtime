@@ -1,0 +1,73 @@
+# Round 3 on the SAP BTP trial (D154)
+
+Status: **open**, not run yet (set it to *done* with the date and the release once its results are
+in the repository).
+
+What the trial must settle about the features of D112 to D153, and how. It comes after
+[round 2](round-2.md), which is still to run: both can be done in the same session, round 2
+first. Each answer goes back into the repository (`conformance/btp/<release>/round-3/`, the case
+files, `fixtures/negative/cases.json`) and decides a fix of Open RAP Runtime, which then follows
+SAP (AGENTS.md, rule 1). A new decision whose behavior is assumed where SAP is silent adds its row
+here (AGENTS.md, rule 4).
+
+| Question | Today in Open RAP Runtime | Settled by |
+|---|---|---|
+| Do the new object types import with abapGit for ADT and activate: job catalog entry (SAJC), job template (SAJT), e-mail template (SMTG), event binding (EVTB), change document object (CHDO), domain (DOMA)? | written by `rapt abapgit` in the format of the tests (D134, D135, D136, D119, D150) | step 1, `results/activation.md` |
+| The `$metadata` of a stream property: `Edm.Stream`, `Core.MediaType` (path of the MIME type), `Core.ContentDisposition` (inline, the file name), `Core.AcceptableMediaTypes` | as D133 | step 2, `results/metadata.xml` and its comparison |
+| Uploading and opening an attachment: a type that is not accepted (`text/plain`), the headers of the content (`Content-Type`, `Content-Disposition` with the file name), `@odata.mediaReadLink` and `@odata.mediaContentType` in the payload | `415`; `inline; filename="…"; filename*=UTF-8''…`; both annotations (D133) | step 3a |
+| Events: does `event … parameter` activate with `managed with additional save`? Is the local consumer (`FOR EVENTS OF`) run after the commit, as the user? | the description of a new travel becomes `Consumed by <user>` (D134) | step 3b |
+| Events: `RAISE ENTITY EVENT` outside the late save phase (in the handler of `DescriptionChanged`) | runtime error `BEHAVIOR_ILLEGAL_STATEMENT`, the consumer's LUW is lost (D134) | step 3b, the runtime error and its text |
+| Jobs: may `cl_apj_rt_api=>schedule_job` be called in a RAP action (acceptTravel)? With which values does the job run, as whom? Does the class of the older interfaces fail with `cx_apj_rt_content`? | allowed; description `Accepted ZRT_TRAVEL_JOB_T R <user>`; the chain of 2 runs a minute apart; the legacy job ends Failed (D135) | step 3c, the *Application Jobs* app if the trial has it |
+| E-mail templates: what does the renderer give, and what does `send` raise without a mail configuration? An unknown template | subject `Travel <id> accepted`; the mail is stored; `the e-mail template ZRT_NOTHING does not exist` (D136) | step 3d, the warnings of acceptTravel (exact texts) |
+| Change documents: the object ID (key of the master instance), the field names of the items (`OVERALLSTATUS` or `OVERALL_STATUS`), the change indicators and the old and new values; `changedocuments ( create : data, update : none, delete : data )` on Booking | object ID the UUID in hex, items as `rap-change-documents.test.ts` (D119; assumptions where SAP is silent) | step 3e, `results/changedocs.json` |
+| The packed division beyond 15 digits, rounded to the target | `17636684144620811271604938.27`, `2894444874779.4462081`, `-15432098626543209862654320.88` (D152) | step 4, `results/checks.txt` |
+| The time zone of the user: `cl_abap_context_info=>get_user_time_zone( )`, `sy-zonlo`, `sy-datlo`, `sy-timlo` after `GET TIME` | the time zone of the user's settings, the local date and time in it (D131) | step 4 (set a time zone other than UTC in the user's settings first) |
+| ALPHA: AgencyID in a read (`70001` or `070001`), in a key or `$filter` given without the zeros, a value written as `42` (stored `000042`?) and a value that is not a number (`AB12`) | output without the zeros, input right-aligned with zeros, `AB12` as it is (D150) | step 5, `results/alpha/*.json` |
+| Does the application of `rapt new --template management` activate as is? | yes (D148) | step 6, `results/activation-management.md` |
+
+Not on the trial, and why: notifications (D137, SAP Build Work Zone), print forms (D145, the
+Forms service by Adobe), intent-based navigation (D132, a launchpad), business catalogs and IAM
+apps (D139, the trial grants no authorization, D99), `CONVERT KEY` (D150, no BO with late
+numbering on SAP yet, D111), the copy of an instance hierarchy (D118, not in the fixture).
+
+## Steps
+
+Use suffixes of your own of 3 letters or digits at most, a different one for each repository,
+and not those of round 2: they all live on the same trial.
+
+1. **Draft service with the variants of round 3**
+   `node scripts/btp-roundtrip.mjs --suffix <ABF> --variants draft,trial,attachment,events,jobs,mail,changedocs,checks --out ../trial-r3`,
+   then follow its `README.md`: push, pull, activate, publish the binding, open the preview. Note
+   in `results/activation.md` the result of each object, above all the SAJC, SAJT, SMTG, EVTB and
+   CHDO, with the exact texts.
+2. **`$metadata`**: save it as `../trial-r3/results/metadata.xml`, then
+   `rapt conformance compare ../trial-r3 --sap ../trial-r3/results/metadata.xml --suffix <ABF> --out ../trial-r3/results/metadata-diff.md`.
+3. **In the preview** (the browser's developer tools open, *Network* tab):
+   - a. Upload a PDF in the *Attachment* section of a travel (in edit mode), then a `.txt`; open
+     the link of the attachment. Note the status of each upload and the response headers of the
+     content.
+   - b. Create a travel, save, reload: its description. Change the description of a travel and
+     save: what happens (the runtime error, its text, in the *ABAP Runtime Errors* app if any).
+   - c. Accept a travel: the messages; then the jobs in *Application Jobs* (status, values), and
+     the description of the accepted travel after a minute.
+   - d. The warnings of acceptTravel about the e-mail (exact texts).
+   - e. Call `…/0001/Travel(TravelUUID=<uuid>,IsActiveEntity=true)/<namespace>.changeDocs()` of a
+     travel changed in a. to d. and save the answer as `results/changedocs.json` (no user name
+     kept: replace it by `USER`).
+4. **The class `ZRT_CL_ROUND3_CHECKS<ABF>`**: run it in ADT (F9, *Run as ABAP Application
+   (Console)*) and copy its output to `results/checks.txt`. Set a time zone other than UTC in the
+   settings of the user first, and note it.
+5. **ALPHA, a repository of its own** (the type of a field of the table changes):
+   `node scripts/btp-roundtrip.mjs --suffix <ABG> --variants trial,alpha --out ../trial-r3-alpha`,
+   pull, activate, publish. Save the answers of
+   `Travel?$select=TravelID,AgencyID&$top=3`, `Travel?$filter=AgencyID eq '70001'` and
+   `Travel?$filter=AgencyID eq '070001'` in `results/alpha/`; then in the preview set the agency
+   of a travel to `42`, save, and read it again.
+6. **The application of `rapt new --template management`**:
+   `rapt new ../mgmt --template management`, then
+   `node scripts/btp-roundtrip.mjs --fixture ../mgmt --suffix <ABH> --variants "" --out ../trial-r3-mgmt`,
+   pull and activate: note the messages in `results/activation-management.md`.
+7. **Bring back** the `results/` folders to `conformance/btp/<release>/round-3/` (exact texts, no
+   user name, key or host).
+
+The trial account lasts 30 days: the steps can be split over several sessions, in this order.

@@ -1,0 +1,17 @@
+{
+  "formatVersion": "1",
+  "header": {
+    "description": "Travel created",
+    "originalLanguage": "en"
+  },
+  "producerNamespace": "z.rap",
+  "boName": "Travel",
+  "boOperation": "Created",
+  "events": [
+    {
+      "eventVersion": "0001",
+      "entityName": "ZRT_R_TRAVEL",
+      "entityEventName": "TRAVELCREATED"
+    }
+  ]
+}

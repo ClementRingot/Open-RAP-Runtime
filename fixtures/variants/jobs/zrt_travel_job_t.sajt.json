@@ -1,0 +1,31 @@
+{
+  "formatVersion": "1",
+  "header": {
+    "description": "Travel job template",
+    "originalLanguage": "en"
+  },
+  "generalInformation": {
+    "catalogName": "ZRT_TRAVEL_JOB"
+  },
+  "parameters": {
+    "singleValueParameters": [
+      {
+        "name": "P_TEXT",
+        "value": "Template"
+      }
+    ],
+    "valueRangesParameters": [
+      {
+        "name": "S_ID",
+        "valueRanges": [
+          {
+            "sign": "include",
+            "option": "between",
+            "low": "00000450",
+            "high": "00000459"
+          }
+        ]
+      }
+    ]
+  }
+}

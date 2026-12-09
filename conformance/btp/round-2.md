@@ -1,5 +1,8 @@
 # Round 2 on the SAP BTP trial (D99)
 
+Status: **open**, not run yet (set it to *done* with the date and the release once its results are
+in the repository).
+
 What the next session on the trial must settle, and how. Each answer goes back into the repository
 (`observed` of the case files, `fixtures/negative/cases.json`, `metadata*.xml`) and decides a fix of
 Open RAP Runtime, which then follows SAP (AGENTS.md, rule 1).

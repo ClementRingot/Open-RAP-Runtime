@@ -4424,3 +4424,30 @@ _The issues moved to the repository itself once public: see D74._
   whole, comparison with a changed `$metadata`, paths outside the workspace, the JSON-RPC errors:
   unknown version, method and tool, notifications, string ids, a line that is not JSON and a
   batch over stdio), `compiler/test/cli.test.ts` (`rapt ir` with a warning parsed as JSON).
+
+## D154 — Round 3 on the trial: the features of D112 to D153
+
+- **Context**: the features since round 2 (D111) follow the documentation of SAP, and some
+  assume what SAP does not say (the field names of the change documents, a job scheduled from a
+  RAP action, the event handler's LUW). They were only tested with variants written in the test
+  files, which cannot be imported on the trial; nothing listed what the next session on the trial
+  must settle, so the checks were easy to forget while the trial was not available.
+- **Decision**:
+  - The variants of these tests move to `fixtures/variants.json` (`attachment`, `events`, `jobs`,
+    `mail`, `changedocs`, `alpha`), their new files to `fixtures/variants/<name>/` (`add`, D111);
+    the tests read them with `variantChanges`, so the trial gets the same sources as the tests. A
+    variant `checks` adds the class `ZRT_CL_ROUND3_CHECKS`, run in ADT, which prints the packed
+    division of D152 and the time zone of the user of D131.
+  - `conformance/btp/round-3.md` lists the questions, what Open RAP Runtime does today and the
+    steps: one draft repository with `draft,trial,attachment,events,jobs,mail,changedocs,checks`,
+    one with `trial,alpha` (the type of a field of the table changes), and the application of
+    `rapt new --template management`. What the trial cannot show is listed with the reason
+    (notifications, print forms, intent navigation, business catalogs, `CONVERT KEY`).
+  - Rule 4 of AGENTS.md: a behavior SAP must confirm adds its question to the open round.
+- **Why**: the trial is the oracle of every decision (D99); a list in the repository, next to the
+  sources it imports, is not forgotten while the trial is not available, and the weekly review
+  reports how many questions are open.
+- **Tests**: `scripts/lib/roundtrip.test.mjs` (the variants of round 3 applied together, and
+  `alpha` alone); the tests of the features themselves now run on the variants of
+  `fixtures/variants.json` (`attachments`, `events`, `jobs`, `mail-templates`,
+  `rap-change-documents`, `change-history`, `ui-change-history`, `alpha-conversion`).
