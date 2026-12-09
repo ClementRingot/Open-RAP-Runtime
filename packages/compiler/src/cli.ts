@@ -31,7 +31,8 @@ const USAGE = `rapt ${COMPILER_VERSION}: compiles RAP sources (abapGit format) i
 
 Usage:
   rapt check <src> [--service <SRVD>]           report the diagnostics of the sources
-  rapt ir    <src> [--service <SRVD>] [--out f] print (or write) the intermediate representation
+  rapt ir    <src> [--service <SRVD>] [--out f] print (or write) the intermediate representation; printed,
+                                                 the diagnostics go to stderr
   rapt build <src> --out <dir> [--service <SRVD>] generate the application into <dir>
   rapt launchpad <launchpad.json> --out <dir>    generate the launchpad into <dir>, with its applications built
                                                  from their sources into <dir>/apps/<id>
@@ -109,10 +110,14 @@ Documentation: https://clementringot.github.io/Open-Rap-Runtime/docs/
 Report a bug or request a feature: https://clementringot.github.io/Open-Rap-Runtime/feedback.html
 `;
 
-function report(diagnostics: Diagnostics): void {
+/**
+ * Writes the diagnostics: errors to stderr, the others to stdout, unless `toStderr` (rapt ir
+ * without --out, whose stdout is the model: one JSON document a tool can parse).
+ */
+function report(diagnostics: Diagnostics, toStderr = false): void {
   for (const d of diagnostics.sorted()) {
     const line = formatDiagnostic(d);
-    if (d.severity === "error") {
+    if (toStderr || d.severity === "error") {
       process.stderr.write(`${line}\n`);
     } else {
       process.stdout.write(`${line}\n`);
@@ -282,7 +287,8 @@ export async function main(argv: string[]): Promise<number> {
       return failed ? 1 : 0;
     }
     case "ir": {
-      report(diagnostics);
+      // without --out, stdout is the model only: the diagnostics go to stderr (rapt ir | jq)
+      report(diagnostics, typeof parsed.values["out"] !== "string");
       if (model === undefined || failed) {
         return 1;
       }

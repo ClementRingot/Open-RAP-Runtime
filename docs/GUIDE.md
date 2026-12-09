@@ -1031,7 +1031,7 @@ Dockerfile, docker-compose.yml, keycloak/, manifest.yml   container, PostgreSQL,
 | `rapt launchpad <launchpad.json> --out <dir>` | launchpad, and the applications of their sources (`source`) |
 | `rapt launchpad dev <launchpad.json> [--port 8090]` | development loop of all the applications of the launchpad, behind it |
 | `rapt launchpad add <src> [--launchpad f]` | adds the application to the launchpad of the workspace (created when missing) |
-| `rapt ir <src> [--out f]` | intermediate representation (JSON) |
+| `rapt ir <src> [--out f]` | intermediate representation (JSON); printed, the diagnostics go to stderr |
 | `rapt agent [<workspace>]` | MCP server (stdio) of rapt for AI coding agents (§13) |
 
 Common options: `--service <SRVD>` (several service definitions), `--mode`, `--json` (output for
@@ -1135,7 +1135,10 @@ An agent uses rapt in either of two ways ([D64](DECISIONS.md)):
 | Tool | Purpose |
 |---|---|
 | `rapt_projects` | the RAP projects of the workspace |
-| `rapt_check` | diagnostics of a project (compiled, nothing written) |
+| `rapt_check` | diagnostics of a project (compiled, nothing written): errors first, errors and warnings by default (`severity`), at most 50 (`limit`); `counts` has them all |
+| `rapt_metadata` | the `$metadata` (or, `format: "ir"`, the model) the sources give; `entity`: only what is about one entity or entity set ([D153](DECISIONS.md)) |
+| `rapt_conformance` | `rapt conformance compare`: the `$metadata` against the one of SAP BTP, a file of the workspace |
+| `rapt_request` | an HTTP request to the application built from the sources, with its own development database: status, headers, body, logs ([D153](DECISIONS.md)) |
 | `rapt_object_types` | the object types of `rapt_generate` and the floorplans |
 | `rapt_generate`, `rapt_new_business_object`, `rapt_new_from_template` | create an object, a complete business object, or an application from a template (D148) |
 | `rapt_floorplan`, `rapt_abapgit` | floorplan of the UI, abapGit XML files |
@@ -1152,8 +1155,10 @@ Then:
 3. After each change: `rapt check` until there are zero errors; the codes are explained in
    [DIAGNOSTICS.md](DIAGNOSTICS.md); what is not supported is in
    [KNOWN_GAPS.md](../KNOWN_GAPS.md) with the workaround.
-4. Check the behavior: `rapt dev <src> --json` (`ready` event), then the OData
-   (`/sap/opu/odata4/…`) or the MCP server (`/mcp`).
+4. Check the behavior: with `rapt agent`, `rapt_request` (`{ "method": "POST", "path": "Travel",
+   "body": {…} }`, then the actions and reads; `reset: true` empties the database); otherwise
+   `rapt dev <src> --json` (`ready` event), then the OData (`/sap/opu/odata4/…`) or the MCP
+   server (`/mcp`).
 5. Stay in `standard` mode if the BO must activate on SAP; only switch to `enhanced` for its
    extensions, explicitly.
 6. Never edit `.rapt/` nor the `<standard>/…` files (generated).

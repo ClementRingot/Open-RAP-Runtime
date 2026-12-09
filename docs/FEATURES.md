@@ -335,7 +335,7 @@ dependent ETag, remote APIs.
 |---|---|---|
 | VS Code extension: commands of the CLI, Problems, wizard, *RAP Objects* view, floorplans | ✅ | D39, D61. |
 | `rapt` on the PATH of the terminals of VS Code | ✅ | Shims of the extension (D64). |
-| MCP server of rapt for AI coding agents (`rapt agent`), registered in the agent mode of VS Code | ✅ | Check, objects, floorplans, abapGit, documentation (D64). |
+| MCP server of rapt for AI coding agents (`rapt agent`), registered in the agent mode of VS Code | ✅ | Check, objects, floorplans, abapGit, documentation (D64); `$metadata` or model of one entity, comparison with SAP BTP, OData requests to the application built from the sources (D153). |
 | npm package `@open-rap/cli` (`rapt`, `npx @open-rap/cli`) | ✅ | D65, D112; archives of `pnpm pack` checked on each release before publication. |
 | Releases by Changesets (*Version packages* pull request, changelogs) and trusted publishing to npm, the Marketplace and Open VSX, without stored tokens | ✅ | D77, D78. |
 | Website with the documentation | ✅ | D62, D63. |

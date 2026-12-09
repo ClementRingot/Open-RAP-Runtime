@@ -4377,3 +4377,50 @@ _The issues moved to the repository itself once public: see D74._
 - **Tests**: `runtime/test/rap-variant-sql-writes.test.ts` (a 29-digit amount divided by 7, a
   `TIMESTAMPL` of 21 digits divided by 7, a negative half rounded away from zero, written by the
   kernel and read back exactly from PostgreSQL; the test fails with `@abaplint/runtime` 2.14.41).
+
+## D153 — `rapt agent` tests the behavior: `rapt_request`, `rapt_metadata`, `rapt_conformance`
+
+- **Context**: with `rapt agent` (D64), an agent checks that the sources compile (`rapt_check`),
+  but not what they do: a determination, a validation, an action or feature control is only seen
+  by running the application, and the instructions of the server left `rapt dev` to the user. The
+  agent could neither see the `$metadata` the sources give, nor compare it with SAP BTP (D90)
+  without a shell. `rapt_check` returned every diagnostic, the information ones too, which fills
+  the context of the agent on a large project. And `rapt ir` without `--out` wrote the warnings
+  to stdout before the model: `rapt ir <src> | jq` failed as soon as there was one.
+- **Decision**:
+  - **`rapt_request`**: one HTTP request to the application built from the sources: the
+    development build of `rapt dev` (D38), in `.rapt/agent` (beside `.rapt/dev`, so that both run
+    at the same time), its own PGlite database (whatever `DATABASE_URL` says), its seed data (D42),
+    a free port of 127.0.0.1, the server in a child process as in `rapt dev`. Built on the first
+    request, rebuilt when the sources changed (path, size and modification time of the files,
+    not the dot folders): the data is kept, its tables adjusted to a changed schema (D140; the
+    database is reset only when they cannot be, D151), and emptied with `reset: true`. `path` is relative to the service root, or absolute from the host; a JSON
+    body is sent as `application/json`, a string as it is (a `$batch`); a write fetches its CSRF
+    token and session cookie first. The result: the status, the headers an agent needs
+    (`location`, `etag`, `sap-messages`, `odata-entityid`, `preference-applied`,
+    `content-type`), the body (JSON parsed, cut at 20,000 characters) and the logs the server
+    wrote during the request; when the sources do not build, the errors and warnings instead.
+    One application per project; the applications stop with `rapt agent`.
+  - **`rapt_metadata`**: the `$metadata` (`format: "csdl"`, the default) or the model without the
+    transpiled ABAP (`format: "ir"`); with `entity` (a CDS entity or an entity set), only the
+    entity type, its entity set and its bound actions and functions, or the entity and its
+    behavior: about a tenth of the document for the Travel fixture.
+  - **`rapt_conformance`**: `rapt conformance compare` (D90) for a `$metadata` of SAP saved in the
+    workspace, with `suffix`; at most `limit` differences (100), `omitted` for the others.
+  - **`rapt_check`**: `severity` (`error`, `warning` by default, `info`) and `limit` (50 by default,
+    500 at most); the errors come first; `counts` keeps every diagnostic and `omitted` says how
+    many are not listed.
+  - **`rapt ir`** without `--out`: the diagnostics go to stderr, stdout is the model alone.
+  - The instructions of `initialize` name `rapt_request` after `rapt_check`.
+- **Why**: an agent writes, checks, tests and fixes without a person between the steps, and
+  without a shell; with a shell, `rapt dev --json` and `curl` stay possible. The development build
+  of `rapt dev` is reused rather than an in-process server: the transpiled ABAP sets global state
+  and ES modules cannot be unloaded (D38). A hosted MCP server (compiling sources sent by anyone)
+  is not part of it: it needs a sandbox per request.
+- **Tests**: `compiler/test/agent-request.test.ts` (first build, a create and its determination,
+  an action, a read, a validation error, a page of the UI, a change of the behavior pool rebuilt
+  with the data kept, `reset`, a source that does not build then fixed, the fingerprint),
+  `compiler/test/agent.test.ts` (severity and limit, `$metadata` and model of one entity and
+  whole, comparison with a changed `$metadata`, paths outside the workspace, the JSON-RPC errors:
+  unknown version, method and tool, notifications, string ids, a line that is not JSON and a
+  batch over stdio), `compiler/test/cli.test.ts` (`rapt ir` with a warning parsed as JSON).
