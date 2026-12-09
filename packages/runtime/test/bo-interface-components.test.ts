@@ -7,57 +7,16 @@
  */
 
 import { PGlite } from "@electric-sql/pglite";
-import { generateApplication, loadProject, newBusinessObject, writeFiles } from "@open-rap/compiler";
 import { PGliteDialect, sql } from "kysely";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { componentReads } from "../src/db/component-schema.js";
 import { applySchema, createDatabase, PGLITE_PARSERS } from "../src/db/database.js";
 import { RapRuntime } from "../src/rap/runtime.js";
-import { INTERFACE_FILES } from "./bo-interface-files.js";
-import { FIXTURE_DIR, SEED, T1 } from "./helpers.js";
+import { interfaceWorkspace, NOTES, type InterfaceWorkspace } from "./bo-interface-files.js";
+import { SEED, T1 } from "./helpers.js";
 
-const NOTES = "/sap/opu/odata4/sap/zag_ui_note_o4/srvd/sap/zag_ui_note/0001/";
-
-/** The core application: the Travel fixture and its BO interface, released (C1). */
-function writeCore(root: string): string {
-  const core = path.join(root, "core");
-  cpSync(FIXTURE_DIR, core, { recursive: true });
-  for (const [file, content] of Object.entries(INTERFACE_FILES)) {
-    writeFileSync(path.join(core, "src", file), content);
-  }
-  writeFileSync(path.join(core, "rapt", "config.json"), JSON.stringify({ released: ["ZRT_I_TRAVEL_TP", "ZRT_I_BOOKING_TP"] }));
-  return core;
-}
-
-/**
- * The agency application: notes on travels. A new note takes the description of the travel of
- * its number, read from core through the BO interface.
- */
-function writeAgency(root: string): string {
-  const agency = path.join(root, "agency");
-  const result = newBusinessObject(agency, "Note", { prefix: "ZAG" });
-  if (result.error !== undefined) {
-    throw new Error(result.error);
-  }
-  mkdirSync(path.join(agency, "rapt"), { recursive: true });
-  writeFileSync(path.join(agency, "rapt", "config.json"), JSON.stringify({ components: [{ name: "core", source: "../core" }] }));
-  const pool = path.join(agency, "src", "zbp_ag_r_note.clas.locals_imp.abap");
-  const source = readFileSync(pool, "utf8");
-  const from = "    DELETE instances WHERE Status IS NOT INITIAL.";
-  const fields = "FIELDS ( Status ) WITH CORRESPONDING #( keys )";
-  if (!source.includes(from) || !source.includes(fields)) {
-    throw new Error("the determination of the note changed");
-  }
-  writeFileSync(
-    pool,
-    source.replace(fields, "FIELDS ( Status NoteID ) WITH CORRESPONDING #( keys )").replace(
-      from,
-      `    " the travel of the note, in core: its key by ABAP SQL on the interface view, its data by EML
+const READ_TRAVEL = `    " the travel of the note, in core: its key by ABAP SQL on the interface view, its data by EML
     LOOP AT instances INTO DATA(note).
       SELECT SINGLE TravelUUID FROM zrt_i_travel_tp WHERE TravelID = @note-NoteID INTO @DATA(travel_uuid).
       CHECK sy-subrc = 0.
@@ -70,39 +29,19 @@ function writeAgency(root: string): string {
         ENTITY Note
           UPDATE FIELDS ( Description )
           WITH VALUE #( ( %tky = note-%tky Description = travels[ 1 ]-Description ) ).
-    ENDLOOP.
+    ENDLOOP.`;
 
-${from}`,
-    ),
-  );
-  return agency;
-}
-
-let workspace = "";
+let workspace: InterfaceWorkspace;
 let coreSchema = "";
-let agency: { model: import("@open-rap/model").Model; metadata: string; schema: string; abapDir: string };
+let agency: InterfaceWorkspace["agency"];
 
 beforeAll(async () => {
-  workspace = mkdtempSync(path.join(tmpdir(), "rapt-interfaces-"));
-  const core = await generateApplication(loadProject(writeCore(workspace)), { scaffold: false, transpile: false });
-  if (core.model === undefined || core.diagnostics.hasErrors()) {
-    throw new Error(`core does not build: ${JSON.stringify(core.diagnostics.errors())}`);
-  }
-  coreSchema = core.files.find((f) => f.path === "db/schema.sql")?.content ?? "";
-  const built = await generateApplication(loadProject(writeAgency(workspace)), { scaffold: false });
-  if (built.model === undefined || built.diagnostics.hasErrors()) {
-    throw new Error(`agency does not build: ${JSON.stringify(built.diagnostics.errors())}`);
-  }
-  // under test/.generated, so that the generated modules resolve @abaplint/runtime
-  const out = fileURLToPath(new URL(`./.generated/interfaces-${process.pid}-${Math.random().toString(36).slice(2, 8)}`, import.meta.url));
-  mkdirSync(out, { recursive: true });
-  writeFiles(out, built.files);
-  const file = (name: string): string => built.files.find((f) => f.path === name)?.content ?? "";
-  agency = { model: built.model, metadata: file("odata/metadata.xml"), schema: file("db/schema.sql"), abapDir: path.join(out, "abap") };
+  workspace = await interfaceWorkspace("interfaces", READ_TRAVEL);
+  ({ coreSchema, agency } = workspace);
 }, 180_000);
 
 afterAll(() => {
-  rmSync(workspace, { recursive: true, force: true });
+  workspace.remove();
 });
 
 describe("business object interfaces across components (D158, step 2)", () => {

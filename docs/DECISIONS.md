@@ -4655,16 +4655,17 @@ _The issues moved to the repository itself once public: see D74._
   be released over a `released` list, the object named by the file only; CMP005; the copies of
   a component and of its consumer with one suffix).
 
-## D158 — Business object interfaces, and EML across components in one LUW (steps 1 and 2: BO interfaces, reads across components)
+## D158 — Business object interfaces, and EML across components in one LUW (steps 1 to 3: BO interfaces, reads and writes across components)
 
 - **Context**: on SAP, a business object is used by others through its BO interface: a BDEF
   `interface;` over projection views with `provider contract transactional_interface`, which
   `use` the operations, actions and associations of the business object. EML on the interface
   runs the business object behind it, with all its checks; released (C1), it is the way another
   software component writes it, in the LUW of the caller. The design, in four steps, is in
-  [ROADMAP.md](ROADMAP.md); this decision covers the first two: BO interfaces within one
-  application, and the release of an interface by a component with `READ ENTITIES` on it from
-  another application of the workspace.
+  [ROADMAP.md](ROADMAP.md); this decision covers the first three: BO interfaces within one
+  application, the release of an interface by a component with `READ ENTITIES` on it from
+  another application of the workspace, and `MODIFY ENTITIES`, actions and drafts on it in the
+  LUW of that application.
 - **Decision**:
   - **Interface BDEF** (`ir/behaviors.ts`, `ir/builder.ts`): `interface;` is read as a
     projection BDEF (`use create`, `use update`, `use delete`, `use action`, `use association`),
@@ -4707,6 +4708,33 @@ _The issues moved to the repository itself once public: see D74._
     checks the schema of the component and the grants on the tables as for the reads of D157.
     `READ ENTITIES` and ABAP SQL on the interface view read the data of the component, in the
     transaction of the consumer.
+  - **Writes in the LUW of the consumer (step 3)**: `MODIFY ENTITIES` and actions on the
+    interface of a component run its behavior in the transactional buffer of the consumer, as
+    within one application (step 1): its authorization and feature control, `precheck`,
+    determinations, `ETag`, then its validations and its savers in the save sequence of the
+    consumer, in one PostgreSQL transaction (D23). A validation of the component that fails
+    rejects the save of the consumer: neither business object is saved.
+  - **Authorizations of the component (step 3)** (`ir/authorizations.ts`, `mergeAuthorizations`):
+    its authorization objects (SUSO, now given by a component and releasable) and the
+    authorizations of the roles of its `rapt/authorizations.json` join those of the consumer, a
+    role of the same name getting both: a business role is one for the whole system, as on SAP,
+    and the user behind the launchpad is the same. The AUTHORITY-CHECK of the behavior of the
+    component then sees the roles of the user. Its IAM apps and catalogs stay its own.
+  - **Locks and drafts of the component (step 3)**: the lock of an instance is the
+    `SELECT … FOR UPDATE NOWAIT` of the consumer on the view of the table of the component, a
+    lock of the row of the component; an instance the component holds in a draft (its draft
+    table) is locked for the consumer. A draft the consumer creates with `%is_draft` on an
+    interface that has `use draft` is written in the draft tables and the draft administration
+    of the component (`rapt_draft_admin@core`, `rapt_draft_user@core`, `rapt_draft_message@core`:
+    views of the consumer on the tables of the component, `componentRuntimeTable`).
+  - **Number ranges of the component (step 3)**: the number range objects of the
+    `rapt/number-ranges.json` of the component are its own (`componentNumberRanges` of the model,
+    object → component): `cl_numberrange_runtime` reads and moves their intervals in the schema of
+    the component (`rapt_number_range@core`), never in the one of the consumer.
+  - **Grants to write (step 3)** (`db/component-schema.ts`, `componentWrites`): each view on a
+    table the consumer writes follows a line `-- D158 writes "rapt_component_core"."<table>"`;
+    the start checks `SELECT, INSERT, UPDATE, DELETE` on it and writes the missing grants
+    (`cannot read and write the components: run as their owner …`).
 - **Why**: rule 1 of AGENTS.md: the BO interface is the stable contract of SAP for using a business
   object from outside its implementation, and the base of the cross-component EML of the next
   steps. Running the base rather than a copy of its behavior keeps one implementation of each
@@ -4714,10 +4742,9 @@ _The issues moved to the repository itself once public: see D74._
   renamed element, which would need a mapping of every row, control structure and message.
 - **Not covered**: renamed and calculated elements in an interface view, an alias other than the
   one of the base, `use event`, `augment` and the precheck of the interface itself
-  ([KNOWN_GAPS.md](../KNOWN_GAPS.md)). Across components, until step 3: `MODIFY ENTITIES` and
-  actions on the interface of a component (the grants to write, the draft administration and
-  number ranges of the component, its authorization objects), and until step 4 the fingerprint
-  of its release and its events, mails and jobs.
+  ([KNOWN_GAPS.md](../KNOWN_GAPS.md)). Across components, until step 4: the fingerprint of the
+  release of the component, and its events, mails and jobs; the change documents and the
+  application log its behavior writes go to the tables of the consumer.
 - **Tests**: `runtime/test/bo-interface.test.ts` (the interface in the model; an action of the
   fixture written with `READ` and `MODIFY ENTITIES` on the interface, the determination of the
   base recalculating the total); `compiler/test/bo-interface.test.ts` (reads, reads by
@@ -4729,5 +4756,13 @@ _The issues moved to the repository itself once public: see D74._
   `runtime/test/bo-interface-components.test.ts` (core releases the interface of the Travel
   fixture; a determination of the agency reads a travel of core with ABAP SQL on the interface
   view and `READ ENTITIES`, on one database, a schema each); `compiler/test/components.test.ts`
-  (a consumer of released views runs no behavior of its component).
+  (a consumer of released views runs no behavior of its component, nor gets its
+  authorizations); step 3: `runtime/test/bo-interface-writes.test.ts` (an action of core from
+  a determination of the agency, its determinations and its number range in the schema of core,
+  saved with the note; a viewer of the travels refused by the AUTHORITY-CHECK of core; a
+  validation of core that rejects the note too; on PostgreSQL, the grants to write asked at the
+  start and a travel locked by a transaction of core), `runtime/test/bo-interface-drafts.test.ts`
+  (a travel in a draft of core locked for the agency; a draft created through the interface in
+  the draft tables and administration of core), `compiler/test/bo-interface.test.ts` (the roles
+  and objects of core, its number range objects, the views on its draft administration).
 

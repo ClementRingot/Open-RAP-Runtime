@@ -28,6 +28,7 @@ here (AGENTS.md, rule 4).
 | The release of a view for other software components: the abapGit file of the API state *Use System-Internally (C1)* of `ZRT_R_Travel`; the message when a view of another software component that is not released is read | `<name>.apis.xml`, element `APIS`, rows `API_STATES` with `COMPATIBILITY_CONTRACT` C1 and `RELEASE_STATE` RELEASED, the object named in the header or the file name (read from the sources of abapGit; CMP005 when not understood); else `released` of `rapt/config.json`; CMP001 `… is not released for use in other software components` (D157) | step 7, `results/release-c1.md` |
 | A BO interface (`interface;` BDEF over `ZRT_I_Travel_TP`, provider contract `transactional_interface`): does it activate as written by D158? The message of EML on it for an operation it does not use (`DELETE` without `use delete`), for a field it does not expose, and for `IN LOCAL MODE`; may an interface view rename an element (`Description as Purpose`)? | activates; ABP006 `… has no use delete`, `… has no field …`, `IN LOCAL MODE is not allowed on the BO interface …`; a renamed element is BDEF026 (D158) | step 8, `results/bo-interface.md` |
 | The release of a BO interface for other software components: the abapGit file of the API state C1 of the BDEF `ZRT_I_Travel_TP` (and of its views); the message of EML from another software component on an interface that is not released | the same `.apis.xml` as for a view, for the BDEF and for each view; CMP001 `… is not released for use in other software components` (D158 step 2) | step 8, `results/bo-interface.md` |
+| `MODIFY ENTITIES` from another software component on the released interface (`EXECUTE deductDiscount`, then an `UPDATE` of `EndDate` before `BeginDate`, then a `CREATE` with `%is_draft` on an interface with `use draft`): does the behavior of the component run its AUTHORITY-CHECK with the roles of the user, and does its failed validation reject the `COMMIT ENTITIES` of the caller? | the action runs with the checks of the component; the validation fails the commit of both (`failed`, the message of the component in `reported`); the draft is the component's (D158 step 3) | step 8, `results/bo-interface.md` |
 
 Not on the trial, and why: notifications (D137, SAP Build Work Zone), print forms (D145, the
 Forms service by Adobe), intent-based navigation (D132, a launchpad), business catalogs and IAM
@@ -95,7 +96,10 @@ and not those of round 2: they all live on the same trial.
    System-Internally (C1)* of the BDEF and of its two views, pull the repository with abapGit and
    copy the `.apis.xml` files of the BDEF into `results/`; in the software component of step 7,
    write `READ ENTITIES OF zrt_i_travel_tp<abf>` in a class before and after the release: copy
-   the message of the check before it.
+   the message of the check before it. Then, in a class run with F9 (`if_oo_adt_classrun`) of
+   that software component, run the three `MODIFY ENTITIES` of the question with a `COMMIT
+   ENTITIES` each, as a user with a role without `ZAO_TRAVL` and then with one: copy `failed`,
+   `reported` and the state of the travel after each.
 9. **Bring back** the `results/` folders to `conformance/btp/<release>/round-3/` (exact texts, no
    user name, key or host).
 

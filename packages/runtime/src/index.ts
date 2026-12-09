@@ -7,7 +7,7 @@ export { Authenticator, AuthenticationError, type AuthOptions, type OidcAuthOpti
 export { developmentUser, type User } from "./auth/user.js";
 export { applySeed } from "./db/seed.js";
 export { abapSqlSchema, abapSqlSchemaFor, withAbapSqlSchema } from "./db/abap-schema.js";
-export { componentReads, componentSchemaVariable, resolveComponentSchemas, withComponentSchemas } from "./db/component-schema.js";
+export { componentReads, componentSchemaVariable, componentWrites, resolveComponentSchemas, withComponentSchemas } from "./db/component-schema.js";
 export { applySchema, createDatabase, createPostgresDatabase, PGLITE_PARSERS, type Database } from "./db/database.js";
 export { backupDatabase, restoreDatabase, restoreLines, writeBackup, BACKUP_FORMAT, BACKUP_VERSION, type BackupHeader, type BackupResult, type RestoreResult } from "./db/backup.js";
 export { runCommand, COMMAND_USAGE, type CommandOptions } from "./command.js";

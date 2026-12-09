@@ -154,6 +154,11 @@ export interface Model {
   accessControls?: AccessControlModel[];
   /** Intervals of the number ranges (D40): `rapt/number-ranges.json` next to the sources. */
   numberRanges?: NumberRangeIntervalModel[];
+  /**
+   * D158: the number range objects of the components whose business objects the application runs
+   * (object → component): their intervals are those of the component, in its schema.
+   */
+  componentNumberRanges?: Record<string, string>;
   /** Services of the clean-room framework the behavior pools use, with tables of their own (D40). */
   services?: { numberRanges?: boolean; applicationLog?: boolean; background?: boolean; mail?: boolean; changeDocuments?: boolean; events?: boolean; jobs?: boolean; notifications?: boolean };
   /** D136: the e-mail templates (SMTG) of the project. */

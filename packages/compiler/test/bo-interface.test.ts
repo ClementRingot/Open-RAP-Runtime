@@ -121,7 +121,7 @@ describe("business object interfaces (D158, step 1): checks", () => {
  * A workspace (D158, step 2): core, the Travel fixture with its BO interface (released with
  * `released`); agency, a BO whose determination runs `abap` on the interface of core.
  */
-async function buildAgency(abap: string, released: string[], draft = false): Promise<Awaited<ReturnType<typeof generateApplication>>> {
+async function buildAgency(abap: string, released: string[], draft = false, numberRanges?: unknown): Promise<Awaited<ReturnType<typeof generateApplication>>> {
   const root = mkdtempSync(path.join(tmpdir(), "rapt-interface-components-"));
   dirs.push(root);
   const core = path.join(root, "core");
@@ -130,6 +130,9 @@ async function buildAgency(abap: string, released: string[], draft = false): Pro
     writeFileSync(path.join(core, "src", file), content);
   }
   writeFileSync(path.join(core, "rapt", "config.json"), JSON.stringify({ released }));
+  if (numberRanges !== undefined) {
+    writeFileSync(path.join(core, "rapt", "number-ranges.json"), JSON.stringify(numberRanges));
+  }
   if (draft) {
     // the draft variant of the fixture (fixtures/variants.json)
     const variants = JSON.parse(readFileSync(path.join(TRAVEL, "..", "variants.json"), "utf8")) as Record<string, { files: Record<string, Array<[string, string]> | null> }>;
@@ -166,11 +169,26 @@ describe("business object interfaces across components (D158, step 2)", () => {
     expect(model?.entities.find((e) => e.name === "ZRT_R_Travel")?.component).toBeUndefined();
     expect(model?.tables.filter((t) => t.component === "core").map((t) => t.name)).toEqual(["zrt_booking", "zrt_travel"]);
     const schema = result.files.find((f) => f.path === "db/schema.sql")?.content ?? "";
-    expect(schema).toContain(`-- the table zrt_travel of the business object of the component core (D158)\nCREATE VIEW "zrt_travel" AS SELECT`);
+    expect(schema).toContain(`-- the table zrt_travel of the business object of the component core (D158)\n-- D158 writes "rapt_component_core"."zrt_travel"\nCREATE VIEW "zrt_travel" AS SELECT`);
     expect(schema).toContain(`FROM "rapt_component_core"."zrt_travel";`);
     expect(schema).not.toMatch(/CREATE TABLE IF NOT EXISTS "zrt_/);
     // its foreign keys are those of the component
     expect(schema).not.toContain(`ALTER TABLE "zrt_booking"`);
+    // step 3: the business roles of the component and its authorization objects, for its AUTHORITY-CHECK
+    expect(model?.authorizations?.objects.map((o) => o.name)).toEqual(["ZAO_TRAVL"]);
+    expect(model?.authorizations?.roles.find((r) => r.name === "travel_manager")?.authorizations).toEqual([expect.objectContaining({ object: "ZAO_TRAVL" })]);
+    // the tables of the business object written by the application: their grants are checked at the start
+    expect(schema).toContain(`-- D158 writes "rapt_component_core"."zrt_travel"\nCREATE VIEW "zrt_travel"`);
+  });
+
+  it("uses the number range objects of the component in its schema (step 3)", async () => {
+    const result = await buildAgency(READ_TRAVEL, ["ZRT_I_TRAVEL_TP", "ZRT_I_BOOKING_TP"], false, { ZRT_DISC: { "01": { from: "1000", to: "9999" } } });
+    expect(result.diagnostics.errors()).toEqual([]);
+    expect(result.model?.componentNumberRanges).toEqual({ ZRT_DISC: "core" });
+    expect(result.model?.numberRanges).toBeUndefined();
+    const schema = result.files.find((f) => f.path === "db/schema.sql")?.content ?? "";
+    expect(schema).toContain(`CREATE VIEW "rapt_number_range@core" AS SELECT`);
+    expect(schema).toContain(`FROM "rapt_component_core"."rapt_number_range";`);
   });
 
   it("refuses an interface the component does not release (CMP001)", async () => {
@@ -185,8 +203,13 @@ describe("business object interfaces across components (D158, step 2)", () => {
     expect(result.diagnostics.errors()).toEqual([]);
     expect(result.model?.behaviors.find((b) => b.name === "ZRT_R_TRAVEL")?.draft).toBe(true);
     const schema = result.files.find((f) => f.path === "db/schema.sql")?.content ?? "";
-    expect(schema).toContain(`-- the table zrt_d_travel of the business object of the component core (D158)\nCREATE VIEW "zrt_d_travel" AS SELECT`);
+    expect(schema).toContain(`-- the table zrt_d_travel of the business object of the component core (D158)\n-- D158 writes "rapt_component_core"."zrt_d_travel"\nCREATE VIEW "zrt_d_travel" AS SELECT`);
     expect(schema).toMatch(/"DraftEntityLastChangeDateTime"\nFROM "rapt_component_core"\."zrt_d_travel";/);
     expect(schema).not.toContain(`CREATE TABLE IF NOT EXISTS "zrt_d_travel"`);
+    // the draft administration of the component (step 3)
+    for (const table of ["rapt_draft_admin", "rapt_draft_user", "rapt_draft_message"]) {
+      expect(schema).toContain(`CREATE VIEW "${table}@core" AS SELECT`);
+    }
+    expect(schema).not.toContain(`CREATE TABLE IF NOT EXISTS "rapt_draft_admin"`);
   });
 });
