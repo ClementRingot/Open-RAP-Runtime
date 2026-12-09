@@ -12,6 +12,7 @@ import {
   type DeterminationModel,
   type EntityBehaviorModel,
   type EntityModel,
+  type EventModel,
   type ProjectMode,
   type FeatureControl,
   type FieldCharacteristic,
@@ -421,6 +422,51 @@ const changeDocumentLocs = new WeakMap<EntityBehaviorModel, { file: string; line
 /** D119: the logging options `changedocuments ( … );` of the body, applied once the entity is read. */
 const changeDocumentOptions = new WeakMap<EntityBehaviorModel, { options: OperationOptionAst[]; loc: { file: string; line: number; column: number } }>();
 
+/**
+ * D134: `event Name [parameter P];` (RAP business event): a flat parameter is a CDS abstract
+ * entity; `deep parameter` is out of scope (BDEF002); a projection BDEF cannot reuse events
+ * (BDEF012, as on SAP).
+ */
+function businessEvent(
+  text: string,
+  loc: { file: string; line: number; column: number },
+  model: EntityBehaviorModel,
+  isProjection: boolean,
+  ctx: BehaviorContext,
+  diagnostics: Diagnostics,
+): void {
+  if (isProjection) {
+    diagnostics.error("BDEF012", "RAP business events cannot be reused in a projection BDEF", loc);
+    return;
+  }
+  const m = /^event\s+([A-Za-z_][\w]*)(?:\s+(deep\s+)?parameter\s+([\w/]+))?\s*;?\s*$/i.exec(text.trim());
+  if (m === null) {
+    diagnostics.error("BDEF001", `malformed event: ${text.trim()} (event Name [parameter AbstractEntity];)`, loc);
+    return;
+  }
+  const [, name = "", deep, parameter] = m;
+  if (deep !== undefined) {
+    diagnostics.error("BDEF002", `event ${name}: a deep parameter (abstract BDEF with hierarchy) is not supported; use a flat parameter (a CDS abstract entity)`, loc);
+    return;
+  }
+  const events = (model.events ??= []);
+  if (events.some((e) => same(e.name, name)) || model.actions.some((a) => same(a.name, name))) {
+    diagnostics.error("BDEF038", `event ${name}: an event or action of ${model.alias} has the same name`, loc);
+    return;
+  }
+  const event: EventModel = { name, src: loc };
+  if (parameter !== undefined) {
+    const entity = ctx.entity(parameter);
+    if (entity === undefined) {
+      diagnostics.error("BDEF021", `event ${name}: unknown parameter entity ${parameter}`, loc);
+    } else if (entity.kind !== "abstract") {
+      diagnostics.error("BDEF038", `event ${name}: the parameter ${entity.name} must be a CDS abstract entity`, loc);
+    }
+    event.parameter = entity?.name ?? parameter;
+  }
+  events.push(event);
+}
+
 function buildItem(
   model: EntityBehaviorModel,
   item: BodyItemAst,
@@ -714,6 +760,8 @@ function buildItem(
           model.draftPrepare = prepare;
           prepareLocs.set(model, at(item.loc));
         }
+      } else if (item.what === "event") {
+        businessEvent(item.text, at(item.loc), model, isProjection, ctx, diagnostics);
       } else {
         diagnostics.warning("BDEF003", `${item.what} is not supported yet and is ignored: ${item.text}`, at(item.loc));
       }

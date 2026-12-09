@@ -10,14 +10,20 @@ import { generateCsdl } from "./gen/csdl.js";
 import { generateSql } from "./gen/sql.js";
 import { buildMcpTools, loadMcpConfig } from "./gen/mcp.js";
 import { generateUi } from "./gen/ui/index.js";
+import { usersAppFiles } from "./gen/launchpad/users.js";
+import { i18nFiles, textsModule } from "./gen/ui/texts.js";
 import type { Project } from "./input/project.js";
 import { buildModel, type BuildOptions } from "./ir/builder.js";
 import { loadSeed } from "./ir/seed.js";
+import { folderFiles, webappFiles } from "./ir/webapps.js";
+import { EXTENSIONS_FOLDER } from "./ir/ui-extensions.js";
 
 export interface GeneratedFile {
   /** Path relative to the output folder, with forward slashes. */
   path: string;
   content: string;
+  /** The bytes of a binary file copied as it is (an image of a freestyle application, D125): written instead of `content`. */
+  data?: Buffer;
 }
 
 export interface BuildApplicationResult {
@@ -57,6 +63,12 @@ export async function generateApplication(project: Project, options: GenerateOpt
     ...abap.sources.map((s) => ({ path: `abap/src/${s.fileName}`, content: s.content })),
     // a Web API (D60) has no UI
     ...(model.service.webApi === true ? [] : generateUi(model).map((f) => ({ path: `ui/${f.path}`, content: f.content }))),
+    // D142: Maintain Business Users, for an application that is its own identity provider (IDENTITY=on)
+    ...(model.service.webApi === true ? [] : usersAppFiles(textsModule, i18nFiles).map((f) => ({ path: `ui/${f.path}`, content: f.content }))),
+    // the extension files of the generated UI (D126): fragments and modules of ext/
+    ...(model.service.webApi === true ? [] : folderFiles(path.join(project.root, EXTENSIONS_FOLDER)).map((f) => ({ ...f, path: `ui/ext/${f.path}` }))),
+    // the freestyle applications of the project, as they are (D125)
+    ...(model.webapps ?? []).flatMap((w) => webappFiles(project.root, w.name).map((f) => ({ ...f, path: `ui/webapps/${w.name}/${f.path}` }))),
   ];
   // the MCP server of the service (D47), when rapt/mcp.json asks for it
   const mcp = loadMcpConfig(project, diagnostics);
@@ -83,6 +95,6 @@ export function writeFiles(outDir: string, files: GeneratedFile[]): void {
   for (const file of files) {
     const target = path.join(outDir, ...file.path.split("/"));
     mkdirSync(path.dirname(target), { recursive: true });
-    writeFileSync(target, file.content);
+    writeFileSync(target, file.data ?? file.content);
   }
 }

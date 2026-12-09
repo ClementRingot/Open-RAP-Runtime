@@ -22,7 +22,7 @@ export interface DocPage {
 }
 
 /** The order of the pages; the others follow, by name. */
-const ORDER = ["README.md", "GUIDE.md", "FEATURES.md", "ANNOTATIONS.md", "DIAGNOSTICS.md", "DEPLOYMENT.md", "MCP.md", "UTILITIES.md", "REMOTE_APIS.md", "KNOWN_GAPS.md", "ROADMAP.md", "AGENTS.md", "DECISIONS.md", "PLAN.md"];
+const ORDER = ["README.md", "TUTORIAL.md", "GUIDE.md", "FEATURES.md", "ANNOTATIONS.md", "DIAGNOSTICS.md", "DEPLOYMENT.md", "MCP.md", "UTILITIES.md", "REMOTE_APIS.md", "KNOWN_GAPS.md", "ROADMAP.md", "AGENTS.md", "DECISIONS.md", "PLAN.md"];
 
 /** The folder of the documentation: copied next to the compiled compiler, or that of the repository. */
 export function documentationDir(): string | undefined {
@@ -106,7 +106,7 @@ const INDEX = `<!DOCTYPE html>
 
 const MANIFEST = `${JSON.stringify(
   {
-    _version: "1.65.0",
+    _version: "2.0.0",
     "sap.app": { id: "rapt.docs", type: "application", title: "Documentation", applicationVersion: { version: "1.0.0" }, dataSources: { pages: { uri: "pages.json", type: "JSON" } } },
     "sap.ui": { technology: "UI5", deviceTypes: { desktop: true, tablet: true, phone: true } },
     "sap.ui5": {
@@ -114,7 +114,7 @@ const MANIFEST = `${JSON.stringify(
       dependencies: { minUI5Version: "1.136.0", libs: { "sap.m": {}, "sap.f": {} } },
       models: { "": { type: "sap.ui.model.json.JSONModel", dataSource: "pages" }, ui: { type: "sap.ui.model.json.JSONModel" } },
       routing: {
-        config: { routerClass: "sap.m.routing.Router", async: true },
+        config: { routerClass: "sap.m.routing.Router" },
         routes: [
           { pattern: "", name: "home" },
           { pattern: "page/{page}/:anchor:", name: "page" },

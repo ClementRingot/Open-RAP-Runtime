@@ -7,7 +7,7 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { sql } from "kysely";
+import { sql, type Kysely } from "kysely";
 import { createTransport } from "nodemailer";
 import type { RapRuntime } from "../rap/runtime.js";
 import { abapGlobal, abapString, rowsOf, type AbapData } from "./convert.js";
@@ -38,12 +38,15 @@ export function installMail(kernel: AbapData, runtime: RapRuntime): void {
       const binary = abapString(c["is_binary"]) !== "";
       return {
         main: abapString(c["main"]) !== "",
+        // D136: the plain text of a mail whose main part is HTML
+        alternative: c["alternative"] !== undefined && abapString(c["alternative"]) !== "",
         contentType: abapString(c["content_type"]) || "text/plain",
         filename: abapString(c["filename"]),
         content: binary ? Buffer.from(String(c["binary"].get()), "hex") : String(c["text"].get()),
       };
     });
     const main = parts.find((p) => p.main);
+    const alternative = parts.find((p) => p.alternative);
     const subject = abapString(input?.["subject"]);
     const replyTo = abapString(input?.["reply_to"]);
     const to = (kind: string): string[] => recipients.filter((r) => r.kind === kind).map((r) => r.address);
@@ -55,8 +58,8 @@ export function installMail(kernel: AbapData, runtime: RapRuntime): void {
       bcc: to("B"),
       subject,
       ...(replyTo === "" ? {} : { replyTo }),
-      ...(main === undefined ? {} : /html/i.test(main.contentType) ? { html: main.content } : { text: main.content }),
-      attachments: parts.filter((p) => !p.main).map((p) => ({ content: p.content, contentType: p.contentType, ...(p.filename === "" ? {} : { filename: p.filename }) })),
+      ...(main === undefined ? {} : /html/i.test(main.contentType) ? { html: main.content, ...(alternative === undefined ? {} : { text: alternative.content }) } : { text: main.content }),
+      attachments: parts.filter((p) => !p.main && !p.alternative).map((p) => ({ content: p.content, contentType: p.contentType, ...(p.filename === "" ? {} : { filename: p.filename }) })),
     });
     const raw = Buffer.isBuffer(composed.message) ? composed.message : Buffer.from(String(composed.message));
     const id = randomUUID().replace(/-/g, "").toUpperCase();
@@ -84,4 +87,30 @@ export function installMail(kernel: AbapData, runtime: RapRuntime): void {
     });
     return new abap.types.String().set(id);
   };
+}
+
+/**
+ * Sends a kept mail again (the administration of the launchpad, D138): a mail STORED (no SMTP
+ * server then) or in ERROR, through MAIL_SMTP_URL; its new state, or the reason it cannot be sent.
+ */
+export async function resendMail(db: Kysely<unknown>, id: string, env: NodeJS.ProcessEnv = process.env): Promise<{ state: string; error: string } | undefined> {
+  const { rows } = await sql<{ sender: string; recipients: string; raw_message: string; state: string }>`SELECT sender, recipients, raw_message, state FROM rapt_mail WHERE mail_id = ${id}`.execute(db);
+  const row = rows[0];
+  if (row === undefined) {
+    return undefined;
+  }
+  const url = env["MAIL_SMTP_URL"];
+  if (url === undefined || url === "") {
+    return { state: row.state, error: "MAIL_SMTP_URL is not set: no SMTP server to send the mail" };
+  }
+  let state = "SENT";
+  let error = "";
+  try {
+    await createTransport(url).sendMail({ envelope: { from: row.sender, to: row.recipients.split(",").map((r) => r.trim()).filter((r) => r !== "") }, raw: row.raw_message });
+  } catch (e) {
+    state = "ERROR";
+    error = (e as Error).message;
+  }
+  await sql`UPDATE rapt_mail SET state = ${state}, error_text = ${error}, sent_at = now() WHERE mail_id = ${id}`.execute(db);
+  return { state, error };
 }

@@ -150,6 +150,85 @@ describe("launchpad.json", () => {
     expect(diagnostics.items.find((d) => d.code === "LPD006")?.message).toContain("no entity set Flights");
   });
 
+  it("resolves KPI tiles: the aggregate of a measure, its unit and criticality (D147)", () => {
+    const { diagnostics, result } = resolve({
+      apps: [TRAVEL],
+      groups: [
+        {
+          title: "KPIs",
+          tiles: [
+            {
+              title: "Revenue",
+              app: "travel",
+              kpi: { entitySet: "Travel", measure: "TotalPrice", filter: "CurrencyCode eq 'EUR'", unit: "EUR", decimals: 2, criticality: { improvementDirection: "maximize", toleranceRangeLowValue: 1000, deviationRangeLowValue: 500 } },
+              refresh: 30,
+            },
+            { title: "Open", app: "travel", kpi: { entitySet: "Travel", filter: "OverallStatus eq 'O'", criticality: { improvementDirection: "minimize", toleranceRangeHighValue: 5, deviationRangeHighValue: 10 } } },
+            { title: "Highest", app: "travel", kpi: { entitySet: "Travel", measure: "TotalPrice", aggregation: "max" } },
+          ],
+        },
+      ],
+    });
+    expect(diagnostics.items).toEqual([]);
+    const [revenue, open, highest] = result!.model.groups[0]!.tiles;
+    expect(revenue?.kpi).toEqual({
+      aggregation: "sum",
+      path: `${SERVICE}Travel?$apply=${encodeURIComponent("filter(CurrencyCode eq 'EUR')/aggregate(TotalPrice with sum as Value)")}`,
+      unit: "EUR",
+      decimals: 2,
+      criticality: { improvementDirection: "maximize", toleranceRangeLowValue: 1000, deviationRangeLowValue: 500 },
+    });
+    expect(revenue?.refresh).toBe(30);
+    expect(revenue?.count).toBeUndefined();
+    expect(open?.kpi).toMatchObject({ aggregation: "count", path: `${SERVICE}Travel/$count?$filter=OverallStatus%20eq%20'O'` });
+    expect(highest?.kpi?.path).toBe(`${SERVICE}Travel?$apply=${encodeURIComponent("aggregate(TotalPrice with max as Value)")}`);
+  });
+
+  it("checks the KPI tiles (LPD015)", () => {
+    const kpi = (spec: unknown, extra: Record<string, unknown> = {}) => ({ title: "K", app: "travel", kpi: spec, ...extra });
+    const { diagnostics } = resolve({
+      apps: [TRAVEL],
+      groups: [
+        {
+          title: "KPIs",
+          tiles: [
+            kpi("Travel"),
+            kpi({ measure: "TotalPrice" }),
+            kpi({ entitySet: "Flights", measure: "TotalPrice" }),
+            kpi({ entitySet: "Travel", measure: "Price" }),
+            kpi({ entitySet: "Travel", measure: "Description" }),
+            kpi({ entitySet: "Travel", aggregation: "median", measure: "TotalPrice" }),
+            kpi({ entitySet: "Travel", aggregation: "average" }),
+            kpi({ entitySet: "Travel", decimals: 9 }),
+            kpi({ entitySet: "Travel", criticality: { improvementDirection: "up" } }),
+            kpi({ entitySet: "Travel", criticality: { improvementDirection: "maximize" } }),
+            kpi({ entitySet: "Travel", criticality: { improvementDirection: "maximize", toleranceRangeLowValue: 5, deviationRangeLowValue: 10 } }),
+            kpi({ entitySet: "Travel", color: "red" }),
+            kpi({ entitySet: "Travel" }, { count: "Travel" }),
+            { title: "No app", url: "https://example.org", kpi: { entitySet: "Travel" } },
+          ],
+        },
+      ],
+    });
+    expect(diagnostics.items.map((d) => d.message.replace(/^tile K: kpi /, ""))).toEqual([
+      'is { "entitySet", "measure", "aggregation", "filter", "unit", "decimals", "criticality" }',
+      "needs an entitySet",
+      "entitySet: the service of travel has no entity set Flights (Travel, Booking)",
+      "measure: Travel has no property Price",
+      "measure: Travel.Description is not a number",
+      "aggregation is sum, min, max, average, count",
+      "needs a measure for the aggregation average",
+      "decimals is a whole number from 0 to 6",
+      'criticality needs an improvementDirection: "maximize", "minimize" or "target"',
+      "criticality maximize needs the low range values",
+      "criticality: the deviation range is outside the tolerance range (deviationRangeLowValue ≤ toleranceRangeLowValue, toleranceRangeHighValue ≤ deviationRangeHighValue)",
+      "has an unknown setting color",
+      "and count cannot be given together",
+      "tile No app: kpi needs the app of the tile, whose services the launchpad knows",
+    ]);
+    expect(new Set(codes(diagnostics))).toEqual(new Set(["error LPD015"]));
+  });
+
   it("refuses services the launchpad cannot route", () => {
     const { diagnostics } = resolve({
       apps: [TRAVEL, { id: "copy", url: "http://localhost:8081", servicePaths: [SERVICE] }, { id: "odd", url: "http://localhost:8082", servicePaths: ["/ui/odata/"] }],
@@ -182,7 +261,11 @@ describe("the generated launchpad", () => {
     const compose = content("docker-compose.yml");
     expect(compose).toContain("  travel:\n    build: ../../build/travel\n");
     expect(compose).toContain("APP_TRAVEL_URL: http://travel:8080/");
-    expect(compose).toContain("OIDC_CLIENT_ID: rapt-launchpad");
+    expect(compose).toContain("OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-rapt-launchpad}");
+    // D142: the launchpad as the identity provider (identity.env, profile identity)
+    expect(compose).toContain("IDENTITY: ${IDENTITY:-off}");
+    expect(compose).toContain('  db-launchpad:\n    image: postgres:16-alpine\n    profiles: ["identity"]');
+    expect(content("identity.env")).toContain("OIDC_DISCOVERY_URL=http://launchpad:8090/identity");
     expect(content(".env.example")).toContain("APP_TRAVEL_URL=http://localhost:8080/");
     const realm = JSON.parse(content("keycloak/rapt-realm.json")) as { clients: Array<{ clientId: string; redirectUris: string[]; protocolMappers?: Array<{ name: string }> }>; users: Array<{ realmRoles: string[] }> };
     expect(realm.clients[0]).toMatchObject({ clientId: "rapt-launchpad", redirectUris: ["http://localhost:8090/auth/callback"] });

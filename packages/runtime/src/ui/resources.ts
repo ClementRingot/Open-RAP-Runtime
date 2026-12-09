@@ -1,12 +1,15 @@
 /**
  * The OpenUI5 resources of the generated UI, served from the npm packages of OpenUI5
- * (`@openui5/*`, Apache-2.0) without a UI5 build: the sources of the libraries, and the theme
- * CSS compiled on first request with less-openui5 (Apache-2.0), then cached.
+ * (`@openui5/*`, Apache-2.0) without a UI5 build: the sources of the libraries, the theme CSS
+ * compiled on first request with less-openui5 (Apache-2.0), then cached, and the preload bundles
+ * of a UI5 build (`sap-ui-core.js`, `library-preload.js`, D129), computed on first request.
  */
 
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { bootstrapBundle, componentBundle, libraryBundle, libraryDependencies, manifestLibraries } from "./bundle.js";
 
 export const OPENUI5_LIBRARIES = [
   "@openui5/sap.ui.core",
@@ -15,6 +18,9 @@ export const OPENUI5_LIBRARIES = [
   "@openui5/sap.uxap",
   "@openui5/sap.ui.layout",
   "@openui5/sap.ui.unified",
+  // for the freestyle applications (D125): sap.ui.table, and sap.ui.fl of flexEnabled
+  "@openui5/sap.ui.table",
+  "@openui5/sap.ui.fl",
   "@openui5/themelib_sap_horizon",
 ];
 
@@ -49,15 +55,25 @@ interface LessBuilder {
   build(options: { lessInputPath: string; rootPaths: string[]; library?: { name: string } }): Promise<{ css: string; cssRtl: string; variables: Record<string, string> }>;
 }
 
+export interface Ui5ResourcesOptions {
+  /** Serve the preload bundles of a UI5 build (default true, D129); false serves the sources one by one. */
+  bundle?: boolean;
+}
+
 export class Ui5Resources {
   private readonly roots: string[];
+  private readonly bundle: boolean;
+  private readonly sources = new Map<string, string>();
+  private bootstrap: { content: string; modules: Set<string> } | undefined | null = null;
+  private readonly libraryPreloads = new Map<string, { content: string; modules: Set<string> }>();
   private readonly packages: { name: string; version: string }[];
   private readonly themes = new Map<string, Promise<ThemeBuild>>();
   private builder: LessBuilder | undefined;
   private readonly require: NodeJS.Require;
 
   /** `from`: a directory whose node_modules hold the OpenUI5 packages (the application). */
-  public constructor(from: string, libraries = OPENUI5_LIBRARIES) {
+  public constructor(from: string, libraries = OPENUI5_LIBRARIES, options: Ui5ResourcesOptions = {}) {
+    this.bundle = options.bundle ?? true;
     this.require = createRequire(path.join(path.resolve(from), "package.json"));
     const manifests = libraries.map((name) => this.require.resolve(`${name}/package.json`));
     this.roots = manifests.map((manifest) => path.join(path.dirname(manifest), "src"));
@@ -76,6 +92,12 @@ export class Ui5Resources {
     if (clean === "sap-ui-version.json") {
       return { body: this.versionInfo(), type: TYPES[".json"] as string };
     }
+    if (this.bundle) {
+      const bundled = this.bundled(clean);
+      if (bundled !== undefined) {
+        return { body: bundled, type: TYPES[".js"] as string };
+      }
+    }
     const theme = /^(.+\/themes\/[^/]+)\/(library\.css|library-RTL\.css|library-parameters\.json)$/.exec(clean);
     if (theme !== null) {
       const build = await this.theme(theme[1] as string);
@@ -92,7 +114,92 @@ export class Ui5Resources {
         // next package
       }
     }
+    // the debug sources of a UI5 build (sap-ui-debug=true): the sources themselves
+    const debug = /^(.+)-dbg((?:\.controller|\.view|\.fragment)?\.js)$/.exec(clean);
+    if (debug !== null) {
+      return this.get(`${debug[1]}${debug[2]}`);
+    }
     return undefined;
+  }
+
+  /**
+   * A source of the packages, read once (the bundles are made of them). Only the files that exist
+   * are kept: the names come from requests, a cache of the missing ones would grow without end.
+   */
+  private readSource = (name: string): string | undefined => {
+    const cached = this.sources.get(name);
+    if (cached !== undefined) {
+      return cached;
+    }
+    let source: string | undefined;
+    for (const root of this.roots) {
+      try {
+        source = readFileSync(path.join(root, name), "utf8");
+        break;
+      } catch {
+        // next package
+      }
+    }
+    if (source !== undefined) {
+      this.sources.set(name, source);
+    }
+    return source;
+  };
+
+  /** The bootstrap of a UI5 build and the modules it preloads. */
+  private bootstrapModules(): { content: string; modules: Set<string> } | undefined {
+    if (this.bootstrap === null) {
+      this.bootstrap = bootstrapBundle(this.readSource);
+    }
+    return this.bootstrap;
+  }
+
+  /** `sap-ui-core.js`, `<lib>/library-preload.js` (D129), or undefined. */
+  private bundled(name: string): string | undefined {
+    if (name === "sap-ui-core.js") {
+      return this.bootstrapModules()?.content;
+    }
+    if (name === "sap-ui-core-dbg.js") {
+      return this.readSource("sap-ui-core.js");
+    }
+    const library = /^(.+)\/library-preload\.js$/.exec(name);
+    if (library !== null) {
+      return this.libraryPreload(library[1] as string)?.content;
+    }
+    return undefined;
+  }
+
+  private libraryPreload(namespace: string): { content: string; modules: Set<string> } | undefined {
+    let preload = this.libraryPreloads.get(namespace);
+    if (preload === undefined) {
+      // the preload of a library that exists (the namespace comes from the request)
+      preload = libraryBundle(namespace, this.readSource, this.bootstrapModules()?.modules ?? new Set());
+      if (preload !== undefined) this.libraryPreloads.set(namespace, preload);
+    }
+    return preload;
+  }
+
+  /**
+   * `Component-preload.js` of the application in `dir` (D129): its files and the OpenUI5 modules
+   * they need, but those that the bootstrap and the preloads of its libraries bring. Read from
+   * the folder on each request, as the application changes while `rapt dev` runs.
+   */
+  public componentPreload(dir: string): string | undefined {
+    if (!this.bundle) {
+      return undefined;
+    }
+    const exclude = new Set(this.bootstrapModules()?.modules ?? []);
+    const libraries = new Set<string>();
+    const addLibrary = (namespace: string): void => {
+      if (libraries.has(namespace)) return;
+      libraries.add(namespace);
+      for (const dependency of libraryDependencies(namespace, this.readSource)) addLibrary(dependency);
+    };
+    for (const namespace of manifestLibraries(dir)) addLibrary(namespace);
+    for (const namespace of libraries) {
+      for (const module of this.libraryPreload(namespace)?.modules ?? []) exclude.add(module);
+    }
+    return componentBundle(dir, this.readSource, exclude);
   }
 
   /**

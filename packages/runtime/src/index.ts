@@ -7,6 +7,9 @@ export { Authenticator, AuthenticationError, type AuthOptions, type OidcAuthOpti
 export { developmentUser, type User } from "./auth/user.js";
 export { applySeed } from "./db/seed.js";
 export { applySchema, createDatabase, createPostgresDatabase, PGLITE_PARSERS, type Database } from "./db/database.js";
+export { backupDatabase, restoreDatabase, restoreLines, writeBackup, BACKUP_FORMAT, BACKUP_VERSION, type BackupHeader, type BackupResult, type RestoreResult } from "./db/backup.js";
+export { runCommand, COMMAND_USAGE, type CommandOptions } from "./command.js";
+export { applyMigration, planMigration, SchemaConversionError, type SchemaChange, type SchemaMigration } from "./db/migration.js";
 export { ODataError } from "./odata/errors.js";
 export { ODataHandler, type HandlerContext, type ODataRequest, type ODataResponse, type WriteHandler } from "./odata/handler.js";
 export { parseBatch, serializeBatch } from "./odata/batch.js";

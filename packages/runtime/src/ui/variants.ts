@@ -6,6 +6,7 @@
 
 import { sql } from "kysely";
 import type { Database } from "../db/database.js";
+import { createRuntimeTables, UI_VARIANT_DDL } from "../db/runtime-tables.js";
 
 export interface VariantData {
   defaultKey?: string;
@@ -20,12 +21,7 @@ export class UiVariants {
   public constructor(private readonly db: () => Database) {}
 
   private table(): Promise<void> {
-    this.ready ??= sql
-      .raw(
-        "CREATE TABLE IF NOT EXISTS rapt_ui_variant (user_id text NOT NULL, page text NOT NULL, data text NOT NULL, changed_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (user_id, page))",
-      )
-      .execute(this.db())
-      .then(() => undefined)
+    this.ready ??= createRuntimeTables(this.db(), UI_VARIANT_DDL)
       .catch((error: unknown) => {
         this.ready = undefined;
         throw error;

@@ -14,7 +14,13 @@ import type { ReadEngine } from "./read.js";
 import type { Key, ServiceRuntime, TypeInfo } from "./service.js";
 import type { QueryOptions, Segment } from "./uri/ast.js";
 import { toJson, type CanonicalValue } from "../values.js";
+import { acceptsMimeType, type ODataProperty } from "@open-rap/model";
 import { isHierarchical, parseQueryOptions, parseQueryString, parseResourcePath } from "./uri/parser.js";
+
+/** A MIME type as a header can carry it: `type/subtype`, with parameters. */
+const MIME_TYPE = /^[A-Za-z0-9!#$&^_.+-]+\/[A-Za-z0-9!#$&^_.+-]+(\s*;[\x20-\x7e]*)?$/;
+/** The types a browser shows without running anything: kept inline; the others are downloaded, sandboxed (D133). */
+const PASSIVE_TYPES = /^(image\/(png|jpeg|gif|webp|bmp|avif|x-icon|vnd\.microsoft\.icon)|application\/pdf|text\/plain|text\/csv|audio\/[a-z0-9.+-]+|video\/[a-z0-9.+-]+)$/;
 
 export interface ODataRequest {
   method: string;
@@ -23,13 +29,16 @@ export interface ODataRequest {
   query: string;
   headers: Record<string, string | undefined>;
   body?: string;
+  /** D133: the bytes of a PUT on a stream property (any media type but JSON). */
+  data?: Buffer;
   contentId?: string;
 }
 
 export interface ODataResponse {
   status: number;
   headers: Record<string, string>;
-  body?: string;
+  /** Text, or (D133) the bytes of a stream. */
+  body?: string | Buffer;
   /** Requests of a change set: the response is rendered once the change set is saved. */
   deferred?: () => Promise<ODataResponse>;
 }
@@ -167,10 +176,74 @@ export class ODataHandler {
         }
         return await this.get(target, ctx);
       }
+      if (request.method === "PUT" || request.method === "DELETE") {
+        const stream = await this.streamWrite(request, target, ctx);
+        if (stream !== undefined) {
+          return stream;
+        }
+      }
       return await this.write(request, target, ctx);
     } catch (error) {
       return errorResponse(error, ctx.ieee754);
     }
+  }
+
+  /** The stream property of a single entity a path ends with (`Travel(…)/Attachment`, D133). */
+  private async streamOf(segments: Segment[]): Promise<{ owner: Awaited<ReturnType<ODataHandler["resolve"]>>; name: string; media: NonNullable<ODataProperty["media"]> } | undefined> {
+    const last = segments[segments.length - 1];
+    if (last?.kind !== "navigation" || last.key !== undefined || segments.length < 2) {
+      return undefined;
+    }
+    const owner = await this.resolve(segments.slice(0, -1));
+    const property = owner.info.properties.get(last.name)?.property;
+    if (property?.media === undefined || !owner.single || owner.count) {
+      return undefined;
+    }
+    return { owner, name: last.name, media: property.media };
+  }
+
+  /**
+   * D133: PUT on a stream property writes its content, DELETE clears it, as RAP does: an update of
+   * the instance (its behavior, its validations and determinations, If-Match), with the MIME type
+   * of the request (Content-Type) and its file name (Content-Disposition, Slug) in their elements.
+   */
+  private async streamWrite(request: ODataRequest, target: Target, ctx: HandlerContext): Promise<ODataResponse | undefined> {
+    const stream = await this.streamOf(target.segments);
+    if (stream === undefined) {
+      return undefined;
+    }
+    const values: Record<string, string | null> = {};
+    if (request.method === "PUT") {
+      const data = request.data ?? Buffer.from(request.body ?? "", "utf8");
+      const type = (request.headers["content-type"] ?? "application/octet-stream").split(";")[0]?.trim() || "application/octet-stream";
+      if (!acceptsMimeType(stream.media, type)) {
+        throw new ODataError(415, "UNSUPPORTED_MEDIA_TYPE", `${stream.name}: the media type ${type} is not accepted (${(stream.media.acceptableMimeTypes ?? []).join(", ")})`, stream.name);
+      }
+      values[stream.name] = data.length === 0 ? null : data.toString("base64url");
+      if (stream.media.mimeType !== undefined) values[stream.media.mimeType] = data.length === 0 ? "" : type;
+      const fileName = fileNameOf(request.headers);
+      if (stream.media.fileName !== undefined && fileName !== undefined) values[stream.media.fileName] = fileName;
+    } else {
+      values[stream.name] = null;
+      if (stream.media.mimeType !== undefined) values[stream.media.mimeType] = "";
+      if (stream.media.fileName !== undefined) values[stream.media.fileName] = "";
+    }
+    const segments = target.segments.slice(0, -1);
+    const path = request.path.replace(/\/[^/]*$/, "");
+    const update: ODataRequest = {
+      method: "PATCH",
+      path,
+      query: "",
+      headers: { ...request.headers, "content-type": "application/json", prefer: "return=minimal" },
+      body: JSON.stringify(values),
+    };
+    const response = await this.write(update, { segments, options: {} }, ctx);
+    if (response.status >= 300 || response.deferred !== undefined) {
+      return response;
+    }
+    const headers: Record<string, string> = { "OData-Version": "4.0" };
+    if (response.headers["ETag"] !== undefined) headers["ETag"] = response.headers["ETag"];
+    return { status: 204, headers, body: "" };
   }
 
   private async write(request: ODataRequest, target: Target, ctx: HandlerContext): Promise<ODataResponse> {
@@ -240,12 +313,44 @@ export class ODataHandler {
    * (D95); undefined when the path is not one.
    */
   private async property(target: Target, ctx: HandlerContext): Promise<ODataResponse | undefined> {
+    // D133: the content of a stream property, with its MIME type and its file name
+    const stream = await this.streamOf(target.segments);
+    if (stream !== undefined) {
+      const { owner } = stream;
+      const select = [[stream.name], ...[stream.media.mimeType, stream.media.fileName].filter((n): n is string => n !== undefined).map((n) => [n])];
+      const options = { select, streamContent: stream.name };
+      const row =
+        owner.key !== undefined && owner.scope.length === 0
+          ? await this.read.readOne(owner.info, owner.key, options)
+          : (await this.read.readCollection(owner.info, { ...options, top: 1 }, owner.scope, false)).rows[0];
+      if (row === undefined) {
+        throw notFound(`${owner.info.set.name}${owner.key === undefined ? "" : this.service.keyPredicate(owner.info, owner.key)}`);
+      }
+      const content = row[stream.name];
+      if (content === null || content === undefined || content === "") {
+        return { status: 204, headers: { "OData-Version": "4.0" }, body: "" };
+      }
+      const stored = stream.media.mimeType === undefined ? "" : String(row[stream.media.mimeType] ?? "").trim();
+      const fileName = stream.media.fileName === undefined ? "" : String(row[stream.media.fileName] ?? "");
+      // the type comes from the uploader: a malformed one is sent as bytes, and a type a browser
+      // runs (HTML, SVG, XML…) is downloaded in a sandbox, never shown on the origin of the app
+      const mimeType = MIME_TYPE.test(stored) ? stored : "application/octet-stream";
+      const passive = PASSIVE_TYPES.test(mimeType.split(";")[0]?.trim().toLowerCase() ?? "");
+      const headers: Record<string, string> = { "Content-Type": mimeType, "OData-Version": "4.0", "X-Content-Type-Options": "nosniff" };
+      if (!passive) {
+        headers["Content-Security-Policy"] = "default-src 'none'; sandbox";
+      }
+      const disposition = passive ? stream.media.disposition : "attachment";
+      headers["Content-Disposition"] = `${disposition}${fileName === "" ? "" : `; filename="${fileName.replace(/["\\\r\n]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(fileName)}`}`;
+      return { status: 200, headers, body: Buffer.from(String(content), "hex") };
+    }
     let segments = target.segments;
     const raw = segments[segments.length - 1]?.kind === "value";
     if (raw) segments = segments.slice(0, -1);
     const last = segments[segments.length - 1];
     if (last?.kind !== "navigation" || last.key !== undefined || segments.length < 2) {
-      if (raw) throw badRequest("$value applies to a property of an entity (media entities are not supported)");
+      // D150: an entity of a RAP service is not a media entity (HasStream): its streams are stream properties (D133)
+      if (raw) throw badRequest("$value applies to a property of an entity: an entity of a RAP service is not a media entity, its streams are stream properties");
       return undefined;
     }
     const owner = await this.resolve(segments.slice(0, -1));
@@ -497,6 +602,10 @@ export class ChangesetFailure extends Error {
 }
 
 export function toPart(response: ODataResponse, contentId: string | undefined): BatchResponsePart {
+  // D133: the content of a stream is read at its own URL, not in a $batch
+  if (Buffer.isBuffer(response.body)) {
+    return toPart(errorResponse(badRequest("The content of a stream property is read at its own URL, not in a $batch"), false), contentId);
+  }
   const part: BatchResponsePart = { status: response.status, headers: response.headers };
   if (response.body !== undefined) {
     part.body = response.body;
@@ -505,4 +614,27 @@ export function toPart(response: ODataResponse, contentId: string | undefined): 
     part.contentId = contentId;
   }
   return part;
+}
+
+/** The file name of an upload (D133): `Content-Disposition: …; filename=…` (or `filename*`), else `Slug`. */
+export function fileNameOf(headers: Record<string, string | undefined>): string | undefined {
+  const disposition = headers["content-disposition"] ?? "";
+  const extended = /filename\*\s*=\s*(?:UTF-8|utf-8)''([^;]+)/.exec(disposition)?.[1];
+  if (extended !== undefined) {
+    try {
+      return decodeURIComponent(extended.trim());
+    } catch {
+      // the plain filename
+    }
+  }
+  const plain = /filename\s*=\s*(?:"([^"]*)"|([^;]+))/.exec(disposition);
+  const name = plain?.[1] ?? plain?.[2]?.trim() ?? headers["slug"];
+  if (name === undefined || name.trim() === "") {
+    return undefined;
+  }
+  try {
+    return decodeURIComponent(name.trim());
+  } catch {
+    return name.trim();
+  }
 }

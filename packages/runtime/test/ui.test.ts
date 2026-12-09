@@ -1,7 +1,7 @@
 /**
  * The generated OpenUI5 UI in a browser (Playwright, Chromium): List Report, Object Page, edit
  * and save, action under feature control, creation of a travel, creation and deletion of child
- * entities in edit mode, action parameters in a dialog, factory action.
+ * entities in edit mode, action parameters in a dialog, factory action; the preload bundles.
  */
 
 import path from "node:path";
@@ -63,6 +63,22 @@ describe.skipIf(browserType === undefined)("generated UI (OpenUI5)", () => {
     // D121: the version info that the theming of the core requests is served
     expect(await page.evaluate(`new Promise(function (r) { sap.ui.require(["sap/ui/VersionInfo"], function (V) { V.load().then(function (o) { r(o.version); }, function (e) { r(String(e)); }); }); })`)).toMatch(/^1\.\d+\.\d+$/);
     if (SHOTS !== undefined) await page.screenshot({ path: path.join(SHOTS, "list-report.png") });
+  }, 120_000);
+
+  it("starts from the preload bundles of a UI5 build (D129)", async () => {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+    const scripts: string[] = [];
+    page.on("request", (request) => {
+      const url = (request as { url(): string }).url();
+      if (url.endsWith(".js")) scripts.push(new URL(url).pathname);
+    });
+    await page.goto(`${base}/`);
+    await page.locator(ROWS).first().waitFor({ timeout: 60_000 });
+    expect(scripts).toContain("/resources/sap-ui-core.js");
+    expect(scripts).toContain("/ui/Component-preload.js");
+    expect(scripts.filter((s) => s.endsWith("/library-preload.js")).length).toBeGreaterThan(0);
+    // the modules of OpenUI5 and of the application come with the bundles, not one by one (about 700 before)
+    expect(scripts.filter((s) => !s.endsWith("-preload.js") && s !== "/resources/sap-ui-core.js")).toEqual([]);
   }, 120_000);
 
   it("filters the list with a selection field", async () => {

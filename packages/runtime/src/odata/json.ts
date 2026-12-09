@@ -64,6 +64,18 @@ export class JsonWriter {
     }
     for (const name of this.read.selectedProperties(info, options)) {
       const { property } = this.service.property(info, name);
+      if (property.media !== undefined) {
+        // D133: a stream is not in the payload; its URL and its MIME type when it has a content
+        if (row[name] === true) {
+          const key = Object.fromEntries(info.type.keys.map((k) => [k, (row[k] ?? null) as CanonicalValue]));
+          const mimeType = property.media.mimeType === undefined ? undefined : row[property.media.mimeType];
+          if (typeof mimeType === "string" && mimeType !== "") {
+            result[`${name}@odata.mediaContentType`] = mimeType;
+          }
+          result[`${name}@odata.mediaReadLink`] = `${info.set.name}${this.service.keyPredicate(info, key)}/${name}`;
+        }
+        continue;
+      }
       result[name] = toJson(property.edm, (row[name] ?? null) as CanonicalValue, ctx.ieee754);
     }
     // D108: the properties of a recursive hierarchy, in the rows of a hierarchical request

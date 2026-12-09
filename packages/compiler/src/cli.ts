@@ -10,9 +10,10 @@ import { draftTableFiles } from "./authoring/draft-tables.js";
 import { generateObject, OBJECT_KINDS } from "./authoring/generate.js";
 import { FLOORPLAN_CATALOG, OBJECT_CATALOG } from "./authoring/catalog.js";
 import { floorplans } from "./authoring/floorplan.js";
+import { newFreestyleApp } from "./authoring/freestyle.js";
 import { serveAgent } from "./agent/server.js";
 import { writeMcpFile } from "./authoring/mcp.js";
-import { newBusinessObject } from "./authoring/new.js";
+import { newBusinessObject, newFromTemplate } from "./authoring/new.js";
 import { generateApplication, writeFiles, type GenerateOptions } from "./build.js";
 import { parseArgs } from "node:util";
 import { DevSession, type DevOptions } from "./dev.js";
@@ -22,6 +23,7 @@ import { loadProject } from "./input/project.js";
 import { buildModel, type BuildOptions } from "./ir/builder.js";
 import { LaunchpadDevSession, type LaunchpadDevOptions } from "./launchpad/dev.js";
 import { registerApp, type RegisterResult } from "./launchpad/workspace.js";
+import { ui5Lint } from "./ui5lint.js";
 import { COMPILER_VERSION } from "./version.js";
 import { compareMetadata, comparisonReport } from "./conformance/metadata.js";
 
@@ -45,6 +47,9 @@ Usage:
                                                  and add the application to the launchpad of the workspace;
                                                  --binding-type webapi: an API for other systems, without UI,
                                                  not in the launchpad
+  rapt new   <src> --template management         a sales management application: customers, products, sales
+                                                 orders with items (draft), numbering, status, print, export
+                                                 (--prefix ZMG by default, at most 4 characters)
   rapt abapgit <src> [--check]                   write the abapGit XML files the sources lack;
                                                  --suffix XYZ --out <dir>: a copy whose objects all end with
                                                  XYZ, for a shared SAP system such as the SAP BTP trial (D83)
@@ -55,6 +60,11 @@ Usage:
   rapt floorplan <src> [<EntitySet> <fp>]       the floorplan of the UI of each root entity set: listReport,
                                                  worklist, analyticalListPage or formEntry (rapt/config.json);
                                                  choosing one adds the application to the launchpad
+  rapt freestyle <src> <name>                    a new freestyle SAPUI5 application in <src>/webapps/<name>/ (D125), as
+                                                 the Basic template of the SAP Fiori tools, on the service of the
+                                                 project; adds its tile to the launchpad of the workspace
+  rapt ui5lint <src> [--fix]                     the UI5 linter (@ui5/linter, installed in the project or globally) on
+                                                 the freestyle applications (webapps/) and the extensions (ext/) (D130)
   rapt conformance compare <src> --sap <file>    compare the $metadata of the service with the one SAP BTP generated
                                                  for the same sources (D90); --suffix XYZ: the suffix of the objects
                                                  on SAP (rapt abapgit --suffix), --out <file>: the report (Markdown)
@@ -85,7 +95,10 @@ Options:
   --expose <A,B>     rapt generate service: the exposed entities
   --root             rapt generate view: a root view entity
   --type <t>         rapt generate dataelement, domain: the built-in type (abap.char(10))
+  --title <t>        rapt freestyle: the title of the application
+  --namespace <ns>   rapt freestyle: the namespace of the application id (z.cafe → z.cafe.<name>)
   --check            report the missing XML files without writing them, exit code 1 if any (rapt abapgit)
+  --fix              rapt ui5lint: let the UI5 linter fix what it can in the files
   --launchpad <file> the launchpad.json of rapt new, rapt floorplan, rapt launchpad add (default: the nearest
                      in the folder of the project or above, else <parent of the project>/launchpad.json)
   --no-launchpad     rapt new, rapt floorplan: do not add the application to a launchpad
@@ -128,6 +141,7 @@ export async function main(argv: string[]): Promise<number> {
         prefix: { type: "string" },
         description: { type: "string" },
         check: { type: "boolean" },
+        fix: { type: "boolean" },
         from: { type: "string" },
         for: { type: "string" },
         expose: { type: "string" },
@@ -138,6 +152,9 @@ export async function main(argv: string[]): Promise<number> {
         "warnings-as-errors": { type: "boolean" },
         suffix: { type: "string" },
         sap: { type: "string" },
+        title: { type: "string" },
+        template: { type: "string" },
+        namespace: { type: "string" },
         help: { type: "boolean", short: "h" },
       },
     });
@@ -179,6 +196,12 @@ export async function main(argv: string[]): Promise<number> {
   }
   if (command === "floorplan") {
     return floorplanCommand(source, parsed.positionals[2], parsed.positionals[3], parsed.values, parsed.values["json"] === true);
+  }
+  if (command === "freestyle") {
+    return freestyleCommand(source, parsed.positionals[2], parsed.values, parsed.values["json"] === true);
+  }
+  if (command === "ui5lint") {
+    return ui5LintCommand(source, parsed.values, parsed.values["json"] === true);
   }
   if (command === "generate") {
     return generateCommand(source, parsed.positionals[2], parsed.positionals[3], parsed.values, parsed.values["json"] === true);
@@ -435,6 +458,45 @@ function floorplanCommand(source: string, set: string | undefined, floorplan: st
   return 0;
 }
 
+/** `rapt ui5lint <src>` (D130): the UI5 linter on the freestyle applications and the extensions. */
+function ui5LintCommand(source: string, values: Record<string, unknown>, json: boolean): number {
+  const result = ui5Lint(source, { fix: values["fix"] === true });
+  const failed = result.diagnostics.hasErrors() || (values["warnings-as-errors"] === true && result.diagnostics.items.some((d) => d.severity === "warning"));
+  if (json) {
+    writeJson("ui5lint", result.root, result.diagnostics, !failed, { ...(result.linter === undefined ? {} : { linter: result.linter }), targets: result.targets });
+    return failed ? 1 : 0;
+  }
+  report(result.diagnostics);
+  for (const target of result.targets) {
+    process.stdout.write(`${target.folder}: ${target.findings === 0 ? "no finding" : `${target.findings} finding(s)`}\n`);
+  }
+  return failed ? 1 : 0;
+}
+
+/** `rapt freestyle <src> <name>` (D125): the start of a freestyle application, and its tile in the launchpad. */
+function freestyleCommand(source: string, name: string | undefined, values: Record<string, unknown>, json: boolean): number {
+  const option = (key: string): Record<string, string> => (typeof values[key] === "string" ? { [key]: values[key] as string } : {});
+  const result = newFreestyleApp(source, name, { ...option("title"), ...option("namespace"), ...option("service") });
+  const launchpad =
+    result.ok && values["no-launchpad"] !== true
+      ? registerApp(result.root, {
+          ...(typeof values["launchpad"] === "string" ? { launchpad: values["launchpad"] } : {}),
+          ...(typeof values["service"] === "string" ? { service: values["service"] } : {}),
+          webapp: { name: result.name, title: result.title, icon: "sap-icon://add-document" },
+        })
+      : undefined;
+  if (json) {
+    process.stdout.write(`${JSON.stringify({ command: "freestyle", ...result, ...(launchpad === undefined ? {} : { launchpad }) })}\n`);
+    return result.ok ? 0 : 1;
+  }
+  if (!result.ok) {
+    process.stderr.write(`${result.error}\n`);
+    return 1;
+  }
+  process.stdout.write(`${result.files.join("\n")}\n${result.title} (${result.id}): at /ui/webapps/${result.name}/index.html (rapt dev)\n${launchpadLine(launchpad)}`);
+  return 0;
+}
+
 function generateCommand(source: string, kind: string | undefined, name: string | undefined, values: Record<string, unknown>, json: boolean): number {
   if (kind === undefined && json) {
     // the catalog of the objects, for the creation wizard of the VS Code extension (D61)
@@ -473,6 +535,9 @@ function generateCommand(source: string, kind: string | undefined, name: string 
 }
 
 function newCommand(source: string, entity: string | undefined, values: Record<string, unknown>, json: boolean): number {
+  if (typeof values["template"] === "string") {
+    return newTemplateCommand(source, values["template"], values, json);
+  }
   if (entity === undefined) {
     process.stderr.write(`rapt new needs the name of the entity, e.g. rapt new . Travel --prefix ZRT\n`);
     return 2;
@@ -502,6 +567,29 @@ function newCommand(source: string, entity: string | undefined, values: Record<s
   return 0;
 }
 
+/** `rapt new <src> --template <name>` (D148): the sources of a template application. */
+function newTemplateCommand(source: string, template: string, values: Record<string, unknown>, json: boolean): number {
+  const result = newFromTemplate(source, template, {
+    ...(typeof values["prefix"] === "string" ? { prefix: values["prefix"] } : {}),
+    ...(typeof values["mode"] === "string" ? { mode: values["mode"] } : {}),
+  });
+  if (json) {
+    const launchpad = result.error === undefined ? register(source, values) : undefined;
+    process.stdout.write(`${JSON.stringify({ command: "new", ok: result.error === undefined, root: path.resolve(source), template, ...result, ...(launchpad === undefined ? {} : { launchpad }) })}\n`);
+    return result.error === undefined ? 0 : 1;
+  }
+  if (result.error !== undefined) {
+    process.stderr.write(`${result.error}\n`);
+    return 1;
+  }
+  for (const file of result.written) {
+    process.stdout.write(`written: ${file}\n`);
+  }
+  process.stdout.write(launchpadLine(register(source, values)));
+  process.stdout.write(`next: rapt dev ${source}\n`);
+  return 0;
+}
+
 /** Adds the application of a project to the launchpad of the workspace, unless --no-launchpad (D69). */
 function register(root: string, values: Record<string, unknown>): RegisterResult | undefined {
   if (values["no-launchpad"] === true) {
@@ -518,6 +606,7 @@ function launchpadLine(result: RegisterResult | undefined): string {
   if (result.error !== undefined) return `launchpad: not added (${result.error})\n`;
   if (result.webApi === true) return `launchpad: not added, the project is an OData V4 - Web API (no UI)\n`;
   if (!result.added) return `launchpad: ${result.app?.id ?? "the application"} already in ${result.file}\n`;
+  if (typeof result.tile?.["webapp"] === "string") return `launchpad: tile ${String(result.tile["title"])} (${result.app?.id ?? ""}) added to ${result.file}${result.created ? " (created)" : ""}\n`;
   return `launchpad: ${result.app?.id ?? ""} added to ${result.file}${result.created ? " (created)" : ""}\n`;
 }
 

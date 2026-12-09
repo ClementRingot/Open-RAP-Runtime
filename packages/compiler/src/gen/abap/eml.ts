@@ -1,5 +1,5 @@
 /**
- * Token-level parser of the EML statements (READ / MODIFY / COMMIT / ROLLBACK ENTITIES).
+ * Token-level parser of the EML statements (READ / MODIFY / COMMIT / ROLLBACK ENTITIES, CONVERT KEY).
  *
  * It works on the tokens of the statement rather than on the abaplint statement tree: abaplint
  * does not parse every EML form (`CREATE AUTO FILL CID SET FIELDS WITH` is an unknown
@@ -65,8 +65,14 @@ export type EmlStatement =
   | {
       kind: "commit";
       simulation: boolean;
+      /** D150: `COMMIT ENTITIES BEGIN`: the save, the final keys of late numbering kept until `COMMIT ENTITIES END`. */
+      begin?: boolean;
       responses: Array<{ bdef: Tok; failed?: Operand; reported?: Operand }>;
     }
+  /** D150: `COMMIT ENTITIES END`. */
+  | { kind: "commitEnd" }
+  /** D150: `CONVERT KEY OF entity FROM [TEMPORARY] pre_key TO final_key`. */
+  | { kind: "convertKey"; entity: Tok; temporary: boolean; from: Operand; to: Operand }
   | { kind: "rollback" };
 
 export class EmlSyntaxError extends Error {
@@ -86,7 +92,8 @@ export function isEmlStatement(tokens: readonly Tok[]): boolean {
   }
   return (
     ((a.upper === "READ" || a.upper === "MODIFY") && (b.upper === "ENTITIES" || b.upper === "ENTITY")) ||
-    ((a.upper === "COMMIT" || a.upper === "ROLLBACK") && b.upper === "ENTITIES")
+    ((a.upper === "COMMIT" || a.upper === "ROLLBACK") && b.upper === "ENTITIES") ||
+    (a.upper === "CONVERT" && b.upper === "KEY")
   );
 }
 
@@ -333,9 +340,28 @@ export function parseEml(tokens: Tok[]): EmlStatement {
     }
     return { kind: "rollback" };
   }
+  if (c.accept("CONVERT", "KEY", "OF")) {
+    if (c.peek()?.str === "(") {
+      throw new EmlSyntaxError("CONVERT KEY OF (name): a dynamic entity name is not supported", c.peek());
+    }
+    const entity = c.name("an entity");
+    c.expect("FROM");
+    const temporary = c.accept("TEMPORARY");
+    const from = c.operand(new Set(["TO"]), "the preliminary key");
+    c.expect("TO");
+    const to = c.operand(new Set(), "the final key");
+    return { kind: "convertKey", entity, temporary, from, to };
+  }
+  if (c.accept("COMMIT", "ENTITIES", "END")) {
+    if (!c.done()) {
+      throw new EmlSyntaxError(`unexpected ${c.peek()?.str}`, c.peek());
+    }
+    return { kind: "commitEnd" };
+  }
   if (c.accept("COMMIT", "ENTITIES")) {
-    const simulation = c.accept("IN", "SIMULATION", "MODE");
-    const result: EmlStatement = { kind: "commit", simulation, responses: [] };
+    const begin = c.accept("BEGIN");
+    const simulation = !begin && c.accept("IN", "SIMULATION", "MODE");
+    const result: EmlStatement = { kind: "commit", simulation, responses: [], ...(begin ? { begin } : {}) };
     while (!c.done()) {
       if (c.accept("RESPONSE", "OF")) {
         const response: { bdef: Tok; failed?: Operand; reported?: Operand } = { bdef: c.name("a behavior definition") };

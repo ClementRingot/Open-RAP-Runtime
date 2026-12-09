@@ -6,6 +6,7 @@
 
 import { Kysely, PostgresDialect, sql, type Dialect } from "kysely";
 import pg from "pg";
+import { applyMigration, planMigration, type SchemaMigration } from "./migration.js";
 
 export type Database = Kysely<Record<string, Record<string, unknown>>>;
 
@@ -123,13 +124,21 @@ export function splitStatements(script: string): string[] {
 
 /**
  * Applies the generated schema (idempotent) in one transaction, one statement at a time: the
- * extended protocol of PGlite (and of prepared statements) takes one command per query.
+ * extended protocol of PGlite (and of prepared statements) takes one command per query. The tables
+ * that exist are adjusted first (D140): new columns, changed types, removed columns, keys; a change
+ * that may lose data needs `convert`.
  */
-export async function applySchema(db: Database, schema: string): Promise<void> {
-  await db.transaction().execute(async (trx) => {
+export async function applySchema(db: Database, schema: string, options: { convert?: boolean; log?: (line: string) => void } = {}): Promise<SchemaMigration> {
+  return db.transaction().execute(async (trx) => {
     await sql.raw("SET LOCAL TIME ZONE 'UTC'").execute(trx);
+    const migration = await planMigration(trx, schema);
+    await applyMigration(trx, migration, options.convert === undefined ? {} : { convert: options.convert });
+    for (const change of migration.changes) {
+      options.log?.(`schema: ${change.description}`);
+    }
     for (const statement of splitStatements(schema)) {
       await sql.raw(statement).execute(trx);
     }
+    return migration;
   });
 }

@@ -4,17 +4,22 @@
  */
 
 import { pathToFileURL } from "node:url";
+import { sql, type RawBuilder } from "kysely";
 import path from "node:path";
-import { abapName, type HandlerRef, type FieldModel } from "@open-rap/model";
-import type { User } from "../auth/user.js";
+import { abapName, ianaTimeZone, type HandlerRef, type FieldModel } from "@open-rap/model";
+import { userTimeZone, type User } from "../auth/user.js";
 import type { BoEntity, BoModel } from "../rap/bo.js";
 import { FAIL_CAUSES, Responses, type FailedOperation, type Message, type ReportedEntry, type Row, type Severity } from "../rap/types.js";
+import { installTimeZones, localDateTime } from "./time-zones.js";
+
+export { localDateTime };
 import { abapGlobal, abapString, appendRow, component, getAbapValue, isFlagOn, rowsOf, setAbapValue, setFlag, type AbapData } from "./convert.js";
 
 /** Imports the transpiled modules (`abap/init.mjs` sets the global `abap` object). */
 export async function loadAbap(abapDir: string, entry = "init.mjs"): Promise<void> {
   await import(pathToFileURL(path.resolve(abapDir, entry)).href);
-  abapGlobal();
+  // D131: the SAP time zones in CONVERT TIME STAMP, CONVERT DATE, CONVERT UTCLONG
+  installTimeZones(abapGlobal());
 }
 
 export const LANGUAGES: Record<string, string> = { en: "E", de: "D", fr: "F", es: "S", it: "I", pt: "P", nl: "N", ja: "J", zh: "1", ru: "R", pl: "L", cs: "C", da: "K", fi: "U", sv: "V", tr: "T", ko: "3" };
@@ -24,19 +29,32 @@ export function abapLanguage(language: string): string {
   return LANGUAGES[language.slice(0, 2).toLowerCase()] ?? "E";
 }
 
-/** Sets the system fields the ABAP code reads (sy-uname, sy-datum, sy-uzeit, sy-langu). */
+/**
+ * The settings of the time zone of a user on a transaction (D131): rapt.timezone (the SAP key of
+ * `$session.user_timezone`) and rapt.tz (its IANA time zone, for `$session.user_date`).
+ */
+export function timeZoneSettings(user: User | undefined): RawBuilder<unknown>[] {
+  const zone = userTimeZone(user);
+  return [sql`set_config('rapt.timezone', ${zone}, true)`, sql`set_config('rapt.tz', ${ianaTimeZone(zone) ?? "UTC"}, true)`];
+}
+
+/** Sets the system fields the ABAP code reads (sy-uname, sy-datum, sy-uzeit, sy-langu, sy-zonlo). */
 export function setSystemFields(user: User, language: string, now = new Date()): void {
   const sy = abapGlobal().builtin.sy.get();
   sy.uname.set(user.abapName);
+  // the system time zone is UTC, as on SAP BTP: sy-datum, sy-uzeit, GET TIME STAMP
   const iso = now.toISOString();
   sy.datum.set(iso.slice(0, 10).replace(/-/g, ""));
   sy.uzeit.set(iso.slice(11, 19).replace(/:/g, ""));
   sy.langu.set(LANGUAGES[language.slice(0, 2).toLowerCase()] ?? "E");
-  // D103: one client, the one of $session.client; the user time zone is UTC (D40)
+  // D103: one client, the one of $session.client
   sy.mandt.set(SESSION_CLIENT);
-  sy.zonlo.set("UTC");
-  sy.datlo.set(iso.slice(0, 10).replace(/-/g, ""));
-  sy.timlo.set(iso.slice(11, 19).replace(/:/g, ""));
+  // D131: the time zone of the user, its local date and time
+  const zone = userTimeZone(user);
+  const local = localDateTime(now, zone);
+  sy.zonlo.set(zone);
+  sy.datlo.set(local.date);
+  sy.timlo.set(local.time);
 }
 
 /** The client of the application (D9, D103): sy-mandt and $session.client. */

@@ -91,6 +91,22 @@ const DDIC: FrameworkSource[] = [
     { name: "VALUE_OLD", type: "STRG", length: 0 },
     { name: "VALUE_NEW", type: "STRG", length: 0 },
   ]),
+  structure("BAPIRET2", "Return parameter", [
+    { name: "TYPE", type: "CHAR", length: 1 },
+    { name: "ID", type: "CHAR", length: 20 },
+    { name: "NUMBER", type: "NUMC", length: 3 },
+    { name: "MESSAGE", type: "CHAR", length: 220 },
+    { name: "LOG_NO", type: "CHAR", length: 20 },
+    { name: "LOG_MSG_NO", type: "NUMC", length: 6 },
+    { name: "MESSAGE_V1", type: "CHAR", length: 50 },
+    { name: "MESSAGE_V2", type: "CHAR", length: 50 },
+    { name: "MESSAGE_V3", type: "CHAR", length: 50 },
+    { name: "MESSAGE_V4", type: "CHAR", length: 50 },
+    { name: "PARAMETER", type: "CHAR", length: 32 },
+    { name: "ROW", type: "INT4" },
+    { name: "FIELD", type: "CHAR", length: 30 },
+    { name: "SYSTEM", type: "CHAR", length: 10 },
+  ]),
   tableType("XSTRING_TABLE", "Table of byte strings", { datatype: "RSTR" }),
   structure("SUBMATCH_RESULT", "Submatch of a regular expression", [
     { name: "OFFSET", type: "INT4" },
@@ -185,6 +201,13 @@ const EXCEPTIONS: FrameworkSource[] = [
   textRoot("cx_bgmc", "cx_static_check"),
   textRoot("cx_bgmc_operation", "cx_static_check"),
   textRoot("cx_bcs_mail", "cx_static_check"),
+  textRoot("cx_apj_rt", "cx_static_check"),
+  textRoot("cx_smtg_email_common", "cx_static_check"),
+  textRoot("cx_fp_fdp_error", "cx_static_check"),
+  textRoot("cx_fp_form_reader", "cx_static_check"),
+  textRoot("cx_fp_ads_util", "cx_static_check"),
+  textRoot("cx_apj_rt_run", "cx_static_check"),
+  textRoot("cx_apj_rt_content", "cx_static_check"),
   exception("cx_bali_not_possible", "cx_bali_runtime"),
   textRoot("cx_chdo_read_error", "cx_static_check"),
   exception("cx_bali_invalid_parameter", "cx_bali_runtime"),
@@ -1020,14 +1043,27 @@ ENDCLASS.
 
 const ZRAP_CL_XCO_TIME_ZONE = `CLASS zrap_cl_xco_time_zone DEFINITION PUBLIC FINAL CREATE PUBLIC.
   PUBLIC SECTION.
-    "! The time zone: UTC (the applications run in UTC, the user time zone is UTC).
+    "! The time zone: \`UTC\`, or \`USER\` for the time zone of the user (sy-zonlo, D131).
     DATA value TYPE string READ-ONLY.
     METHODS constructor IMPORTING value TYPE string.
+    "! The SAP key of the time zone (that of the user at the time of the call).
+    METHODS zone RETURNING VALUE(rv_zone) TYPE string.
 ENDCLASS.
 
 CLASS zrap_cl_xco_time_zone IMPLEMENTATION.
   METHOD constructor.
     me->value = value.
+  ENDMETHOD.
+
+  METHOD zone.
+    IF value = \`USER\`.
+      rv_zone = sy-zonlo.
+    ELSE.
+      rv_zone = value.
+    ENDIF.
+    IF rv_zone IS INITIAL.
+      rv_zone = \`UTC\`.
+    ENDIF.
   ENDMETHOD.
 ENDCLASS.
 `;
@@ -1041,7 +1077,7 @@ ENDCLASS.
 
 CLASS zrap_cl_xco_time_zones IMPLEMENTATION.
   METHOD constructor.
-    user = NEW zrap_cl_xco_time_zone( \`UTC\` ).
+    user = NEW zrap_cl_xco_time_zone( \`USER\` ).
     utc = NEW zrap_cl_xco_time_zone( \`UTC\` ).
   ENDMETHOD.
 ENDCLASS.
@@ -1151,7 +1187,7 @@ ENDCLASS.
 
 const ZRAP_CL_XCO_MOMENT = `CLASS zrap_cl_xco_moment DEFINITION PUBLIC FINAL CREATE PUBLIC.
   PUBLIC SECTION.
-    "! The moment as a time stamp (UTC).
+    "! The moment as a time stamp (in the time zone it was read in: UTC, or that of the user).
     DATA value TYPE timestamp READ-ONLY.
     DATA year TYPE n LENGTH 4 READ-ONLY.
     DATA month TYPE n LENGTH 2 READ-ONLY.
@@ -1380,21 +1416,36 @@ CLASS zrap_cl_xco_sy IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD date.
-    ro_date = moment( )->date( ).
+    ro_date = moment( io_time_zone )->date( ).
   ENDMETHOD.
 
   METHOD time.
-    ro_time = moment( )->time( ).
+    ro_time = moment( io_time_zone )->time( ).
   ENDMETHOD.
 
   METHOD moment.
+    " in the time zone given, by default that of the user (D131)
     DATA now TYPE timestamp.
+    DATA zone TYPE string.
+    DATA tz TYPE c LENGTH 6.
+    DATA local_date TYPE d.
+    DATA local_time TYPE t.
     GET TIME STAMP FIELD now.
+    IF io_time_zone IS BOUND.
+      zone = io_time_zone->zone( ).
+    ELSE.
+      zone = sy-zonlo.
+    ENDIF.
+    IF zone IS NOT INITIAL AND zone <> \`UTC\`.
+      tz = zone.
+      CONVERT TIME STAMP now TIME ZONE tz INTO DATE local_date TIME local_time.
+      now = |{ local_date }{ local_time }|.
+    ENDIF.
     ro_moment = NEW zrap_cl_xco_moment( now ).
   ENDMETHOD.
 
   METHOD unix_timestamp.
-    ro_unix_timestamp = moment( )->get_unix_timestamp( ).
+    ro_unix_timestamp = moment( NEW zrap_cl_xco_time_zone( \`UTC\` ) )->get_unix_timestamp( ).
   ENDMETHOD.
 ENDCLASS.
 `;
@@ -3276,6 +3327,678 @@ CLASS zrap_cl_bgmc_process IMPLEMENTATION.
 ENDCLASS.
 `;
 
+// ------------------------------------------------------------------------------ application jobs (D135)
+
+const IF_APJ_RT_RUN = `INTERFACE if_apj_rt_run PUBLIC.
+  "! Runs the job: the public attributes of the class hold the values of its parameters.
+  METHODS execute RAISING cx_apj_rt_run.
+ENDINTERFACE.
+`;
+
+const IF_APJ_DT_DEFAULTS = `INTERFACE if_apj_dt_defaults PUBLIC.
+  METHODS fill_attribute_defaults.
+ENDINTERFACE.
+`;
+
+const IF_APJ_DT_EXEC_OBJECT = `INTERFACE if_apj_dt_exec_object PUBLIC.
+  CONSTANTS parameter TYPE c LENGTH 1 VALUE 'P'.
+  CONSTANTS select_option TYPE c LENGTH 1 VALUE 'S'.
+  TYPES: BEGIN OF ty_templ_def,
+           selname         TYPE c LENGTH 8,
+           kind            TYPE c LENGTH 1,
+           datatype        TYPE c LENGTH 4,
+           length          TYPE i,
+           decimals        TYPE i,
+           param_text      TYPE c LENGTH 80,
+           lowercase_ind   TYPE abap_bool,
+           mandatory_ind   TYPE abap_bool,
+           hidden_ind      TYPE abap_bool,
+           changeable_ind  TYPE abap_bool,
+           checkbox_ind    TYPE abap_bool,
+           list_ind        TYPE abap_bool,
+           radio_group_ind TYPE abap_bool,
+           radio_group_id  TYPE c LENGTH 4,
+         END OF ty_templ_def.
+  TYPES tt_templ_def TYPE STANDARD TABLE OF ty_templ_def WITH DEFAULT KEY.
+  TYPES: BEGIN OF ty_templ_val,
+           selname TYPE c LENGTH 8,
+           kind    TYPE c LENGTH 1,
+           sign    TYPE c LENGTH 1,
+           option  TYPE c LENGTH 2,
+           low     TYPE c LENGTH 255,
+           high    TYPE c LENGTH 255,
+         END OF ty_templ_val.
+  TYPES tt_templ_val TYPE STANDARD TABLE OF ty_templ_val WITH DEFAULT KEY.
+  METHODS get_parameters
+    EXPORTING et_parameter_def TYPE tt_templ_def
+              et_parameter_val TYPE tt_templ_val.
+ENDINTERFACE.
+`;
+
+const IF_APJ_RT_EXEC_OBJECT = `INTERFACE if_apj_rt_exec_object PUBLIC.
+  TYPES tt_templ_val TYPE if_apj_dt_exec_object=>tt_templ_val.
+  METHODS execute
+    IMPORTING it_parameters TYPE tt_templ_val
+    RAISING   cx_apj_rt_content.
+ENDINTERFACE.
+`;
+
+const CX_APJ_RT = `CLASS cx_apj_rt DEFINITION PUBLIC INHERITING FROM cx_static_check CREATE PUBLIC.
+  PUBLIC SECTION.
+    METHODS get_bapiret2 RETURNING VALUE(result) TYPE bapiret2.
+ENDCLASS.
+
+CLASS cx_apj_rt IMPLEMENTATION.
+  METHOD get_bapiret2.
+    result-type = 'E'.
+    result-id = 'APJ_RT'.
+    result-message = get_text( ).
+  ENDMETHOD.
+ENDCLASS.
+`;
+
+const CL_APJ_RT_API = `CLASS cl_apj_rt_api DEFINITION PUBLIC FINAL CREATE PRIVATE.
+  PUBLIC SECTION.
+    TYPES ty_job_text TYPE c LENGTH 120.
+    TYPES ty_template_name TYPE c LENGTH 40.
+    TYPES ty_catalog_name TYPE c LENGTH 40.
+    TYPES ty_jobname TYPE c LENGTH 32.
+    TYPES ty_jobcount TYPE c LENGTH 8.
+    TYPES ty_job_status TYPE c LENGTH 1.
+    TYPES ty_job_status_text TYPE c LENGTH 60.
+    TYPES ty_periodic_granularity TYPE c LENGTH 2.
+    TYPES: BEGIN OF ty_start_info,
+             start_immediately TYPE abap_bool,
+             timestamp         TYPE timestamp,
+           END OF ty_start_info.
+    TYPES: BEGIN OF ty_job_exception,
+             calender_id            TYPE c LENGTH 2,
+             start_restriction_code TYPE c LENGTH 1,
+           END OF ty_job_exception.
+    TYPES: BEGIN OF ty_weekday_info,
+             on_monday    TYPE abap_bool,
+             on_tuesday   TYPE abap_bool,
+             on_wednesday TYPE abap_bool,
+             on_thursday  TYPE abap_bool,
+             on_friday    TYPE abap_bool,
+             on_saturday  TYPE abap_bool,
+             on_sunday    TYPE abap_bool,
+           END OF ty_weekday_info.
+    TYPES: BEGIN OF ty_month_info,
+             day             TYPE i,
+             shift_direction TYPE c LENGTH 1,
+             week_number     TYPE i,
+           END OF ty_month_info.
+    TYPES: BEGIN OF ty_scheduling_info,
+             periodic_granularity TYPE ty_periodic_granularity,
+             periodic_value       TYPE i,
+             test_mode            TYPE abap_bool,
+             timezone             TYPE c LENGTH 6,
+             exception            TYPE ty_job_exception,
+             weekday_info         TYPE ty_weekday_info,
+             month_info           TYPE ty_month_info,
+           END OF ty_scheduling_info.
+    TYPES: BEGIN OF ty_end_info,
+             type           TYPE c LENGTH 3,
+             max_iterations TYPE i,
+             timestamp      TYPE timestamp,
+           END OF ty_end_info.
+    TYPES: BEGIN OF ty_value_range,
+             sign   TYPE c LENGTH 1,
+             option TYPE c LENGTH 2,
+             low    TYPE c LENGTH 255,
+             high   TYPE c LENGTH 255,
+           END OF ty_value_range.
+    TYPES tt_value_range TYPE STANDARD TABLE OF ty_value_range WITH DEFAULT KEY.
+    TYPES: BEGIN OF ty_job_parameter_value,
+             name    TYPE c LENGTH 30,
+             t_value TYPE tt_value_range,
+           END OF ty_job_parameter_value.
+    TYPES tt_job_parameter_value TYPE STANDARD TABLE OF ty_job_parameter_value WITH DEFAULT KEY.
+
+    CONSTANTS period_minutes TYPE ty_periodic_granularity VALUE 'MI'.
+    CONSTANTS period_hours TYPE ty_periodic_granularity VALUE 'H'.
+    CONSTANTS period_days TYPE ty_periodic_granularity VALUE 'D'.
+    CONSTANTS period_weeks TYPE ty_periodic_granularity VALUE 'W'.
+    CONSTANTS period_months TYPE ty_periodic_granularity VALUE 'M'.
+    CONSTANTS period_weekday_in_month TYPE ty_periodic_granularity VALUE 'WM'.
+    CONSTANTS start_immediately TYPE abap_bool VALUE abap_true.
+    CONSTANTS period_end_by_date TYPE c LENGTH 3 VALUE 'DAT'.
+    CONSTANTS period_end_by_nr_of_executions TYPE c LENGTH 3 VALUE 'NUM'.
+    CONSTANTS from_beginning_of_month TYPE c LENGTH 1 VALUE 'B'.
+    CONSTANTS from_end_of_month TYPE c LENGTH 1 VALUE 'E'.
+    CONSTANTS dont_process_on_holiday TYPE c LENGTH 1 VALUE 'D'.
+    CONSTANTS process_before_holiday TYPE c LENGTH 1 VALUE 'B'.
+    CONSTANTS process_after_holiday TYPE c LENGTH 1 VALUE 'A'.
+    CONSTANTS process_always TYPE c LENGTH 1 VALUE ' '.
+
+    CLASS-METHODS schedule_job
+      IMPORTING iv_job_template_name   TYPE ty_template_name
+                iv_job_text            TYPE ty_job_text OPTIONAL
+                is_start_info          TYPE ty_start_info
+                is_scheduling_info     TYPE ty_scheduling_info OPTIONAL
+                is_end_info            TYPE ty_end_info OPTIONAL
+                it_job_parameter_value TYPE tt_job_parameter_value OPTIONAL
+                iv_username            TYPE csequence OPTIONAL
+                iv_jobname             TYPE ty_jobname OPTIONAL
+                iv_jobcount            TYPE ty_jobcount OPTIONAL
+      EXPORTING ev_jobname             TYPE ty_jobname
+                ev_jobcount            TYPE ty_jobcount
+      RAISING   cx_apj_rt.
+    CLASS-METHODS generate_jobkey
+      EXPORTING ev_jobname  TYPE ty_jobname
+                ev_jobcount TYPE ty_jobcount
+      RAISING   cx_apj_rt.
+    CLASS-METHODS get_job_status
+      IMPORTING iv_jobname         TYPE ty_jobname
+                iv_jobcount        TYPE ty_jobcount
+      EXPORTING ev_job_status      TYPE ty_job_status
+                ev_job_status_text TYPE ty_job_status_text
+      RAISING   cx_apj_rt.
+    CLASS-METHODS cancel_job
+      IMPORTING iv_jobname  TYPE ty_jobname
+                iv_jobcount TYPE ty_jobcount
+      RAISING   cx_apj_rt.
+    "! The job that runs: its key, its catalog entry and its template (initial outside a job).
+    CLASS-METHODS get_job_runtime_info
+      EXPORTING ev_jobname       TYPE ty_jobname
+                ev_jobcount      TYPE ty_jobcount
+                ev_catalog_name  TYPE ty_catalog_name
+                ev_template_name TYPE ty_template_name
+      RAISING   cx_apj_rt.
+ENDCLASS.
+
+CLASS cl_apj_rt_api IMPLEMENTATION.
+  METHOD schedule_job.
+    DATA values TYPE zrap_cl_apj_runner=>tt_value.
+    DATA error TYPE string.
+    DATA name TYPE string.
+    DATA count TYPE string.
+    IF is_scheduling_info-weekday_info IS NOT INITIAL OR is_scheduling_info-month_info IS NOT INITIAL
+        OR is_scheduling_info-exception IS NOT INITIAL OR is_scheduling_info-periodic_granularity = period_weekday_in_month.
+      RAISE EXCEPTION NEW cx_apj_rt( zrap_text = \`weekdays, days of the month and holiday rules are not supported by Open RAP Runtime: give a periodic granularity in minutes, hours, days, weeks or months\` ).
+    ENDIF.
+    LOOP AT it_job_parameter_value INTO DATA(parameter).
+      LOOP AT parameter-t_value INTO DATA(range).
+        APPEND VALUE #( name = condense( parameter-name ) sign = range-sign option = range-option low = range-low high = range-high ) TO values.
+      ENDLOOP.
+      IF parameter-t_value IS INITIAL.
+        APPEND VALUE #( name = condense( parameter-name ) ) TO values.
+      ENDIF.
+    ENDLOOP.
+    zrap_eml=>apj_schedule(
+      EXPORTING template          = condense( iv_job_template_name )
+                text              = condense( iv_job_text )
+                start_immediately = is_start_info-start_immediately
+                start_at          = is_start_info-timestamp
+                period_unit       = condense( is_scheduling_info-periodic_granularity )
+                period_value      = is_scheduling_info-periodic_value
+                time_zone         = condense( is_scheduling_info-timezone )
+                end_type          = condense( is_end_info-type )
+                end_iterations    = is_end_info-max_iterations
+                end_at            = is_end_info-timestamp
+                values            = values
+                user              = iv_username
+                jobname           = condense( iv_jobname )
+                jobcount          = condense( iv_jobcount )
+      IMPORTING ev_jobname        = name
+                ev_jobcount       = count
+                error             = error ).
+    IF error IS NOT INITIAL.
+      RAISE EXCEPTION NEW cx_apj_rt( zrap_text = error ).
+    ENDIF.
+    ev_jobname = name.
+    ev_jobcount = count.
+  ENDMETHOD.
+
+  METHOD generate_jobkey.
+    DATA name TYPE string.
+    DATA count TYPE string.
+    zrap_eml=>apj_jobkey( IMPORTING ev_jobname = name ev_jobcount = count ).
+    ev_jobname = name.
+    ev_jobcount = count.
+  ENDMETHOD.
+
+  METHOD get_job_status.
+    DATA status TYPE string.
+    DATA text TYPE string.
+    zrap_eml=>apj_status( EXPORTING jobname = condense( iv_jobname ) jobcount = condense( iv_jobcount )
+                          IMPORTING status = status text = text ).
+    IF status IS INITIAL.
+      RAISE EXCEPTION NEW cx_apj_rt( zrap_text = |the job { condense( iv_jobname ) } { condense( iv_jobcount ) } does not exist| ).
+    ENDIF.
+    ev_job_status = status.
+    ev_job_status_text = text.
+  ENDMETHOD.
+
+  METHOD cancel_job.
+    DATA error TYPE string.
+    zrap_eml=>apj_cancel( EXPORTING jobname = condense( iv_jobname ) jobcount = condense( iv_jobcount ) IMPORTING error = error ).
+    IF error IS NOT INITIAL.
+      RAISE EXCEPTION NEW cx_apj_rt( zrap_text = error ).
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD get_job_runtime_info.
+    DATA name TYPE string.
+    DATA count TYPE string.
+    DATA catalog TYPE string.
+    DATA template TYPE string.
+    zrap_eml=>apj_runtime_info( IMPORTING ev_jobname = name ev_jobcount = count ev_catalog_name = catalog ev_template_name = template ).
+    IF name IS INITIAL.
+      RAISE EXCEPTION NEW cx_apj_rt( zrap_text = \`get_job_runtime_info: no application job is running\` ).
+    ENDIF.
+    ev_jobname = name.
+    ev_jobcount = count.
+    ev_catalog_name = catalog.
+    ev_template_name = template.
+  ENDMETHOD.
+ENDCLASS.
+`;
+
+const ZRAP_CL_APJ_RUNNER = `CLASS zrap_cl_apj_runner DEFINITION PUBLIC FINAL CREATE PUBLIC.
+  PUBLIC SECTION.
+    TYPES: BEGIN OF ty_value,
+             name   TYPE string,
+             sign   TYPE c LENGTH 1,
+             option TYPE c LENGTH 2,
+             low    TYPE string,
+             high   TYPE string,
+           END OF ty_value.
+    TYPES tt_value TYPE STANDARD TABLE OF ty_value WITH DEFAULT KEY.
+    "! Runs a job (the kernel calls it when the job is due): IF_APJ_RT_RUN with its public
+    "! attributes set, or IF_APJ_RT_EXEC_OBJECT with the selection table of its parameters.
+    CLASS-METHODS zrap_run
+      IMPORTING class_name TYPE string
+      RAISING   cx_apj_rt_run cx_apj_rt_content.
+ENDCLASS.
+
+CLASS zrap_cl_apj_runner IMPLEMENTATION.
+  METHOD zrap_run.
+    DATA instance TYPE REF TO object.
+    DATA run TYPE REF TO if_apj_rt_run.
+    DATA exec TYPE REF TO if_apj_rt_exec_object.
+    DATA design TYPE REF TO if_apj_dt_exec_object.
+    DATA definitions TYPE if_apj_dt_exec_object=>tt_templ_def.
+    DATA defaults TYPE if_apj_dt_exec_object=>tt_templ_val.
+    DATA parameters TYPE if_apj_dt_exec_object=>tt_templ_val.
+    DATA kind TYPE c LENGTH 1.
+    DATA values TYPE tt_value.
+    FIELD-SYMBOLS <attribute> TYPE any.
+    FIELD-SYMBOLS <table> TYPE STANDARD TABLE.
+    FIELD-SYMBOLS <row> TYPE any.
+    FIELD-SYMBOLS <component> TYPE any.
+    zrap_eml=>apj_values( CHANGING values = values ).
+    CREATE OBJECT instance TYPE (class_name).
+    TRY.
+        run ?= instance.
+      CATCH cx_sy_move_cast_error.
+        CLEAR run.
+    ENDTRY.
+    IF run IS BOUND.
+      DATA cleared TYPE STANDARD TABLE OF string WITH DEFAULT KEY.
+      LOOP AT values INTO DATA(value).
+        ASSIGN instance->(value-name) TO <attribute>.
+        IF sy-subrc <> 0.
+          CONTINUE.
+        ENDIF.
+        kind = cl_abap_typedescr=>describe_by_data( <attribute> )->kind.
+        IF kind = cl_abap_typedescr=>kind_table.
+          ASSIGN <attribute> TO <table>.
+          IF NOT line_exists( cleared[ table_line = value-name ] ).
+            CLEAR <table>.
+            APPEND value-name TO cleared.
+          ENDIF.
+          IF value-option IS INITIAL.
+            CONTINUE.
+          ENDIF.
+          APPEND INITIAL LINE TO <table> ASSIGNING <row>.
+          ASSIGN COMPONENT 'SIGN' OF STRUCTURE <row> TO <component>.
+          IF sy-subrc = 0.
+            <component> = value-sign.
+          ENDIF.
+          ASSIGN COMPONENT 'OPTION' OF STRUCTURE <row> TO <component>.
+          IF sy-subrc = 0.
+            <component> = value-option.
+          ENDIF.
+          ASSIGN COMPONENT 'LOW' OF STRUCTURE <row> TO <component>.
+          IF sy-subrc = 0.
+            <component> = value-low.
+          ENDIF.
+          ASSIGN COMPONENT 'HIGH' OF STRUCTURE <row> TO <component>.
+          IF sy-subrc = 0 AND value-high IS NOT INITIAL.
+            <component> = value-high.
+          ENDIF.
+        ELSE.
+          <attribute> = value-low.
+        ENDIF.
+      ENDLOOP.
+      run->execute( ).
+      RETURN.
+    ENDIF.
+    exec ?= instance.
+    TRY.
+        design ?= instance.
+        design->get_parameters( IMPORTING et_parameter_def = definitions et_parameter_val = defaults ).
+      CATCH cx_sy_move_cast_error.
+        CLEAR design.
+    ENDTRY.
+    " the values of the job, or the defaults of the class for the parameters it does not give
+    LOOP AT defaults INTO DATA(fallback).
+      DATA(selname) = condense( CONV string( fallback-selname ) ).
+      IF NOT line_exists( values[ name = selname ] ).
+        APPEND fallback TO parameters.
+      ENDIF.
+    ENDLOOP.
+    LOOP AT values INTO value.
+      IF value-option IS INITIAL.
+        CONTINUE.
+      ENDIF.
+      kind = if_apj_dt_exec_object=>parameter.
+      READ TABLE definitions INTO DATA(definition) WITH KEY selname = value-name.
+      IF sy-subrc = 0.
+        kind = definition-kind.
+      ENDIF.
+      APPEND VALUE #( selname = value-name kind = kind sign = value-sign option = value-option low = value-low high = value-high ) TO parameters.
+    ENDLOOP.
+    exec->execute( parameters ).
+  ENDMETHOD.
+ENDCLASS.
+`;
+
+// ------------------------------------------------------------------------------ e-mail templates (D136)
+
+const IF_SMTG_EMAIL_TEMPLATE = `INTERFACE if_smtg_email_template PUBLIC.
+  TYPES: BEGIN OF ty_template_key,
+           name  TYPE string,
+           value TYPE string,
+         END OF ty_template_key.
+  TYPES tyt_template_keys TYPE STANDARD TABLE OF ty_template_key WITH DEFAULT KEY.
+ENDINTERFACE.
+`;
+
+const IF_SMTG_EMAIL_TEMPL_RENDERER = `INTERFACE if_smtg_email_templ_renderer PUBLIC.
+  "! Renders the template with the values of its CDS view for the keys: subject, HTML, plain text.
+  METHODS render
+    IMPORTING iv_language   TYPE spras DEFAULT sy-langu
+              it_data_key   TYPE if_smtg_email_template=>tyt_template_keys
+    EXPORTING ev_subject    TYPE string
+              ev_body_html  TYPE string
+              ev_body_text  TYPE string
+    RAISING   cx_smtg_email_common.
+  "! Renders the template into a mail: its subject, its HTML body and its plain text.
+  METHODS render_email_message
+    IMPORTING io_message  TYPE REF TO cl_bcs_mail_message
+              iv_language TYPE spras DEFAULT sy-langu
+              it_data_key TYPE if_smtg_email_template=>tyt_template_keys
+    RAISING   cx_smtg_email_common cx_bcs_mail.
+ENDINTERFACE.
+`;
+
+const CL_SMTG_EMAIL_TEMPL_RENDERER = `CLASS cl_smtg_email_templ_renderer DEFINITION PUBLIC FINAL CREATE PRIVATE.
+  PUBLIC SECTION.
+    INTERFACES if_smtg_email_templ_renderer.
+    CLASS-METHODS create_instance
+      IMPORTING iv_template_id     TYPE csequence
+      RETURNING VALUE(ro_instance) TYPE REF TO if_smtg_email_templ_renderer
+      RAISING   cx_smtg_email_common.
+  PRIVATE SECTION.
+    DATA template TYPE string.
+ENDCLASS.
+
+CLASS cl_smtg_email_templ_renderer IMPLEMENTATION.
+  METHOD create_instance.
+    DATA error TYPE string.
+    DATA(renderer) = NEW cl_smtg_email_templ_renderer( ).
+    renderer->template = to_upper( condense( iv_template_id ) ).
+    zrap_eml=>smtg_check( EXPORTING template = renderer->template IMPORTING error = error ).
+    IF error IS NOT INITIAL.
+      RAISE EXCEPTION NEW cx_smtg_email_common( zrap_text = error ).
+    ENDIF.
+    ro_instance = renderer.
+  ENDMETHOD.
+
+  METHOD if_smtg_email_templ_renderer~render.
+    DATA error TYPE string.
+    zrap_eml=>smtg_render( EXPORTING template = template language = iv_language keys = it_data_key
+                           IMPORTING subject = ev_subject body_html = ev_body_html body_text = ev_body_text error = error ).
+    IF error IS NOT INITIAL.
+      RAISE EXCEPTION NEW cx_smtg_email_common( zrap_text = error ).
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD if_smtg_email_templ_renderer~render_email_message.
+    DATA subject TYPE string.
+    DATA html TYPE string.
+    DATA text TYPE string.
+    if_smtg_email_templ_renderer~render( EXPORTING iv_language = iv_language it_data_key = it_data_key
+                                         IMPORTING ev_subject = subject ev_body_html = html ev_body_text = text ).
+    io_message->set_subject( subject ).
+    IF html IS NOT INITIAL.
+      io_message->set_main( cl_bcs_mail_textpart=>create_text_html( html ) ).
+      io_message->zrap_set_alternative( text ).
+    ELSE.
+      io_message->set_main( cl_bcs_mail_textpart=>create_text_plain( text ) ).
+    ENDIF.
+  ENDMETHOD.
+ENDCLASS.
+`;
+
+// ------------------------------------------------------------------------------ print forms (D145)
+
+const IF_FP_FDP_API = `INTERFACE if_fp_fdp_api PUBLIC.
+  TYPES ty_service_definition TYPE c LENGTH 30.
+  TYPES: BEGIN OF ty_select_key,
+           name      TYPE string,
+           value     TYPE string,
+           data_type TYPE string,
+         END OF ty_select_key.
+  TYPES tt_select_keys TYPE STANDARD TABLE OF ty_select_key WITH DEFAULT KEY.
+  "! The key elements of the root node, without values.
+  METHODS get_keys
+    RETURNING VALUE(rt_keys) TYPE tt_select_keys
+    RAISING   cx_fp_fdp_error.
+  "! The data of the instance of the keys, as XML.
+  METHODS read_to_xml
+    IMPORTING it_select     TYPE tt_select_keys
+    RETURNING VALUE(rv_xml) TYPE xstring
+    RAISING   cx_fp_fdp_error.
+  METHODS read_to_xml_v2
+    IMPORTING it_select     TYPE tt_select_keys
+              it_select_add TYPE tt_select_keys OPTIONAL
+              iv_language   TYPE spras OPTIONAL
+    RETURNING VALUE(rv_xml) TYPE xstring
+    RAISING   cx_fp_fdp_error.
+  "! The XML schema of the data, for the design of a layout.
+  METHODS get_xsd
+    RETURNING VALUE(rv_xsd) TYPE xstring
+    RAISING   cx_fp_fdp_error.
+  METHODS get_xsd_v2
+    RETURNING VALUE(rv_xml) TYPE xstring
+    RAISING   cx_fp_fdp_error.
+ENDINTERFACE.
+`;
+
+const CL_FP_FDP_SERVICES = `CLASS cl_fp_fdp_services DEFINITION PUBLIC FINAL CREATE PRIVATE.
+  PUBLIC SECTION.
+    INTERFACES if_fp_fdp_api.
+    "! The RAP data services for print forms of a service definition (it needs no binding).
+    CLASS-METHODS get_instance
+      IMPORTING iv_service_definition TYPE csequence
+                iv_root_node          TYPE csequence OPTIONAL
+                iv_max_depth          TYPE i OPTIONAL
+      RETURNING VALUE(ro_instance)    TYPE REF TO if_fp_fdp_api
+      RAISING   cx_fp_fdp_error.
+  PRIVATE SECTION.
+    DATA service TYPE string.
+    DATA node TYPE string.
+    DATA max_depth TYPE i.
+    METHODS read
+      IMPORTING keys       TYPE if_fp_fdp_api=>tt_select_keys
+                language   TYPE spras
+                schema     TYPE abap_bool
+      RETURNING VALUE(xml) TYPE xstring
+      RAISING   cx_fp_fdp_error.
+ENDCLASS.
+
+CLASS cl_fp_fdp_services IMPLEMENTATION.
+  METHOD get_instance.
+    DATA error TYPE string.
+    DATA root TYPE string.
+    DATA(instance) = NEW cl_fp_fdp_services( ).
+    instance->service = to_upper( condense( iv_service_definition ) ).
+    root = to_upper( condense( iv_root_node ) ).
+    instance->max_depth = iv_max_depth.
+    zrap_eml=>fdp_open( EXPORTING service = instance->service root = root IMPORTING node = instance->node error = error ).
+    IF error IS NOT INITIAL.
+      RAISE EXCEPTION NEW cx_fp_fdp_error( zrap_text = error ).
+    ENDIF.
+    ro_instance = instance.
+  ENDMETHOD.
+
+  METHOD if_fp_fdp_api~get_keys.
+    zrap_eml=>fdp_keys( EXPORTING service = service node = node CHANGING keys = rt_keys ).
+  ENDMETHOD.
+
+  METHOD if_fp_fdp_api~read_to_xml.
+    rv_xml = read( keys = it_select language = sy-langu schema = abap_false ).
+  ENDMETHOD.
+
+  METHOD if_fp_fdp_api~read_to_xml_v2.
+    DATA keys TYPE if_fp_fdp_api=>tt_select_keys.
+    DATA language TYPE spras.
+    keys = it_select.
+    APPEND LINES OF it_select_add TO keys.
+    language = iv_language.
+    IF language IS INITIAL.
+      language = sy-langu.
+    ENDIF.
+    rv_xml = read( keys = keys language = language schema = abap_false ).
+  ENDMETHOD.
+
+  METHOD if_fp_fdp_api~get_xsd.
+    DATA keys TYPE if_fp_fdp_api=>tt_select_keys.
+    rv_xsd = read( keys = keys language = sy-langu schema = abap_true ).
+  ENDMETHOD.
+
+  METHOD if_fp_fdp_api~get_xsd_v2.
+    DATA keys TYPE if_fp_fdp_api=>tt_select_keys.
+    rv_xml = read( keys = keys language = sy-langu schema = abap_true ).
+  ENDMETHOD.
+
+  METHOD read.
+    DATA error TYPE string.
+    zrap_eml=>fdp_read( EXPORTING service = service node = node max_depth = max_depth keys = keys language = language schema = schema
+                        IMPORTING xml = xml error = error ).
+    IF error IS NOT INITIAL.
+      RAISE EXCEPTION NEW cx_fp_fdp_error( zrap_text = error ).
+    ENDIF.
+  ENDMETHOD.
+ENDCLASS.
+`;
+
+const CL_FP_FORM_READER = `CLASS cl_fp_form_reader DEFINITION PUBLIC FINAL CREATE PRIVATE.
+  PUBLIC SECTION.
+    "! The reader of a form of the system (forms/<NAME>/ of the project).
+    CLASS-METHODS create_form_reader
+      IMPORTING iv_formname      TYPE csequence
+      RETURNING VALUE(ro_reader) TYPE REF TO cl_fp_form_reader
+      RAISING   cx_fp_form_reader.
+    METHODS get_layout
+      RETURNING VALUE(rv_layout) TYPE xstring.
+    METHODS get_fdp_name
+      RETURNING VALUE(rv_fdp_name) TYPE string.
+    METHODS get_font_embed
+      RETURNING VALUE(rv_font_embed) TYPE abap_bool.
+    METHODS get_data_optimized
+      RETURNING VALUE(rv_data_optimized) TYPE abap_bool.
+  PRIVATE SECTION.
+    DATA layout TYPE xstring.
+    DATA fdp TYPE string.
+    DATA font_embed TYPE abap_bool.
+    DATA data_optimized TYPE abap_bool.
+ENDCLASS.
+
+CLASS cl_fp_form_reader IMPLEMENTATION.
+  METHOD create_form_reader.
+    DATA error TYPE string.
+    DATA name TYPE string.
+    ro_reader = NEW cl_fp_form_reader( ).
+    name = to_upper( condense( iv_formname ) ).
+    zrap_eml=>form_read( EXPORTING name = name
+                         IMPORTING layout = ro_reader->layout fdp = ro_reader->fdp font_embed = ro_reader->font_embed
+                                   data_optimized = ro_reader->data_optimized error = error ).
+    IF error IS NOT INITIAL.
+      RAISE EXCEPTION NEW cx_fp_form_reader( zrap_text = error ).
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD get_layout.
+    rv_layout = layout.
+  ENDMETHOD.
+
+  METHOD get_fdp_name.
+    rv_fdp_name = fdp.
+  ENDMETHOD.
+
+  METHOD get_font_embed.
+    rv_font_embed = font_embed.
+  ENDMETHOD.
+
+  METHOD get_data_optimized.
+    rv_data_optimized = data_optimized.
+  ENDMETHOD.
+ENDCLASS.
+`;
+
+const CL_FP_ADS_UTIL = `CLASS cl_fp_ads_util DEFINITION PUBLIC FINAL CREATE PRIVATE.
+  PUBLIC SECTION.
+    TYPES: BEGIN OF ty_gs_options,
+             trace_level TYPE i,
+           END OF ty_gs_options.
+    "! A PDF of a layout and its XML data, rendered by the Adobe Document Services (the
+    "! destination ADS), or by the application for a template of its own (enhanced mode).
+    CLASS-METHODS render_pdf
+      IMPORTING iv_xml_data      TYPE xstring
+                iv_xdp_layout    TYPE xstring
+                iv_locale        TYPE csequence
+                is_options       TYPE ty_gs_options OPTIONAL
+      EXPORTING ev_pdf           TYPE xstring
+                ev_pages         TYPE i
+                ev_trace_string  TYPE string
+      RAISING   cx_fp_ads_util.
+    CLASS-METHODS render_4_pq
+      IMPORTING iv_xml_data      TYPE xstring
+                iv_xdp_layout    TYPE xstring
+                iv_locale        TYPE csequence
+                iv_pq_name       TYPE csequence
+                is_options       TYPE ty_gs_options OPTIONAL
+      EXPORTING ev_pdl           TYPE xstring
+                ev_pages         TYPE i
+                ev_trace_string  TYPE string
+                ev_pdf_trace     TYPE xstring
+      RAISING   cx_fp_ads_util.
+ENDCLASS.
+
+CLASS cl_fp_ads_util IMPLEMENTATION.
+  METHOD render_pdf.
+    DATA error TYPE string.
+    DATA locale TYPE string.
+    locale = iv_locale.
+    zrap_eml=>ads_render( EXPORTING xml = iv_xml_data layout = iv_xdp_layout locale = locale trace_level = is_options-trace_level
+                          IMPORTING pdf = ev_pdf pages = ev_pages trace = ev_trace_string error = error ).
+    IF error IS NOT INITIAL.
+      RAISE EXCEPTION NEW cx_fp_ads_util( zrap_text = error ).
+    ENDIF.
+  ENDMETHOD.
+
+  METHOD render_4_pq.
+    CLEAR: ev_pdl, ev_pages, ev_trace_string, ev_pdf_trace.
+    RAISE EXCEPTION NEW cx_fp_ads_util( zrap_text = |the print queue { iv_pq_name } does not exist: Open RAP Runtime has no print queues, render_pdf gives the PDF| ).
+  ENDMETHOD.
+ENDCLASS.
+`;
+
 const CL_BGMC_PROCESS_FACTORY = `CLASS cl_bgmc_process_factory DEFINITION PUBLIC FINAL CREATE PRIVATE.
   PUBLIC SECTION.
     CLASS-METHODS get_default
@@ -3442,7 +4165,11 @@ const CL_BCS_MAIL_MESSAGE = `CLASS cl_bcs_mail_message DEFINITION PUBLIC FINAL C
              text         TYPE string,
              binary       TYPE xstring,
              is_binary    TYPE abap_bool,
+             alternative  TYPE abap_bool,
            END OF zrap_ty_part.
+    "! D136: the plain text of a mail whose main part is HTML (multipart/alternative).
+    METHODS zrap_set_alternative
+      IMPORTING iv_text TYPE string.
   PRIVATE SECTION.
     DATA sender TYPE string.
     DATA reply_to TYPE string.
@@ -3492,6 +4219,13 @@ CLASS cl_bcs_mail_message IMPLEMENTATION.
 
   METHOD add_attachment.
     APPEND part( part = io_attachment main = abap_false ) TO parts.
+  ENDMETHOD.
+
+  METHOD zrap_set_alternative.
+    DELETE parts WHERE alternative = abap_true.
+    IF iv_text IS NOT INITIAL.
+      APPEND VALUE #( content_type = \`text/plain\` text = iv_text alternative = abap_true ) TO parts.
+    ENDIF.
   ENDMETHOD.
 
   METHOD send.
@@ -3786,6 +4520,92 @@ export const UTILS_KERNEL_DEFINITIONS = `    "! /ui2/cl_json and xco_cp_json: mo
                 recipients TYPE ANY TABLE
                 parts      TYPE ANY TABLE
       RETURNING VALUE(id)  TYPE string.
+    "! Application jobs (D135): schedules a job of a template, after the commit of the LUW.
+    CLASS-METHODS apj_schedule
+      IMPORTING template          TYPE string
+                text              TYPE string OPTIONAL
+                start_immediately TYPE abap_bool OPTIONAL
+                start_at          TYPE timestamp OPTIONAL
+                period_unit       TYPE string OPTIONAL
+                period_value      TYPE i OPTIONAL
+                time_zone         TYPE string OPTIONAL
+                end_type          TYPE string OPTIONAL
+                end_iterations    TYPE i OPTIONAL
+                end_at            TYPE timestamp OPTIONAL
+                values            TYPE ANY TABLE
+                user              TYPE csequence OPTIONAL
+                jobname           TYPE string OPTIONAL
+                jobcount          TYPE string OPTIONAL
+      EXPORTING ev_jobname        TYPE string
+                ev_jobcount       TYPE string
+                error             TYPE string.
+    CLASS-METHODS apj_jobkey
+      EXPORTING ev_jobname  TYPE string
+                ev_jobcount TYPE string.
+    CLASS-METHODS apj_status
+      IMPORTING jobname  TYPE string
+                jobcount TYPE string
+      EXPORTING status   TYPE string
+                text     TYPE string.
+    CLASS-METHODS apj_cancel
+      IMPORTING jobname  TYPE string
+                jobcount TYPE string
+      EXPORTING error    TYPE string.
+    CLASS-METHODS apj_values
+      CHANGING values TYPE ANY TABLE.
+    "! E-mail templates (D136): whether the template exists; its texts rendered for the keys.
+    CLASS-METHODS smtg_check
+      IMPORTING template TYPE string
+      EXPORTING error    TYPE string.
+    CLASS-METHODS smtg_render
+      IMPORTING template  TYPE string
+                language  TYPE spras
+                keys      TYPE ANY TABLE
+      EXPORTING subject   TYPE string
+                body_html TYPE string
+                body_text TYPE string
+                error     TYPE string.
+    CLASS-METHODS apj_runtime_info
+      EXPORTING ev_jobname       TYPE string
+                ev_jobcount      TYPE string
+                ev_catalog_name  TYPE string
+                ev_template_name TYPE string.    "! Print forms (D145): a form data provider, its keys, its data as XML (or its schema).
+    CLASS-METHODS fdp_open
+      IMPORTING service TYPE string
+                root    TYPE string
+      EXPORTING node    TYPE string
+                error   TYPE string.
+    CLASS-METHODS fdp_keys
+      IMPORTING service TYPE string
+                node    TYPE string
+      CHANGING  keys    TYPE ANY TABLE.
+    CLASS-METHODS fdp_read
+      IMPORTING service   TYPE string
+                node      TYPE string
+                max_depth TYPE i
+                keys      TYPE ANY TABLE
+                language  TYPE spras
+                schema    TYPE abap_bool
+      EXPORTING xml       TYPE xstring
+                error     TYPE string.
+    "! A form of the project: its layout and settings.
+    CLASS-METHODS form_read
+      IMPORTING name           TYPE string
+      EXPORTING layout         TYPE xstring
+                fdp            TYPE string
+                font_embed     TYPE abap_bool
+                data_optimized TYPE abap_bool
+                error          TYPE string.
+    "! A PDF of a layout and its data: by the Adobe Document Services, or a template of the application.
+    CLASS-METHODS ads_render
+      IMPORTING xml         TYPE xstring
+                layout      TYPE xstring
+                locale      TYPE string
+                trace_level TYPE i
+      EXPORTING pdf         TYPE xstring
+                pages       TYPE i
+                trace       TYPE string
+                error       TYPE string.
 `;
 
 export const UTILS_KERNEL_METHODS = [
@@ -3828,6 +4648,19 @@ export const UTILS_KERNEL_METHODS = [
   "bgmc_state",
   "tx_phase",
   "mail_send",
+  "apj_schedule",
+  "apj_jobkey",
+  "apj_status",
+  "apj_cancel",
+  "apj_runtime_info",
+  "apj_values",
+  "smtg_check",
+  "smtg_render",
+  "fdp_open",
+  "fdp_keys",
+  "fdp_read",
+  "form_read",
+  "ads_render",
 ];
 
 export const UTILS_KERNEL_IMPLEMENTATIONS = UTILS_KERNEL_METHODS.map((m) => `  METHOD ${m}.\n  ENDMETHOD.\n`).join("\n");
@@ -3916,10 +4749,23 @@ export const UTILS_FRAMEWORK_SOURCES: FrameworkSource[] = [
   clas("zrap_cl_bgmc_process", ZRAP_CL_BGMC_PROCESS),
   clas("cl_bgmc_process_factory", CL_BGMC_PROCESS_FACTORY),
   clas("cl_abap_tx", CL_ABAP_TX),
+  intf("if_apj_rt_run", IF_APJ_RT_RUN),
+  intf("if_apj_dt_defaults", IF_APJ_DT_DEFAULTS),
+  intf("if_apj_dt_exec_object", IF_APJ_DT_EXEC_OBJECT),
+  intf("if_apj_rt_exec_object", IF_APJ_RT_EXEC_OBJECT),
+  clas("zrap_cl_apj_runner", ZRAP_CL_APJ_RUNNER),
+  clas("cl_apj_rt_api", CL_APJ_RT_API),
   clas("cl_bcs_mail_bodypart", CL_BCS_MAIL_BODYPART),
   clas("cl_bcs_mail_textpart", CL_BCS_MAIL_TEXTPART),
   clas("cl_bcs_mail_binarypart", CL_BCS_MAIL_BINARYPART),
   clas("cl_bcs_mail_message", CL_BCS_MAIL_MESSAGE),
+  intf("if_smtg_email_template", IF_SMTG_EMAIL_TEMPLATE),
+  intf("if_smtg_email_templ_renderer", IF_SMTG_EMAIL_TEMPL_RENDERER),
+  clas("cl_smtg_email_templ_renderer", CL_SMTG_EMAIL_TEMPL_RENDERER),
+  intf("if_fp_fdp_api", IF_FP_FDP_API),
+  clas("cl_fp_fdp_services", CL_FP_FDP_SERVICES),
+  clas("cl_fp_form_reader", CL_FP_FORM_READER),
+  clas("cl_fp_ads_util", CL_FP_ADS_UTIL),
 ];
 
 /** Name of the object of a framework file: `/ui2/cl_json` for `#ui2#cl_json.clas.abap`. */

@@ -47,7 +47,13 @@ importers:
       '@openui5/sap.ui.core':
         specifier: 1.154.0
         version: 1.154.0
+      '@openui5/sap.ui.fl':
+        specifier: 1.154.0
+        version: 1.154.0
       '@openui5/sap.ui.layout':
+        specifier: 1.154.0
+        version: 1.154.0
+      '@openui5/sap.ui.table':
         specifier: 1.154.0
         version: 1.154.0
       '@openui5/sap.ui.unified':
@@ -128,7 +134,13 @@ importers:
       '@openui5/sap.ui.core':
         specifier: 1.154.0
         version: 1.154.0
+      '@openui5/sap.ui.fl':
+        specifier: 1.154.0
+        version: 1.154.0
       '@openui5/sap.ui.layout':
+        specifier: 1.154.0
+        version: 1.154.0
+      '@openui5/sap.ui.table':
         specifier: 1.154.0
         version: 1.154.0
       '@openui5/sap.ui.unified':
@@ -608,8 +620,14 @@ packages:
   '@openui5/sap.ui.core@1.154.0':
     resolution: {integrity: sha512-7siWTCKJxmL/zOc7m6tci8aY/Svkm/+uLTsPJJr2lelRHt/Ywel+jtn7cmFWrF2cWyx/zlwBA7tLGTHnlGo5DQ==}
 
+  '@openui5/sap.ui.fl@1.154.0':
+    resolution: {integrity: sha512-t85jnnuwScq9vrPx8GdWnHOIjNZcq8LDrpGRoqLPbkl6GOwkg8somy3kafdPh5Cyq3RI175W4rUdnvgMI2B0ag==}
+
   '@openui5/sap.ui.layout@1.154.0':
     resolution: {integrity: sha512-VLYtNjfXcKHoYBrUAaeSFNh9wrDySHGAI+Gid0JBWF7vSURJRMJE9nKQq06hAcOKyjSetj9Ao7xO4cy7udub5w==}
+
+  '@openui5/sap.ui.table@1.154.0':
+    resolution: {integrity: sha512-/Uunucf2rrEhUHeQNAFj9vQGogf9uYnHtbExJCE/vlGBQ+kl7YJo6jlfUqr3SZkN/YDx+ivFesNxEUbATbxgUg==}
 
   '@openui5/sap.ui.unified@1.154.0':
     resolution: {integrity: sha512-F28PWbqV9OICF75l+YBZQd6zqz2/bvWGmfZfYTFF4mcM468fj7cSAGGtAmsM9mymYgyu3UNBkhkaNlrEdwSAag==}
@@ -2303,9 +2321,19 @@ snapshots:
 
   '@openui5/sap.ui.core@1.154.0': {}
 
+  '@openui5/sap.ui.fl@1.154.0':
+    dependencies:
+      '@openui5/sap.m': 1.154.0
+      '@openui5/sap.ui.core': 1.154.0
+
   '@openui5/sap.ui.layout@1.154.0':
     dependencies:
       '@openui5/sap.ui.core': 1.154.0
+
+  '@openui5/sap.ui.table@1.154.0':
+    dependencies:
+      '@openui5/sap.ui.core': 1.154.0
+      '@openui5/sap.ui.unified': 1.154.0
 
   '@openui5/sap.ui.unified@1.154.0':
     dependencies:

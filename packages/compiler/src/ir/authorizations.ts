@@ -10,7 +10,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import * as abaplint from "@abaplint/core";
 import { XMLParser } from "fast-xml-parser";
-import type { AuthorizationObjectModel, AuthorizationsModel, AuthorizationValue, RoleModel } from "@open-rap/model";
+import { ADMIN_CATALOG_NAMES, withCatalogAuthorizations, type AuthorizationObjectModel, type AuthorizationsModel, type AuthorizationValue, type BusinessCatalogModel, type IamAppModel, type RoleAuthorizationModel, type RoleModel } from "@open-rap/model";
 import type { Diagnostics } from "../diagnostics.js";
 import { filesOfType, type Project } from "../input/project.js";
 
@@ -52,7 +52,7 @@ const isValue = (v: unknown): v is AuthorizationValue =>
  * The authorization objects of the sources and the roles of rapt/authorizations.json, checked
  * against each other; undefined when the project has neither.
  */
-export function loadAuthorizations(project: Project, diagnostics: Diagnostics): AuthorizationsModel | undefined {
+export function loadAuthorizations(project: Project, diagnostics: Diagnostics, options: { services?: string[] } = {}): AuthorizationsModel | undefined {
   const objects = new Map<string, AuthorizationObjectModel>();
   for (const file of filesOfType(project, "SUSO").filter((f) => f.extension === "xml")) {
     const object = readSusoXml(file.content);
@@ -95,19 +95,11 @@ export function loadAuthorizations(project: Project, diagnostics: Diagnostics): 
     diagnostics.error("AUTH001", `${AUTHORIZATIONS_FILE}: "roles" must be an object (role name → authorizations)`, at);
     return undefined;
   }
-  const roles: RoleModel[] = [];
-  for (const [name, value] of Object.entries(root.roles as Record<string, unknown>)) {
-    const definition = value as { description?: unknown; authorizations?: unknown };
-    if (!Array.isArray(definition?.authorizations)) {
-      diagnostics.error("AUTH001", `roles.${name}: "authorizations" must be a list`, at);
-      continue;
-    }
-    const role: RoleModel = { name, authorizations: [] };
-    if (typeof definition.description === "string") {
-      role.description = definition.description;
-    }
-    for (const [i, entry] of (definition.authorizations as unknown[]).entries()) {
-      const where = `roles.${name}.authorizations[${i}]`;
+  // the authorizations of a role or of an IAM app, checked against the objects
+  const authorizationsOf = (list: unknown[], owner: string): RoleAuthorizationModel[] => {
+    const result: RoleAuthorizationModel[] = [];
+    for (const [i, entry] of list.entries()) {
+      const where = `${owner}.authorizations[${i}]`;
       const authorization = entry as { object?: unknown; fields?: unknown };
       if (typeof authorization?.object !== "string" || typeof authorization.fields !== "object" || authorization.fields === null) {
         diagnostics.error("AUTH001", `${where}: an authorization has an "object" and "fields"`, at);
@@ -138,11 +130,75 @@ export function loadAuthorizations(project: Project, diagnostics: Diagnostics): 
         }
         fields[upper] = values;
       }
-      role.authorizations.push({ object: objectName, fields });
+      result.push({ object: objectName, fields });
+    }
+    return result;
+  };
+  const names = (value: unknown, where: string): string[] | undefined => {
+    if (!Array.isArray(value) || !value.every((v) => typeof v === "string")) {
+      diagnostics.error("AUTH001", `${where} must be a list of names`, at);
+      return undefined;
+    }
+    return (value as string[]).map((v) => v.toUpperCase());
+  };
+  const section = (name: string): Record<string, unknown> => {
+    const value = (root as Record<string, unknown>)[name];
+    if (value === undefined) {
+      return {};
+    }
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+      diagnostics.error("AUTH001", `${AUTHORIZATIONS_FILE}: "${name}" must be an object (name → definition)`, at);
+      return {};
+    }
+    return value as Record<string, unknown>;
+  };
+  // D139: the IAM apps (services and their authorizations) and the business catalogs (IAM apps)
+  const services = options.services?.map((s) => s.toUpperCase());
+  const apps: IamAppModel[] = [];
+  for (const [name, value] of Object.entries(section("apps"))) {
+    const definition = value as { description?: unknown; services?: unknown; authorizations?: unknown };
+    const listed = names(definition?.services ?? [], `apps.${name}.services`) ?? [];
+    if (definition?.authorizations !== undefined && !Array.isArray(definition.authorizations)) {
+      diagnostics.error("AUTH001", `apps.${name}: "authorizations" must be a list`, at);
+      continue;
+    }
+    for (const service of listed) {
+      if (services !== undefined && !services.includes(service)) {
+        diagnostics.warning("AUTH007", `apps.${name}: the service ${service} is not a service binding or definition of the project (${services.join(", ")})`, at);
+      }
+    }
+    apps.push({ name: name.toUpperCase(), ...(typeof definition?.description === "string" ? { description: definition.description } : {}), services: listed, authorizations: authorizationsOf((definition?.authorizations as unknown[] | undefined) ?? [], `apps.${name}`) });
+  }
+  const catalogs: BusinessCatalogModel[] = [];
+  for (const [name, value] of Object.entries(section("catalogs"))) {
+    const definition = value as { description?: unknown; apps?: unknown };
+    const listed = names(definition?.apps ?? [], `catalogs.${name}.apps`) ?? [];
+    for (const app of listed.filter((a) => !apps.some((known) => known.name === a))) {
+      diagnostics.error("AUTH006", `catalogs.${name}: no IAM app ${app} in "apps"`, at);
+    }
+    catalogs.push({ name: name.toUpperCase(), ...(typeof definition?.description === "string" ? { description: definition.description } : {}), apps: listed });
+  }
+  const roles: RoleModel[] = [];
+  for (const [name, value] of Object.entries(root.roles as Record<string, unknown>)) {
+    const definition = value as { description?: unknown; authorizations?: unknown; catalogs?: unknown };
+    if (definition?.authorizations === undefined ? definition?.catalogs === undefined : !Array.isArray(definition.authorizations)) {
+      diagnostics.error("AUTH001", `roles.${name}: "authorizations" (or "catalogs") must be a list`, at);
+      continue;
+    }
+    const role: RoleModel = { name, authorizations: authorizationsOf((definition.authorizations as unknown[] | undefined) ?? [], `roles.${name}`) };
+    if (typeof definition.description === "string") {
+      role.description = definition.description;
+    }
+    if (definition.catalogs !== undefined) {
+      const listed = names(definition.catalogs, `roles.${name}.catalogs`) ?? [];
+      for (const catalog of listed.filter((c) => !catalogs.some((known) => known.name === c) && !ADMIN_CATALOG_NAMES.includes(c))) {
+        diagnostics.error("AUTH005", `roles.${name}: no business catalog ${catalog} in "catalogs" nor among those of the administration apps (${ADMIN_CATALOG_NAMES.join(", ")})`, at);
+      }
+      role.catalogs = listed;
     }
     roles.push(role);
   }
-  return { objects: [...objects.values()], roles };
+  return { objects: [...objects.values()], roles: withCatalogAuthorizations(roles, apps, catalogs), ...(apps.length === 0 ? {} : { apps }), ...(catalogs.length === 0 ? {} : { catalogs }) };
 }
 
 /**

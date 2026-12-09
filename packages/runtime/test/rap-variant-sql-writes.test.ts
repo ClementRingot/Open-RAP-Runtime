@@ -4,7 +4,7 @@
  * numbers (31 digits, 7 decimals) and the work area of DELETE (the transpiler would delete every
  * row). The variant of the additional save logs an amount and a precise stamp, and removes one
  * log row of a travel on request. The arithmetic of packed numbers (`+`, `-`, `*`, `MOD`) is exact
- * since `@abaplint/runtime` 2.14.41 (D117), the division (`/`) since 2.14.46 (D125).
+ * since `@abaplint/runtime` 2.14.41 (D117), the division (`/`) since 2.14.46 (D152).
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -145,7 +145,7 @@ describe("classic ABAP SQL writes in a saver (D102)", () => {
     expect(await rows(T2)).toContainEqual(expect.objectContaining({ operation: "U", amount: "123456789012345678901234569.89", description: "mod 3.89" }));
   });
 
-  it("divides packed numbers exactly beyond 15 digits, rounded half away from zero (D125)", async () => {
+  it("divides packed numbers exactly beyond 15 digits, rounded half away from zero (D152)", async () => {
     const exact = await call("PATCH", `Travel(${T2})`, { Description: "Exact division" });
     expect(exact.status, JSON.stringify(exact.body)).toBe(200);
     // 123456789012345678901234567.90 / 7 = 17636684144620811271604938.2714…: 29 digits, beyond a

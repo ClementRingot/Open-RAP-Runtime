@@ -134,6 +134,8 @@ export interface TestApp {
   db: Database;
   pglite: PGlite;
   model: Model;
+  /** The RAP runtime of the application (writableApp). */
+  rap?: RapRuntime;
   close: () => Promise<void>;
 }
 
@@ -176,6 +178,7 @@ export async function writableApp(fixture?: Promise<GeneratedFixture>, options: 
     db,
     pglite,
     model,
+    rap,
     close: async () => {
       await app.close();
       await db.destroy();
