@@ -8,6 +8,7 @@
 import {
   ABAP_SQL_SCHEMA,
   baseEntityOf,
+  componentSchemaPlaceholder,
   baseFieldOf,
   findEntityBehavior,
   findField,
@@ -255,7 +256,7 @@ function pathTargets(model: Model, entity: EntityModel, source: EntityModel | un
  */
 function sourceEntityOf(model: Model, entity: EntityModel): EntityModel | undefined {
   const source = entity.source;
-  if (source === undefined || (entity.kind === "view" && model.tables.some((t) => same(t.name, source)))) {
+  if (source === undefined || (entity.kind === "view" && (model.tables.some((t) => same(t.name, source)) || componentTables(model).some((t) => same(t.source ?? "", source))))) {
     return undefined;
   }
   return model.entities.find((e) => same(e.name, source));
@@ -266,7 +267,30 @@ function joinedRelation(model: Model, source: { table?: string; entity?: string 
   return source.table ?? model.entities.find((e) => same(e.name, source.entity ?? ""))?.sqlView ?? "";
 }
 
+/** D157: the table entities of the components the application reads, whose tables it reads too. */
+function componentTables(model: Model): EntityModel[] {
+  return model.entities.filter((e) => e.component !== undefined && e.tableEntity === true);
+}
+
+/**
+ * D157: a view of the application on a relation of a component, in the placeholder schema of the
+ * component (renamed at the start by the runtime), with the columns the release gives.
+ */
+function componentRelation(component: string, name: string, columns: string[]): string {
+  const list = columns.map((c) => `  ${quoteIdentifier(c)}`).join(",\n");
+  return `CREATE VIEW ${quoteIdentifier(name)} AS SELECT\n${list}\nFROM ${quoteIdentifier(componentSchemaPlaceholder(component))}.${quoteIdentifier(name)};\n`;
+}
+
 function createView(model: Model, entity: EntityModel): string {
+  if (entity.component !== undefined) {
+    const fields = entity.fields.filter((f) => f.draft !== true);
+    if (entity.tableEntity !== true) {
+      return `-- the released view ${entity.name} of the component ${entity.component} (D157)\n${componentRelation(entity.component, entity.sqlView ?? "", fields.map((f) => f.name))}`;
+    }
+    // a table entity: its table, then its view as the component writes it
+    const table = componentRelation(entity.component, entity.source ?? "", fields.map((f) => f.column ?? f.name.toLowerCase()));
+    return `-- the released table entity ${entity.name} of the component ${entity.component} (D157)\n${table}CREATE VIEW ${quoteIdentifier(entity.sqlView ?? "")} AS ${selectSql(model, entity)};\n`;
+  }
   if (entity.hierarchy !== undefined) {
     return `CREATE VIEW ${quoteIdentifier(entity.sqlView ?? "")} AS ${hierarchySql(model, entity)};\n`;
   }
@@ -607,7 +631,9 @@ export function generateSql(model: Model): SqlOutput {
   ].join("\n");
   const tables = model.tables.map(createTable);
   const views = orderedViews(model);
-  const drop = views.length === 0 ? "" : `DROP VIEW IF EXISTS ${[...views].reverse().map((v) => quoteIdentifier(v.sqlView ?? "")).join(", ")} CASCADE;\n`;
+  // D157: the tables of the table entities of the components are views of the application too
+  const dropped = [...[...views].reverse().map((v) => v.sqlView ?? ""), ...componentTables(model).map((e) => e.source ?? "")];
+  const drop = views.length === 0 ? "" : `DROP VIEW IF EXISTS ${dropped.map((v) => quoteIdentifier(v)).join(", ")} CASCADE;\n`;
   const viewStatements = [...(views.some((v) => v.hierarchy !== undefined) ? [HIERARCHY_ERROR] : []), ...views.map((v) => createView(model, v))];
   const abapSql = abapSqlSchema(model, views);
   const schema = [header, "-- tables", ...tables, ...standardData(model), "-- compositions", ...foreignKeys(model), ...[frameworkTables(model)].filter((t) => t !== ""), ...draftTables(model), "-- CDS views", drop, ...viewStatements, ...draftViews(model), "-- ABAP SQL of the behavior pools (values in ABAP form)", ...abapSql].join("\n");

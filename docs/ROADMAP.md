@@ -99,7 +99,7 @@ The sections below use the provisional numbers, unless they say "final".
 | D100 | — | Conformance metrics in the CI | 0 |
 | D101 | — | ATC-like quality checks and clean-up | 6 |
 | D102 | D80 | abaplint gaps fixed in our layers, without upstream issue | 0 |
-| D157 | D157 (step 1) | Software components of a workspace: the released views of an application read by the others, on one database (after D155, D156) | 5 |
+| D157 | D157 (steps 1 and 2) | Software components of a workspace: the released views of an application read by the others, on one database (after D155, D156) | 5 |
 
 ## Phase 0: measure
 
@@ -258,8 +258,8 @@ The sections below use the provisional numbers, unless they say "final".
     (`<schema>_rapt_abap`) read them the same way. The database user of the consumer needs
     `USAGE` and `SELECT` on the schema of the component; the start checks it and says which
     grant is missing.
-  - **Order and changes.** A changed table of the component drops the views that depend on it
-    (D140, `CASCADE`), those of its consumers too: the runtime of a consumer recreates its views
+  - **Order and changes.** Each start of the component drops and creates its views (`CASCADE`;
+    D140 for a changed table), those of its consumers on them too: the runtime of a consumer recreates its views
     when a query fails with `42P01` (relation does not exist) and runs it again, once. The
     launchpad (`rapt launchpad`) starts the components first (`depends_on` in the
     `docker-compose.yml`) and points them at one database with one schema each.
@@ -267,8 +267,9 @@ The sections below use the provisional numbers, unless they say "final".
     view rebuilds its consumers. `rapt check` of a consumer reports a released view it uses that
     the component no longer releases.
   - **Steps.** 1 (done, final D157): declaration, loading and the release check in the compiler
-    (`rapt check`, diagnostics CMP001 to CMP004), no SQL; 2: SQL with the placeholder schema and its renaming, the grants check,
-    a consumer and a component on PostgreSQL in the tests; 3: the recreation after `42P01`, the
+    (`rapt check`, diagnostics CMP001 to CMP003); 2 (done, final D157): SQL with the placeholder
+    schema and its renaming, the grants check, a consumer and a component on PostgreSQL in the
+    tests, CMP004 for what the database of a component does not hold; 3: the recreation after `42P01`, the
     order of the launchpad, `rapt launchpad dev`; 4: the release state read from abapGit once
     the trial has settled its format, and the round trip of a consumer and a component.
   - **Questions for the trial.** The abapGit format of the API state (C1) of a CDS view entity;

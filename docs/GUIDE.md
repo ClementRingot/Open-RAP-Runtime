@@ -485,17 +485,26 @@ daylight saving time of New York). The generated UI shows the dates and times
 | `number-ranges.json` | intervals of `cl_numberrange_runtime` (required in `standard` mode: `cx_nr_object_not_found` otherwise, D97) | [D40](DECISIONS.md) |
 | `mcp.json` | MCP tools and their descriptions | [D47](DECISIONS.md) |
 
-**Components of the workspace** ([D157](DECISIONS.md), first step). A project can read the
+**Components of the workspace** ([D157](DECISIONS.md), steps 1 and 2). A project can read the
 views of another project of the workspace, as a software component reads on SAP the views
 another one releases for use in the system (contract C1). The project names it in its
 `config.json` (`"components": [{ "name": "core", "source": "../core" }]`), and the component
-lists what it releases in its own (`"released": ["ZBOB_I_RESERVATION"]`): CDS view entities and
-CDS types. The views, tables and types of the component are loaded read-only, in the folder
-`<component:core>` of the diagnostics: the CDS views of the project are resolved against them,
-`rapt abapgit` never writes them, and an object the component does not release is an error at
-its position (CMP001). `rapt check` checks such a project; `rapt build` does not build it yet
-(CMP004): the SQL that reads the schema of the component comes with the next step
-([ROADMAP](ROADMAP.md)).
+lists what it releases in its own (`"released": ["ZBOB_I_RESERVATION"]`): CDS view entities,
+table entities and CDS types. The views, tables and types of the component are loaded
+read-only, in the folder `<component:core>` of the diagnostics: the CDS views of the project
+are resolved against them, `rapt abapgit` never writes them, and an object the component does
+not release is an error at its position (CMP001). The project reads them (`select from`, joins,
+associations, its service, the ABAP SQL of its behavior pools) but never writes them: a Web API
+of the component ([D156](DECISIONS.md)) stays the way in for its writes. A custom entity, a
+hierarchy or an entity with parameters of a component cannot be read (CMP004).
+
+The two applications share one database, each in its schema ([D155](DECISIONS.md)): the
+component starts first, in the schema named after it (`core`), or the one of
+`RAPT_COMPONENT_CORE_SCHEMA`; the database user of the project needs `USAGE` on that schema and
+`SELECT` on the views it reads, and the start says which grant is missing. Keep the schema of
+the component out of the `search_path` of the project. A start of the component drops the views
+of the project on its views: start the project again after it (the next step recreates them
+on its own, [ROADMAP](ROADMAP.md)).
 
 **Business catalogs** ([D139](DECISIONS.md)). As in the ABAP environment, `authorizations.json`
 can split the authorizations into IAM apps (a service binding and the authorizations it needs),
@@ -1057,6 +1066,7 @@ and `rapt floorplan`: `--launchpad <file>` (another launchpad) and `--no-launchp
 | `PORT`, `HOST` | 8080, 0.0.0.0 | listening |
 | `PUBLIC_URL` | `http://localhost:<PORT>/` | public address (OIDC); Cloud Foundry route |
 | `DATABASE_URL`, `DATABASE_CA` | — | PostgreSQL and certificate; bound Cloud Foundry service; the `search_path` of the URL (`?options=-c%20search_path%3Dcore`) puts the application in a schema of its own, to share a database with other applications ([D155](DECISIONS.md)) |
+| `RAPT_COMPONENT_<NAME>_SCHEMA` | the schema `<name>`, else `public` | Schema of a component of the workspace the application reads (`RAPT_COMPONENT_CORE_SCHEMA`), on the database of the application ([D157](DECISIONS.md)) |
 | `PGLITE_DIR` | — | embedded database (development) |
 | `SCHEMA` | `apply` | `apply`: creates the tables and adjusts those that exist, refusing a loss of data; `convert`: also with a loss of data (a dropped column, a narrowed type); `skip`: schema managed separately (D140) |
 | `SEED` | — | `auto`: initial data on the first start |
