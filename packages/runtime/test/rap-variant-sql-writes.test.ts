@@ -4,7 +4,7 @@
  * numbers (31 digits, 7 decimals) and the work area of DELETE (the transpiler would delete every
  * row). The variant of the additional save logs an amount and a precise stamp, and removes one
  * log row of a travel on request. The arithmetic of packed numbers (`+`, `-`, `*`, `MOD`) is exact
- * since `@abaplint/runtime` 2.14.41 (D117); the division still goes through JavaScript numbers.
+ * since `@abaplint/runtime` 2.14.41 (D117), the division (`/`) since 2.14.46 (D152).
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -43,6 +43,21 @@ const EXACT = `          IF updated-Description = 'Exact arithmetic'.
             DATA exact_rest TYPE p LENGTH 16 DECIMALS 2.
             exact_rest = entry-amount MOD 7.
             entry-description = |mod { exact_rest }|.
+            INSERT INTO zrt_travel_log VALUES @entry.
+            CONTINUE.
+          ENDIF.
+          IF updated-Description = 'Exact division'.
+            entry-log_uuid = cl_system_uuid=>create_uuid_x16_static( ).
+            entry-travel_uuid = updated-TravelUUID.
+            entry-operation = 'U'.
+            entry-amount = '123456789012345678901234567.90'.
+            entry-amount = entry-amount / 7.
+            entry-stamp = '20261114123456.1234567'.
+            entry-stamp = entry-stamp / 7.
+            DATA exact_half TYPE p LENGTH 16 DECIMALS 2.
+            exact_half = '-123456789012345678901234567.00'.
+            exact_half = exact_half / 8.
+            entry-description = |div { exact_half }|.
             INSERT INTO zrt_travel_log VALUES @entry.
             CONTINUE.
           ENDIF.
@@ -128,5 +143,16 @@ describe("classic ABAP SQL writes in a saver (D102)", () => {
     // ( x + 1 ) * 3 - x - x = x + 3, with x = 123456789012345678901234566.89 (29 digits);
     // x + 3 = 7 * 17636684144620811271604938 + 3.89
     expect(await rows(T2)).toContainEqual(expect.objectContaining({ operation: "U", amount: "123456789012345678901234569.89", description: "mod 3.89" }));
+  });
+
+  it("divides packed numbers exactly beyond 15 digits, rounded half away from zero (D152)", async () => {
+    const exact = await call("PATCH", `Travel(${T2})`, { Description: "Exact division" });
+    expect(exact.status, JSON.stringify(exact.body)).toBe(200);
+    // 123456789012345678901234567.90 / 7 = 17636684144620811271604938.2714…: 29 digits, beyond a
+    // JavaScript number (1.763668414462081e+25); 20261114123456.1234567 / 7 = 2894444874779.4462081
+    // exactly (a JavaScript number gives …779.4463); -…567.00 / 8 = -…320.875, rounded to -…320.88
+    expect(await rows(T2)).toContainEqual(
+      expect.objectContaining({ operation: "U", amount: "17636684144620811271604938.27", stamp: "2894444874779.4462081", description: "div -15432098626543209862654320.88" }),
+    );
   });
 });
