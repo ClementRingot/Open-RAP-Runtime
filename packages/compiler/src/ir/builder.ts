@@ -43,6 +43,7 @@ import { loadConfig } from "./config.js";
 import { loadWebapps } from "./webapps.js";
 import { loadFormDataProviders, loadForms } from "./forms.js";
 import { checkChangeHistory, checkExtensions } from "./ui-extensions.js";
+import { componentUses } from "../input/components.js";
 
 export interface BuildOptions extends ServiceOptions {
   /** Mode of the project, overriding rapt/config.json (D45): standard or enhanced. */
@@ -164,6 +165,12 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
     diagnostics.add(issue.severity, issue.code, issue.message, { file: issue.file, line: issue.line, column: issue.column });
   }
   const config = loadConfig(project, diagnostics, options.mode);
+  // D157: the objects of the components the sources use must be released (C1)
+  for (const use of componentUses(project.files)) {
+    if (!use.released) {
+      diagnostics.error("CMP001", `${use.name} of the component ${use.component} is not released for use in other software components (add it to "released" in the rapt/config.json of the component)`, { file: use.file, line: use.line, column: use.column });
+    }
+  }
   const dictionary = new Dictionary(project, diagnostics);
   const entities = new EntityResolver(project, dictionary, diagnostics);
 
