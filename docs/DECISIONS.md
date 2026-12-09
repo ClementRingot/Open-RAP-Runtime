@@ -4451,3 +4451,38 @@ _The issues moved to the repository itself once public: see D74._
   `alpha` alone); the tests of the features themselves now run on the variants of
   `fixtures/variants.json` (`attachments`, `events`, `jobs`, `mail-templates`,
   `rap-change-documents`, `change-history`, `ui-change-history`, `alpha-conversion`).
+
+## D155 — Several applications on one database, one schema each
+
+- **Context**: the launchpad of a workspace deploys one PostgreSQL per application (D75). An
+  operator who runs several applications (a business of its own with its reservations, its
+  stocks, its purchases) wants one server, and one backup to plan, with each application in a
+  schema of its own (`search_path` of `DATABASE_URL`). The tables already followed the current
+  schema (the adjustment of D140 and the backup of D141 read `current_schema()`), but the views
+  of the ABAP SQL of the behavior pools (D26) were written in the fixed schema `rapt_abap`, which
+  the script drops and creates again at each start: on one database, the start of an application
+  dropped the views of the others, and their ABAP SQL failed. The scratch schema of the
+  adjustment (`rapt_schema_next`) was also shared by applications that start together.
+- **Decision**:
+  - the schema of the ABAP SQL of an application is named after its schema:
+    `rapt_abap` in `public` (as before), `<schema>_rapt_abap` in any other one
+    (`runtime/src/db/abap-schema.ts`). The compiler still writes `"rapt_abap"` in
+    `db/schema.sql`; `applySchema` reads `current_schema()` in its transaction and renames the
+    quoted identifier in the script before running it; the transpiled code
+    (`abap.dbo.schemaPrefix`), the translation of the ABAP SQL (D26), the print forms (D145) and
+    the e-mail templates (D136) read the resolved name. With `SCHEMA=skip` the start still resolves it;
+  - the scratch schema of the adjustment is `<schema>_rapt_schema_next` outside `public`;
+  - a `search_path` without an existing schema stops the start with a message that asks to
+    create it: the runtime never creates the schema of the application.
+- **Why**: rule 1 of AGENTS.md has no SAP counterpart here (one system, one database), so the
+  closest behavior is that each application keeps its own objects whatever shares the server.
+  Naming the schema after the schema of the application needs no new variable and leaves every
+  existing deployment in `public` unchanged. Renaming in the runtime rather than in the compiler
+  keeps one build for every schema (the same image runs in `core` or in `stocks`). CDS views
+  that read the tables of another application are not part of this decision: the compiler only
+  knows the sources of the application (KNOWN_GAPS.md).
+- **Tests**: `runtime/test/shared-database.test.ts` (the names, the fixture applied in two
+  schemas of one database then again in the first one: two ABAP SQL schemas with the same views,
+  no scratch schema left, the ABAP SQL reads its own schema only); checked by hand on PostgreSQL
+  16 with the travel and table entity fixtures started together on one database, one restarted
+  without touching the other, and a backup that lists the tables of its schema only.

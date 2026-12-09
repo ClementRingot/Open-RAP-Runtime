@@ -1044,7 +1044,7 @@ and `rapt floorplan`: `--launchpad <file>` (another launchpad) and `--no-launchp
 |---|---|---|
 | `PORT`, `HOST` | 8080, 0.0.0.0 | listening |
 | `PUBLIC_URL` | `http://localhost:<PORT>/` | public address (OIDC); Cloud Foundry route |
-| `DATABASE_URL`, `DATABASE_CA` | — | PostgreSQL and certificate; bound Cloud Foundry service |
+| `DATABASE_URL`, `DATABASE_CA` | — | PostgreSQL and certificate; bound Cloud Foundry service; the `search_path` of the URL (`?options=-c%20search_path%3Dcore`) puts the application in a schema of its own, to share a database with other applications ([D155](DECISIONS.md)) |
 | `PGLITE_DIR` | — | embedded database (development) |
 | `SCHEMA` | `apply` | `apply`: creates the tables and adjusts those that exist, refusing a loss of data; `convert`: also with a loss of data (a dropped column, a narrowed type); `skip`: schema managed separately (D140) |
 | `SEED` | — | `auto`: initial data on the first start |

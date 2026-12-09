@@ -25,6 +25,7 @@ import { createApp } from "./app.js";
 import type { DevOAuthClient } from "./auth/dev-oauth.js";
 import { authFromEnvironment } from "./auth/environment.js";
 import { Authorizations, authorizationsFromJson } from "./auth/authorizations.js";
+import { resolveAbapSqlSchema } from "./db/abap-schema.js";
 import { applySchema, createDatabase, createPostgresDatabase, PGLITE_PARSERS, type Database } from "./db/database.js";
 import { applySeed } from "./db/seed.js";
 import { identityEnvironment, identityFromEnvironment } from "./identity/environment.js";
@@ -92,6 +93,9 @@ export async function start(options: StartOptions): Promise<RunningServer> {
       throw new Error(`SCHEMA=${schemaMode}: apply, convert or skip`);
     }
     await applySchema(db, readFileSync(path.join(dir, "db", "schema.sql"), "utf8"), { convert: schemaMode === "convert", log: (line) => process.stderr.write(`${line}\n`) });
+  } else {
+    // D155: the schema is managed separately, but the ABAP SQL schema still follows the search_path
+    await resolveAbapSqlSchema(db);
   }
   if (env["SEED"] === "auto") {
     const rows = await applySeed(db, model, dir);

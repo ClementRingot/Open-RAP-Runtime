@@ -94,6 +94,28 @@ tables (a table of your own with a foreign key) is emptied with it, and named in
 (`pg_dump`, the backups of a managed service) remain the choice for very large databases and
 point-in-time recovery.
 
+## Several applications on one PostgreSQL ([D155](DECISIONS.md))
+
+The applications of a launchpad can share one PostgreSQL server, and even one database: give
+each one a schema of its own with the `search_path` of its `DATABASE_URL`, and create the
+schemas first.
+
+```sh
+psql "$ADMIN_URL" -c "CREATE SCHEMA core; CREATE SCHEMA stocks;"
+# the application of the reservations
+DATABASE_URL='postgres://user:secret@db:5432/bobine?options=-c%20search_path%3Dcore'
+# the application of the stocks
+DATABASE_URL='postgres://user:secret@db:5432/bobine?options=-c%20search_path%3Dstocks'
+```
+
+Each application creates its tables, its views and the tables of the runtime (users, drafts,
+variants) in its schema, and the views of the ABAP SQL of its behavior pools in
+`<schema>_rapt_abap` (`rapt_abap` in `public`): the start of one never touches the others. Its
+backup and restore cover its schema only. An application cannot read the tables of another one
+in its CDS views: put the business objects that read each other in the same application. The
+`docker-compose.yml` of `rapt launchpad` keeps one PostgreSQL per application; point their
+`DATABASE_URL` at one server to share it.
+
 ## Mass import ([D144](DECISIONS.md))
 
 ```sh

@@ -14,11 +14,12 @@
  */
 
 import { sql } from "kysely";
-import { ABAP_SQL_SCHEMA, findEntity, isUuid, same, type AbapType, type EntityModel, type FieldModel, type FormDataProviderModel } from "@open-rap/model";
+import { findEntity, isUuid, same, type AbapType, type EntityModel, type FieldModel, type FormDataProviderModel } from "@open-rap/model";
 import type { RapRuntime } from "../rap/runtime.js";
 import { renderHtmlForm } from "../forms/layout.js";
 import { abapGlobal, abapString, appendRow, component, rowsOf, type AbapData } from "./convert.js";
 import { exchangeWith, requestUrl, resolveDestination, type Exchange } from "./http.js";
+import { abapSqlSchema } from "../db/abap-schema.js";
 
 type Input = Record<string, AbapData> | undefined;
 
@@ -271,7 +272,7 @@ export function installForms(kernel: AbapData, runtime: RapRuntime): void {
       return;
     }
     const db = runtime.context().tx.db;
-    const view = (entity: EntityModel): ReturnType<typeof sql.id> => sql.id(ABAP_SQL_SCHEMA, entity.name.toLowerCase());
+    const view = (entity: EntityModel): ReturnType<typeof sql.id> => sql.id(abapSqlSchema(), entity.name.toLowerCase());
     const { rows } = await sql<Record<string, unknown>>`SELECT * FROM ${view(root.entity)} WHERE ${sql.join(conditions, sql` AND `)} LIMIT 2`.execute(db);
     const data = rows[0];
     if (data === undefined) {
