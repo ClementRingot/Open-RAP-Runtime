@@ -4473,7 +4473,10 @@ _The issues moved to the repository itself once public: see D74._
     the e-mail templates (D136) read the resolved name. With `SCHEMA=skip` the start still resolves it;
   - the scratch schema of the adjustment is `<schema>_rapt_schema_next` outside `public`;
   - a `search_path` without an existing schema stops the start with a message that asks to
-    create it: the runtime never creates the schema of the application.
+    create it: the runtime never creates the schema of the application;
+  - the options of the URL (`?options=-c search_path=…`) are given to the session with
+    `-c TimeZone=UTC`: pg reads the options of the URL instead of those of the pool, and the
+    session would take the time zone of the database.
 - **Why**: rule 1 of AGENTS.md has no SAP counterpart here (one system, one database), so the
   closest behavior is that each application keeps its own objects whatever shares the server.
   Naming the schema after the schema of the application needs no new variable and leaves every
@@ -4483,7 +4486,8 @@ _The issues moved to the repository itself once public: see D74._
   knows the sources of the application (KNOWN_GAPS.md).
 - **Tests**: `runtime/test/shared-database.test.ts` (the names, the fixture applied in two
   schemas of one database then again in the first one: two ABAP SQL schemas with the same views,
-  no scratch schema left, the ABAP SQL reads its own schema only); checked by hand on PostgreSQL
+  no scratch schema left, the ABAP SQL reads its own schema only; on PostgreSQL, the schema of
+  the URL in UTC on a database set to another time zone); checked by hand on PostgreSQL
   16 with the travel and table entity fixtures started together on one database, one restarted
   without touching the other, and a backup that lists the tables of its schema only.
 

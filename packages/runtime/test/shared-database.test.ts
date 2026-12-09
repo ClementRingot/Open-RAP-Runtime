@@ -6,11 +6,12 @@
 
 import { PGlite } from "@electric-sql/pglite";
 import { PGliteDialect, sql } from "kysely";
+import pg from "pg";
 import { describe, expect, it } from "vitest";
 import { translateSelect } from "../src/abap/sql.js";
 import { abapSqlSchema, abapSqlSchemaFor, resolveAbapSqlSchema, withAbapSqlSchema } from "../src/db/abap-schema.js";
-import { applySchema, createDatabase, PGLITE_PARSERS } from "../src/db/database.js";
-import { generatedFixture } from "./helpers.js";
+import { applySchema, createDatabase, createPostgresDatabase, PGLITE_PARSERS, sessionOptions } from "../src/db/database.js";
+import { generatedFixture, POSTGRES_AVAILABLE, postgresDatabase } from "./helpers.js";
 
 describe("ABAP SQL schema of an application", () => {
   it("is rapt_abap in public, <schema>_rapt_abap in another schema", () => {
@@ -57,4 +58,34 @@ describe("ABAP SQL schema of an application", () => {
       await db.destroy();
     }
   });
+
+  it("keeps the session in UTC with the search_path of DATABASE_URL", () => {
+    expect(sessionOptions("postgres://u:p@db:5432/bobine")).toEqual({ connectionString: "postgres://u:p@db:5432/bobine", options: "-c TimeZone=UTC" });
+    expect(sessionOptions("postgres://u:p@db:5432/bobine?options=-c%20search_path%3Dstocks&sslmode=require")).toEqual({
+      connectionString: "postgres://u:p@db:5432/bobine?sslmode=require",
+      options: "-c search_path=stocks -c TimeZone=UTC",
+    });
+  });
+
+  it.skipIf(!POSTGRES_AVAILABLE)("opens the schema of the URL, in UTC, on a database of another time zone (PostgreSQL)", async () => {
+    const database = await postgresDatabase("session");
+    if (database === undefined) {
+      return;
+    }
+    const admin = new pg.Client({ connectionString: database.url });
+    await admin.connect();
+    const name = new URL(database.url).pathname.slice(1);
+    await admin.query(`CREATE SCHEMA stocks; ALTER DATABASE "${name}" SET TimeZone = 'Europe/Paris'`);
+    const url = new URL(database.url);
+    url.searchParams.set("options", "-c search_path=stocks");
+    const db = createPostgresDatabase(url.toString(), { max: 1 });
+    try {
+      const session = await sql<{ schema: string; zone: string }>`SELECT current_schema() AS schema, current_setting('TimeZone') AS zone`.execute(db);
+      expect(session.rows[0]).toEqual({ schema: "stocks", zone: "UTC" });
+    } finally {
+      await db.destroy();
+      await admin.end();
+      await database.close();
+    }
+  }, 60_000);
 });
