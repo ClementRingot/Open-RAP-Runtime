@@ -1095,8 +1095,12 @@ picks) asks its type, UI or Web API, and proposes the name SAP would give (`ZRT_
 `ZRT_API_TRAVEL_O4`); on the command line, `rapt generate . binding ZRT_API_TRAVEL_O4 --for
 ZRT_UI_TRAVEL --binding-type webapi`.
 
-A service can have both bindings, as on SAP: `rapt dev` and the launchpad serve the UI one
-(SRVD002 info), `rapt dev . --binding ZPA_API_PARTNER_O4` the Web API. To turn an application
+A service can have both bindings, and the application serves both, as SAP publishes both
+([D156](DECISIONS.md), SRVD002 info): the UI binding at its path, each Web API binding at its own
+(`/sap/opu/odata4/sap/zpa_api_partner_o4/srvd/sap/zpa_ui_partner/0001/`), with its own
+`$metadata` (`apis/<binding>/` of the build), on the same RAP runtime and database. A draft
+opened in the UI locks the active instance for the Web API (`409`), as the durable lock of SAP
+does. `rapt dev . --binding ZPA_API_PARTNER_O4` serves the Web API alone. To turn an application
 into a Web API, set `BIND_TYPE_CATEGORY` of its binding to `1` (or add a Web API binding
 with *New RAP object… > Service binding*).
 

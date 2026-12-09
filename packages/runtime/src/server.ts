@@ -77,6 +77,11 @@ export async function start(options: StartOptions): Promise<RunningServer> {
   const env = identityEnvironment(platform, publicUrl, port);
   const model = JSON.parse(readFileSync(path.join(dir, "model", "model.json"), "utf8")) as Model;
   const metadata = readFileSync(path.join(dir, "odata", "metadata.xml"), "utf8");
+  // D156: the Web API bindings served beside the UI binding
+  const apis = (model.service.webApis ?? []).map((api) => {
+    const folder = path.join(dir, "apis", api.binding.toLowerCase());
+    return { model: JSON.parse(readFileSync(path.join(folder, "model.json"), "utf8")) as Model, metadata: readFileSync(path.join(folder, "metadata.xml"), "utf8") };
+  });
   // the roles of rapt/authorizations.json, or of the file AUTHORIZATIONS_FILE (D34)
   const file = env["AUTHORIZATIONS_FILE"];
   const authorizations =
@@ -122,6 +127,7 @@ export async function start(options: StartOptions): Promise<RunningServer> {
   const app = await createApp({
     model,
     metadata,
+    ...(apis.length === 0 ? {} : { apis }),
     db,
     auth,
     ...(devOAuth === undefined ? {} : { devOAuth }),

@@ -61,6 +61,11 @@ export interface AppOptions {
   devOAuth?: boolean | DevOAuthClient[];
   /** D142: the built-in identity provider under /identity (`IDENTITY=on`). */
   identity?: IdentityProvider;
+  /**
+   * D156: the Web API bindings of the service, served beside it with their own model and
+   * `$metadata`, on the same RAP runtime and database (`apis/<binding>/` of the build).
+   */
+  apis?: Array<{ model: Model; metadata: string }>;
   /** Extra plugins (UI, login routes), registered after the service. */
   extend?: (app: FastifyInstance, services: AppServices) => Promise<void> | void;
 }
@@ -123,6 +128,19 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   const administration = options.db !== undefined && adminAreas(options.model.services).length > 0 ? new Administration(options.db as unknown as Kysely<unknown>, options.rap, options.adminRole ?? DEFAULT_ADMIN_ROLE, authorizations) : undefined;
   const servicePath = options.model.service.path;
   handler.setServicePath(servicePath);
+  // D156: the Web API bindings served beside the service, each with its service, reads and writes
+  const apis = (options.apis ?? []).map((api) => {
+    const apiService = new ServiceRuntime(api.model);
+    const apiRead = new ReadEngine(apiService, () => options.db, new AccessControls(api.model.accessControls, authorizations));
+    if (options.rap !== undefined && api.model.entities.some((e) => e.kind === "custom")) {
+      apiRead.queries = new CustomQueries(apiService, () => options.db, options.rap);
+    }
+    const apiWrites = options.writes?.(apiService, apiRead, options.db) ?? (options.rap === undefined ? undefined : new RapWriteHandler(apiService, apiRead, options.db as unknown as Kysely<unknown>, options.rap));
+    const apiHandler = new ODataHandler(apiService, apiRead, api.metadata, apiWrites);
+    apiHandler.setServicePath(api.model.service.path);
+    return { model: api.model, path: api.model.service.path, handler: apiHandler };
+  });
+  const isServiceUrl = (url: string): boolean => url.startsWith(servicePath.replace(/\/$/, "")) || apis.some((api) => url.startsWith(api.path.replace(/\/$/, "")));
   const authenticator = new Authenticator(options.auth ?? { mode: "none" });
   if (options.devOAuth !== undefined && options.devOAuth !== false && (options.auth === undefined || options.auth.mode === "none")) {
     const server = await DevOAuthServer.create(Array.isArray(options.devOAuth) ? options.devOAuth : undefined);
@@ -171,7 +189,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
       }
       return;
     }
-    if (!request.url.startsWith(servicePath.replace(/\/$/, ""))) {
+    if (!isServiceUrl(request.url)) {
       return;
     }
     let user: User | undefined;
@@ -338,6 +356,45 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   const root = servicePath.replace(/\/$/, "");
   app.route({ method: ["GET", "HEAD", "POST", "PATCH", "PUT", "DELETE"], url: root, handler: serve });
   app.route({ method: ["GET", "HEAD", "POST", "PATCH", "PUT", "DELETE"], url: `${root}/*`, handler: serve });
+
+  // D156: a Web API serves OData only (no permissions, variants, administration nor export of the UI)
+  for (const api of apis) {
+    const serveApi = async (request: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> => {
+      const user = request.user as User;
+      const headers = headersOf(request);
+      const url = request.url;
+      const relative = url.startsWith(api.path) ? url.slice(api.path.length) : url === api.path.replace(/\/$/, "") ? "" : url.slice(api.path.length - 1);
+      const question = relative.indexOf("?");
+      const odataRequest: ODataRequest = { method: request.method, path: question < 0 ? relative : relative.slice(0, question), query: question < 0 ? "" : relative.slice(question + 1), headers };
+      if (typeof request.body === "string") {
+        odataRequest.body = request.body;
+      } else if (Buffer.isBuffer(request.body)) {
+        odataRequest.data = request.body;
+      }
+      const ieee754 = isIeee754(headers);
+      const extra: Record<string, string> = {};
+      if ((headers["x-csrf-token"] ?? "").toLowerCase() === "fetch") {
+        extra["X-CSRF-Token"] = csrf.token(user, user.session);
+      }
+      if (csrf.required(user, request.method) && !csrf.valid(user, headers["x-csrf-token"], user.session)) {
+        return send(reply, errorResponse(new ODataError(403, "CSRF_TOKEN_REQUIRED", "CSRF token validation failed", undefined, [], { "X-CSRF-Token": "Required" }), ieee754));
+      }
+      const ctx: HandlerContext = { user, ieee754, language: (headers["accept-language"] ?? "en").split(",")[0]?.trim() ?? "en" };
+      // D139: the IAM apps name the binding of the Web API, or the service definition
+      if (!authorizations.serviceAllowed(user, [api.model.service.binding, api.model.service.name])) {
+        return send(reply, errorResponse(new ODataError(403, "FORBIDDEN", `no business catalog of the user gives access to the service ${api.model.service.binding}`), ieee754));
+      }
+      if (request.method === "HEAD") {
+        return send(reply, { status: 200, headers: { "OData-Version": "4.0", ...extra } });
+      }
+      const response = await withReader(user, () => api.handler.handle(odataRequest, ctx), ctx.language);
+      response.headers = { ...response.headers, ...extra };
+      return send(reply, response);
+    };
+    const apiRoot = api.path.replace(/\/$/, "");
+    app.route({ method: ["GET", "HEAD", "POST", "PATCH", "PUT", "DELETE"], url: apiRoot, handler: serveApi });
+    app.route({ method: ["GET", "HEAD", "POST", "PATCH", "PUT", "DELETE"], url: `${apiRoot}/*`, handler: serveApi });
+  }
 
   app.get("/health", async () => ({ status: "ok" }));
   if (options.mcp !== undefined) {

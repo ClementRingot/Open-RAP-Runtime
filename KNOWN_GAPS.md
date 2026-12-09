@@ -246,7 +246,7 @@ What the project deliberately leaves out; the planned work is in
 |---|---|
 | Development OAuth server | Development only: no refresh token, nor consent, nor revocation; signing key regenerated on each start. |
 | Web API of a draft BO | Active instances only (the draft is not exposed). |
-| Service with a UI and a Web API binding | One binding served at a time: the UI one by default, the Web API with `rapt dev --binding <name>` (D76). On SAP, both are published. |
+| Service with a UI and a Web API binding | Both served by the application (D156). The Web API is not in the MCP server (D47), which follows the UI binding; the development launchpad of `rapt dev` shows no tile for it. |
 | OData V2 | Not supported: the generated service is always OData V4 (SRVD003). |
 
 ## Enhanced mode (D45)

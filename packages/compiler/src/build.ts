@@ -70,6 +70,17 @@ export async function generateApplication(project: Project, options: GenerateOpt
     // the freestyle applications of the project, as they are (D125)
     ...(model.webapps ?? []).flatMap((w) => webappFiles(project.root, w.name).map((f) => ({ ...f, path: `ui/webapps/${w.name}/${f.path}` }))),
   ];
+  // D156: each Web API binding served beside the UI binding, with its own model and $metadata
+  for (const api of model.service.webApis ?? []) {
+    // the same sources: only the errors of the Web API are new (its other diagnostics repeat those of the UI)
+    const built = buildModel(project, { ...(options.service === undefined ? {} : { service: options.service }), ...(options.mode === undefined ? {} : { mode: options.mode }), binding: api.binding });
+    diagnostics.addAll(built.diagnostics.errors().map((d) => ({ ...d, message: `${api.binding}: ${d.message}` })));
+    if (built.model === undefined || built.diagnostics.hasErrors()) {
+      return { diagnostics, model, files: [] };
+    }
+    const folder = `apis/${api.binding.toLowerCase()}`;
+    files.push({ path: `${folder}/model.json`, content: `${JSON.stringify(built.model, null, 2)}\n` }, { path: `${folder}/metadata.xml`, content: generateCsdl(built.model) });
+  }
   // the MCP server of the service (D47), when rapt/mcp.json asks for it
   const mcp = loadMcpConfig(project, diagnostics);
   if (mcp !== undefined) {

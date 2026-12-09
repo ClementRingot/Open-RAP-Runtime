@@ -8,7 +8,7 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | PRJ001 | error | No service definition, or several without `--service` |
 | PRJ002 | error | The requested service definition does not exist |
 | SRVD001 | error | Syntax error in a service definition |
-| SRVD002 | info / warning | Several bindings for the service: a UI binding and Web API ones, the UI one is built (info, D76); otherwise the first one (warning); `--binding <name>` chooses |
+| SRVD002 | info / warning | Several bindings for the service: a UI binding and Web API ones, all served together (info, D76, D156); otherwise the first one (warning); `--binding <name>` builds one alone |
 | SRVD003 | warning | Binding that is not OData V4 |
 | SRVD004 | error | Entity set exposed twice |
 | SRVD005 | error | Exposed entity not found |

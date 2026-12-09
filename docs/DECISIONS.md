@@ -4486,3 +4486,47 @@ _The issues moved to the repository itself once public: see D74._
   no scratch schema left, the ABAP SQL reads its own schema only); checked by hand on PostgreSQL
   16 with the travel and table entity fixtures started together on one database, one restarted
   without touching the other, and a backup that lists the tables of its schema only.
+
+## D156 — A UI and Web API bindings served together
+
+- **Context**: on SAP, a service definition often has two bindings, *OData V4 - UI* for the
+  Fiori application and *OData V4 - Web API* for other systems, and both are published. Since
+  D76 the application served one of them only (the UI one, or the one of `--binding`): a web
+  site that reads and writes the business objects through a backend for frontend needed a second
+  deployment of the same sources, on the same database, whose RAP locks and drafts the first one
+  did not see. A test of the shared case also showed that the exclusive lock of a draft was only
+  checked by the OData layer of the UI (D54): a write that did not come through it changed an
+  active instance while a user was editing it in a draft.
+- **Decision**:
+  - **Compiler**: without `--binding` nor `--binding-type`, a service whose bindings are one UI
+    binding and Web API ones records them in `service.webApis` (binding name, path of the
+    binding). `rapt build` builds the model of each one as `--binding` does (no UI annotations,
+    value helps, side effects, feature control, no draft: D60) and writes it in
+    `apis/<binding in lower case>/` (`model.json`, `metadata.xml`); the errors of that build only
+    are added (its other diagnostics repeat those of the UI). SRVD002 stays an info and says that
+    both are served. `--binding <name>` still builds one binding alone.
+  - **Runtime**: `createApp` takes `apis` (the model and `$metadata` of each Web API); the server
+    reads them from `apis/`. Each Web API has its own `ServiceRuntime`, reads (with the access
+    controls) and write handler, on the RAP runtime and database of the application: one LUW
+    model, one set of locks, one transpiled behavior pool. Its routes serve the OData of the
+    service only (no `$permissions`, `$variants`, `$admin`, `$export`…, which belong to the UI);
+    the authentication, the CSRF tokens and the business catalogs (D139, by the name of the Web
+    API binding or of the service definition) are those of the application.
+  - **Durable lock**: the lock of the lock master in the RAP transaction also fails (`locked`, an
+    OData `409`) when the instance has a draft, for a request that is neither IN LOCAL MODE, nor
+    in the LUW of the drafts, nor the activation of the draft (`keepKeys`). The OData layer of
+    the UI keeps its own check and its messages (D54).
+- **Why**: rule 1 of AGENTS.md: SAP publishes both bindings, and the exclusive lock of a draft is
+  a lock of the BO (its durable lock), whatever the way in. One process for both bindings keeps
+  one RAP runtime, whose kernel is global to the process (the transpiled code), and the locks of
+  the drafts in one place. EML IN LOCAL MODE is left out of the new check: the determinations of
+  an activation change the active instance in its own LUW, and SAP does not lock its own
+  behavior pool out of the instance it is activating.
+- **Tests**: `runtime/test/web-api-beside-ui.test.ts` (the Travel fixture with draft and the
+  variant `webapi`: both `$metadata`, the reads, a write through the Web API read by the UI, a
+  validation, the `409` while a draft is open and the write after its discard, no UI endpoints on
+  the Web API); `compiler/test/web-api-app.test.ts` (`webApis`, SRVD002); `scripts/lib/
+  roundtrip.test.mjs` (the variant in round 3). Checked by hand: `rapt build` of the fixture with
+  the binding, started on PostgreSQL 16, a travel created through the Web API with a client
+  credentials token and read through the UI. The lock of the Web API by a draft of the UI is the
+  question of round 3 (`conformance/btp/round-3.md`, step 3f).

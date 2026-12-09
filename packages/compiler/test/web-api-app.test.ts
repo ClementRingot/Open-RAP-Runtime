@@ -107,7 +107,7 @@ describe("a Web API and the launchpad of the workspace (D76)", () => {
 });
 
 describe("a service with a UI and a Web API binding (D76)", () => {
-  it("serves the UI binding, or the one given with --binding", () => {
+  it("serves the UI binding with the Web API beside it (D156), or the one given with --binding", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "rapt-two-bindings-"));
     try {
       expect(newBusinessObject(dir, "Order", { prefix: "ZOR" }).error).toBeUndefined();
@@ -117,10 +117,12 @@ describe("a service with a UI and a Web API binding (D76)", () => {
       expect(ui.model?.service.binding).toBe("ZOR_UI_ORDER_O4");
       expect(ui.model?.service.webApi).toBeUndefined();
       expect(ui.diagnostics.items.filter((d) => d.code === "SRVD002").map((d) => `${d.severity}: ${d.message}`)).toEqual([
-        "info: several service bindings for ZOR_UI_ORDER: the UI binding ZOR_UI_ORDER_O4 is served (the Web API ZOR_API_ORDER_O4: rapt dev --binding ZOR_API_ORDER_O4)",
+        "info: several service bindings for ZOR_UI_ORDER: the UI binding ZOR_UI_ORDER_O4 and the Web API ZOR_API_ORDER_O4 are served together (one of them alone: --binding)",
       ]);
+      expect(ui.model?.service.webApis).toEqual([{ binding: "ZOR_API_ORDER_O4", path: "/sap/opu/odata4/sap/zor_api_order_o4/srvd/sap/zor_ui_order/0001/" }]);
       const webApi = buildModel(loadProject(dir), { binding: "zor_api_order_o4" });
       expect(webApi.model?.service).toMatchObject({ binding: "ZOR_API_ORDER_O4", webApi: true });
+      expect(webApi.model?.service.webApis).toBeUndefined();
       expect(webApi.diagnostics.items.filter((d) => d.code === "SRVD002")).toEqual([]);
 
       // two UI bindings: no way to choose, a warning
