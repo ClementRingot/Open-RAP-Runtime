@@ -159,6 +159,13 @@ export interface Model {
    * (object → component): their intervals are those of the component, in its schema.
    */
   componentNumberRanges?: Record<string, string>;
+  /**
+   * D160, step 4: the fingerprint of the release of the application, when it defines BO interfaces:
+   * written in its table rapt_release, checked by the applications built on its sources.
+   */
+  release?: string;
+  /** D160, step 4: the fingerprint of the release of each component whose business objects the application runs (component → fingerprint). */
+  componentReleases?: Record<string, string>;
   /** Services of the clean-room framework the behavior pools use, with tables of their own (D40). */
   services?: { numberRanges?: boolean; applicationLog?: boolean; background?: boolean; mail?: boolean; changeDocuments?: boolean; events?: boolean; jobs?: boolean; notifications?: boolean };
   /** D136: the e-mail templates (SMTG) of the project. */

@@ -55,6 +55,8 @@ export interface LuwContext {
   background?: BackgroundLuw;
   /** The application job that runs in the LUW (D135): get_job_runtime_info and its parameter values. */
   job?: JobLuw;
+  /** D160, step 4: the components whose release the LUW checked, at its first EML on them. */
+  releases?: Set<string>;
 }
 
 /** An application job that runs (D135). */

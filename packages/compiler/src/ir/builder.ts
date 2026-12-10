@@ -43,7 +43,7 @@ import { loadConfig } from "./config.js";
 import { loadWebapps } from "./webapps.js";
 import { loadFormDataProviders, loadForms } from "./forms.js";
 import { checkChangeHistory, checkExtensions } from "./ui-extensions.js";
-import { componentUses, isComponentPath, type ComponentUse } from "../input/components.js";
+import { componentUses, isComponentPath, releaseFingerprint, type ComponentUse } from "../input/components.js";
 
 /**
  * D159: an entity of a component as the application reads it: its plain associations only (its
@@ -476,9 +476,13 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
   // objects the application runs (their own diagnostics are those of the component)
   const boComponents = new Set(behaviors.flatMap((b) => (b.component === undefined ? [] : [b.component])));
   let componentNumberRanges: Record<string, string> | undefined;
+  let componentReleases: Record<string, string> | undefined;
   for (const component of project.components ?? []) {
     if (!boComponents.has(component.name)) {
       continue;
+    }
+    if (component.fingerprint !== undefined) {
+      (componentReleases ??= {})[component.name] = component.fingerprint;
     }
     const own: Project = { root: component.root, sourceRoot: component.root, files: project.files.filter((f) => f.component === component.name).map(({ component: _, ...f }) => f), issues: [] };
     const quiet = new Diagnostics();
@@ -618,6 +622,9 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
     ...(authorizations === undefined ? {} : { authorizations }),
     ...(numberRanges === undefined ? {} : { numberRanges }),
     ...(componentNumberRanges === undefined ? {} : { componentNumberRanges }),
+    ...(componentReleases === undefined ? {} : { componentReleases }),
+    // D160, step 4: an application that defines BO interfaces writes the fingerprint of its release
+    ...(behaviors.some((b) => b.component === undefined && b.implementationType === "interface") ? { release: releaseFingerprint(project.root, project.files) } : {}),
     ...(services === undefined ? {} : { services }),
     ...(events === undefined ? {} : { events }),
     ...(jobs === undefined ? {} : { jobs }),

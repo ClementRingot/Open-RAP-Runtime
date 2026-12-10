@@ -9,7 +9,8 @@
  * says which grant is missing. D160: an application that runs the business object of a component
  * behind its released BO interface writes its tables, draft tables and runtime tables too (each one
  * named by a line `-- D160 writes "rapt_component_<name>"."<table>"`): the start checks the grants
- * to write them as well.
+ * to write them as well. Step 4: and that each component runs the release of its BO interfaces the
+ * application is built on (its fingerprint, `-- D160 release …`, in its table rapt_release).
  */
 
 import { componentSchemaPlaceholder } from "@open-rap/model";
@@ -21,6 +22,20 @@ const PLACEHOLDER = /"rapt_component_([a-z][a-z0-9_]*)"\."((?:[^"]|"")+)"/g;
 /** The environment variable of the schema of a component: `RAPT_COMPONENT_CORE_SCHEMA`. */
 export function componentSchemaVariable(component: string): string {
   return `RAPT_COMPONENT_${component.toUpperCase()}_SCHEMA`;
+}
+
+const RELEASES = /^-- D160 release "rapt_component_([a-z][a-z0-9_]*)"\."rapt_release" ([0-9a-f]{64})$/gm;
+
+/** D160, step 4: the fingerprint of the release of each component the application is built on, by component. */
+export function componentReleases(script: string): Map<string, string> {
+  return new Map([...script.matchAll(RELEASES)].map((m) => [m[1] as string, m[2] as string]));
+}
+
+/** D160, step 4: the problem of a component that runs another release than the one the application is built on. */
+export function releaseMismatch(component: string, expected: string, found: string | undefined): string {
+  return found === undefined
+    ? `the component ${component} has no release of its BO interfaces (rapt_release): start the component ${component} first, built from the sources the application is built on`
+    : `the component ${component} runs another release (${found.slice(0, 12)}) than the one the application is built on (${expected.slice(0, 12)}): build the application again on the sources of the component, or start the component from the sources the application is built on`;
 }
 
 const WRITES = /^-- D160 writes "rapt_component_([a-z][a-z0-9_]*)"\."((?:[^"]|"")+)"$/gm;
@@ -125,6 +140,16 @@ export async function resolveComponentSchemas<DB>(db: Kysely<DB>, script: string
   }
   if (grants.length > 0) {
     problems.push(`the database user ${user} cannot ${writing ? "read and write" : "read"} the components: run as their owner\n  ${grants.join("\n  ")}`);
+  }
+  // D160, step 4: the components run the release of their BO interfaces the application is built on
+  if (problems.length === 0) {
+    for (const [component, expected] of componentReleases(script)) {
+      const schema = schemas.get(component) ?? component;
+      const found = (await sql<{ fingerprint: string }>`SELECT fingerprint FROM ${sql.id(schema, "rapt_release")} WHERE release_key = 'BO_INTERFACES'`.execute(db)).rows[0]?.fingerprint;
+      if (found !== expected) {
+        problems.push(releaseMismatch(component, expected, found));
+      }
+    }
   }
   if (problems.length > 0) {
     throw new Error(`components of the workspace (D159): ${problems.join("; ")}`);

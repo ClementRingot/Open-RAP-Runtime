@@ -10,7 +10,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { PGliteDialect, sql } from "kysely";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
-import { componentReads } from "../src/db/component-schema.js";
+import { componentReads, componentReleases } from "../src/db/component-schema.js";
 import { applySchema, createDatabase, PGLITE_PARSERS } from "../src/db/database.js";
 import { RapRuntime } from "../src/rap/runtime.js";
 import { interfaceWorkspace, NOTES, type InterfaceWorkspace } from "./bo-interface-files.js";
@@ -56,7 +56,10 @@ describe("business object interfaces across components (D160, step 2)", () => {
     // views of the agency on the tables of core, never tables of its own
     expect(agency.schema).not.toMatch(/CREATE TABLE IF NOT EXISTS "zrt_/);
     expect(agency.schema).toContain(`CREATE VIEW "zrt_travel" AS SELECT`);
-    expect([...componentReads(agency.schema)].map(([c, r]) => [c, [...r].sort()])).toEqual([["core", ["zrt_booking", "zrt_travel"]]]);
+    expect([...componentReads(agency.schema)].map(([c, r]) => [c, [...r].sort()])).toEqual([["core", ["rapt_release", "zrt_booking", "zrt_travel"]]]);
+    // D160, step 4: the release of core the agency is built on, written by core
+    expect(agency.model.componentReleases?.["core"]).toMatch(/^[0-9a-f]{64}$/);
+    expect(componentReleases(agency.schema)).toEqual(new Map([["core", agency.model.componentReleases?.["core"]]]));
     // the interface is never exposed by the agency
     expect(agency.metadata).not.toContain("ZRT_I_Travel_TP");
   });
@@ -89,6 +92,39 @@ describe("business object interfaces across components (D160, step 2)", () => {
       expect(notes.rows[0]?.n).toBe(2);
       const travel = await sql<{ description: string }>`SELECT description FROM core.zrt_travel WHERE travel_uuid = ${T1}`.execute(db);
       expect(travel.rows[0]?.description).toBe("Paris and Rome");
+    } finally {
+      await db.destroy();
+    }
+  }, 60_000);
+  it("refuses a core started from other sources than the agency is built on (D160, step 4)", async () => {
+    const pglite = await PGlite.create({ parsers: PGLITE_PARSERS });
+    const db = createDatabase(new PGliteDialect({ pglite }));
+    try {
+      await pglite.exec("SET TIME ZONE 'UTC'; CREATE SCHEMA core; CREATE SCHEMA agency; SET search_path TO core");
+      await applySchema(db, coreSchema);
+      await pglite.exec(SEED);
+      const written = await sql<{ fingerprint: string }>`SELECT fingerprint FROM core.rapt_release WHERE release_key = 'BO_INTERFACES'`.execute(db);
+      expect(written.rows[0]?.fingerprint).toBe(agency.model.componentReleases?.["core"]);
+      await pglite.exec("SET search_path TO agency");
+      await applySchema(db, agency.schema);
+      const rap = await RapRuntime.load(agency.model, agency.abapDir);
+      const app = await createApp({ model: agency.model, metadata: agency.metadata, db, rap });
+      await app.ready();
+      try {
+        // core started again from other sources, the views of the agency still there
+        await pglite.exec(`UPDATE core.rapt_release SET fingerprint = '${"0".repeat(64)}'`);
+        const response = await app.inject({ method: "POST", url: `${NOTES}Note`, headers: { "content-type": "application/json" }, payload: { NoteID: "00000001", Description: "to fill" } });
+        expect(response.statusCode).not.toBe(201);
+        expect(response.body).toContain("runs another release (000000000000) than the one the application is built on");
+      } finally {
+        await app.close();
+      }
+      // nothing written, and the agency does not start on that core
+      const notes = await sql<{ n: number }>`SELECT count(*)::int AS n FROM agency.zag_note`.execute(db);
+      expect(notes.rows[0]?.n).toBe(0);
+      await expect(applySchema(db, agency.schema)).rejects.toThrow(/the component core runs another release \(000000000000\)/);
+      await pglite.exec("DELETE FROM core.rapt_release");
+      await expect(applySchema(db, agency.schema)).rejects.toThrow(/the component core has no release of its BO interfaces/);
     } finally {
       await db.destroy();
     }
