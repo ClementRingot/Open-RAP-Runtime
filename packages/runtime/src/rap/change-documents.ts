@@ -7,7 +7,7 @@
  * binaries in upper-case hexadecimal, booleans `X` or blank), as F_OLD and F_NEW of CDREDADD.
  */
 
-import { getAnnotation, same, type AbapType, type ChangeDocumentLogging } from "@open-rap/model";
+import { componentRuntimeTable, getAnnotation, same, type AbapType, type ChangeDocumentLogging } from "@open-rap/model";
 import { sql, type Kysely } from "kysely";
 import { isInitial, type CanonicalValue } from "../values.js";
 import type { BoEntity } from "./bo.js";
@@ -37,6 +37,8 @@ export interface ChangeDocument {
   indicator: "I" | "U" | "D";
   utc: boolean;
   items: ChangeDocumentItem[];
+  /** D160: the component of the business object, whose change documents are written in its tables. */
+  component?: string;
 }
 
 /** The ABAP character form of a canonical value (F_OLD, F_NEW, TABKEY, OBJECTID). */
@@ -151,14 +153,20 @@ export async function writeChangeDocuments(db: Kysely<unknown>, documents: Chang
     if (document.items.length === 0) {
       continue;
     }
-    const { rows } = await sql<{ n: string }>`SELECT nextval('rapt_change_number_seq')::text AS n`.execute(db);
+    // D160: the change documents of a business object of a component are those of the component,
+    // in its tables and with its change numbers
+    const component = document.component;
+    const { rows } =
+      component === undefined
+        ? await sql<{ n: string }>`SELECT nextval('rapt_change_number_seq')::text AS n`.execute(db)
+        : await sql<{ n: string }>`SELECT ${sql.id(componentRuntimeTable("rapt_change_number", component))}()::text AS n`.execute(db);
     const changenr = String(rows[0]?.n ?? "1").padStart(10, "0");
-    await sql`INSERT INTO rapt_change_document (objectclas, objectid, changenr, username, udate, utime, tcode, change_ind, utc)
+    await sql`INSERT INTO ${sql.table(componentRuntimeTable("rapt_change_document", component))} (objectclas, objectid, changenr, username, udate, utime, tcode, change_ind, utc)
       VALUES (${document.object}, ${document.objectId}, ${changenr}, ${user}, ${date}::date, ${time}::time, '', ${document.indicator}, ${document.utc})`.execute(db);
     let number = 0;
     for (const item of document.items) {
       number++;
-      await sql`INSERT INTO rapt_change_document_item (objectclas, objectid, changenr, item_number, tabname, tabkey, fname, ftext, chngind, value_old, value_new)
+      await sql`INSERT INTO ${sql.table(componentRuntimeTable("rapt_change_document_item", component))} (objectclas, objectid, changenr, item_number, tabname, tabkey, fname, ftext, chngind, value_old, value_new)
         VALUES (${document.object}, ${document.objectId}, ${changenr}, ${number}, ${item.tabname}, ${item.tabkey}, ${item.fname}, ${item.ftext}, ${item.chngind}, ${item.valueOld}, ${item.valueNew})`.execute(db);
     }
   }

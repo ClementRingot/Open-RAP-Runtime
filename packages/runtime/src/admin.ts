@@ -120,7 +120,8 @@ export class Administration {
         startedAt: iso(r["started_at"]),
         finishedAt: iso(r["finished_at"]),
       })),
-      templates: (model?.templates ?? []).map((t) => ({ name: t.name, text: t.text ?? t.name, catalog: t.catalog })),
+      // D160: the templates of a component are scheduled and listed by the component
+      templates: (model?.templates ?? []).filter((t) => t.component === undefined).map((t) => ({ name: t.name, text: t.text ?? t.name, catalog: t.catalog })),
     };
   }
 

@@ -1743,7 +1743,8 @@ export class Transaction {
       }
       const objectId = keyText(master.bo, master.key);
       const id = `${object}|${objectId}`;
-      const document = documents.get(id) ?? { object, objectId, indicator: "U", utc: master.bo.behavior.changeDocuments?.utc === true, items: [] };
+      const component = master.bo.bdef.component;
+      const document = documents.get(id) ?? { object, objectId, indicator: "U", utc: master.bo.behavior.changeDocuments?.utc === true, items: [], ...(component === undefined ? {} : { component }) };
       documents.set(id, document);
       document.items.push(...items);
       if (master.bo === bo) {

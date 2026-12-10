@@ -81,15 +81,15 @@ export interface InterfaceWorkspace {
 
 /**
  * Two applications of a workspace (D160): core, the Travel fixture (its draft variant with
- * `draft`) and its BO interface, released; agency, notes on travels (rapt new), whose determination
+ * `draft`, the variants of fixtures/variants.json with `variants`) and its BO interface, released; agency, notes on travels (rapt new), whose determination
  * on create runs `abap` after reading its instances (`instances`, with NoteID and Description).
  */
-export async function interfaceWorkspace(name: string, abap: string, options: { draft?: boolean; core?: Record<string, string | ((content: string) => string)> } = {}): Promise<InterfaceWorkspace> {
+export async function interfaceWorkspace(name: string, abap: string, options: { draft?: boolean; variants?: string[]; core?: Record<string, string | ((content: string) => string)> } = {}): Promise<InterfaceWorkspace> {
   const root = mkdtempSync(path.join(tmpdir(), `rapt-${name}-`));
   const core = path.join(root, "core");
   cpSync(FIXTURE_DIR, core, { recursive: true });
   // the draft variant, the interface, then the changes of the test
-  for (const changes of [options.draft === true ? variantChanges("draft") : {}, INTERFACE_FILES, options.core ?? {}]) {
+  for (const changes of [options.draft === true ? variantChanges("draft") : {}, ...(options.variants ?? []).map((v) => variantChanges(v)), INTERFACE_FILES, options.core ?? {}]) {
     for (const [file, change] of Object.entries(changes)) {
       const target = path.join(core, "src", file);
       writeFileSync(target, typeof change === "function" ? change(readFileSync(target, "utf8")) : change);

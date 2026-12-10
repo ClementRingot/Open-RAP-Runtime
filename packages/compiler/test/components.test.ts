@@ -5,7 +5,7 @@
  * the released views of the component in the schema of the component (step 2).
  */
 
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -112,6 +112,43 @@ describe("software components of a workspace (D159)", () => {
     expect(model?.authorizations?.objects.some((o) => o.name === "ZAO_TRAVL") ?? false).toBe(false);
     expect(read.find((f) => f.name === "ZRT_R_TRAVEL" && f.extension === "asddls")).toMatchObject({ path: expect.stringMatching(/^<component:core>\/src\//), released: true });
     expect(read.find((f) => f.name === "ZRT_TRAVEL")?.released).toBeUndefined();
+  });
+
+  it("reads the objects a component saves with only for its business objects the project runs (D160, step 4)", () => {
+    const { core, stocks } = workspace(["ZRT_R_TRAVEL"]);
+    for (const variant of ["events", "jobs", "mail"]) {
+      const folder = path.join(TRAVEL, "..", "variants", variant);
+      cpSync(folder, path.join(core, "src"), { recursive: true });
+    }
+    const project = loadProject(stocks);
+    // loaded with the component, for the business objects behind its BO interfaces
+    expect(new Set(project.files.filter((f) => f.component === "core" && ["EVTB", "SAJC", "SAJT", "SMTG"].includes(f.type)).map((f) => f.type))).toEqual(new Set(["EVTB", "SAJC", "SAJT", "SMTG"]));
+    // a project that only reads the views of the component has none of them, nor its release
+    const model = buildModel(project).model;
+    expect(model?.events).toBeUndefined();
+    expect(model?.jobs).toBeUndefined();
+    expect(model?.mailTemplates).toBeUndefined();
+    expect(model?.componentReleases).toBeUndefined();
+    expect(model?.release).toBeUndefined();
+  });
+
+  it("fingerprints the release of a component from what its consumers read of it (D160, step 4)", () => {
+    const { core, stocks } = workspace(["ZRT_R_TRAVEL"]);
+    const fingerprint = (): string | undefined => loadProject(stocks).components?.[0]?.fingerprint;
+    const first = fingerprint();
+    expect(first).toMatch(/^[0-9a-f]{64}$/);
+    expect(fingerprint()).toBe(first);
+    // its service and its UI are not read by its consumers
+    const ddlx = readdirSync(path.join(core, "src")).find((f) => f.endsWith(".ddlx.asddlxs")) as string;
+    writeFileSync(path.join(core, "src", ddlx), `${readFileSync(path.join(core, "src", ddlx), "utf8")}\n`);
+    expect(fingerprint()).toBe(first);
+    // its classes, its behavior and its authorizations are
+    const pool = path.join(core, "src", "zbp_rt_r_travel.clas.locals_imp.abap");
+    writeFileSync(pool, `${readFileSync(pool, "utf8")}\n`);
+    const second = fingerprint();
+    expect(second).not.toBe(first);
+    writeFileSync(path.join(core, "rapt", "authorizations.json"), `${readFileSync(path.join(core, "rapt", "authorizations.json"), "utf8")}\n`);
+    expect(fingerprint()).not.toBe(second);
   });
 
   it("resolves a view of the project on a released view of a component", () => {

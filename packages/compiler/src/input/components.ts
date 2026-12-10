@@ -11,6 +11,7 @@
  * `rapt/config.json`.
  */
 
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { apiStates } from "./api-state.js";
@@ -37,6 +38,8 @@ export interface ComponentInfo {
   released: Set<string>;
   /** The released objects that are deprecated (C1, DEPRECATED), upper case. */
   deprecated?: Set<string>;
+  /** D160: the fingerprint of the release of its sources the project is built on (releaseFingerprint). */
+  fingerprint?: string;
 }
 
 /**
@@ -45,6 +48,39 @@ export interface ComponentInfo {
  * messages and authorization objects. Never its services nor its UI.
  */
 export const COMPONENT_TYPES = new Set(["DDLS", "TABL", "DTEL", "DOMA", "DRTY", "BDEF", "CLAS", "INTF", "MSAG", "SUSO"]);
+
+/**
+ * D160, step 4: the objects of a component its business objects use when they save, read for the
+ * components whose business objects the project runs: change document objects, event bindings,
+ * application job catalog entries and templates, e-mail templates.
+ */
+export const COMPONENT_SAVE_TYPES = new Set(["CHDO", "EVTB", "SAJC", "SAJT", "SMTG"]);
+
+/** The settings of a project that are part of its release (D160): releases, authorizations, number ranges. */
+const RELEASE_SETTINGS = [COMPONENT_CONFIG, "rapt/authorizations.json", "rapt/number-ranges.json"];
+
+/**
+ * D160, step 4: the fingerprint of the release of a project, the SHA-256 of what the projects that
+ * run its business objects read of it: its objects of the types of the components, their API
+ * states, and its settings. The project writes it in its schema (rapt_release), the projects
+ * built on its sources check it: a component started from other sources than those an application
+ * was built on is found at the start of the application and at its first EML on the component.
+ */
+export function releaseFingerprint(root: string, files: readonly SourceFile[]): string {
+  const hash = createHash("sha256");
+  const order = (f: SourceFile): string => `${f.path}\0${f.type}\0${f.fileName}`;
+  const own = files.filter((f) => f.standard !== true && f.component === undefined && (COMPONENT_TYPES.has(f.type) || COMPONENT_SAVE_TYPES.has(f.type) || f.type === "APIS"));
+  for (const file of own.sort((a, b) => (order(a) < order(b) ? -1 : order(a) > order(b) ? 1 : 0))) {
+    hash.update(`${file.type}\0${file.path}\0${file.fileName}\0${file.content}\0`);
+  }
+  for (const setting of RELEASE_SETTINGS) {
+    const file = path.join(root, setting);
+    if (existsSync(file)) {
+      hash.update(`${setting}\0${readFileSync(file, "utf8")}\0`);
+    }
+  }
+  return hash.digest("hex");
+}
 
 /** The object types a release (C1) applies to: CDS entities, CDS types, BO interfaces and authorization objects (D160). */
 const RELEASABLE_TYPES = new Set(["DDLS", "DRTY", "BDEF", "SUSO"]);
@@ -138,8 +174,9 @@ export function declaredComponents(root: string, issues: ProjectIssue[]): Compon
 
 /**
  * The files of a component the project may read, renamed into the folder `<component:name>`:
- * the views, tables and types (COMPONENT_TYPES), not its standard objects (the project adds those
- * it needs itself). An object the project defines too is an error (CMP003), and left out.
+ * the views, tables and types (COMPONENT_TYPES) and the objects its business objects save with
+ * (COMPONENT_SAVE_TYPES, D160), not its standard objects (the project adds those it needs
+ * itself). An object the project defines too is an error (CMP003), and left out.
  */
 export function componentFiles(component: ComponentInfo, files: SourceFile[], own: SourceFile[], issues: ProjectIssue[]): SourceFile[] {
   // step 4: the API states of its abapGit files; the list of its rapt/config.json for the others
@@ -150,7 +187,7 @@ export function componentFiles(component: ComponentInfo, files: SourceFile[], ow
   const reported = new Set<string>();
   const result: SourceFile[] = [];
   for (const file of files) {
-    if (file.standard === true || !COMPONENT_TYPES.has(file.type)) {
+    if (file.standard === true || !(COMPONENT_TYPES.has(file.type) || COMPONENT_SAVE_TYPES.has(file.type))) {
       continue;
     }
     const clash = defined.get(`${file.type}:${file.name}`);
