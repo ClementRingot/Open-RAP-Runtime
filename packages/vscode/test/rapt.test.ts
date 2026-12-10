@@ -283,7 +283,7 @@ describe("the creation wizard and the objects view (D61)", () => {
 
   it("opens the feedback form of the website with the version and the environment (D71)", () => {
     const url = new URL(feedbackUrl("bug", "0.1.0", "VS Code 1.105.0 on linux (x64)"));
-    expect(url.origin + url.pathname).toBe("https://clementringot.github.io/Open-Rap-Runtime/feedback.html");
+    expect(url.origin + url.pathname).toBe("https://open-rap-runtime.abaper.app/feedback/");
     expect(Object.fromEntries(url.searchParams)).toEqual({ kind: "bug", version: "0.1.0", environment: "VS Code 1.105.0 on linux (x64)" });
   });
   it("names a project by its workspace folder in the messages", () => {

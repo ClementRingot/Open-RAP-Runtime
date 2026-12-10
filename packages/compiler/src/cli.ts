@@ -106,8 +106,8 @@ Options:
   --warnings-as-errors
   -h, --help
 
-Documentation: https://clementringot.github.io/Open-Rap-Runtime/docs/
-Report a bug or request a feature: https://clementringot.github.io/Open-Rap-Runtime/feedback.html
+Documentation: https://open-rap-runtime.abaper.app/docs/
+Report a bug or request a feature: https://open-rap-runtime.abaper.app/feedback/
 `;
 
 /**

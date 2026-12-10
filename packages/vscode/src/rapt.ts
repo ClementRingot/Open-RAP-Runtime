@@ -647,7 +647,7 @@ export function agentServers(cli: Cli, folders: Array<{ name: string; path: stri
 }
 
 /** The feedback form of the website (D71). */
-export const FEEDBACK_URL = "https://clementringot.github.io/Open-Rap-Runtime/feedback.html";
+export const FEEDBACK_URL = "https://open-rap-runtime.abaper.app/feedback/";
 
 /** The feedback form with the version and the environment filled in (D71). */
 export function feedbackUrl(kind: "bug" | "feature", version: string, environment: string): string {
