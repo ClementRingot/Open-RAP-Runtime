@@ -99,7 +99,7 @@ ${page.html}
   </div>
   <footer>
     <div class="wrap foot">
-      <span>Open RAP Runtime · MIT · not affiliated with SAP SE. SAP, ABAP, Fiori and SAP BTP are trademarks of SAP SE.</span>
+      <span>Open RAP Runtime · MIT · not affiliated with SAP SE. SAP, ABAP, Fiori and SAP BAIP are trademarks of SAP SE.</span>
       <span class="foot-links"><a href="../index.html">Home</a> · <a href="https://github.com/ClementRingot/Open-RAP-Runtime">GitHub</a> · <a href="../feedback.html">Report a bug or request a feature</a></span>
     </div>
   </footer>

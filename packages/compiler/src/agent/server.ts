@@ -311,7 +311,7 @@ export class AgentServer {
         name: "rapt_conformance",
         title: "Compare with the $metadata of SAP",
         description:
-          "Compares the $metadata the sources give with the one SAP BTP generated for the same sources (a file of the workspace, saved from the service on SAP): the facts that are the same, and each difference. suffix: the suffix of the objects on SAP when they were imported renamed (rapt abapgit --suffix).",
+          "Compares the $metadata the sources give with the one SAP BAIP generated for the same sources (a file of the workspace, saved from the service on SAP): the facts that are the same, and each difference. suffix: the suffix of the objects on SAP when they were imported renamed (rapt abapgit --suffix).",
         inputSchema: {
           type: "object",
           required: ["sap"],

@@ -15,7 +15,7 @@ the servers.
 | 5. Build | `rapt build sales --out out/sales` | a standalone Node.js application |
 | 6. Run | `docker compose --env-file identity.env up --build` | a server with sign-in |
 | 7. Operate | `npm run import`, `npm run backup`, a new build | data, backups, new versions |
-| 8. SAP | abapGit | the same sources in an SAP BTP ABAP environment |
+| 8. SAP | abapGit | the same sources in an SAP BAIP, ABAP Environment |
 
 ## 1. Install
 
@@ -165,7 +165,7 @@ Before real users:
   (`DESTINATION_ADS_TOKEN_URL`, `DESTINATION_ADS_CLIENT_ID`, `DESTINATION_ADS_CLIENT_SECRET`) name
   the SAP Forms Service by Adobe ([D145](DECISIONS.md));
 - **an identity provider of the company**: `AUTH_MODE=oidc` with `OIDC_ISSUER`,
-  `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` instead of `IDENTITY=on`; SAP BTP Cloud Foundry:
+  `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` instead of `IDENTITY=on`; SAP BAIP Cloud Foundry:
   [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## 7. Operate
@@ -210,7 +210,7 @@ the changes: back up, then start once with `SCHEMA=convert`.
 ## 8. To SAP
 
 The project is an abapGit repository of ABAP Cloud sources: push it to a Git server, then in the
-ABAP Development Tools of an SAP BTP ABAP environment, link it with *abapGit Repositories*, pull
+ABAP Development Tools of an SAP BAIP, ABAP Environment, link it with *abapGit Repositories*, pull
 and activate. Then, as the `README.md` of the project lists:
 
 - create the number range objects `ZMG_CUST`, `ZMG_PROD` and `ZMG_ORDER` and their interval `01`
@@ -220,8 +220,8 @@ and activate. Then, as the `README.md` of the project lists:
   `ZMG_FP_SALESORDER`: `forms/` stands for it;
 - publish the service binding `ZMG_UI_SALES_O4` and create the SAP Fiori elements application.
 
-The application of the template has not yet been activated on SAP BTP
-([KNOWN_GAPS.md](../KNOWN_GAPS.md)). On a shared system such as the SAP BTP trial, `rapt abapgit
+The application of the template has not yet been activated on SAP BAIP
+([KNOWN_GAPS.md](../KNOWN_GAPS.md)). On a shared system such as the SAP BAIP trial, `rapt abapgit
 sales --suffix XYZ --out <dir>` writes a copy whose objects all end with `XYZ`
 ([§7 of the guide](GUIDE.md)).
 

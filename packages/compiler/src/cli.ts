@@ -53,7 +53,7 @@ Usage:
                                                  (--prefix ZMG by default, at most 4 characters)
   rapt abapgit <src> [--check]                   write the abapGit XML files the sources lack;
                                                  --suffix XYZ --out <dir>: a copy whose objects all end with
-                                                 XYZ, for a shared SAP system such as the SAP BTP trial (D83)
+                                                 XYZ, for a shared SAP system such as the SAP BAIP trial (D83)
   rapt mcp   <src>                               write rapt/mcp.json: the MCP tools of the service, to describe;
                                                  the application then serves them at /mcp
   rapt generate <src> <kind> <name> [--from X]   write one new object (table, view, projection, behavior,
@@ -66,7 +66,7 @@ Usage:
                                                  project; adds its tile to the launchpad of the workspace
   rapt ui5lint <src> [--fix]                     the UI5 linter (@ui5/linter, installed in the project or globally) on
                                                  the freestyle applications (webapps/) and the extensions (ext/) (D130)
-  rapt conformance compare <src> --sap <file>    compare the $metadata of the service with the one SAP BTP generated
+  rapt conformance compare <src> --sap <file>    compare the $metadata of the service with the one SAP BAIP generated
                                                  for the same sources (D90); --suffix XYZ: the suffix of the objects
                                                  on SAP (rapt abapgit --suffix), --out <file>: the report (Markdown)
   rapt agent [<workspace>]                       MCP server (stdio) of rapt for AI coding agents: check,
@@ -330,7 +330,7 @@ async function conformanceCompareCommand(source: string | undefined, values: Rec
   }
   const comparison = compareMetadata(readFileSync(sap, "utf8"), metadata, typeof values["suffix"] === "string" ? { suffix: values["suffix"] } : {});
   const out = values["out"];
-  const text = comparisonReport(comparison, `$metadata of ${path.basename(path.resolve(source))} and SAP BTP`);
+  const text = comparisonReport(comparison, `$metadata of ${path.basename(path.resolve(source))} and SAP BAIP`);
   if (typeof out === "string") {
     mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
     writeFileSync(out, text);

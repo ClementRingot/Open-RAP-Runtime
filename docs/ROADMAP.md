@@ -4,18 +4,18 @@ What is planned, with the design elements already known. The available features 
 [FEATURES.md](FEATURES.md), the accepted gaps in [KNOWN_GAPS.md](../KNOWN_GAPS.md), the decisions
 taken in [DECISIONS.md](DECISIONS.md).
 
-## Goal: fidelity to the SAP BTP ABAP environment
+## Goal: fidelity to the SAP BAIP, ABAP Environment
 
-Open RAP Runtime must behave like the ABAP environment of SAP BTP:
+Open RAP Runtime must behave like the ABAP environment of SAP BAIP:
 
 - the code written in `standard` mode activates as is on SAP;
-- what SAP BTP refuses, the `standard` mode refuses too;
+- what SAP BAIP refuses, the `standard` mode refuses too;
 - the experience is faithful to RAP and SAP Fiori elements.
 
 Two rules frame the work below:
 
 - **Measure before building.** The protocol cases of phase 0 turn each Fiori elements gap into
-  failing tests; the round trip to an SAP BTP trial is then the oracle of every other decision.
+  failing tests; the round trip to an SAP BAIP trial is then the oracle of every other decision.
 - **No SAPUI5, anywhere.** SAPUI5 (`sap.fe`, `sap.ovp`, `sap.ushell`) is licensed by SAP under
   the SAP Developer License: the project does not load it, not in the repository, not in the
   published packages, not in the CI, not from the CDN. Compatibility with SAP Fiori elements is
@@ -27,12 +27,12 @@ Two rules frame the work below:
 
 | Phase | Decisions | Why in this order |
 |---|---|---|
-| **0. Measure** | Fiori elements protocol conformance · round trip to SAP BTP · conformance metrics in the CI · abaplint gaps fixed in our layers | Makes the Fiori elements gaps measurable, at a moderate cost and without risk for the existing code. The gaps of abaplint are fixed early, in the rewriting pass and the kernel. |
+| **0. Measure** | Fiori elements protocol conformance · round trip to SAP BAIP · conformance metrics in the CI · abaplint gaps fixed in our layers | Makes the Fiori elements gaps measurable, at a moderate cost and without risk for the existing code. The gaps of abaplint are fixed early, in the rewriting pass and the kernel. |
 | **1. Transactional Fiori elements** | Complete draft protocol (`SiblingEntity` first) · nested `$expand`, `any`/`all`, JSON batch · applied side effects | `SiblingEntity` blocks the draft List Report of Fiori elements, the rest of the draft blocks the Object Page. The order follows the failing protocol cases. |
 | **2. Fiori elements generation and analytics** | Generation of Fiori elements applications · ALP and OVP driven by annotations · extended `$apply` | Fiori elements applications are generated once they work. The analytical list page needs `Aggregation.ApplySupported`. |
 | **3. ABAP test foundation** | ABAP Unit · catchable SQL errors | ABAP Unit is a tool and an oracle: the same tests run on the trial and here. Catchable SQL errors are small and unlock negative tests. |
 | **4. CDS and RAP fidelity** | CDS views · currencies and conversion exits · late numbering · complete EML · events, change documents, extensions, attachments · exact decimals | The core of RAP, in the order of frequency of use in real RAP code. |
-| **5. Standard layer** | Repository of the released objects · extended and multilingual standard views | The repository makes the refusal exact and feeds the standard views, so that only views released on SAP BTP are provided. |
+| **5. Standard layer** | Repository of the released objects · extended and multilingual standard views | The repository makes the refusal exact and feeds the standard views, so that only views released on SAP BAIP are provided. |
 | **6. Tools** | ABAP debugging · data preview, SQL trace, runtime errors · ATC-like checks and clean-up | The SQL trace and the runtime errors reuse the source maps of the debugger. |
 | **7. Complements** | Real-time collaborative draft · OData V2 | The collaborative draft depends on the public documentation of its protocol; OData V2 has the lowest priority. |
 
@@ -68,8 +68,8 @@ The sections below use the provisional numbers, unless they say "final".
 | D96 | — | ABAP Unit: `rapt test` and VS Code | 3 |
 | D97 | — | ABAP debugging in VS Code | 6 |
 | D98 | — | Data preview, SQL trace, runtime errors | 6 |
-| — | D83 | Guided recording of the Fiori elements protocol on the SAP BTP trial, renamed copy for a shared system | 0 |
-| — | D85 | First pull and activation on the SAP BTP trial: abapGit XML of DDLX and SRVB, `total etag`, authorizations | 0 |
+| — | D83 | Guided recording of the Fiori elements protocol on the SAP BAIP trial, renamed copy for a shared system | 0 |
+| — | D85 | First pull and activation on the SAP BAIP trial: abapGit XML of DDLX and SRVB, `total etag`, authorizations | 0 |
 | — | D86 | `use side effects`, value help and side effects of the draft fixture | 0 |
 | — | D111 | Round 2 on the trial: the CDS of D100 to D108 (variant `cds`, reads of the views, negative CDS cases) | 0 |
 | — | D154 | Round 3 on the trial: the features of D112 to D153 (variants `attachment`, `events`, `jobs`, `mail`, `changedocs`, `checks`, `alpha`) | 0 |
@@ -88,14 +88,14 @@ The sections below use the provisional numbers, unless they say "final".
 | — | D97 | `cl_abap_char_utilities=>minchar`; a number range interval that is not configured raises `cx_nr_object_not_found` in standard mode | 4 |
 | — | D96 | Value help of the users of the drafts (`I_DraftAdministrativeUserVH`) | 1 |
 | — | D95 | JSON batch, `$value` and single properties; batch formats and filter functions in the `$metadata` | 1 |
-| — | D94 | `SAP__Messages` on every entity type of a business object; the capabilities of SAP BTP in the `$metadata` | 0 |
+| — | D94 | `SAP__Messages` on every entity type of a business object; the capabilities of SAP BAIP in the `$metadata` | 0 |
 | — | D93 | The identifiers of the interfaces of SAP (`SAP__Messages`, `sap-messages`, `com.sap.vocabularies.*`…) are kept | 0 |
-| — | D92 | The `$metadata` closer to SAP BTP: `OnDelete`, nullability, `Prepare` and `Resume` without result, controls and draft fields hidden, side effects `SAP__Field_*`, actions with their binding, draft nodes, administrative fields | 0 |
-| — | D91 | `fixtures/negative`: sources SAP BTP must refuse, on the trial and in `rapt check`; system fields and function modules refused | 0 |
-| — | D89 | `__CreateByAssociationControl`, `Edit` under operation control, advertised actions, as on SAP BTP | 0 |
-| — | D88 | `Prefer` and `Preference-Applied`, the `ETag` of a `204`, `201` and `Location` of `Edit` and `Activate`, `204` of `Prepare`, as on SAP BTP | 0 |
-| — | D87 | The administrative data of the drafts as on SAP BTP: `I_DraftAdministrativeData`, `DraftEntityCreationDateTime`, `DraftEntityLastChangeDateTime` | 0 |
-| D99 | D84 (part a), D90 (part b) | Round-trip protocol to an SAP BTP ABAP trial (a: the repository for the trial, final D84; b: the comparison of the `$metadata`, final D90) | 0 |
+| — | D92 | The `$metadata` closer to SAP BAIP: `OnDelete`, nullability, `Prepare` and `Resume` without result, controls and draft fields hidden, side effects `SAP__Field_*`, actions with their binding, draft nodes, administrative fields | 0 |
+| — | D91 | `fixtures/negative`: sources SAP BAIP must refuse, on the trial and in `rapt check`; system fields and function modules refused | 0 |
+| — | D89 | `__CreateByAssociationControl`, `Edit` under operation control, advertised actions, as on SAP BAIP | 0 |
+| — | D88 | `Prefer` and `Preference-Applied`, the `ETag` of a `204`, `201` and `Location` of `Edit` and `Activate`, `204` of `Prepare`, as on SAP BAIP | 0 |
+| — | D87 | The administrative data of the drafts as on SAP BAIP: `I_DraftAdministrativeData`, `DraftEntityCreationDateTime`, `DraftEntityLastChangeDateTime` | 0 |
+| D99 | D84 (part a), D90 (part b) | Round-trip protocol to an SAP BAIP ABAP trial (a: the repository for the trial, final D84; b: the comparison of the `$metadata`, final D90) | 0 |
 | D100 | — | Conformance metrics in the CI | 0 |
 | D101 | — | ATC-like quality checks and clean-up | 6 |
 | D102 | D80 | abaplint gaps fixed in our layers, without upstream issue | 0 |
@@ -103,7 +103,7 @@ The sections below use the provisional numbers, unless they say "final".
 ## Phase 0: measure
 
 - **Fiori elements protocol conformance (D79).** Requests recorded in HAR files of the
-  Fiori elements preview on an SAP BTP trial (SAP backend, SAPUI5 under the license of SAP) are
+  Fiori elements preview on an SAP BAIP trial (SAP backend, SAPUI5 under the license of SAP) are
   turned, locally and outside the repository, into protocol test cases written by the project
   (`packages/runtime/test/fe-protocol/`): only the shape of the requests (method, path, system
   query options, OData headers, batch structure), re-expressed on the fixtures of the project.
@@ -111,13 +111,13 @@ The sections below use the provisional numbers, unless they say "final".
   `sap-messages`), never on SAP content. Each case is green, or marked as failing with the
   decision that will fix it. `rapt dev --fe-check` tells a user where to point their own
   Fiori elements application, locally.
-- **Round trip to SAP BTP (D99).** `scripts/btp-roundtrip.mjs` writes, for each fixture and each
+- **Round trip to SAP BAIP (D99).** `scripts/btp-roundtrip.mjs` writes, for each fixture and each
   `standard` variant, an abapGit repository and the expected outcome (activation or refusal);
   `fixtures/negative/` holds sources SAP must refuse. The results of SAP (activation messages,
   `$metadata`, responses, ABAP Unit results, export of the released objects) go to
   `conformance/btp/<release>/`; `rapt conformance compare` confronts them with Open RAP Runtime.
 - **Conformance metrics (D100).** `pnpm conformance` writes `conformance/report.json`: verdicts
-  identical to SAP BTP, normalized `$metadata` difference, green protocol cases, identical
+  identical to SAP BAIP, normalized `$metadata` difference, green protocol cases, identical
   ABAP Unit results, number of known gaps per section. The CI fails when an indicator goes back
   compared to `main`; the website publishes the report and its history.
 - **abaplint gaps (provisional D102, final D80).** Each gap of the transpiler and runtime listed in KNOWN_GAPS.md was
@@ -165,7 +165,7 @@ The sections below use the provisional numbers, unless they say "final".
 
 - **ABAP Unit (D96).** The test classes are transpiled; clean-room `cl_abap_unit_assert`, SQL and
   CDS test doubles (temporary PostgreSQL schema), RAP BO test doubles, after checking that each
-  class is released for SAP BTP. `rapt test [--json]` on a fresh database, a Test Explorer in
+  class is released for SAP BAIP. `rapt test [--json]` on a fresh database, a Test Explorer in
   VS Code and a `rapt agent` tool.
 - **Catchable SQL errors (D91).** Our database adapter turns a PostgreSQL error into a
   `CX_SY_OPEN_SQL_DB` exception, catchable in ABAP; the savepoint keeps the LUW usable.
@@ -199,21 +199,21 @@ The sections below use the provisional numbers, unless they say "final".
   and abaplint reports "contains unknown", or CDS005): the application is not generated, whatever
   the object. The Cloudification Repository of SAP (Apache-2.0, read with the loader of ROSA)
   only lists the APIs of SAP: content under a namespace such as the Flight reference scenario
-  (`/DMO/I_Agency` is not in the SAP BTP set, although the trial has it) or the objects of other
+  (`/DMO/I_Agency` is not in the SAP BAIP set, although the trial has it) or the objects of other
   software components of a customer are not there. So the check tells apart three families, from
-  a versioned snapshot of the SAP BTP set, offline:
+  a versioned snapshot of the SAP BAIP set, offline:
   - **An object of SAP** (no customer namespace, not Z or Y: `I_*`, `CL_*`, `IF_*`, SAP tables):
     - released and provided by Open RAP Runtime: nothing to report;
-    - released on SAP BTP but not provided by Open RAP Runtime: valid on SAP, so not refused in
+    - released on SAP BAIP but not provided by Open RAP Runtime: valid on SAP, so not refused in
       `standard` mode: a warning ("released on SAP, not provided by Open RAP Runtime", pointing to
       KNOWN_GAPS.md), and the application is built; the ABAP that uses the object fails at runtime
       only when it runs (a runtime error naming the object, as a short dump would), the rest of
       the application works. A CDS view that reads or associates such a view cannot be compiled to
       SQL: an error with the same message, and the view is listed in the needs of the standard
       layer (D95);
-    - deprecated: a warning with its successor, offered only when released on SAP BTP (a successor
+    - deprecated: a warning with its successor, offered only when released on SAP BAIP (a successor
       of SAP Cloud ERP only is named as such);
-    - not in the SAP BTP set: an error, as SAP refuses it ("not released for ABAP Cloud
+    - not in the SAP BAIP set: an error, as SAP refuses it ("not released for ABAP Cloud
       development"): `MARA`, `CL_GUI_ALV_GRID`.
   - **An object under a namespace** (`/DMO/`, `/XYZ/`): never "not released": an error "not in the
     project", with the way to add its sources.
@@ -224,7 +224,7 @@ The sections below use the provisional numbers, unless they say "final".
   - The check stays per object (SAP releases objects, not methods). `rapt new` also declares ROSA
     among the MCP servers of the created projects. Low priority: after the fidelity of the draft,
     OData and CDS.
-- **Standard views (D95).** Only views released on SAP BTP, completed with their published
+- **Standard views (D95).** Only views released on SAP BAIP, completed with their published
   elements; one consistent set of reference data with integrity tests; texts from CLDR (EN, FR,
   DE, then ES, IT, JA); units from UN/ECE Recommendation 20, with a mapping to the common SAP
   codes written by the project; session language from `sap-language` or `Accept-Language`.

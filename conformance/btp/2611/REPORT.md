@@ -1,4 +1,4 @@
-# First round trip to the SAP BTP ABAP trial
+# First round trip to the SAP BAIP ABAP trial
 
 | | |
 |---|---|
@@ -25,7 +25,7 @@ child).
 
 | Round | `travel-BTP` | Result on SAP | Fix in Open RAP Runtime |
 |---|---|---|---|
-| 1 | `4ab97fd` | Pull: 20 of 23 objects imported; the 2 DDLX and the SRVB refused | D85 (`000bef9`): abapGit XML of DDLX and SRVB in the format of SAP BTP |
+| 1 | `4ab97fd` | Pull: 20 of 23 objects imported; the 2 DDLX and the SRVB refused | D85 (`000bef9`): abapGit XML of DDLX and SRVB in the format of SAP BAIP |
 | 2 | `d1598cd` | Pull (log not recorded); activation: BDEF syntax error (`total etag`), then (after a manual fix) 9 errors in the behavior pool | D85 (`b8714e6`): BDEF031, `trial` variant without `sy-subrc` written, no `%assoc` in the authorization types |
 | 3 | `93b9952` | Pull and activation OK, 5 warnings; preview opens | – |
 | 4 | `fc24957` | Pull and activation OK, 5 warnings; value help and side effect work | D86 (`89dc5b8`): `use side effects`, side effects and value help of the draft variant |
@@ -41,7 +41,7 @@ child).
 | ZRT_UI_TRAVEL_O4CRG | SRVB | `Object description is missing`; `Import of object ZRT_UI_TRAVEL_O4CRG failed` |
 
 Cause: the XML of these types put their fields directly under `<DDLX>` / `<SRVB>`; abapGit of SAP
-BTP nests them in `METADATA` (and `CONTENT` for a SRVB, the service definition in `SRVD_REF`).
+SAP BAIP nests them in `METADATA` (and `CONTENT` for a SRVB, the service definition in `SRVD_REF`).
 
 ### Round 2: activation
 
@@ -143,7 +143,7 @@ session was not saved, see `recording.md`); then, after D86:
 
 ## Replay in Open RAP Runtime
 
-The nine case files replay in `fe-protocol.test.ts`. Their differences with SAP BTP were fixed by:
+The nine case files replay in `fe-protocol.test.ts`. Their differences with SAP BAIP were fixed by:
 
 | Decision | Difference |
 |---|---|

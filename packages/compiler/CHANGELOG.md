@@ -4,7 +4,7 @@
 
 ### Minor Changes
 
-- f234eb5: `rapt agent` tests the behavior of the sources (D153): `rapt_request` sends OData requests to the application built from them, with its own development database; `rapt_metadata` gives the `$metadata` or the model, of one entity; `rapt_conformance` compares with the `$metadata` of SAP BTP; `rapt_check` filters by severity and limits the list. `rapt ir` without `--out` writes its diagnostics to stderr.
+- f234eb5: `rapt agent` tests the behavior of the sources (D153): `rapt_request` sends OData requests to the application built from them, with its own development database; `rapt_metadata` gives the `$metadata` or the model, of one entity; `rapt_conformance` compares with the `$metadata` of SAP BAIP; `rapt_check` filters by severity and limits the list. `rapt ir` without `--out` writes its diagnostics to stderr.
 
 ### Patch Changes
 
@@ -41,7 +41,7 @@
 - a2710f0: Responsive tables on a phone, as in Fiori Elements V4: the List Report and Object Page tables
   place their columns themselves (`autoPopinMode`) by the `@UI.lineItem` importance, the others in
   pop-in under each row.
-- df16630: The roadmap is organized in phases towards fidelity to the SAP BTP ABAP environment, and the known gaps list what is not planned.
+- df16630: The roadmap is organized in phases towards fidelity to the SAP BAIP, ABAP Environment, and the known gaps list what is not planned.
 - bcf5d81: Roadmap: the objects a project uses and does not have (D94) are told apart: APIs of SAP (released and not provided, deprecated, not released), content under a namespace and other repositories.
 - 7e60aa7: A standalone application with browser sessions no longer shows a shell bar above its pages: the
   avatar of the user and its menu (sign-out) are in the title of the List Report, Object Page and

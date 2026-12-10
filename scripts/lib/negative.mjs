@@ -44,7 +44,7 @@ export function writeNegativeCase(root, dir, definitions, c, prefix = c.prefix) 
 
 /** The steps on the trial for the negative cases, written next to the repository. */
 export function negativeReadme(expected) {
-  return `# Sources SAP BTP must refuse (D91)
+  return `# Sources SAP BAIP must refuse (D91)
 
 Suffix \`${expected.suffix}\`: the business objects of this repository end with it, because the
 trial is shared by its users. Each one is the business object of \`rapt new\` with one change;

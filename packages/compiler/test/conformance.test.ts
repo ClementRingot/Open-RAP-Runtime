@@ -70,7 +70,7 @@ describe("$metadata compared with SAP BTP (D90)", () => {
       const metadata = result.files.find((f) => f.path === "odata/metadata.xml")?.content ?? "";
       const comparison = compareMetadata(readFileSync(path.join(TRIAL, "metadata.xml"), "utf8"), metadata, { suffix: "CRG" });
       // a fix of a difference shows here: update the report with vitest -u
-      await expect(comparisonReport(comparison, "`$metadata` of the Travel fixture (draft, trial) and SAP BTP 2611")).toMatchFileSnapshot(path.join(TRIAL, "metadata-diff.md"));
+      await expect(comparisonReport(comparison, "`$metadata` of the Travel fixture (draft, trial) and SAP BAIP 2611")).toMatchFileSnapshot(path.join(TRIAL, "metadata-diff.md"));
     } finally {
       cleanup();
     }

@@ -289,7 +289,7 @@ statements of the block are not supported yet (BDEF003).
 otherwise), `total etag`, `draft action Edit; draft action Activate optimized; draft action
 Discard; draft action Resume; draft determine action Prepare;`. The draft table does not have to
 exist: it is generated. The service has the `IsActiveEntity` key, `HasDraftEntity`,
-`DraftAdministrativeData` (to the entity set `I_DraftAdministrativeData`, as on SAP BTP, [D87](DECISIONS.md)) and the actions of SAP; determinations and validations run on
+`DraftAdministrativeData` (to the entity set `I_DraftAdministrativeData`, as on SAP BAIP, [D87](DECISIONS.md)) and the actions of SAP; determinations and validations run on
 activation. The UI follows Fiori Elements: *Editing Status* filter, *Locked by X*,
 "Draft updated", *Keep Draft* when leaving the page ([D58](DECISIONS.md)).
 
@@ -297,7 +297,7 @@ activation. The UI follows Fiori Elements: *Editing Status* filter, *Locked by X
 Share;`; several users edit the same draft (*Invite* button, or *Edit* on an instance already in
 draft).
 
-**Change documents** ([D119](DECISIONS.md)): as on SAP (ABAP 9.16, SAP BTP 2508), in strict mode,
+**Change documents** ([D119](DECISIONS.md)): as on SAP (ABAP 9.16, SAP BAIP 2508), in strict mode,
 `changedocuments master ( ZMY_CHDO )` on one entity (usually the root), `changedocuments dependent
 [by _Assoc]` on the entities below it, and optionally `changedocuments ( create : key, update :
 data, delete : none );` in the body (the defaults: `create : key, update : data, delete : key`).
@@ -375,7 +375,7 @@ cl_smtg_email_templ_renderer=>create_instance( iv_template_id = 'ZRT_TRAVEL_ACCE
 mail->send( ).
 ```
 
-**Print forms** ([D145](DECISIONS.md)). As on SAP BTP, the data of a form comes from a service
+**Print forms** ([D145](DECISIONS.md)). As on SAP BAIP, the data of a form comes from a service
 definition without binding (the RAP data services for print forms), the layout from a form of the
 project, and `cl_fp_ads_util` renders the PDF:
 
@@ -411,7 +411,7 @@ application renders itself, without ADS:
 The PDF is usually kept in an attachment element of the BO (`@Semantics.largeObject`), which the
 UI downloads.
 
-**Launchpad notifications** ([D137](DECISIONS.md)). As on SAP BTP, the code publishes them to the
+**Launchpad notifications** ([D137](DECISIONS.md)). As on SAP BAIP, the code publishes them to the
 notification service of SAP Build Work Zone with the HTTP client, through the destination
 `SAP_Notifications`: first the notification type (once: its templates by language, with
 placeholders `{name}`, or `{{name}}` with `"TemplateLanguage": "Mustache"`, and its actions), then
@@ -464,7 +464,7 @@ its end); `get_job_status`, `cancel_job` and `get_job_runtime_info` work as on S
 the table `rapt_application_job` (status, error). There is no *Application Jobs* app: a job is
 scheduled by the application itself, from an action for instance.
 
-**Time zones** ([D131](DECISIONS.md)). As on SAP BTP, the system time zone is UTC (`sy-datum`,
+**Time zones** ([D131](DECISIONS.md)). As on SAP BAIP, the system time zone is UTC (`sy-datum`,
 `sy-uzeit`, `GET TIME STAMP`, the administrative fields) and each user has their own: the
 `zoneinfo` claim of the identity provider (an IANA name such as `Europe/Paris`), else the variable
 `USER_TIME_ZONE` (`CET`, `Europe/Paris`), else UTC. It is a key of I_TimeZone: `sy-zonlo`,
@@ -790,8 +790,8 @@ Open RAP Runtime generates an OpenUI5 UI and does not load SAPUI5, which is lice
 (D79). To check the service with the real SAP Fiori elements, under your own SAP license:
 
 1. `rapt dev my-project --fe-check`: once ready, it prints the URL of the service and of its
-   `$metadata`. The service path is the one of SAP BTP (`/sap/opu/odata4/sap/<binding>/srvd/sap/<srvd>/0001/`),
-   so an application generated for SAP BTP only needs its backend pointed to
+   `$metadata`. The service path is the one of SAP BAIP (`/sap/opu/odata4/sap/<binding>/srvd/sap/<srvd>/0001/`),
+   so an application generated for SAP BAIP only needs its backend pointed to
    `http://localhost:<port>` (through the proxy of its development server: no CORS). In VS Code,
    run it in the terminal.
 2. Run your Fiori elements application with your SAP tools; the results are yours: the project
@@ -799,7 +799,7 @@ Open RAP Runtime generates an OpenUI5 UI and does not load SAPUI5, which is lice
 
 To turn what Fiori elements sends into tests of the project (contributors, D79, D83):
 
-1. The SAP BTP ABAP trial is shared: every object gets a suffix of your own.
+1. The SAP BAIP ABAP trial is shared: every object gets a suffix of your own.
    `node scripts/btp-roundtrip.mjs --suffix CR1 --out ../trial-travel` writes the abapGit
    repository of the draft variant of the Travel fixture for the trial (D84): renamed
    (`ZRT_TRAVEL` → `ZRT_TRAVELCR1`, every reference included), with the draft tables SAP needs,
@@ -965,7 +965,7 @@ In VS Code, *Build the application…* asks which one.
 
 - `rapt abapgit my-project`: the XML files to import the repository into SAP with abapGit
   (`--check` in CI).
-- Deployment (Docker, SAP BTP Cloud Foundry, local network, HTTPS): [DEPLOYMENT.md](DEPLOYMENT.md).
+- Deployment (Docker, SAP BAIP Cloud Foundry, local network, HTTPS): [DEPLOYMENT.md](DEPLOYMENT.md).
 
 **A new version on a database with data** ([D140](DECISIONS.md)). At start-up, the application
 adjusts the tables that exist to `db/schema.sql`, as the activation of a changed table adjusts
@@ -1026,7 +1026,7 @@ Dockerfile, docker-compose.yml, keycloak/, manifest.yml   container, PostgreSQL,
 | `rapt freestyle <src> <name> [--title t] [--namespace ns]` | a new freestyle SAPUI5 application in `webapps/<name>/` (the *Basic* template of the SAP Fiori tools), and its tile in the launchpad (D125) |
 | `rapt ui5lint <src> [--fix]` | the UI5 linter (installed by you) on the freestyle applications and the extensions (`ext/`); `--fix`: its fixes in the files (D130) |
 | `rapt abapgit <src> [--check]` | missing abapGit XML files; `--suffix XYZ --out <dir>`: a renamed copy for a shared SAP system (§7) |
-| `rapt conformance compare <src> --sap <metadata.xml> [--suffix XYZ] [--out f]` | differences between the `$metadata` of the service and the one SAP BTP generated for the same sources ([D90](DECISIONS.md)) |
+| `rapt conformance compare <src> --sap <metadata.xml> [--suffix XYZ] [--out f]` | differences between the `$metadata` of the service and the one SAP BAIP generated for the same sources ([D90](DECISIONS.md)) |
 | `rapt mcp <src>` | MCP tools (`rapt/mcp.json`) |
 | `rapt launchpad <launchpad.json> --out <dir>` | launchpad, and the applications of their sources (`source`) |
 | `rapt launchpad dev <launchpad.json> [--port 8090]` | development loop of all the applications of the launchpad, behind it |
@@ -1137,7 +1137,7 @@ An agent uses rapt in either of two ways ([D64](DECISIONS.md)):
 | `rapt_projects` | the RAP projects of the workspace |
 | `rapt_check` | diagnostics of a project (compiled, nothing written): errors first, errors and warnings by default (`severity`), at most 50 (`limit`); `counts` has them all |
 | `rapt_metadata` | the `$metadata` (or, `format: "ir"`, the model) the sources give; `entity`: only what is about one entity or entity set ([D153](DECISIONS.md)) |
-| `rapt_conformance` | `rapt conformance compare`: the `$metadata` against the one of SAP BTP, a file of the workspace |
+| `rapt_conformance` | `rapt conformance compare`: the `$metadata` against the one of SAP BAIP, a file of the workspace |
 | `rapt_request` | an HTTP request to the application built from the sources, with its own development database: status, headers, body, logs ([D153](DECISIONS.md)) |
 | `rapt_object_types` | the object types of `rapt_generate` and the floorplans |
 | `rapt_generate`, `rapt_new_business_object`, `rapt_new_from_template` | create an object, a complete business object, or an application from a template (D148) |

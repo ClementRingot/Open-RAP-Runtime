@@ -1,8 +1,6 @@
 # Technical decisions
 
-Decisions taken on 2026-11-09, after the owner of the project approved the principle ("take the
-technical decisions you think are the best; all the features of a non-draft RAP BO must be
-respected"). Each entry gives the decision, the reason and the consequence. Numbers D1 to D13
+Each entry gives the decision, the reason and the consequence. Numbers D1 to D13
 correspond to points 1 to 13 of §11 of PLAN.md. The milestones M1 to M6 are those of PLAN.md §8.
 
 ## D1 — BDEF grammar written with Chevrotain
@@ -405,7 +403,7 @@ correspond to points 1 to 13 of §11 of PLAN.md. The milestones M1 to M6 are tho
   - exceptions `cx_http_dest_provider_error`, `cx_web_http_client_error`,
     `cx_web_message_error`, `/iwbep/cx_gateway`, `/iwbep/cx_cp_remote` (`http_status_code`,
     `http_error_body`), with the text of the error for `get_text( )`.
-- **Destinations**: on SAP, they come from the destination service of BTP or from a
+- **Destinations**: on SAP, they come from the destination service of SAP BAIP or from a
   communication arrangement; the generated application reads them from its environment:
   `DESTINATION_<NAME>_URL`, then `_USER` and `_PASSWORD` (basic), `_TOKEN` (bearer) or
   `_HEADERS` (JSON object: API key…). `<NAME>` is the name of `create_by_cloud_destination`, or
@@ -881,7 +879,7 @@ correspond to points 1 to 13 of §11 of PLAN.md. The milestones M1 to M6 are tho
     `Common.ValueList` (`CollectionPath`, `InOut` parameter, `DisplayOnly` columns). The UI opens
     a selection dialog (search on the text columns and on the descriptions) from the fields of the
     Object Page and the filters of the List Report.
-- **Answer to the question "must the currencies be maintained as on BTP?"**: on BTP, the content
+- **Answer to the question "must the currencies be maintained as on SAP BAIP?"**: on SAP BAIP, the content
   of these views is delivered by SAP and is not to be entered; here it is delivered with
   Open RAP Runtime the same way. The other released views useful next: `I_Region`,
   `I_CalendarDate` (calendar), `I_Timezone`, `I_BusinessUserBasic` (users, to link to the IdP),
@@ -969,7 +967,7 @@ correspond to points 1 to 13 of §11 of PLAN.md. The milestones M1 to M6 are tho
 
 - **Decision**: the generated application and launchpad deploy as is anywhere Node.js 22 or a
   container runs. In addition to the Dockerfile, they have a Cloud Foundry `manifest.yml` (SAP
-  BTP) and a `.cfignore`. The runtime reads the environment of Cloud Foundry: `PUBLIC_URL` from
+  SAP BAIP) and a `.cfignore`. The runtime reads the environment of Cloud Foundry: `PUBLIC_URL` from
   the route (`VCAP_APPLICATION`), `DATABASE_URL` and `DATABASE_CA` from a bound PostgreSQL
   service (`VCAP_SERVICES`); a variable given explicitly wins. `DATABASE_CA` gives the
   certificate of the PostgreSQL server (verified TLS connection). `rapt dev --host 0.0.0.0` opens
@@ -1757,15 +1755,15 @@ _The issues moved to the repository itself once public: see D74._
     draft Object Page (CSRF, Edit/Prepare/Activate, `SiblingEntity`, `Prepare` running the
     validations, `SAP__Messages`, determinations and actions on a draft). 4 of the 13 cases passed, 9 waited for D81 (8 pass after D81 a);
     the filters of the Editing Status are marked `confirm`, to check with a HAR.
-  - **Cases from the SAP BTP trial**: the user records a HAR of the Fiori elements preview of a
-    fixture on their own SAP BTP trial (SAP backend, SAPUI5 under the license of SAP). The HAR stays
+  - **Cases from the SAP BAIP trial**: the user records a HAR of the Fiori elements preview of a
+    fixture on their own SAP BAIP trial (SAP backend, SAPUI5 under the license of SAP). The HAR stays
     with them: `scripts/fe-har-to-cases.mjs`, run locally, writes the shape of its requests (method,
     path, system query options, OData headers, batch structure, request bodies; keys as
     placeholders) and the structure of its responses; never cookies, tokens, host names, message
-    texts nor response values. `source: "har"` with the SAP BTP release.
+    texts nor response values. `source: "har"` with the SAP BAIP release.
   - **The real `sap.fe`**: only run by the user, locally, under their own license.
     `rapt dev --fe-check` prints the URLs to point a Fiori elements application to (the service
-    path is the one of SAP BTP, `/sap/opu/odata4/…`); `rapt dev` serves no SAPUI5 and the project
+    path is the one of SAP BAIP, `/sap/opu/odata4/…`); `rapt dev` serves no SAPUI5 and the project
     publishes no result obtained with it.
   - With a written agreement of SAP, a CI job running `sap.fe` (pinned version, test applications
     written by the project) could be added; the agreement would go to LICENSES.md.
@@ -1842,7 +1840,7 @@ _The issues moved to the repository itself once public: see D74._
   - The OpenUI5 UI filters the Editing Status with `SiblingEntity` (*All*, and *Locked by another
     user*: `HasDraftEntity eq true and SiblingEntity/IsActiveEntity eq null`), without the name of
     the user.
-- **Why**: the filter of the List Report of Fiori elements works as on SAP BTP, and the UI uses
+- **Why**: the filter of the List Report of Fiori elements works as on SAP BAIP, and the UI uses
   the protocol instead of a workaround; the visibility rule of the drafts is the one of the reads.
 - **Tests**: `draft.test.ts` (sibling of the active instance and of the draft, the view of another
   user, the *All* and *Locked* filters); the protocol cases `metadata-sibling-entity`,
@@ -1932,10 +1930,10 @@ _The issues moved to the repository itself once public: see D74._
   fixture, the DCL of the bookings follows their travel, so both sides of a navigation filter the
   same rows.
 
-## D83 — Recording the Fiori elements protocol on the SAP BTP trial: guided, on a renamed copy
+## D83 — Recording the Fiori elements protocol on the SAP BAIP trial: guided, on a renamed copy
 
 - **Context**: the cases of D79 were to come from HAR files recorded by hand in the DevTools, on the
-  SAP BTP ABAP trial. Before building on it, the option was weighed against the others (a
+  SAP BAIP ABAP trial. Before building on it, the option was weighed against the others (a
   specification only, replaying a `.http` file, a browser driving SAP Fiori elements alone, a
   recording guided by a script). Two facts weigh: the trial is a system shared by its users, whose
   objects need a suffix of their own (the SAP tutorials name them `…_###`), and a trial account
@@ -1971,9 +1969,9 @@ _The issues moved to the repository itself once public: see D74._
   case file, the service only, no cookie nor resource, the HAR deleted); `fe-har.test.mjs` (the
   namespace placeholder).
 
-## D84 — Round trip to the SAP BTP trial (a): the repository for the trial
+## D84 — Round trip to the SAP BAIP trial (a): the repository for the trial
 
-- **Context**: D99 of the plan compares Open RAP Runtime with SAP BTP on the same sources, and D83
+- **Context**: D99 of the plan compares Open RAP Runtime with SAP BAIP on the same sources, and D83
   records the protocol of Fiori elements on the trial. Three things kept the fixtures from being
   imported there: the draft variant only existed in the tests; its draft tables are created by
   Open RAP Runtime and are not DDIC objects; and a trial user cannot be granted authorizations of
@@ -2009,12 +2007,12 @@ _The issues moved to the repository itself once public: see D74._
   repository is not activated on SAP by the tests: the first activation on the trial will confirm
   or correct the draft tables and the `trial` variant (KNOWN_GAPS.md).
 
-## D85 — First pull and activation on the SAP BTP trial: abapGit XML, `total etag`, authorizations
+## D85 — First pull and activation on the SAP BAIP trial: abapGit XML, `total etag`, authorizations
 
-- **Context**: the first pull of the Travel fixture on the SAP BTP ABAP trial (2611, D84) imported
+- **Context**: the first pull of the Travel fixture on the SAP BAIP ABAP trial (2611, D84) imported
   20 objects of 23. The two metadata extensions failed with `The description is missing for …`
   and the service binding with `Object description is missing`, then `Import of object … failed`.
-  Their XML put the fields directly under `<DDLX>` and `<SRVB>`. The abapGit of SAP BTP writes
+  Their XML put the fields directly under `<DDLX>` and `<SRVB>`. The abapGit of SAP BAIP writes
   them in sub-structures (`SAP-samples/abap-platform-rap-workshops`,
   `SAP-samples/abap-partner-reference-application`): a DDLX has `METADATA` (`NAME`,
   `DESCRIPTION`, `MASTER_LANGUAGE`); a SRVB has `METADATA` (`NAME`, `TYPE` `SRVB/SVB`,
@@ -2069,7 +2067,7 @@ _The issues moved to the repository itself once public: see D74._
 
 ## D86 — `use side effects` and the value help of the draft fixture for the scenarios of Fiori elements
 
-- **Context**: in the Fiori elements preview of the draft fixture on the SAP BTP trial (D85), the
+- **Context**: in the Fiori elements preview of the draft fixture on the SAP BAIP trial (D85), the
   scenario `value-help` could not be played: no field has a value help. In the scenario
   `side-effects`, Total Price was updated only on Save, not when Booking Fee was left. Both follow
   from the sources: the fixture has no `@Consumption.valueHelpDefinition` and no `side effects`.
@@ -2090,9 +2088,9 @@ _The issues moved to the repository itself once public: see D74._
   no warning); `roundtrip.test.mjs` (the draft variant); `rap-variant-features.test.ts` (its
   variant says `use side effects`).
 
-## D87 — The administrative data of the drafts as on SAP BTP
+## D87 — The administrative data of the drafts as on SAP BAIP
 
-- **Context**: the scenarios recorded on the SAP BTP trial (D84, release 2611) replay in
+- **Context**: the scenarios recorded on the SAP BAIP trial (D84, release 2611) replay in
   `fe-protocol.test.ts`; the first difference of most of them is the administrative data of the
   drafts. On SAP the navigation `DraftAdministrativeData` of a draft entity leads to the entity set
   `I_DraftAdministrativeData` (type `I_DraftAdministrativeDataType`, keys `DraftUUID` and
@@ -2129,9 +2127,9 @@ _The issues moved to the repository itself once public: see D74._
   `fe-protocol.test.ts` (`trial-list-report-har.json` passes); `roundtrip.test.mjs` (CRLF, the
   POSIX path, `--out` in step 4, a cut name).
 
-## D88 — The answers of the requests as on SAP BTP: preferences, ETag, Location
+## D88 — The answers of the requests as on SAP BAIP: preferences, ETag, Location
 
-- **Context**: the scenarios recorded on the SAP BTP trial (D84) give the status and the headers of
+- **Context**: the scenarios recorded on the SAP BAIP trial (D84) give the status and the headers of
   each answer of SAP. After D87 their first differences were there: a `PATCH` with
   `Prefer: return=minimal` answers `204` with `Preference-Applied: return=minimal` and the new
   `ETag`; an action called with `Prefer: handling=strict` (every action of SAP Fiori elements)
@@ -2158,10 +2156,10 @@ _The issues moved to the repository itself once public: see D74._
   `204`); `fe-protocol.test.ts` (the recorded scenarios); the status of `Edit` and `Activate` in
   `draft-collaborative.test.ts` and `cds-expressions.test.ts`.
 
-## D89 — The controls of the instances as on SAP BTP: creation by association, `Edit`, advertised actions
+## D89 — The controls of the instances as on SAP BAIP: creation by association, `Edit`, advertised actions
 
 - **Context**: after D88 the recorded scenarios `create`, `child`, `validation-error`,
-  `side-effects` and `value-help` (D84) still differed from SAP BTP: SAP reads
+  `side-effects` and `value-help` (D84) still differed from SAP BAIP: SAP reads
   `$select=__CreateByAssociationControl/_Booking` before it offers the creation of bookings, and
   answers the creation of a draft with the actions advertised, `#<namespace>.acceptTravel: {}`
   and so on. Its `$metadata` (2611) has a property `__CreateByAssociationControl` of the complex
@@ -2187,16 +2185,16 @@ _The issues moved to the repository itself once public: see D74._
   representation only); `rap-authorizations.test.ts`; `csdl.test.ts` (snapshot);
   `fe-har.test.mjs` (`#{{NS}}.Edit`); `fe-protocol.test.ts` (the nine recorded scenarios).
 
-## D90 — The `$metadata` compared with the one of SAP BTP
+## D90 — The `$metadata` compared with the one of SAP BAIP
 
-- **Context**: the round trip (D84) brought back the `$metadata` SAP BTP generated for the draft
+- **Context**: the round trip (D84) brought back the `$metadata` SAP BAIP generated for the draft
   fixture (`conformance/btp/2611/metadata.xml`). Read by hand, it showed differences the
   recorded scenarios of SAP Fiori elements do not exercise (qualifiers of the side effects, value
   help service, `OnDelete`, labels of the data elements…). The plan (provisional D99, part b)
   asks for `rapt conformance compare`, so that each difference is listed, and its fix measured.
 - **Decision**:
   - `rapt conformance compare <src> --sap <metadata.xml> [--suffix XYZ] [--out file] [--json]`
-    generates the `$metadata` of the project and compares it with the one of SAP BTP. Both are
+    generates the `$metadata` of the project and compares it with the one of SAP BAIP. Both are
     turned into facts: the key, properties (type, `Nullable`, `MaxLength`, `Precision`, `Scale`),
     navigations (`Partner`, `OnDelete`, constraints), complex types, actions and functions
     (binding, parameters, return type), entity sets and their bindings, and one fact per
@@ -2209,7 +2207,7 @@ _The issues moved to the repository itself once public: see D74._
     the type of its term (`Capabilities.InsertRestrictionsType`) is optional and SAP leaves it
     out: it is ignored; a derived type (`UI.DataFieldForAction`) is kept. The order of the
     property values of a record does not matter, the order of a collection does.
-  - The report (Markdown) counts the facts the same, only on SAP BTP, only in Open RAP Runtime,
+  - The report (Markdown) counts the facts the same, only on SAP BAIP, only in Open RAP Runtime,
     and different, for the structure and the annotations, then lists the differences per target.
     It is a measure: the command always succeeds.
   - `conformance/btp/2611/metadata-diff.md` is the report of the draft fixture (variants `draft`
@@ -2222,19 +2220,19 @@ _The issues moved to the repository itself once public: see D74._
 - **Tests**: `conformance.test.ts` (normalization: aliases, namespace, container, suffix, record
   type; the report of the trial 2611; `rapt conformance compare --json`, refused without `--sap`).
 
-## D91 — Sources SAP BTP must refuse: `fixtures/negative`, system fields, function modules
+## D91 — Sources SAP BAIP must refuse: `fixtures/negative`, system fields, function modules
 
 - **Context**: the plan (provisional D99) asks for sources that SAP must refuse, so that the
-  `standard` mode refuses what SAP BTP refuses. Trying candidates on `rapt check` showed that
+  `standard` mode refuses what SAP BAIP refuses. Trying candidates on `rapt check` showed that
   Open RAP Runtime accepted two sources ABAP for Cloud Development refuses: `sy-subrc = 0.`
   (refused by the trial 2611 with `Only reads can be performed on the field "SY-SUBRC" in the
   current ABAP language version.`, D85) and `CALL FUNCTION` (no function module of the project,
-  and almost none released on SAP BTP). abaplint, configured for the Cloud version, accepts both.
+  and almost none released on SAP BAIP). abaplint, configured for the Cloud version, accepts both.
 - **Decision**:
   - `fixtures/negative/cases.json`: one case per source, each the business object of `rapt new`
     with exact text replacements and a prefix of its own (`ZRNA`…`ZRNK`), so that one pull on the
     trial tries them all independently. `control` has no change and must activate. Each case
-    gives the diagnostic of `rapt check` (`expect.code`), the outcome on SAP BTP (`sap`, `null`
+    gives the diagnostic of `rapt check` (`expect.code`), the outcome on SAP BAIP (`sap`, `null`
     until the trial is tried) and, when unsure, what the trial must settle (`confirm`).
   - `node scripts/btp-roundtrip.mjs --negative --suffix XYZ --out <dir>` writes the cases for the
     trial, each prefix followed by the suffix of the user (3 characters at most: the table names
@@ -2247,11 +2245,11 @@ _The issues moved to the repository itself once public: see D74._
     refused by SAP (`commit-in-handler`): the trial decides, and Open RAP Runtime follows SAP.
 - **Tests**: `negative.test.mjs` (each case and its diagnostic, the repository for the trial).
 
-## D92 — The `$metadata` closer to the one of SAP BTP
+## D92 — The `$metadata` closer to the one of SAP BAIP
 
 - **Context**: the first comparison with the trial 2611 (D90) gave 237 facts the same and 209
-  differences. Many are cheap to remove and follow what SAP BTP generates for the same sources.
-- **Decision**, each as in the `$metadata` of SAP BTP:
+  differences. Many are cheap to remove and follow what SAP BAIP generates for the same sources.
+- **Decision**, each as in the `$metadata` of SAP BAIP:
   - Structure: a composition navigation has `<OnDelete Action="Cascade"/>`; a UUID property is
     not nullable (`Nullable="false"`, its initial value), except `DraftUUID` of an active
     instance; `PreserveChanges` of `Edit` is not nullable; `Prepare` and `Resume` have no return
@@ -2282,7 +2280,7 @@ _The issues moved to the repository itself once public: see D74._
 
 ## D93 — The identifiers of the interfaces of SAP are kept
 
-- **Context**: to behave as SAP BTP, the generated services use names that start with `SAP` or
+- **Context**: to behave as SAP BAIP, the generated services use names that start with `SAP` or
   `sap`: the property `SAP__Messages` (D81), the qualifiers `SAP__Field_<field>` of the side
   effects (D92), the aliases `SAP__self`, the header `sap-messages`, the parameter `sap-client`,
   the paths `/sap/opu/odata4/…`, the namespaces `com.sap.vocabularies.*` and
@@ -2296,16 +2294,16 @@ _The issues moved to the repository itself once public: see D74._
     vocabularies of OASIS too.
   - Several cannot change without breaking the clients: OpenUI5 reads the header
     `sap-messages`; SAP Fiori elements understands only the namespaces `com.sap.vocabularies.*`;
-    the requests SAP Fiori elements sends to SAP BTP (the cases recorded on the trial, D83)
+    the requests SAP Fiori elements sends to SAP BAIP (the cases recorded on the trial, D83)
     select `SAP__Messages` by name. Renaming only the others (a qualifier, an alias) would not
-    change the picture and would add differences with SAP BTP.
+    change the picture and would add differences with SAP BAIP.
   - The name SAP appears only to designate the system the services are compatible with; the
     project does not present itself as a product of SAP.
 - **Tests**: none (no change of behavior).
 
-## D94 — State messages on every entity of a business object; the capabilities of SAP BTP
+## D94 — State messages on every entity of a business object; the capabilities of SAP BAIP
 
-- **Context**: on SAP BTP, `SAP__Messages` is a property of the entity types of the business
+- **Context**: on SAP BAIP, `SAP__Messages` is a property of the entity types of the business
   objects of a UI service (`TravelType`, `BookingType`; not `I_DraftAdministrativeDataType`), and
   the entity sets carry capabilities Open RAP Runtime did not write (D90:
   `FilterRestrictions`, `SortRestrictions`, `DeepUpdateSupport`, details of
@@ -2314,7 +2312,7 @@ _The issues moved to the repository itself once public: see D74._
   - Every entity type of a business object (an exposed entity with a behavior, or a draft
     entity) has `SAP__Messages` and `Common.Messages` in a service with a UI; without draft the
     property is an empty collection (no state message is stored outside a draft, D81).
-  - Entity sets, as on SAP BTP: no `InsertRestrictions` when insertable (the default);
+  - Entity sets, as on SAP BAIP: no `InsertRestrictions` when insertable (the default);
     `UpdateRestrictions` with `DeltaUpdateSupported`, the `NonUpdatableNavigationProperties` (every
     navigation, those of the draft first) and `QueryOptions/SelectSupported`;
     `DeepUpdateSupport/ContentIDSupported` on an updatable set; `SearchRestrictions` of a
@@ -2336,7 +2334,7 @@ _The issues moved to the repository itself once public: see D74._
 ## D95 — JSON batch, single properties and `$value`
 
 - **Context**: KNOWN_GAPS listed the JSON batch of OData 4.01 and `$value` as answered 400 or
-  501 (phase 1 of the roadmap, provisional D83). SAP BTP declares on its entity container that
+  501 (phase 1 of the roadmap, provisional D83). SAP BAIP declares on its entity container that
   it accepts both batch formats (`Capabilities.BatchSupport`) and the functions of `$filter`
   (`Capabilities.FilterFunctions`).
 - **Decision**:
@@ -2352,14 +2350,14 @@ _The issues moved to the repository itself once public: see D74._
     `…/Description/$value`: its raw value as `text/plain` (a decimal with its scale); `204` for a
     null value. `$value` elsewhere: 400 (no media entity).
   - The entity container carries `Capabilities.BatchSupport` (`application/json`,
-    `multipart/mixed`) and `Capabilities.FilterFunctions` (the list of SAP BTP, all supported).
+    `multipart/mixed`) and `Capabilities.FilterFunctions` (the list of SAP BAIP, all supported).
 - **Tests**: `odata-write.test.ts` (JSON batch: atomicity group, `$id` reference, a read, a
   failed group, a group split; a property, raw values of a string, a decimal, a navigation);
   `conformance.test.ts`.
 
 ## D96 — The value help of the users of the drafts
 
-- **Context**: on SAP BTP, `CreatedByUser` and `LastChangedByUser` of
+- **Context**: on SAP BAIP, `CreatedByUser` and `LastChangedByUser` of
   `I_DraftAdministrativeData` have a value help (`I_DraftAdministrativeUserVH`, through a value
   help service, D90). Open RAP Runtime had none.
 - **Decision**: a draft service exposes `I_DraftAdministrativeUserVH` (`UserID`, key, with its
@@ -2374,7 +2372,7 @@ _The issues moved to the repository itself once public: see D74._
 
 - **Context**: KNOWN_GAPS listed `cl_abap_char_utilities=>minchar` as missing, and a number range
   interval that `rapt/number-ranges.json` does not configure was created on the first
-  `number_get`, where SAP BTP raises `cx_nr_object_not_found` (D40).
+  `number_get`, where SAP BAIP raises `cx_nr_object_not_found` (D40).
 - **Decision**:
   - `cl_abap_char_utilities=>minchar` is the null character (U+0000), below every other one.
   - In `standard` mode `cl_numberrange_runtime=>number_get` on an interval that is not configured
@@ -2399,9 +2397,9 @@ _The issues moved to the repository itself once public: see D74._
 - **Tests**: `launchpad.test.ts` (`refresh`, LPD006); `launchpad-ui.test.ts` (counts read again
   when the launchpad is shown again); `ui.test.ts` (a mandatory field emptied, then filled).
 
-## D99 — Round 2 on the SAP BTP trial: observed values, the `strict` variant
+## D99 — Round 2 on the SAP BAIP trial: observed values, the `strict` variant
 
-- **Context**: several behaviors of SAP BTP cannot be guessed from the documentation nor from the
+- **Context**: several behaviors of SAP BAIP cannot be guessed from the documentation nor from the
   first round (D84 to D86): what an action with a warning answers to `Prefer: handling=strict`,
   the value of `DraftEntityType`, whether a disabled action is advertised, `SAP__Messages` on the
   entities of a service without draft, and three negative cases (D91). The case files of the
@@ -2595,7 +2593,7 @@ _The issues moved to the repository itself once public: see D74._
   - Not yet (CDS002): a projection of a parameterized view, a join or an association to one.
     Not supported: the ABAP SQL of the behavior pools on a parameterized view. The form of the
     `$metadata` follows the parameterized entity sets of SAP Fiori elements for OData V4 and is
-    to confirm on SAP BTP (round 2, D99).
+    to confirm on SAP BAIP (round 2, D99).
 - **Tests**: `ir.test.ts` (the parameters, `$parameters`, missing and unknown actual parameters,
   an unknown type); `cds-parameters.test.ts` (`View(p=…)/Set`, a system field from the session or
   given, 400 without parameters, a view passing a literal, the `$metadata`).
@@ -2641,7 +2639,7 @@ _The issues moved to the repository itself once public: see D74._
     preorder; a node whose parent cannot be read is left out with its descendants. DrillState and
     DistanceFromRoot follow the unlimited hierarchy of the Hierarchy vocabulary (the sub-hierarchy of
     `descendants`).
-  - To confirm on SAP BTP (round 2, D111): the qualifier, the names of the four properties, the
+  - To confirm on SAP BAIP (round 2, D111): the qualifier, the names of the four properties, the
     distance of a node read by `descendants`.
 - **Tests**: `ir.test.ts` (the checks of SAP); `cds-hierarchies.test.ts` (preorder and attributes,
   DEPTH by parameter, siblings descending, CYCLES BREAKUP and ERROR, ORPHANS ROOT and ERROR,
@@ -2705,7 +2703,7 @@ _The issues moved to the repository itself once public: see D74._
 ## D111 — Round 2 on the trial: the CDS of D100 to D110
 
 - **Context**: the CDS features of D100 to D108 follow the documentation of SAP; their `$metadata`
-  and their answers (the recursive hierarchy above all) are to confirm on SAP BTP, like the
+  and their answers (the recursive hierarchy above all) are to confirm on SAP BAIP, like the
   protocol of D99.
 - **Decision**:
   - `fixtures/cds` holds views on the tables of the Travel fixture: a join, a path, `$session`,
@@ -2780,7 +2778,7 @@ _The issues moved to the repository itself once public: see D74._
   cut to 12 characters in upper case. Two identifiers with the same beginning
   (`jean.dupont@acme.com`, `jean.dupont@acme-consulting.com`: `JEAN.DUPONT@`) became the same ABAP
   user, without any message: each one read the documents of the other through `aspect user` and
-  passed the checks of the owner in the behavior pool. SAP BTP does not derive the name from the
+  passed the checks of the owner in the behavior pool. SAP BAIP does not derive the name from the
   e-mail: a business user gets a user ID of 12 characters (`CB9980000123`), the e-mail being an
   alias of the sign-in.
 - **Decision**:
@@ -2790,7 +2788,7 @@ _The issues moved to the repository itself once public: see D74._
     UI (D51), outside the schema of the business objects;
   - the name is the identifier in upper case when it fits in 12 characters and no other identifier
     has it; otherwise a generated name `CB` + 10 digits from the sequence `rapt_abap_user_seq`
-    (from `CB9980000001`, the form of the user IDs of SAP BTP); a name, once given, never changes;
+    (from `CB9980000001`, the form of the user IDs of SAP BAIP); a name, once given, never changes;
   - several processes (instances, serverless functions) give the names through the unique
     constraints of the table (`ON CONFLICT DO NOTHING`, then read again): the first one wins, the
     others read its name;
@@ -2884,7 +2882,7 @@ _The issues moved to the repository itself once public: see D74._
 
 ## D118 — The copy action of an instance hierarchy
 
-- **Context**: SAP released the RAP copy action with ABAP 9.16 / SAP BTP ABAP environment 2508
+- **Context**: SAP released the RAP copy action with ABAP 9.16 / SAP BAIP, ABAP Environment 2508
   ([feature table](https://help.sap.com/docs/ABAP_Cloud/abap-cloud-docs_abap-keyword-documentation_abap-for-cloud-development/abenrap_feature_table.html)).
   `rapt check` answered `BDEF003 unknown statement ignored: copy action …`, and the BO had no such
   action. What SAP documents:
@@ -2934,7 +2932,7 @@ _The issues moved to the repository itself once public: see D74._
 - **Why**: SAP defines the copy action as an instance-bound factory action implemented by the
   application, so the runtime of the factory actions is its exact semantics; nothing of it is
   managed by the framework. The checks are those the documentation states.
-- **Assumptions** (SAP is silent, to confirm on SAP BTP 2508+): the cardinality of the result is
+- **Assumptions** (SAP is silent, to confirm on SAP BAIP 2508+): the cardinality of the result is
   one instance (the Template_CopyAction of the vocabulary returns the copy of the node); the source
   of the CDS hierarchy is the entity of the behavior; the `$metadata` of SAP carries the copy
   action in `Hierarchy.RecursiveHierarchyActions` with the namespace of the service (not the alias);
@@ -2951,7 +2949,7 @@ _The issues moved to the repository itself once public: see D74._
 ## D119 — RAP change documents
 
 - **Context**: `changedocuments` was ignored (BDEF003) and listed ❌: a managed BO of SAP that logs
-  its changes (ABAP 9.16, SAP BTP ABAP environment 2508) built, but recorded nothing. The roadmap
+  its changes (ABAP 9.16, SAP BAIP, ABAP Environment 2508) built, but recorded nothing. The roadmap
   planned "change documents written by the managed runtime" in phase 4 (provisional D89).
 - **SAP semantics** (read in full):
   [RAP - `changedocuments`](https://help.sap.com/doc/abapdocu_cp_index_htm/CLOUD/en-US/ABENBDL_CHANGE_DOCUMENTS.html),
@@ -2974,10 +2972,10 @@ _The issues moved to the repository itself once public: see D74._
   values); actions are logged by the standard operations they run; a projection or an interface
   reuses the documents of its base; `asynchronous` writes with the background processing framework
   the data determined at save; `utc` records the time in UTC rather than the system time zone; `for
-  persistent tables` is not available in ABAP Cloud. Released on SAP BTP (Cloudification
+  persistent tables` is not available in ABAP Cloud. Released on SAP BAIP (Cloudification
   Repository): `CL_CHDO_READ_TOOLS`, `CL_CHDO_WRITE_TOOLS`, `CL_CHDO_DELETE_TOOLS`,
   `CL_CHDO_OBJECT_TOOLS_REL` and their exceptions; `I_ChangeDocument_2` and `C_ChangeDocument_2`,
-  named by the RAP guide for a Fiori display, are not in the SAP BTP set.
+  named by the RAP guide for a Fiori display, are not in the SAP BAIP set.
 - **Decision**:
   - The BDEF parser reads `changedocuments master [asynchronous] [utc] ( Object )`, `changedocuments
     dependent [by _Assoc]` and the body statement `changedocuments ( … );`; the IR checks them as SAP:
@@ -3011,7 +3009,7 @@ _The issues moved to the repository itself once public: see D74._
     the commit (same result after the commit); `utc` changes nothing (UTC is the system time zone,
     D40). See KNOWN_GAPS.md.
 - **Why**: change logging is declarative in RAP: the BO of SAP must log the same changes here
-  without code, and the read API released on SAP BTP keeps the behavior pools portable. Writing in
+  without code, and the read API released on SAP BAIP keeps the behavior pools portable. Writing in
   the save transaction keeps the documents consistent with the data (a rolled back save writes
   none).
 - **Tests**: `bdef-parser.test.ts` (the syntax and its positions); `ir.test.ts` (the model, the
@@ -3025,7 +3023,7 @@ _The issues moved to the repository itself once public: see D74._
 
 - **Context**: D95 read the JSON batch of OData 4.01 but not `dependsOn` nor `if`: the requests
   ran in their order and a request ran even when the one it needed had failed. Since release
-  2608, the ABAP environment of SAP BTP supports `dependsOn` ("Operation Dependency Management
+  2608, the ABAP environment of SAP BAIP supports `dependsOn` ("Operation Dependency Management
   in JSON $batch", SAP Help, ABAP Cloud): inside an atomicity group, the RAP runtime then
   serializes the phases of the dependent operations, and the group is still one commit; S/4HANA
   Cloud APIs document `$<id>` references to the result of a previous request (`$100`,
@@ -3099,9 +3097,9 @@ _The issues moved to the repository itself once public: see D74._
 ## D122 — OAuth 2.0 client credentials for the destinations
 
 - **Context**: a destination (D31) authenticated with basic, a fixed bearer token or headers.
-  Many APIs, those of SAP BTP (XSUAA, IAS) and most cloud APIs, want an OAuth 2.0 access token of
+  Many APIs, those of SAP BAIP (XSUAA, IAS) and most cloud APIs, want an OAuth 2.0 access token of
   a short lifetime: a fixed `_TOKEN` stops working after a few minutes. On SAP, an outbound
-  communication user or a destination of SAP BTP (`OAuth2ClientCredentials`) gets the token
+  communication user or a destination of SAP BAIP (`OAuth2ClientCredentials`) gets the token
   itself.
 - **Decision**:
   - variables `DESTINATION_<NAME>_TOKEN_URL`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_CLIENT_AUTH`
@@ -3444,7 +3442,7 @@ _The issues moved to the repository itself once public: see D74._
 ## D131 — The time zone of the user
 
 - **Context**: the time zone of every user was UTC (D40, D103): `sy-zonlo`, `$session.user_timezone`,
-  `xco_cp_time=>time_zone->user`; `user_date` and `sy-datlo` were the system date. On SAP BTP,
+  `xco_cp_time=>time_zone->user`; `user_date` and `sy-datlo` were the system date. On SAP BAIP,
   the system time zone is UTC and each user has their own time zone, which the ABAP code reads and
   in which the Fiori launchpad shows the dates and times. A café in Paris saw its time stamps one
   or two hours off, and its "today" change at 1 or 2 a.m.
@@ -3472,7 +3470,7 @@ _The issues moved to the repository itself once public: see D74._
     one; the generated UI sets it in `sap/base/i18n/Localization` before its first view, so the
     `Edm.DateTimeOffset` values are shown in it. Without one, the UI keeps the time zone of the
     browser, as before.
-- **Why**: the behavior of SAP BTP, without a personal setting of our own: the identity provider
+- **Why**: the behavior of SAP BAIP, without a personal setting of our own: the identity provider
   knows the user (the standard `zoneinfo` claim), and one time zone for every user covers a team in
   one place. The table of I_TimeZone keeps `sy-zonlo` a key of 6 characters, as on SAP.
 - **Tests**: `model/test/time-zones.test.ts` (keys, IANA names, same rules); `runtime/test/
@@ -3497,7 +3495,7 @@ _The issues moved to the repository itself once public: see D74._
     `label`, `requiresContext` (false by default, as in SAP Fiori elements) and
     `semanticObjectBinding` (`localElement` → `element`), `packages/model/src/intents.ts`; CDS023
     when the semantic object is missing;
-  - the CSDL has, as on SAP BTP, `UI.DataFieldForIntentBasedNavigation` and
+  - the CSDL has, as on SAP BAIP, `UI.DataFieldForIntentBasedNavigation` and
     `UI.DataFieldWithIntentBasedNavigation` (`SemanticObject`, `Action`, `Label`, `RequiresContext`,
     `Mapping` of `Common.SemanticObjectMappingType`) and `Common.SemanticObject` on the property;
   - the generated UI: the buttons in the toolbar of the list report (enabled with a selected row
@@ -3538,7 +3536,7 @@ _The issues moved to the repository itself once public: see D74._
   - the model: `@Semantics.largeObject` (`mimeType`, `fileName`, `contentDispositionPreference`,
     `acceptableMimeTypes`) on a RAWSTRING gives an `Edm.Stream` property with its media settings
     (`packages/model/src/media.ts`); CDS024 on another type or an unknown element;
-  - the CSDL as on SAP BTP: `Core.MediaType` (path of the MIME type), `Core.ContentDisposition`
+  - the CSDL as on SAP BAIP: `Core.MediaType` (path of the MIME type), `Core.ContentDisposition`
     (`Type`, `Filename`), `Core.AcceptableMediaTypes`, `Core.IsMediaType` on the MIME type element;
   - the reads: a row reads whether the stream has a content, not the content; the payload gives
     `@odata.mediaReadLink` and `@odata.mediaContentType` when it has one; `GET …/Attachment`
@@ -3554,7 +3552,7 @@ _The issues moved to the repository itself once public: see D74._
     send the request with the ETag and the CSRF token of the model and read the instance again;
     in edit mode of a draft, in display mode of a non-draft instance (whose changes are sent on
     Save, which an upload in edit mode would outdate).
-- **Why**: rule 1 of AGENTS.md: the annotations of RAP and the protocol of SAP BTP; a write through
+- **Why**: rule 1 of AGENTS.md: the annotations of RAP and the protocol of SAP BAIP; a write through
   the update of the business object keeps its rules (a determination can read the file name, a
   validation refuse a size) without a second path.
 - **Tests**: `compiler/test/attachments.test.ts` (CDS024; the property, its settings with the
@@ -3593,7 +3591,7 @@ _The issues moved to the repository itself once public: see D74._
     payload by their CDS names), with `EVENTS_AUTHORIZATION` as Authorization header; without
     `EVENTS_URL` the events stay in `rapt_event` (delivery STORED);
   - the row of the event ends PROCESSED, or ERROR with the first failure (a handler, the delivery).
-- **Why**: rule 1 of AGENTS.md: the sources of SAP BTP run as they are; the outbox in the LUW gives
+- **Why**: rule 1 of AGENTS.md: the sources of SAP BAIP run as they are; the outbox in the LUW gives
   the transactional behavior of SAP (an event of a rolled back save does not exist); CloudEvents
   is what SAP Event Mesh and the brokers that replace it (Knative, Azure Event Grid, a webhook)
   accept.
@@ -3608,7 +3606,7 @@ _The issues moved to the repository itself once public: see D74._
 ## D135 — Application jobs
 
 - **Context**: a management application runs work nobody waits for: close the old orders every
-  night, send the reminders of the week, recompute a stock. On SAP BTP, ABAP environment, this is
+  night, send the reminders of the week, recompute a stock. On SAP BAIP, ABAP Environment, this is
   an application job: a job catalog entry (SAJC) names the class and its parameters, a job
   template (SAJT) gives their values, the *Application Jobs* app or `cl_apj_rt_api` schedules it,
   once or periodically. Here none of these objects was read.
@@ -3645,7 +3643,7 @@ _The issues moved to the repository itself once public: see D74._
     change of the daylight saving time; the end by number of runs (`NUM`) or by date (`DAT`). The
     runs missed while the application was stopped are not caught up;
   - `cancel_job` deletes the runs of the chain that have not started.
-- **Why**: rule 1 of AGENTS.md: the job classes, catalog entries and templates of SAP BTP run as
+- **Why**: rule 1 of AGENTS.md: the job classes, catalog entries and templates of SAP BAIP run as
   they are; the table in the LUW gives the transactional behavior; a scheduler in the application
   needs no other process, and the claim of a row lets several instances share one database.
 - **Tests**: `compiler/test/jobs.test.ts` (the catalog entries and templates of the model and their
@@ -3659,7 +3657,7 @@ _The issues moved to the repository itself once public: see D74._
 ## D136 — E-mail templates
 
 - **Context**: the mails of a management application (an accepted order, a reminder) have a
-  layout and texts that change without code. On SAP BTP, an e-mail template (SMTG, created in ADT
+  layout and texts that change without code. On SAP BAIP, an e-mail template (SMTG, created in ADT
   or the *Maintain Email Templates* app) has a CDS view, a subject, an HTML and a plain text by
   language, with placeholders that are elements of the view; `cl_smtg_email_templ_renderer` fills
   them with the row of the keys and puts them into a `cl_bcs_mail_message`. Here the mails were
@@ -3682,7 +3680,7 @@ _The issues moved to the repository itself once public: see D74._
     template are `cx_smtg_email_common`;
   - `render_email_message` sets the subject and the HTML body of the mail, its plain text as the
     alternative (multipart/alternative); the mail is sent as any other (D41).
-- **Why**: rule 1 of AGENTS.md: the templates and the calls of SAP BTP run as they are; the
+- **Why**: rule 1 of AGENTS.md: the templates and the calls of SAP BAIP run as they are; the
   abapGit serialization is the file of the projects (AFF has only the header of an SMTG, its
   content being kept elsewhere).
 - **Tests**: `compiler/test/mail-templates.test.ts` (a template in the model, its view in the model,
@@ -3698,7 +3696,7 @@ _The issues moved to the repository itself once public: see D74._
   approve, a travel accepted) in the bell of the shell bar, with buttons to act at once. ABAP Cloud
   releases no notification API: the notification channel of SAP Gateway (`/IWNGW/CL_NOTIFICATION_API`,
   providers `/IWNGW/IF_NOTIF_PROVIDER`) is a classic API of S/4HANA (clean core level B), absent
-  from the released objects of SAP BTP and of S/4HANA Cloud Public Edition. On SAP BTP, the
+  from the released objects of SAP BAIP and of SAP Cloud ERP Public (SAP S/4HANA Cloud Public Edition). On SAP BAIP, the
   standard way is the notification service of SAP Build Work Zone: a REST API (OData V2) reached
   through the destination `SAP_Notifications`, which publishes notification types
   (`POST /NotificationType.svc/NotificationTypes`: templates by language, actions, delivery
@@ -3741,10 +3739,10 @@ _The issues moved to the repository itself once public: see D74._
     of the launchpad, as D132); its buttons are the actions; closed, it is dismissed; *Mark All as
     Read*. The number of those not read is read again every minute and when the page is shown again.
 - **Why**: rule 1 of AGENTS.md, and the clean core: the code that notifies uses released APIs only
-  and runs unchanged on SAP BTP, where the same requests reach SAP Build Work Zone. A first version
+  and runs unchanged on SAP BAIP, where the same requests reach SAP Build Work Zone. A first version
   of this decision gave a clean-room `/IWNGW/CL_NOTIFICATION_API` and its providers; it was removed
   before its release: that API is not released in ABAP Cloud, and a project using it would not
-  pass the checks of SAP BTP.
+  pass the checks of SAP BAIP.
 - **Tests**: `compiler/test/notifications.test.ts` (the tables when the code names the destination,
   none without, the optional destination of `.env.example`, the bell in the generated UI);
   `runtime/test/notifications.test.ts` (an action publishes two types and two notifications with
@@ -3790,7 +3788,7 @@ _The issues moved to the repository itself once public: see D74._
     above as buttons, and dialogs for the messages of a log and the message of a mail;
   - the same in the `standard` and `enhanced` modes: the apps read the tables of the runtime and
     change nothing in the ABAP sources.
-- **Why**: a management application run without SAP BTP needs its administrator to see and act on
+- **Why**: a management application run without SAP BAIP needs its administrator to see and act on
   what its code scheduled, logged, sent, notified and raised, as on SAP, without SQL. The data stay
   those of the application (one database each, D37): the apps call each application.
 - **Tests**: `compiler/test/admin.test.ts` (the areas from the services, the role, the generated
@@ -3840,7 +3838,7 @@ _The issues moved to the repository itself once public: see D74._
   - The same in the `standard` and `enhanced` modes: the definition of the access, outside the
     ABAP sources.
 - **Why**: rule 1 of AGENTS.md: the access is defined as on SAP, with the same three levels (IAM
-  app, business catalog, business role), and a project moved to SAP BTP has its IAM apps and
+  app, business catalog, business role), and a project moved to SAP BAIP has its IAM apps and
   catalogs written down. On SAP, the IAM apps and catalogs are development objects that stay in
   the system and travel with its transports, not in an abapGit repository (neither abapGit nor the
   ABAP file formats serialize them), and the business roles are configuration of the tenant:
@@ -3902,7 +3900,7 @@ _The issues moved to the repository itself once public: see D74._
 
 ## D141 — Backup and restore of the database
 
-- **Context**: on SAP BTP, SAP backs up the database of the ABAP environment; an application of
+- **Context**: on SAP BAIP, SAP backs up the database of the ABAP environment; an application of
   Open RAP Runtime runs on a database its operator owns (a PostgreSQL server, a managed service,
   PGlite in development), and had no way to copy its data out and back, nor to move the data of a
   development database to a server.
@@ -3944,7 +3942,7 @@ _The issues moved to the repository itself once public: see D74._
 - **Context**: the sign-in of the users needs an OpenID Connect provider (`AUTH_MODE=oidc`, D33):
   Keycloak in the generated docker-compose, SAP Cloud Identity Services or Entra ID in production.
   A small installation (a department, a workshop, a machine of the network) has none, and running
-  Keycloak for a few users is a second server to operate. On SAP BTP, the business users are
+  Keycloak for a few users is a second server to operate. On SAP BAIP, the business users are
   maintained in the *Maintain Business Users* app, their identities in SAP Cloud Identity Services.
 - **Decision**: `IDENTITY=on` makes the launchpad, or an application alone, an OpenID Connect
   provider at `/identity` (`runtime/src/identity/`), its users in the database of the host:
@@ -4066,7 +4064,7 @@ _The issues moved to the repository itself once public: see D74._
 ## D145 — Print forms
 
 - **Context**: business documents (a travel confirmation, an invoice) are printed from the data of
-  a BO. In the ABAP environment of SAP BTP, a print form is a form object (its data provider and
+  a BO. In the ABAP environment of SAP BAIP, a print form is a form object (its data provider and
   an XDP layout designed in Adobe LiveCycle Designer); the RAP data services for print forms
   (`cl_fp_fdp_services`) read the data of a service definition, which needs no binding, as XML;
   `cl_fp_form_reader` reads the layout of a form; `cl_fp_ads_util=>render_pdf` sends both to the
@@ -4104,7 +4102,7 @@ _The issues moved to the repository itself once public: see D74._
     WinAnsi): the same ABAP code prints with or without ADS;
   - FORM001 to FORM004 check the forms; an HTML template in the standard mode is FORM003.
 - **Why**: the code of the behavior pools is the code of SAP: a form printed on SAP prints here
-  with the same calls, through the same service of SAP BTP. The application cannot render XFA, so
+  with the same calls, through the same service of SAP BAIP. The application cannot render XFA, so
   the standard mode passes it through rather than approximate it; the enhanced mode gives the
   projects without ADS a way to print, with templates written as HTML (known by everyone, readable
   in a browser) and no dependency (the PDF writer is a few hundred lines). The XML is read from the
@@ -4121,8 +4119,8 @@ _The issues moved to the repository itself once public: see D74._
 
 - **Context**: a user of an object page asks who changed what, and when. The change documents of
   RAP (D119) record it, but SAP Fiori elements shows them only through an application of its own
-  (on S/4HANA, the views `I_ChangeDocument_2` and `C_ChangeDocument_2`, not released on SAP BTP):
-  on SAP BTP, a project that wants to show them writes a function of the BO with
+  (on S/4HANA, the views `I_ChangeDocument_2` and `C_ChangeDocument_2`, not released on SAP BAIP):
+  on SAP BAIP, a project that wants to show them writes a function of the BO with
   `cl_chdo_read_tools` and a screen of its own.
 - **Decision**: an extension of the enhanced mode (D45):
   - the object page of an entity set whose entity (through its projection base) is a change
@@ -4144,7 +4142,7 @@ _The issues moved to the repository itself once public: see D74._
     not generated, `$changes` is not served, and `ui.changeHistory: true` is ignored with the
     warning UIX005.
 - **Why**: the history comes from the change documents the BO already writes as on SAP, with no
-  annotation and no code of the project; it is an extension (SAP Fiori elements on SAP BTP has no
+  annotation and no code of the project; it is an extension (SAP Fiori elements on SAP BAIP has no
   such section), so the enhanced mode only. Reading the instance through the OData handler first
   gives the history the rights of the instance itself, without a second authorization model.
 - **Tests**: `compiler/test/change-history.test.ts` (the section of a master only, its view and
@@ -4217,7 +4215,7 @@ _The issues moved to the repository itself once public: see D74._
     products; seed data; a README.md and an AGENTS.md describing the application and its steps on
     SAP; added to the launchpad of the workspace as `rapt new`.
 - **Why**: one command gives a complete application that runs at once (`rapt dev`), shows the RAP
-  features together and imports into SAP BTP with abapGit: the best demonstration and the best
+  features together and imports into SAP BAIP with abapGit: the best demonstration and the best
   starting point. The sources stay ABAP Cloud as in ADT (standard mode), so nothing in the
   template depends on Open RAP Runtime but `rapt/` and `forms/`, which SAP does not import.
   Writing it found a defect of D100: in a projection, the subquery of an association path
@@ -4372,7 +4370,7 @@ _The issues moved to the repository itself once public: see D74._
   covered by a test that fails on 2.14.41.
 - **Assumptions**: the precision of the intermediate results of SAP in the calculation type `p` is
   not compared here: the abaplint runtime keeps 34 significant digits, which round as the exact
-  quotient does unless the digits beyond the 34th decide the rounding; to compare on SAP BTP with
+  quotient does unless the digits beyond the 34th decide the rounding; to compare on SAP BAIP with
   arithmetic cases of the round trip (D84).
 - **Tests**: `runtime/test/rap-variant-sql-writes.test.ts` (a 29-digit amount divided by 7, a
   `TIMESTAMPL` of 21 digits divided by 7, a negative half rounded away from zero, written by the
@@ -4383,7 +4381,7 @@ _The issues moved to the repository itself once public: see D74._
 - **Context**: with `rapt agent` (D64), an agent checks that the sources compile (`rapt_check`),
   but not what they do: a determination, a validation, an action or feature control is only seen
   by running the application, and the instructions of the server left `rapt dev` to the user. The
-  agent could neither see the `$metadata` the sources give, nor compare it with SAP BTP (D90)
+  agent could neither see the `$metadata` the sources give, nor compare it with SAP BAIP (D90)
   without a shell. `rapt_check` returned every diagnostic, the information ones too, which fills
   the context of the agent on a large project. And `rapt ir` without `--out` wrote the warnings
   to stdout before the model: `rapt ir <src> | jq` failed as soon as there was one.

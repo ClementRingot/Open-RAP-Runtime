@@ -101,7 +101,7 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | ABP009 | error | Result of a `SELECT` abaplint does not type (literal, aggregate other than `COUNT(*)`, `MAX` and `MIN`, expression) in an inline declaration: declare the target |
 | ABP010 | error | `AUTHORITY-CHECK` on a field the authorization object does not have |
 | ABP011 | warning | `AUTHORITY-CHECK` on an authorization object neither in the sources (SUSO) nor in `rapt/authorizations.json`: no role grants it |
-| ABP012 | error | Forbidden by ABAP for Cloud Development: a system field written (`sy-subrc = 0.`, `CLEAR sy-subrc`; the message of SAP BTP), `CALL FUNCTION` (no function module is released) (D91) |
+| ABP012 | error | Forbidden by ABAP for Cloud Development: a system field written (`sy-subrc = 0.`, `CLEAR sy-subrc`; the message of SAP BAIP), `CALL FUNCTION` (no function module is released) (D91) |
 | ABP013 | error | RAP event handler method (`FOR ENTITY EVENT`) outside a local class inheriting from `cl_abap_behavior_event_handler` of a global class `FOR EVENTS OF`, or an event handled twice in a class (D134) |
 | DCL001 | error | Unreadable access control (DCL), or circular inheritance |
 | DCL002 | warning | Condition of an access control the application does not evaluate: it grants no row |
