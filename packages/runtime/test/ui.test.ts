@@ -246,7 +246,8 @@ describe.skipIf(browserType === undefined)("generated UI (OpenUI5)", () => {
     await page.locator(id("TravelList", "go")).click();
     const second = await count(`${agencies} and TravelID eq '00000002'`);
     await page.waitForFunction(`document.querySelectorAll('${rows}').length === ${second}`, undefined, { timeout: 30_000 });
-    expect(await page.locator(id("TravelList", "tableTitle")).textContent()).toBe(`Travels (${second})`);
+    // the title follows the count of the binding, after the rows
+    await page.waitForFunction(`document.querySelector('${id("TravelList", "tableTitle")}')?.textContent === 'Travels (${second})'`, undefined, { timeout: 30_000 });
     expect(await page.locator(id("TravelList", "adaptFilters")).textContent()).toBe("Adapt Filters (2)");
     // a wrong condition is refused, the list keeps its filter
     await page.locator(`${id("TravelList", "filter_CustomerID")}-inner`).fill(">abc");
