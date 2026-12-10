@@ -1,5 +1,5 @@
 /**
- * A service with a UI and a Web API binding (D156): both served by one application, as SAP
+ * A service with a UI and a Web API binding (D158): both served by one application, as SAP
  * publishes both. The Travel fixture with draft: the UI binding with its drafts, the Web API on
  * the active instances, on one RAP runtime and one database.
  */
@@ -55,7 +55,7 @@ async function call(app: FastifyInstance, method: "GET" | "POST" | "PATCH" | "DE
 
 const draftTravel = (uuid: string, active: boolean): string => `${SERVICE}Travel(TravelUUID=${uuid},IsActiveEntity=${active})`;
 
-describe("a UI and a Web API binding served together (D156)", () => {
+describe("a UI and a Web API binding served together (D158)", () => {
   it("builds the UI service and, in apis/, the Web API with its own path and $metadata", () => {
     expect(fixture.model.service.binding).toBe("ZRT_UI_TRAVEL_O4");
     expect(fixture.model.service.webApis).toEqual([{ binding: "ZRT_API_TRAVEL_O4", path: API }]);

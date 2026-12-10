@@ -32,11 +32,11 @@ export interface SourceFile {
    */
   standard?: true;
   /**
-   * D157: an object of a component of the workspace (its name), read-only: resolved by the CDS of
+   * D159: an object of a component of the workspace (its name), read-only: resolved by the CDS of
    * the project, never generated into the application nor written by `rapt abapgit`.
    */
   component?: string;
-  /** D157: the component releases the object for use in other software components (C1). */
+  /** D159: the component releases the object for use in other software components (C1). */
   released?: true;
 }
 
@@ -58,7 +58,7 @@ export interface Project {
   sourceRoot: string;
   files: SourceFile[];
   issues: ProjectIssue[];
-  /** D157: the components the project declares in its rapt/config.json. */
+  /** D159: the components the project declares in its rapt/config.json. */
   components?: ComponentInfo[];
 }
 
@@ -125,7 +125,7 @@ export function loadProject(dir: string, options: { components?: boolean } = {})
   if (options.components === false) {
     return { root, sourceRoot, files: own, issues };
   }
-  // D157: the views, tables and types of the components the project declares, read-only
+  // D159: the views, tables and types of the components the project declares, read-only
   const components = declaredComponents(root, issues);
   const read = components.flatMap((component) => {
     const loaded = loadProject(component.root, { components: false });

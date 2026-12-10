@@ -64,7 +64,7 @@ export function renameProject(project: Project, suffix: string): RenameResult {
   const files: RenameResult["files"] = [];
   for (const file of project.files) {
     if (file.standard === true || file.component !== undefined) {
-      continue; // a standard object of SAP (D44) or an object of a component (D157), not a file of the project
+      continue; // a standard object of SAP (D44) or an object of a component (D159), not a file of the project
     }
     files.push({ path: `src/${renameFileName(file, byName)}`, content: replace(file.content) });
   }

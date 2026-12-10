@@ -128,7 +128,7 @@ export function loadConfig(project: Project, diagnostics: Diagnostics, override?
           const ui = readUi(value, diagnostics, at);
           if (ui !== undefined) config.ui = ui;
         } else if (name === "components" || name === "released") {
-          // D157: read with the sources of the project (input/components.ts)
+          // D159: read with the sources of the project (input/components.ts)
         } else if (name !== "$schema") {
           diagnostics.warning("CFG002", `${CONFIG_FILE}: unknown setting ${name} ignored`, at);
         }

@@ -46,7 +46,7 @@ import { checkChangeHistory, checkExtensions } from "./ui-extensions.js";
 import { componentUses, isComponentPath } from "../input/components.js";
 
 /**
- * D157: an entity of a component as the application reads it: its plain associations only (its
+ * D159: an entity of a component as the application reads it: its plain associations only (its
  * compositions and its parent belong to the business object of the component).
  */
 function readOnlyComponentEntity(entity: EntityModel): EntityModel {
@@ -173,7 +173,7 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
     diagnostics.add(issue.severity, issue.code, issue.message, { file: issue.file, line: issue.line, column: issue.column });
   }
   const config = loadConfig(project, diagnostics, options.mode);
-  // D157: the objects of the components the sources use must be released (C1)
+  // D159: the objects of the components the sources use must be released (C1)
   const uses = componentUses(project.files);
   for (const use of uses) {
     if (!use.released) {
@@ -224,7 +224,7 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
     if (entity === undefined) {
       continue;
     }
-    // D157: an entity of a component is read as it is, its sources and its business object are its own
+    // D159: an entity of a component is read as it is, its sources and its business object are its own
     if (entity.component !== undefined) {
       required.set(name.toUpperCase(), readOnlyComponentEntity(entity));
       continue;
@@ -248,7 +248,7 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
       }
     }
   }
-  // D157: the released entities of the components the sources name (views, joins, associations,
+  // D159: the released entities of the components the sources name (views, joins, associations,
   // ABAP SQL), each read through a view of the application on the view of its component
   for (const use of uses) {
     if (!use.released || required.has(use.name)) {
@@ -266,7 +266,7 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
     }
     required.set(use.name, readOnlyComponentEntity(entity));
   }
-  // D157: what the application cannot read in the database of the component
+  // D159: what the application cannot read in the database of the component
   for (const [key, entity] of required) {
     const reason =
       entity.component === undefined
@@ -468,7 +468,7 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
       return;
     }
     const table = dictionary.table(name);
-    // D157: the tables of a component are its own, read through its released views
+    // D159: the tables of a component are its own, read through its released views
     if (table !== undefined && !isComponentPath(table.src?.file)) {
       tables.set(name, table);
     }

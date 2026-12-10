@@ -4452,7 +4452,7 @@ _The issues moved to the repository itself once public: see D74._
   `fixtures/variants.json` (`attachments`, `events`, `jobs`, `mail-templates`,
   `rap-change-documents`, `change-history`, `ui-change-history`, `alpha-conversion`).
 
-## D155 — Several applications on one database, one schema each
+## D157 — Several applications on one database, one schema each
 
 - **Context**: the launchpad of a workspace deploys one PostgreSQL per application (D75). An
   operator who runs several applications (a business of its own with its reservations, its
@@ -4487,7 +4487,7 @@ _The issues moved to the repository itself once public: see D74._
   16 with the travel and table entity fixtures started together on one database, one restarted
   without touching the other, and a backup that lists the tables of its schema only.
 
-## D156 — A UI and Web API bindings served together
+## D158 — A UI and Web API bindings served together
 
 - **Context**: on SAP, a service definition often has two bindings, *OData V4 - UI* for the
   Fiori application and *OData V4 - Web API* for other systems, and both are published. Since
@@ -4531,12 +4531,12 @@ _The issues moved to the repository itself once public: see D74._
   credentials token and read through the UI. The lock of the Web API by a draft of the UI is the
   question of round 3 (`conformance/btp/round-3.md`, step 3f).
 
-## D157 — Software components of a workspace (steps 1 to 3: release check, SQL on one database, launchpad)
+## D159 — Software components of a workspace (steps 1 to 3: release check, SQL on one database, launchpad)
 
 - **Context**: on SAP, the applications of a business share one system: a CDS view of one
   software component reads the views another one releases for use in the system (contract C1),
   and the system refuses the objects that are not released. Here each application compiles its
-  own sources (D155): a view of the stocks could not read the reservations of the core
+  own sources (D157): a view of the stocks could not read the reservations of the core
   application, not even on one database. The design is in [ROADMAP.md](ROADMAP.md), in four
   steps; this decision covers the first three: the check in the compiler, the SQL of the reads
   on one database, then the restarts and the launchpad.

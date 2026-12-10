@@ -1,5 +1,5 @@
 /**
- * Software components of a workspace (D157): a project declares the components it reads in its
+ * Software components of a workspace (D159): a project declares the components it reads in its
  * rapt/config.json; their views, tables and types are loaded read-only, its CDS views are resolved
  * against them, only what a component releases may be used (CMP001, step 1), and its views read
  * the released views of the component in the schema of the component (step 2).
@@ -76,7 +76,7 @@ function workspace(released: string[] | undefined, components: unknown = [{ name
 
 const codes = (items: Array<{ code: string; severity: string }>, prefix = "CMP"): string[] => items.filter((d) => d.code.startsWith(prefix)).map((d) => `${d.severity} ${d.code}`);
 
-describe("software components of a workspace (D157)", () => {
+describe("software components of a workspace (D159)", () => {
   it("loads the views, tables and types of a component, read-only, in <component:name>", () => {
     const { stocks } = workspace(["ZRT_R_TRAVEL"]);
     const project = loadProject(stocks);
@@ -234,7 +234,7 @@ describe("software components of a workspace (D157)", () => {
     }
     const diagnostics = events.flatMap((e) => (e.type === "launchpad-diagnostics" ? e.diagnostics : []));
     expect(diagnostics).toEqual([
-      expect.objectContaining({ code: "LPD016", message: "the applications stocks, core read the views of one another (components, D157): rapt launchpad dev runs them on one PostgreSQL database, a schema each; set DATABASE_URL" }),
+      expect.objectContaining({ code: "LPD016", message: "the applications stocks, core read the views of one another (components, D159): rapt launchpad dev runs them on one PostgreSQL database, a schema each; set DATABASE_URL" }),
     ]);
     // nothing started
     expect(events.some((e) => e.type === "building")).toBe(false);
