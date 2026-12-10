@@ -86,12 +86,12 @@ export class EntityResolver {
     return this.parsed.has(name.toUpperCase());
   }
 
-  /** Names of the abstract entities of the project (not those of its components, D157). */
+  /** Names of the abstract entities of the project (not those of its components, D159). */
   public abstractNames(): string[] {
     return [...this.parsed.values()].filter((p) => p.ast.kind === "abstract" && p.file.component === undefined).map((p) => p.ast.name);
   }
 
-  /** Names of the CDS hierarchies of the project (D108; not those of its components, D157). */
+  /** Names of the CDS hierarchies of the project (D108; not those of its components, D159). */
   public hierarchyNames(): string[] {
     return [...this.parsed.values()].filter((p) => p.ast.kind === "hierarchy" && p.file.component === undefined).map((p) => p.ast.name);
   }
@@ -158,7 +158,7 @@ export class EntityResolver {
         this.diagnostics.error("CDS002", `${parsed.ast.name}: ${parsed.ast.statement} is not supported`, { file: parsed.file.path, ...parsed.ast.loc });
     }
     this.inProgress.delete(key);
-    // D157: an entity of a component of the workspace, read by the application in its schema
+    // D159: an entity of a component of the workspace, read by the application in its schema
     if (entity !== undefined && parsed.file.component !== undefined) {
       entity.component = parsed.file.component;
     }

@@ -1,5 +1,5 @@
 /**
- * Business object interfaces (decision D158, step 1): the checks of the compiler. A BDEF
+ * Business object interfaces (decision D160, step 1): the checks of the compiler. A BDEF
  * `interface;` is defined on views with provider contract transactional_interface, projecting the
  * elements of one business object under their names; EML on it is limited to what it uses.
  */
@@ -80,7 +80,7 @@ async function build(abap: string, files: Record<string, string> = {}): Promise<
   return result.diagnostics.errors().map((d) => ({ code: d.code, message: d.message, line: d.line }));
 }
 
-describe("business object interfaces (D158, step 1): checks", () => {
+describe("business object interfaces (D160, step 1): checks", () => {
   it("builds EML on the interface: the fields, operations and actions it uses", async () => {
     expect(
       await build(`    READ ENTITIES OF zrt_i_travel_tp ENTITY Travel FIELDS ( BookingFee Description ) WITH CORRESPONDING #( keys ) RESULT DATA(via_interface).

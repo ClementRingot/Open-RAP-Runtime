@@ -213,7 +213,7 @@ export async function planMigration<DB>(trx: Kysely<DB>, script: string): Promis
   if (live.size === 0) {
     return { changes: [], views: [] };
   }
-  // D155: a scratch schema per schema of application, for applications started together on one database
+  // D157: a scratch schema per schema of application, for applications started together on one database
   const SCRATCH = current.schema === "public" ? SCRATCH_SCHEMA : `${current.schema}_${SCRATCH_SCHEMA}`;
   await sql.raw(`DROP SCHEMA IF EXISTS ${quote(SCRATCH)} CASCADE`).execute(trx);
   await sql.raw(`CREATE SCHEMA ${quote(SCRATCH)}`).execute(trx);

@@ -1,5 +1,5 @@
 /**
- * Business object interfaces (decision D158, step 1): a BDEF `interface;` over views with
+ * Business object interfaces (decision D160, step 1): a BDEF `interface;` over views with
  * provider contract transactional_interface. EML on the interface runs the business object behind
  * it, with its checks (determinations, validations, authorization, feature control), restricted
  * to what the interface uses.
@@ -88,7 +88,7 @@ afterAll(async () => {
   await t.close();
 });
 
-describe("business object interfaces (D158, step 1)", () => {
+describe("business object interfaces (D160, step 1)", () => {
   it("are in the model, on their base business object, and not exposed", () => {
     const iface = t.model.behaviors.find((b) => b.name === "ZRT_I_TRAVEL_TP");
     expect(iface).toMatchObject({ implementationType: "interface", base: "ZRT_R_TRAVEL" });

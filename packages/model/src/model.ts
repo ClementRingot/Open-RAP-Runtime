@@ -296,7 +296,7 @@ export interface ServiceModel {
   /** OData V4 - Web API binding (D60): no UI annotations, value helps, side effects nor feature control in the service; no draft. */
   webApi?: true;
   /**
-   * D156: the Web API bindings of the service served beside its UI binding, as SAP publishes both;
+   * D158: the Web API bindings of the service served beside its UI binding, as SAP publishes both;
    * each one is built in `apis/<binding in lower case>/` (model.json, metadata.xml).
    */
   webApis?: WebApiBindingModel[];
@@ -304,7 +304,7 @@ export interface ServiceModel {
   annotations: Annotations;
 }
 
-/** A Web API binding served beside the UI binding of the service (D156). */
+/** A Web API binding served beside the UI binding of the service (D158). */
 export interface WebApiBindingModel {
   /** Service binding name, upper case: ZRT_API_TRAVEL_O4. */
   binding: string;
@@ -549,7 +549,7 @@ export interface EntityModel {
    */
   tableEntity?: true;
   /**
-   * D157: an entity of a component of the workspace (its name), released for use in other
+   * D159: an entity of a component of the workspace (its name), released for use in other
    * software components (C1). Its SQL view is a view of the application on the view of the
    * component, in the schema of the component; it is never written by the application.
    */
@@ -586,7 +586,7 @@ export interface BehaviorModel {
   /** `with collaborative draft` (D59): several users edit a draft, invited by the action Share. */
   collaborativeDraft?: true;
   /**
-   * D158: a BO interface (`interface;`): the managed BDEF it is defined on, upper case. EML on the
+   * D160: a BO interface (`interface;`): the managed BDEF it is defined on, upper case. EML on the
    * interface runs the operations of that business object, restricted to what the interface uses.
    */
   base?: string;

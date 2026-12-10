@@ -78,7 +78,7 @@ export async function start(options: StartOptions): Promise<RunningServer> {
   const env = identityEnvironment(platform, publicUrl, port);
   const model = JSON.parse(readFileSync(path.join(dir, "model", "model.json"), "utf8")) as Model;
   const metadata = readFileSync(path.join(dir, "odata", "metadata.xml"), "utf8");
-  // D156: the Web API bindings served beside the UI binding
+  // D158: the Web API bindings served beside the UI binding
   const apis = (model.service.webApis ?? []).map((api) => {
     const folder = path.join(dir, "apis", api.binding.toLowerCase());
     return { model: JSON.parse(readFileSync(path.join(folder, "model.json"), "utf8")) as Model, metadata: readFileSync(path.join(folder, "metadata.xml"), "utf8") };
@@ -94,7 +94,7 @@ export async function start(options: StartOptions): Promise<RunningServer> {
   // SCHEMA: apply (adjusts the tables, refuses a loss of data), convert (also with a loss of data,
   // as a table conversion on SAP), skip (the schema is managed separately) (D140)
   const schemaMode = env["SCHEMA"] ?? "apply";
-  // D157: rapt launchpad dev runs the applications linked by components in schemas of one database
+  // D159: rapt launchpad dev runs the applications linked by components in schemas of one database
   if (env["DEV_CREATE_SCHEMA"] === "on") {
     const created = await createSearchPathSchema(db);
     if (created !== undefined) {
@@ -109,12 +109,12 @@ export async function start(options: StartOptions): Promise<RunningServer> {
     const script = readFileSync(path.join(dir, "db", "schema.sql"), "utf8");
     const log = (line: string): void => void process.stderr.write(`${line}\n`);
     await applySchema(db, script, { convert: schemaMode === "convert", log });
-    // D157: the views on the components, dropped by a start of a component, are created again
+    // D159: the views on the components, dropped by a start of a component, are created again
     if (componentReads(script).size > 0) {
       recoverViews = viewRecovery(() => applySchema(db, script, { convert: schemaMode === "convert", log }), log);
     }
   } else {
-    // D155: the schema is managed separately, but the ABAP SQL schema still follows the search_path
+    // D157: the schema is managed separately, but the ABAP SQL schema still follows the search_path
     await resolveAbapSqlSchema(db);
   }
   if (env["SEED"] === "auto") {
