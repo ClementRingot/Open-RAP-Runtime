@@ -99,7 +99,7 @@ The sections below use the provisional numbers, unless they say "final".
 | D100 | — | Conformance metrics in the CI | 0 |
 | D101 | — | ATC-like quality checks and clean-up | 6 |
 | D102 | D80 | abaplint gaps fixed in our layers, without upstream issue | 0 |
-| D159 | — | Software components of a workspace: the released views of an application read by the others, on one database (after D157, D158) | 5 |
+| D159 | D159 (step 1) | Software components of a workspace: the released views of an application read by the others, on one database (after D157, D158) | 5 |
 
 ## Phase 0: measure
 
@@ -266,8 +266,8 @@ The sections below use the provisional numbers, unless they say "final".
   - **Development.** `rapt launchpad dev` builds the components first; a change in a released
     view rebuilds its consumers. `rapt check` of a consumer reports a released view it uses that
     the component no longer releases.
-  - **Steps.** 1: declaration, loading and the release check in the compiler (`rapt check`,
-    diagnostics), no SQL; 2: SQL with the placeholder schema and its renaming, the grants check,
+  - **Steps.** 1 (done, final D159): declaration, loading and the release check in the compiler
+    (`rapt check`, diagnostics CMP001 to CMP004), no SQL; 2: SQL with the placeholder schema and its renaming, the grants check,
     a consumer and a component on PostgreSQL in the tests; 3: the recreation after `42P01`, the
     order of the launchpad, `rapt launchpad dev`; 4: the release state read from abapGit once
     the trial has settled its format, and the round trip of a consumer and a component.

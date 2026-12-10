@@ -134,6 +134,10 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | NR001 | error | Unreadable or malformed `rapt/number-ranges.json`: object longer than 10 characters, interval longer than 2 characters, non-numeric or inverted bounds |
 | CFG001 | error | Unreadable `rapt/config.json`, or unknown mode (`standard` or `enhanced`), in the file or `--mode` (D45) |
 | CFG002 | warning | Unknown setting in `rapt/config.json`, ignored |
+| CMP001 | error | An object of a component of the workspace that the component does not release (C1): its views and types are used by name only once in its `released` list; its tables never (D159) |
+| CMP002 | error | Malformed `components` of `rapt/config.json` (a list of `{ "name", "source" }`, a name in lower case, a folder that exists and is not the project, a name declared twice), or malformed `released` of a component (D159) |
+| CMP003 | error | An object defined both by the project and by one of its components (D159) |
+| CMP004 | error / warning | A source of the project reads an object of a component: checked by `rapt check` (warning), not yet built into the application (error of `rapt build`, D159 step 2) |
 | CFG003 | error | Malformed `ui` of `rapt/config.json`: unknown floorplan, incomplete Overview Page card, entity set missing from the service (D53), `changeHistory` not a boolean (D146) |
 | UIX001 | error | Malformed `ui.extensions` of `rapt/config.json` (key, `template`, `press`, `position`, unknown setting), entity set without a page in the service, `listReport` of a child entity set, extensions of a Web API (D126) |
 | UIX002 | error | `ui.extensions`: a fragment (`.fragment.xml`) or a module (`.js`) missing from the `ext/` folder of the project (D126) |

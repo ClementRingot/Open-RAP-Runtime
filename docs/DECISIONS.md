@@ -4577,3 +4577,42 @@ _The issues moved to the repository itself once public: see D74._
   the binding, started on PostgreSQL 16, a travel created through the Web API with a client
   credentials token and read through the UI. The lock of the Web API by a draft of the UI is the
   question of round 3 (`conformance/btp/round-3.md`, step 3f).
+
+## D159 — Software components of a workspace (step 1: declaration and release check)
+
+- **Context**: on SAP, the applications of a business share one system: a CDS view of one
+  software component reads the views another one releases for use in the system (contract C1),
+  and the system refuses the objects that are not released. Here each application compiles its
+  own sources (D157): a view of the stocks could not read the reservations of the core
+  application, not even on one database. The design is in [ROADMAP.md](ROADMAP.md), in four
+  steps; this decision is the first one, in the compiler only.
+- **Decision**:
+  - **Declaration**: `components` of `rapt/config.json` (`[{ "name": "core", "source":
+    "../core" }]`), a name in lower case and the folder of another project of the workspace;
+    a malformed declaration is CMP002. The components of a component are not loaded.
+  - **Loading** (`input/components.ts`, `loadProject`): the views, tables, data elements,
+    domains and CDS types of the component (DDLS, TABL, DTEL, DOMA, DRTY), not its behavior,
+    classes, services, bindings nor metadata extensions, with `component` set and their path in
+    `<component:core>/` for the diagnostics. An object the project defines too is CMP003, and the
+    one of the project is kept. They are resolved by the CDS of the project like its own
+    objects, but never added to its tables of their own accord (the other transparent tables and
+    the table entities of the project), never written by `rapt abapgit` nor renamed for the
+    trial.
+  - **Release**: `released` of `rapt/config.json` of the component lists the CDS entities and
+    CDS types it releases; a table is never released. Every source of the project (CDS, metadata
+    extension, access control, behavior definition, service definition, ABAP class or interface)
+    that names an object of a component outside comments is checked: an object that is not
+    released is CMP001 at the position of the name.
+  - **Build**: a project that reads a component is checked by `rapt check` (CMP004 warning) but
+    not built (`rapt build`, `rapt dev`: CMP004 error), until the SQL of step 2.
+- **Why**: rule 1 of AGENTS.md, as far as it goes: the error comes where SAP gives it, on the use
+  of an object that is not released, and nothing of the component is copied into the project. A
+  list in `rapt/config.json` stands for the API state of ADT until its abapGit format is settled
+  on the trial (the questions of the roadmap): it is the only assumption of this step. The scan
+  of the names, rather than the references of each parser, covers every kind of source at once,
+  ABAP included; a name of a component in a string literal is the price of it, rare with the
+  names of ABAP objects.
+- **Tests**: `compiler/test/components.test.ts` (the files loaded and left out, a view resolved
+  on a released view, CMP001 on a view and on a table, CMP002, CMP003, CMP004 of `rapt check` and
+  of `rapt build`, nothing written by `rapt abapgit`). Checked by hand: `rapt check` and `rapt
+  build` of a workspace with the Travel fixture as component `core`.

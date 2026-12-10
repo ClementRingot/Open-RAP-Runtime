@@ -300,7 +300,8 @@ export class Dictionary {
 
   /** Names of the transparent tables of the project (not the structures). */
   public transparentTableNames(): string[] {
-    return [...this.tables.values()].filter((t) => t.xml.tableClass === "TRANSP").map((t) => t.xml.name);
+    // D159: the tables of a component are its own, never created by the project
+    return [...this.tables.values()].filter((t) => t.xml.tableClass === "TRANSP" && t.file.component === undefined).map((t) => t.xml.name);
   }
 
   /**

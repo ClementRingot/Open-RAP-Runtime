@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { parseTableSource, tableSourceToXml } from "../ddic/table-source.js";
 import { standardObjectsFor } from "../standard/index.js";
+import { componentFiles, componentFolder, declaredComponents, type ComponentInfo } from "./components.js";
 
 export interface SourceFile {
   /** Path relative to the project root, with forward slashes (used in diagnostics). */
@@ -30,6 +31,13 @@ export interface SourceFile {
    * the project, never written by `rapt abapgit`.
    */
   standard?: true;
+  /**
+   * D159: an object of a component of the workspace (its name), read-only: resolved by the CDS of
+   * the project, never generated into the application nor written by `rapt abapgit`.
+   */
+  component?: string;
+  /** D159: the component releases the object for use in other software components (C1). */
+  released?: true;
 }
 
 /** Folder of the standard objects in the paths of the diagnostics. */
@@ -50,6 +58,8 @@ export interface Project {
   sourceRoot: string;
   files: SourceFile[];
   issues: ProjectIssue[];
+  /** D159: the components the project declares in its rapt/config.json. */
+  components?: ComponentInfo[];
 }
 
 const ABAPGIT_FILE = /^([^.]+)\.([a-z0-9]{4})(?:\.(.+))?$/i;
@@ -83,7 +93,7 @@ function walk(dir: string, out: string[]): void {
   }
 }
 
-export function loadProject(dir: string): Project {
+export function loadProject(dir: string, options: { components?: boolean } = {}): Project {
   const root = path.resolve(dir);
   if (!existsSync(root) || !statSync(root).isDirectory()) {
     throw new Error(`${dir} is not a folder`);
@@ -111,7 +121,18 @@ export function loadProject(dir: string): Project {
     });
   }
   const issues: ProjectIssue[] = [];
-  return { root, sourceRoot, files: withTableSources(withStandardObjects(root, files), issues), issues };
+  const own = withTableSources(withStandardObjects(root, files), issues);
+  if (options.components === false) {
+    return { root, sourceRoot, files: own, issues };
+  }
+  // D159: the views, tables and types of the components the project declares, read-only
+  const components = declaredComponents(root, issues);
+  const read = components.flatMap((component) => {
+    const loaded = loadProject(component.root, { components: false });
+    issues.push(...loaded.issues.map((issue) => ({ ...issue, file: `${componentFolder(component.name)}/${issue.file}` })));
+    return componentFiles(component, loaded.files, own, issues);
+  });
+  return { root, sourceRoot, files: [...own, ...read], issues, ...(components.length === 0 ? {} : { components }) };
 }
 
 /** The standard views of SAP the sources name (I_Currency…) and their tables (D44). */
