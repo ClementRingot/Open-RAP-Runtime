@@ -4702,15 +4702,16 @@ _The issues moved to the repository itself once public: see D74._
   be released over a `released` list, the object named by the file only; CMP005; the copies of
   a component and of its consumer with one suffix).
 
-## D160 — Business object interfaces, and EML across components in one LUW (step 1: BO interfaces)
+## D160 — Business object interfaces, and EML across components in one LUW (steps 1 and 2: BO interfaces, reads across components)
 
 - **Context**: on SAP, a business object is used by others through its BO interface: a BDEF
   `interface;` over projection views with `provider contract transactional_interface`, which
   `use` the operations, actions and associations of the business object. EML on the interface
   runs the business object behind it, with all its checks; released (C1), it is the way another
   software component writes it, in the LUW of the caller. The design, in four steps, is in
-  [ROADMAP.md](ROADMAP.md); this decision covers the first: BO interfaces within one
-  application.
+  [ROADMAP.md](ROADMAP.md); this decision covers the first two: BO interfaces within one
+  application, and the release of an interface by a component with `READ ENTITIES` on it from
+  another application of the workspace.
 - **Decision**:
   - **Interface BDEF** (`ir/behaviors.ts`, `ir/builder.ts`): `interface;` is read as a
     projection BDEF (`use create`, `use update`, `use delete`, `use action`, `use association`),
@@ -4729,6 +4730,30 @@ _The issues moved to the repository itself once public: see D74._
     The runtime is unchanged: the checks of the base (authorization, feature control, `precheck`,
     locks, `ETag`, determinations, validations, numbering) apply, and the changes join the
     transactional buffer of the caller: one LUW (D23).
+  - **Release of an interface (step 2)** (`input/components.ts`): a BDEF is released like a view
+    (API state C1 of its `.apis.xml`, else `released` of the `rapt/config.json` of the
+    component); an object whose name is released for one of its types (the interface BDEF and its
+    root view share it) is released. A component now also gives its behavior definitions, classes,
+    interfaces and message classes to the projects that use it (never its services, UI, access
+    controls nor authorization objects); EML on an interface that is not released is CMP001 at
+    its position, as for a view.
+  - **The business object of the component runs in the consumer (step 2)** (`ir/builder.ts`,
+    `componentBusinessObjects`): when the sources name a released interface BDEF of a
+    component, the consumer loads the interface and its base BDEF, and their entities become
+    entities of its own model (not read-only, `component` left out), with their behavior pools
+    and the classes they use. Their behaviors carry `component`; the other BDEFs of the component
+    are never read, and a consumer of released views only (D159) is unchanged.
+  - **Tables of the component (step 2)** (`gen/sql.ts`, `componentBoTables`): the persistent and
+    draft tables of that business object are views of the consumer on the tables of the
+    component in its placeholder schema (`CREATE VIEW "zrt_travel" AS SELECT … FROM
+    "rapt_component_core"."zrt_travel"`, renamed at the start, D159): simple views, which
+    PostgreSQL reads, writes and locks (`FOR UPDATE`) as the table. The views of the business
+    object (its CDS entities and those of the interface) are built on them like those of the
+    consumer. The consumer never creates those tables, nor their foreign keys (those of the
+    component), and its seed (D42) neither waits for them to be empty nor fills them; the start
+    checks the schema of the component and the grants on the tables as for the reads of D159.
+    `READ ENTITIES` and ABAP SQL on the interface view read the data of the component, in the
+    transaction of the consumer.
 - **Why**: rule 1 of AGENTS.md: the BO interface is the stable contract of SAP for using a business
   object from outside its implementation, and the base of the cross-component EML of the next
   steps. Running the base rather than a copy of its behavior keeps one implementation of each
@@ -4736,11 +4761,20 @@ _The issues moved to the repository itself once public: see D74._
   renamed element, which would need a mapping of every row, control structure and message.
 - **Not covered**: renamed and calculated elements in an interface view, an alias other than the
   one of the base, `use event`, `augment` and the precheck of the interface itself
-  ([KNOWN_GAPS.md](../KNOWN_GAPS.md)).
+  ([KNOWN_GAPS.md](../KNOWN_GAPS.md)). Across components, until step 3: `MODIFY ENTITIES` and
+  actions on the interface of a component (the grants to write, the draft administration and
+  number ranges of the component, its authorization objects), and until step 4 the fingerprint
+  of its release and its events, mails and jobs.
 - **Tests**: `runtime/test/bo-interface.test.ts` (the interface in the model; an action of the
   fixture written with `READ` and `MODIFY ENTITIES` on the interface, the determination of the
   base recalculating the total); `compiler/test/bo-interface.test.ts` (reads, reads by
   association and updates on the interface; ABP006 for an operation, a field and an action the
   interface does not have, and for the local mode; BDEF026 for a view that is not a
-  transactional interface, a renamed element and another alias).
+  transactional interface, a renamed element and another alias; across components: the business
+  object of the component in the model of the consumer, its tables and draft tables as views on
+  the schema of the component, CMP001 for an interface that is not released);
+  `runtime/test/bo-interface-components.test.ts` (core releases the interface of the Travel
+  fixture; a determination of the agency reads a travel of core with ABAP SQL on the interface
+  view and `READ ENTITIES`, on one database, a schema each); `compiler/test/components.test.ts`
+  (a consumer of released views runs no behavior of its component).
 

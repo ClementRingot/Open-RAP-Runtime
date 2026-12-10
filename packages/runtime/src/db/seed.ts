@@ -18,7 +18,8 @@ export async function applySeed(db: Database, model: Model, dir: string): Promis
   if (!existsSync(jsonFile) && !existsSync(sqlFile)) {
     return undefined;
   }
-  for (const table of model.tables.filter((t) => t.standard !== true)) {
+  // D160: the tables of a component (its business object behind a released BO interface) are its own
+  for (const table of model.tables.filter((t) => t.standard !== true && t.component === undefined)) {
     const row = await db.selectFrom(table.name).select(sql<number>`1`.as("one")).limit(1).executeTakeFirst();
     if (row !== undefined) {
       return undefined; // not the first start
@@ -29,7 +30,7 @@ export async function applySeed(db: Database, model: Model, dir: string): Promis
   await db.transaction().execute(async (trx) => {
     await sql.raw("SET LOCAL TIME ZONE 'UTC'").execute(trx);
     for (const [name, rows] of Object.entries(json)) {
-      const table = model.tables.find((t) => t.name === name);
+      const table = model.tables.find((t) => t.name === name && t.component === undefined);
       if (table === undefined || rows.length === 0) {
         continue;
       }

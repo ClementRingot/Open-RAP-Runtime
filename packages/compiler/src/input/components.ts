@@ -39,11 +39,15 @@ export interface ComponentInfo {
   deprecated?: Set<string>;
 }
 
-/** The object types of a component the project may read: views, tables and types (no BO, no service). */
-export const COMPONENT_TYPES = new Set(["DDLS", "TABL", "DTEL", "DOMA", "DRTY"]);
+/**
+ * The object types of a component the project may use: views, tables and types; and, for its
+ * business objects behind a released BO interface (D160), their behavior definitions, classes
+ * and messages. Never its services nor its UI.
+ */
+export const COMPONENT_TYPES = new Set(["DDLS", "TABL", "DTEL", "DOMA", "DRTY", "BDEF", "CLAS", "INTF", "MSAG"]);
 
-/** The object types a release (C1) applies to: CDS entities and CDS types. */
-const RELEASABLE_TYPES = new Set(["DDLS", "DRTY"]);
+/** The object types a release (C1) applies to: CDS entities, CDS types and BO interfaces (D160). */
+const RELEASABLE_TYPES = new Set(["DDLS", "DRTY", "BDEF"]);
 
 const NAME = /^[a-z][a-z0-9_]{0,29}$/;
 
@@ -200,7 +204,7 @@ function withoutComments(file: SourceFile): string {
 export function componentUses(files: SourceFile[]): ComponentUse[] {
   const objects = new Map<string, SourceFile>();
   for (const file of files) {
-    if (file.component !== undefined && !objects.has(file.name)) {
+    if (file.component !== undefined && (!objects.has(file.name) || (file.released === true && objects.get(file.name)?.released !== true))) {
       objects.set(file.name, file);
     }
   }

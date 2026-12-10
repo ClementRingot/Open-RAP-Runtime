@@ -351,6 +351,15 @@ object behind it, with all its checks, in the LUW of the caller; an operation, a
 field the interface does not have is an error (ABP006), and so is `IN LOCAL MODE`. Keep the names
 of the elements and the aliases of the entities of the base (BDEF026).
 
+Another application of the workspace reads the business object through its interface once the
+component releases it ([D159](DECISIONS.md) components): the API state C1 of the BDEF and of its
+views in ADT (`.apis.xml`), or `"released": ["ZRT_I_TRAVEL_TP", "ZRT_I_BOOKING_TP"]` in the
+`rapt/config.json` of the component. Its sources then use `READ ENTITIES OF zrt_i_travel_tp` and
+ABAP SQL on `zrt_i_travel_tp` as on SAP (CMP001 for an interface that is not released). The
+consumer runs the business object of the component itself, on the tables of the component: views
+of its schema on the schema of the component, on the one database of `rapt launchpad`. Writes
+across components (`MODIFY ENTITIES`, actions) come with step 3 of D160 ([ROADMAP.md](ROADMAP.md)).
+
 ### Behavior pool (ABAP)
 
 The ABAP Cloud code of the handlers and of the saver is transpiled as is: complete EML

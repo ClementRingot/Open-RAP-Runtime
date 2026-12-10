@@ -336,6 +336,11 @@ export interface TableModel {
   standard?: true;
   description?: string;
   columns: ColumnModel[];
+  /**
+   * D160: a table of a component, written by its business object behind a released BO interface:
+   * a view of the application on the table, in the schema of the component.
+   */
+  component?: string;
   src?: SourceRef;
 }
 
@@ -590,6 +595,8 @@ export interface BehaviorModel {
    * interface runs the operations of that business object, restricted to what the interface uses.
    */
   base?: string;
+  /** D160: the behavior of a component, run by the application through a released BO interface. */
+  component?: string;
   /** `use side effects;` of a projection BDEF: without it, SAP exposes no side effect of the base (D86). */
   useSideEffects?: true;
   /** The saver class of the behavior pool (`lsc_…`), for additional and unmanaged save. */
