@@ -4452,6 +4452,49 @@ _The issues moved to the repository itself once public: see D74._
   `fixtures/variants.json` (`attachments`, `events`, `jobs`, `mail-templates`,
   `rap-change-documents`, `change-history`, `ui-change-history`, `alpha-conversion`).
 
+## D155 — The website moves to open-rap-runtime.abaper.app
+
+- **Context**: the website of D62 and D63 had its own style and its own build (`site/`,
+  `scripts/build-site.mjs`), apart from the other tools of the author (ADAM, LISA, ROSA), whose
+  documentation is published by abaper.app. The `.vsix` it served was copied from the latest
+  GitHub release by the `site.yml` workflow, and its command line section still installed the
+  former npm package `open-rap-runtime`, which no longer exists (`@open-rap/cli`, D65).
+- **Decision**:
+  - The website is **https://open-rap-runtime.abaper.app/** (also **orr.abaper.app**, which
+    redirects to it), built in the [Abaper](https://github.com/ClementRingot/Abaper) repository
+    with the websites of the other tools, in the charter of abaper.app: home page (screenshots,
+    how it works, features, getting started, FAQ), the documentation from this repository's
+    README, `docs/` and `KNOWN_GAPS.md` (same order as `rapt dev`, D49; AGENTS.md and PLAN.md stay
+    in the repository), the feedback form, `llms.txt` for AI assistants. Abaper's
+    `scripts/sync-docs.mjs` copies the Markdown and the screenshots from the main branch.
+  - The download links the `.vsix` attached to the GitHub release, the Visual Studio Marketplace
+    and Open VSX; the `site` job of `release.yml` is removed.
+  - `site/` and `scripts/build-site.mjs` are removed. `site.yml` now publishes on GitHub Pages
+    the pages of `scripts/build-redirects.mjs`: each former URL (home, `feedback.html`,
+    `docs/<name>.html`, screenshots, `.vsix`) redirects to the same page of the new website,
+    keeping the anchor (`#anchor-<id>` → `#<id>`); the other paths go to its home.
+  - The links of the code and of the documentation (`rapt --help`, the diagnostics of
+    `rapt new`, the feedback form of the extension, the README of the generated applications and
+    launchpads, the `homepage` of the npm packages, the issue templates) point to the new address.
+- **Why**: one charter and one place for the documentation of every tool, a shorter address,
+  and pages AI assistants read as Markdown; GitHub Pages cannot answer with a 301, so the
+  redirection pages keep the former links working.
+- **Tests**: `packages/vscode/test/rapt.test.ts` (feedback URL), `packages/runtime/test/launchpad.test.ts`;
+  `node scripts/build-redirects.mjs` writes one page per former URL.
+
+## D156 — No more GitHub Pages workflow
+
+- **Context**: D155 kept the `site.yml` workflow and `scripts/build-redirects.mjs` to publish, on
+  GitHub Pages, one redirection page per former URL of the website. They ran on every change of
+  the documentation, for pages that no longer change.
+- **Decision**: `site.yml` and `scripts/build-redirects.mjs` are removed. The redirection pages
+  published on 2026-12-10 stay online on GitHub Pages: a deployment of GitHub Pages remains until
+  the next one, or until Pages is disabled in *Settings → Pages*, which would make the former
+  links answer 404.
+- **Why**: the website is built in the Abaper repository; this repository no longer publishes
+  anything on GitHub Pages, and a fork has no workflow to disable.
+- **Tests**: none (no code).
+
 ## D157 — Several applications on one database, one schema each
 
 - **Context**: the launchpad of a workspace deploys one PostgreSQL per application (D75). An
@@ -4473,7 +4516,10 @@ _The issues moved to the repository itself once public: see D74._
     the e-mail templates (D136) read the resolved name. With `SCHEMA=skip` the start still resolves it;
   - the scratch schema of the adjustment is `<schema>_rapt_schema_next` outside `public`;
   - a `search_path` without an existing schema stops the start with a message that asks to
-    create it: the runtime never creates the schema of the application.
+    create it: the runtime never creates the schema of the application;
+  - the options of the URL (`?options=-c search_path=…`) are given to the session with
+    `-c TimeZone=UTC`: pg reads the options of the URL instead of those of the pool, and the
+    session would take the time zone of the database.
 - **Why**: rule 1 of AGENTS.md has no SAP counterpart here (one system, one database), so the
   closest behavior is that each application keeps its own objects whatever shares the server.
   Naming the schema after the schema of the application needs no new variable and leaves every
@@ -4483,7 +4529,8 @@ _The issues moved to the repository itself once public: see D74._
   knows the sources of the application (KNOWN_GAPS.md).
 - **Tests**: `runtime/test/shared-database.test.ts` (the names, the fixture applied in two
   schemas of one database then again in the first one: two ABAP SQL schemas with the same views,
-  no scratch schema left, the ABAP SQL reads its own schema only); checked by hand on PostgreSQL
+  no scratch schema left, the ABAP SQL reads its own schema only; on PostgreSQL, the schema of
+  the URL in UTC on a database set to another time zone); checked by hand on PostgreSQL
   16 with the travel and table entity fixtures started together on one database, one restarted
   without touching the other, and a backup that lists the tables of its schema only.
 
