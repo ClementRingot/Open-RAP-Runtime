@@ -1,5 +1,5 @@
 /**
- * The software components of the applications of a launchpad (decision D157, step 3): which
+ * The software components of the applications of a launchpad (decision D159, step 3): which
  * application reads the released views of which other one. Those applications share one
  * database, one schema each, and a component starts before the applications that read it, in the
  * generated `docker-compose.yml` as in `rapt launchpad dev`.

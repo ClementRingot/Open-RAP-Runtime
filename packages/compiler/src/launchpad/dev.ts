@@ -229,13 +229,13 @@ export class LaunchpadDevSession {
   /** The applications of launchpad.json: those added are started, those removed or moved stopped. */
   private async reconcile(): Promise<boolean> {
     const plan = launchpadDevPlan(this.file, this.port);
-    // D157: the applications linked by components, on one database, a component first
+    // D159: the applications linked by components, on one database, a component first
     const components = launchpadComponents(plan.apps.map((a) => ({ id: a.id, source: a.root })), plan.diagnostics, this.file);
     const url = this.env["DATABASE_URL"];
     if (components.schemas.size > 0 && (url === undefined || url === "")) {
       plan.diagnostics.error(
         "LPD016",
-        `the applications ${[...components.schemas.keys()].join(", ")} read the views of one another (components, D157): rapt launchpad dev runs them on one PostgreSQL database, a schema each; set DATABASE_URL`,
+        `the applications ${[...components.schemas.keys()].join(", ")} read the views of one another (components, D159): rapt launchpad dev runs them on one PostgreSQL database, a schema each; set DATABASE_URL`,
         { file: this.file },
       );
     }
@@ -276,7 +276,7 @@ export class LaunchpadDevSession {
   }
 
   /**
-   * D157: the database of an application linked by components: the one of DATABASE_URL, in the
+   * D159: the database of an application linked by components: the one of DATABASE_URL, in the
    * schema of the application (created by the runtime in development), and the schemas of its
    * components.
    */
@@ -298,7 +298,7 @@ export class LaunchpadDevSession {
 
   private onAppEvent(app: DevApp, event: DevEvent): void {
     this.emit({ ...event, app: app.id });
-    // D157: a component built again (a released view may have changed): the applications that
+    // D159: a component built again (a released view may have changed): the applications that
     // read it are built again too
     if (event.type === "ready" && this.started) {
       for (const [consumer, reads] of this.components.reads) {

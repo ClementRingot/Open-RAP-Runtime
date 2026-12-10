@@ -366,7 +366,7 @@ export class Transaction {
   }
 
   /**
-   * Locks the lock master of an existing instance (`SELECT … FOR UPDATE NOWAIT`). D156: an active
+   * Locks the lock master of an existing instance (`SELECT … FOR UPDATE NOWAIT`). D158: an active
    * instance with a draft is locked by the draft (the durable lock of SAP), for a Web API and the
    * EML that is not IN LOCAL MODE; the activation of the draft and the LUW of the drafts pass.
    */

@@ -50,7 +50,7 @@ export class ReadEngine {
     private readonly db: () => Database,
     /** The access controls (DCL) of the entities, for the user of the request (D35). */
     private readonly access?: AccessControls,
-    /** D157: creates the views of the application again, after a start of one of its components. */
+    /** D159: creates the views of the application again, after a start of one of its components. */
     private readonly recoverViews?: () => Promise<void>,
   ) {
     this.session = /"kind":"session","variable":"(user|system_language|user_timezone|user_date)"/.test(JSON.stringify(service.model.entities));
@@ -65,7 +65,7 @@ export class ReadEngine {
     try {
       return await this.runOnce(query);
     } catch (error) {
-      // D157: the views on a component that started again are created again, and the read run
+      // D159: the views on a component that started again are created again, and the read run
       // again once (not in a transaction of the RAP runtime: it is aborted)
       if (this.recoverViews === undefined || this.db().isTransaction || !isMissingRelation(error)) {
         throw error;

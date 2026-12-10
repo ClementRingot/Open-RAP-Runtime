@@ -1,5 +1,5 @@
 /**
- * The API state of the objects of a component (decision D157, step 4), as abapGit writes it: one
+ * The API state of the objects of a component (decision D159, step 4), as abapGit writes it: one
  * object APIS (API Release State) per released object, in a file `<name>.apis.xml`, serialized
  * by abapGit (`ZCL_ABAPGIT_OBJECT_APIS`) from the structure `ARS_S_API_ABAPGIT` of SAP under
  * the element `APIS`: a header naming the object, and `API_STATES`, one row per contract with its

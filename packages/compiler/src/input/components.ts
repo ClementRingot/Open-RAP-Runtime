@@ -1,5 +1,5 @@
 /**
- * Software components of a workspace (decision D157, step 1): the sources of other projects of
+ * Software components of a workspace (decision D159, step 1): the sources of other projects of
  * the workspace a project reads, declared in its `rapt/config.json`
  * (`"components": [{ "name": "core", "source": "../core" }]`).
  *
