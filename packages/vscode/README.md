@@ -1,7 +1,7 @@
 # Open RAP Runtime for VS Code
 
 Check, generate and run a RAP business object with
-[Open RAP Runtime](https://clementringot.github.io/Open-Rap-Runtime/), without an SAP system. The
+[Open RAP Runtime](https://open-rap-runtime.abaper.app/), without an SAP system. The
 extension compiles nothing itself: it calls the `rapt` CLI (`--json`) and shows its results.
 Source code, issues and releases: [GitHub](https://github.com/ClementRingot/Open-RAP-Runtime).
 
@@ -83,7 +83,7 @@ and rapt runs on the Node.js of VS Code (1.101 or later, Node.js 22).
 code --install-extension open-rap-runtime-vscode.vsix
 ```
 
-The `.vsix` is downloaded from the [project website](https://clementringot.github.io/Open-Rap-Runtime/),
+The `.vsix` is downloaded from the [project website](https://open-rap-runtime.abaper.app/),
 attached to each GitHub release (tag `v*`) and produced by the CI on each commit (artifact
 `open-rap-runtime-vscode`).
 
