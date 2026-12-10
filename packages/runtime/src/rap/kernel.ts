@@ -5,7 +5,7 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { same, type ActionModel } from "@open-rap/model";
+import { componentRuntimeTable, same, type ActionModel } from "@open-rap/model";
 import { setSubrc } from "../abap/bridge.js";
 import { installHttp } from "../abap/http.js";
 import { installODataClient } from "../abap/odata-client.js";
@@ -290,7 +290,13 @@ export function installKernel(runtime: RapRuntime): void {
   // the refresh tokens a provider replaced, kept in the database of the application (D123)
   installRefreshTokenStore(runtime);
   // utilities of ABAP Cloud: JSON, encodings, number ranges, application log, RTTS… (D40)
-  installUtilities(kernel, { db: () => runtime.context().tx.db, user: () => runtime.context().user.abapName, enhanced: runtime.model.mode === "enhanced" });
+  installUtilities(kernel, {
+    db: () => runtime.context().tx.db,
+    user: () => runtime.context().user.abapName,
+    enhanced: runtime.model.mode === "enhanced",
+    // D160: the number range objects of a component whose business object the application runs
+    numberRangeTable: (object) => componentRuntimeTable("rapt_number_range", runtime.model.componentNumberRanges?.[object]),
+  });
   // background processing (bgPF) and e-mails, after the commit of the LUW (D41)
   installBackground(kernel, runtime);
   installMail(kernel, runtime);

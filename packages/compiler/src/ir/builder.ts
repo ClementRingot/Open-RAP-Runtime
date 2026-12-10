@@ -32,7 +32,7 @@ import { buildBehavior } from "./behaviors.js";
 import { Dictionary } from "./dictionary.js";
 import { EntityResolver } from "./entities.js";
 import { loadAccessControls } from "./access-controls.js";
-import { checkAuthorityChecks, loadAuthorizations } from "./authorizations.js";
+import { checkAuthorityChecks, loadAuthorizations, mergeAuthorizations } from "./authorizations.js";
 import { loadNumberRanges, usedServices } from "./number-ranges.js";
 import { abaplintRegistry, attachHandlers, syntaxCheck } from "./handlers.js";
 import { loadJobCatalogs, loadJobTemplates } from "./jobs.js";
@@ -470,9 +470,24 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
 
   // ------------------------------------------------------- authorization objects and roles (D34)
   // D139: the IAM apps name the service bindings (or definitions) of the project
-  const authorizations = loadAuthorizations(project, diagnostics, { services: [...new Set([...filesOfType(project, "SRVB"), ...filesOfType(project, "SRVD")].map((f) => f.name))] });
+  let authorizations = loadAuthorizations(project, diagnostics, { services: [...new Set([...filesOfType(project, "SRVB"), ...filesOfType(project, "SRVD")].map((f) => f.name))] });
   const numberRanges = loadNumberRanges(project, diagnostics);
-  let services = usedServices(project);
+  // D160: the authorizations and the number range objects of the components whose business
+  // objects the application runs (their own diagnostics are those of the component)
+  const boComponents = new Set(behaviors.flatMap((b) => (b.component === undefined ? [] : [b.component])));
+  let componentNumberRanges: Record<string, string> | undefined;
+  for (const component of project.components ?? []) {
+    if (!boComponents.has(component.name)) {
+      continue;
+    }
+    const own: Project = { root: component.root, sourceRoot: component.root, files: project.files.filter((f) => f.component === component.name).map(({ component: _, ...f }) => f), issues: [] };
+    const quiet = new Diagnostics();
+    authorizations = mergeAuthorizations(authorizations, loadAuthorizations(own, quiet));
+    for (const interval of loadNumberRanges(own, quiet) ?? []) {
+      (componentNumberRanges ??= {})[interval.object] = component.name;
+    }
+  }
+  let services = usedServices(project, boComponents);
   // D119: the tables of the change documents, written by the managed runtime
   if (behaviors.some((b) => b.implementationType === "managed" && b.entities.some((e) => e.changeDocuments !== undefined))) {
     services = { ...services, changeDocuments: true };
@@ -602,6 +617,7 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
     messageClasses,
     ...(authorizations === undefined ? {} : { authorizations }),
     ...(numberRanges === undefined ? {} : { numberRanges }),
+    ...(componentNumberRanges === undefined ? {} : { componentNumberRanges }),
     ...(services === undefined ? {} : { services }),
     ...(events === undefined ? {} : { events }),
     ...(jobs === undefined ? {} : { jobs }),

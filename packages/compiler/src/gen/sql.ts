@@ -8,6 +8,7 @@
 import {
   ABAP_SQL_SCHEMA,
   baseEntityOf,
+  componentRuntimeTable,
   componentSchemaPlaceholder,
   baseFieldOf,
   findEntityBehavior,
@@ -277,9 +278,14 @@ function componentTables(model: Model): EntityModel[] {
  * D159: a view of the application on a relation of a component, in the placeholder schema of the
  * component (renamed at the start by the runtime), with the columns the release gives.
  */
-function componentRelation(component: string, name: string, columns: string[]): string {
+function componentRelation(component: string, name: string, columns: string[], source = name): string {
   const list = columns.map((c) => `  ${quoteIdentifier(c)}`).join(",\n");
-  return `CREATE VIEW ${quoteIdentifier(name)} AS SELECT\n${list}\nFROM ${quoteIdentifier(componentSchemaPlaceholder(component))}.${quoteIdentifier(name)};\n`;
+  return `CREATE VIEW ${quoteIdentifier(name)} AS SELECT\n${list}\nFROM ${quoteIdentifier(componentSchemaPlaceholder(component))}.${quoteIdentifier(source)};\n`;
+}
+
+/** D160: the line before a view of the application on a relation of a component it writes (grants checked at the start). */
+function writesLine(component: string, relation: string): string {
+  return `-- D160 writes ${quoteIdentifier(componentSchemaPlaceholder(component))}.${quoteIdentifier(relation)}\n`;
 }
 
 /**
@@ -287,8 +293,8 @@ function componentRelation(component: string, name: string, columns: string[]): 
  * released BO interfaces, and their draft tables: views of the application on the tables of the
  * component. Simple views: PostgreSQL writes and locks (FOR UPDATE) the rows of the table.
  */
-function componentBoTables(model: Model): Array<{ name: string; component: string; columns: string[] }> {
-  const result = model.tables.filter((t) => t.component !== undefined).map((t) => ({ name: t.name, component: t.component as string, columns: t.columns.filter((c) => !c.client).map((c) => c.name) }));
+function componentBoTables(model: Model): Array<{ name: string; component: string; columns: string[]; source?: string }> {
+  const result: Array<{ name: string; component: string; columns: string[]; source?: string }> = model.tables.filter((t) => t.component !== undefined).map((t) => ({ name: t.name, component: t.component as string, columns: t.columns.filter((c) => !c.client).map((c) => c.name) }));
   for (const behavior of model.behaviors.filter((b) => b.component !== undefined && b.implementationType === "managed" && b.draft === true)) {
     for (const entityBehavior of behavior.entities) {
       const entity = model.entities.find((e) => same(e.name, entityBehavior.entity));
@@ -298,8 +304,24 @@ function componentBoTables(model: Model): Array<{ name: string; component: strin
       result.push({ name: entityBehavior.draftTable, component: behavior.component as string, columns: [...draftColumns(entity), ...DRAFT_COLUMNS] });
     }
   }
+  // the draft administration of the component: its drafts are its own, for its users too
+  for (const component of new Set(model.behaviors.filter((b) => b.component !== undefined && b.implementationType === "managed" && b.draft === true).map((b) => b.component as string))) {
+    for (const [table, columns] of Object.entries(DRAFT_RUNTIME_COLUMNS)) {
+      result.push({ name: componentRuntimeTable(table, component), component, columns, source: table });
+    }
+  }
+  // the number ranges of the component: its intervals, its last numbers
+  for (const component of new Set(Object.values(model.componentNumberRanges ?? {}))) {
+    result.push({ name: componentRuntimeTable("rapt_number_range", component), component, columns: ["nr_object", "nr_subobject", "nr_interval", "nr_toyear", "from_number", "to_number", "current_number"], source: "rapt_number_range" });
+  }
   return result;
 }
+
+const DRAFT_RUNTIME_COLUMNS: Record<string, string[]> = {
+  rapt_draft_admin: ["DraftUUID", "CreationDateTime", "CreatedByUser", "LastChangeDateTime", "LastChangedByUser", "InProcessByUser", "RootEntity"],
+  rapt_draft_user: ["DraftUUID", "UserID", "UserDescription", "UserAccessRole", "UserEditingState"],
+  rapt_draft_message: ["DraftUUID", "Entity", "Instance", "Validation", "StateArea", "Position", "Message"],
+};
 
 const DRAFT_COLUMNS = ["DraftUUID", "HasActiveEntity", "DraftEntityCreationDateTime", "DraftEntityLastChangeDateTime"];
 
@@ -664,7 +686,7 @@ export function generateSql(model: Model): SqlOutput {
   const proxies = componentBoTables(model);
   const dropped = [...[...views].reverse().map((v) => v.sqlView ?? ""), ...componentTables(model).map((e) => e.source ?? ""), ...proxies.map((t) => t.name)];
   const drop = dropped.length === 0 ? "" : `DROP VIEW IF EXISTS ${dropped.map((v) => quoteIdentifier(v)).join(", ")} CASCADE;\n`;
-  const proxyStatements = proxies.map((t) => `-- the table ${t.name} of the business object of the component ${t.component} (D160)\n${componentRelation(t.component, t.name, t.columns)}`);
+  const proxyStatements = proxies.map((t) => `-- the table ${t.source ?? t.name} of the business object of the component ${t.component} (D160)\n${writesLine(t.component, t.source ?? t.name)}${componentRelation(t.component, t.name, t.columns, t.source)}`);
   const viewStatements = [...(views.some((v) => v.hierarchy !== undefined) ? [HIERARCHY_ERROR] : []), ...views.map((v) => createView(model, v))];
   const abapSql = abapSqlSchema(model, views);
   const schema = [header, "-- tables", ...tables, ...standardData(model), "-- compositions", ...foreignKeys(model), ...[frameworkTables(model)].filter((t) => t !== ""), ...draftTables(model), "-- CDS views", drop, ...proxyStatements, ...viewStatements, ...draftViews(model), "-- ABAP SQL of the behavior pools (values in ABAP form)", ...abapSql].join("\n");
