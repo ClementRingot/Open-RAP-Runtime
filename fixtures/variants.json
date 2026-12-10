@@ -279,5 +279,10 @@
   "description": "Round 3: the class ZRT_CL_ROUND3_CHECKS, run in ADT (F9) on the trial: the packed division of D152 and the time zone of the user of D131, to compare with the values of Open RAP Runtime (round-3.md).",
   "add": "fixtures/variants/checks",
   "files": {}
+ },
+ "webapi": {
+  "description": "Round 3 (D158): a Web API binding ZRT_API_TRAVEL_O4 of the service, beside its UI binding: both published, the Web API on the active instances, which a draft of the UI locks.",
+  "add": "fixtures/variants/webapi",
+  "files": {}
  }
 }

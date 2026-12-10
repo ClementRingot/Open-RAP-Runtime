@@ -365,8 +365,12 @@ export class Transaction {
     responses.failed.push(entry);
   }
 
-  /** Locks the lock master of an existing instance (`SELECT … FOR UPDATE NOWAIT`). */
-  private async lock(bo: BoEntity, key: Row): Promise<boolean> {
+  /**
+   * Locks the lock master of an existing instance (`SELECT … FOR UPDATE NOWAIT`). D158: an active
+   * instance with a draft is locked by the draft (the durable lock of SAP), for a Web API and the
+   * EML that is not IN LOCAL MODE; the activation of the draft and the LUW of the drafts pass.
+   */
+  private async lock(bo: BoEntity, key: Row, mode?: AccessMode): Promise<boolean> {
     let master = bo;
     let masterKey = key;
     for (let depth = 0; depth < 20 && this.bo.lockMaster(master) !== master; depth++) {
@@ -407,6 +411,9 @@ export class Transaction {
         return false;
       }
       throw error;
+    }
+    if (!this.draft && mode !== undefined && !mode.local && mode.keepKeys !== true && master.behavior.draftTable !== undefined && (await this.draftRow(master, masterKey)) !== undefined) {
+      return false;
     }
     this.locked.add(id);
     return true;
@@ -1029,7 +1036,7 @@ export class Transaction {
         responses.reported.push({ entity: bo.entity.name, key, message: { severity: "E", text: `${blocked} is read-only` }, elements: [blocked], global: false });
         continue;
       }
-      if (!(await this.lock(bo, key))) {
+      if (!(await this.lock(bo, key, mode))) {
         this.failure(responses, bo, { cause: "locked", key }, operation);
         continue;
       }
@@ -1088,7 +1095,7 @@ export class Transaction {
         this.failure(responses, bo, { cause, key }, operation);
         continue;
       }
-      if (!(await this.lock(bo, key))) {
+      if (!(await this.lock(bo, key, mode))) {
         this.failure(responses, bo, { cause: "locked", key }, operation);
         continue;
       }
@@ -1168,7 +1175,7 @@ export class Transaction {
         continue;
       }
       const cause: FailCause | undefined = denied.size > 0 || deniedInstances.has(k) ? "unauthorized" : features.disabled.has(`${k}|${operationId(operation)}`) ? "disabled" : undefined;
-      const locked = cause === undefined ? await this.lock(bo, target.key) : true;
+      const locked = cause === undefined ? await this.lock(bo, target.key, mode) : true;
       if (cause !== undefined || !locked) {
         this.failure(responses, bo, { cause: cause ?? "locked", key: target.key }, operation);
         for (const child of target.request.targets) {
@@ -1283,7 +1290,7 @@ export class Transaction {
         this.failure(responses, bo, { cause, ...(item.key === undefined ? {} : { key: item.key }), ...(item.request.cid === undefined ? {} : { cid: item.request.cid }) }, operation);
         continue;
       }
-      if (action.kind === "action" && item.key !== undefined && !(await this.lock(bo, item.key))) {
+      if (action.kind === "action" && item.key !== undefined && !(await this.lock(bo, item.key, mode))) {
         this.failure(responses, bo, { cause: "locked", key: item.key }, operation);
         continue;
       }

@@ -4494,3 +4494,86 @@ _The issues moved to the repository itself once public: see D74._
 - **Why**: the website is built in the Abaper repository; this repository no longer publishes
   anything on GitHub Pages, and a fork has no workflow to disable.
 - **Tests**: none (no code).
+
+## D157 — Several applications on one database, one schema each
+
+- **Context**: the launchpad of a workspace deploys one PostgreSQL per application (D75). An
+  operator who runs several applications (a business of its own with its reservations, its
+  stocks, its purchases) wants one server, and one backup to plan, with each application in a
+  schema of its own (`search_path` of `DATABASE_URL`). The tables already followed the current
+  schema (the adjustment of D140 and the backup of D141 read `current_schema()`), but the views
+  of the ABAP SQL of the behavior pools (D26) were written in the fixed schema `rapt_abap`, which
+  the script drops and creates again at each start: on one database, the start of an application
+  dropped the views of the others, and their ABAP SQL failed. The scratch schema of the
+  adjustment (`rapt_schema_next`) was also shared by applications that start together.
+- **Decision**:
+  - the schema of the ABAP SQL of an application is named after its schema:
+    `rapt_abap` in `public` (as before), `<schema>_rapt_abap` in any other one
+    (`runtime/src/db/abap-schema.ts`). The compiler still writes `"rapt_abap"` in
+    `db/schema.sql`; `applySchema` reads `current_schema()` in its transaction and renames the
+    quoted identifier in the script before running it; the transpiled code
+    (`abap.dbo.schemaPrefix`), the translation of the ABAP SQL (D26), the print forms (D145) and
+    the e-mail templates (D136) read the resolved name. With `SCHEMA=skip` the start still resolves it;
+  - the scratch schema of the adjustment is `<schema>_rapt_schema_next` outside `public`;
+  - a `search_path` without an existing schema stops the start with a message that asks to
+    create it: the runtime never creates the schema of the application;
+  - the options of the URL (`?options=-c search_path=…`) are given to the session with
+    `-c TimeZone=UTC`: pg reads the options of the URL instead of those of the pool, and the
+    session would take the time zone of the database.
+- **Why**: rule 1 of AGENTS.md has no SAP counterpart here (one system, one database), so the
+  closest behavior is that each application keeps its own objects whatever shares the server.
+  Naming the schema after the schema of the application needs no new variable and leaves every
+  existing deployment in `public` unchanged. Renaming in the runtime rather than in the compiler
+  keeps one build for every schema (the same image runs in `core` or in `stocks`). CDS views
+  that read the tables of another application are not part of this decision: the compiler only
+  knows the sources of the application (KNOWN_GAPS.md).
+- **Tests**: `runtime/test/shared-database.test.ts` (the names, the fixture applied in two
+  schemas of one database then again in the first one: two ABAP SQL schemas with the same views,
+  no scratch schema left, the ABAP SQL reads its own schema only; on PostgreSQL, the schema of
+  the URL in UTC on a database set to another time zone); checked by hand on PostgreSQL
+  16 with the travel and table entity fixtures started together on one database, one restarted
+  without touching the other, and a backup that lists the tables of its schema only.
+
+## D158 — A UI and Web API bindings served together
+
+- **Context**: on SAP, a service definition often has two bindings, *OData V4 - UI* for the
+  Fiori application and *OData V4 - Web API* for other systems, and both are published. Since
+  D76 the application served one of them only (the UI one, or the one of `--binding`): a web
+  site that reads and writes the business objects through a backend for frontend needed a second
+  deployment of the same sources, on the same database, whose RAP locks and drafts the first one
+  did not see. A test of the shared case also showed that the exclusive lock of a draft was only
+  checked by the OData layer of the UI (D54): a write that did not come through it changed an
+  active instance while a user was editing it in a draft.
+- **Decision**:
+  - **Compiler**: without `--binding` nor `--binding-type`, a service whose bindings are one UI
+    binding and Web API ones records them in `service.webApis` (binding name, path of the
+    binding). `rapt build` builds the model of each one as `--binding` does (no UI annotations,
+    value helps, side effects, feature control, no draft: D60) and writes it in
+    `apis/<binding in lower case>/` (`model.json`, `metadata.xml`); the errors of that build only
+    are added (its other diagnostics repeat those of the UI). SRVD002 stays an info and says that
+    both are served. `--binding <name>` still builds one binding alone.
+  - **Runtime**: `createApp` takes `apis` (the model and `$metadata` of each Web API); the server
+    reads them from `apis/`. Each Web API has its own `ServiceRuntime`, reads (with the access
+    controls) and write handler, on the RAP runtime and database of the application: one LUW
+    model, one set of locks, one transpiled behavior pool. Its routes serve the OData of the
+    service only (no `$permissions`, `$variants`, `$admin`, `$export`…, which belong to the UI);
+    the authentication, the CSRF tokens and the business catalogs (D139, by the name of the Web
+    API binding or of the service definition) are those of the application.
+  - **Durable lock**: the lock of the lock master in the RAP transaction also fails (`locked`, an
+    OData `409`) when the instance has a draft, for a request that is neither IN LOCAL MODE, nor
+    in the LUW of the drafts, nor the activation of the draft (`keepKeys`). The OData layer of
+    the UI keeps its own check and its messages (D54).
+- **Why**: rule 1 of AGENTS.md: SAP publishes both bindings, and the exclusive lock of a draft is
+  a lock of the BO (its durable lock), whatever the way in. One process for both bindings keeps
+  one RAP runtime, whose kernel is global to the process (the transpiled code), and the locks of
+  the drafts in one place. EML IN LOCAL MODE is left out of the new check: the determinations of
+  an activation change the active instance in its own LUW, and SAP does not lock its own
+  behavior pool out of the instance it is activating.
+- **Tests**: `runtime/test/web-api-beside-ui.test.ts` (the Travel fixture with draft and the
+  variant `webapi`: both `$metadata`, the reads, a write through the Web API read by the UI, a
+  validation, the `409` while a draft is open and the write after its discard, no UI endpoints on
+  the Web API); `compiler/test/web-api-app.test.ts` (`webApis`, SRVD002); `scripts/lib/
+  roundtrip.test.mjs` (the variant in round 3). Checked by hand: `rapt build` of the fixture with
+  the binding, started on PostgreSQL 16, a travel created through the Web API with a client
+  credentials token and read through the UI. The lock of the Web API by a draft of the UI is the
+  question of round 3 (`conformance/btp/round-3.md`, step 3f).

@@ -3,7 +3,7 @@
 Status: **open**, not run yet (set it to *done* with the date and the release once its results are
 in the repository).
 
-What the trial must settle about the features of D112 to D153, and how. It comes after
+What the trial must settle about the features of D112 to D153 (and D158), and how. It comes after
 [round 2](round-2.md), which is still to run: both can be done in the same session, round 2
 first. Each answer goes back into the repository (`conformance/btp/<release>/round-3/`, the case
 files, `fixtures/negative/cases.json`) and decides a fix of Open RAP Runtime, which then follows
@@ -24,6 +24,7 @@ here (AGENTS.md, rule 4).
 | The time zone of the user: `cl_abap_context_info=>get_user_time_zone( )`, `sy-zonlo`, `sy-datlo`, `sy-timlo` after `GET TIME` | the time zone of the user's settings, the local date and time in it (D131) | step 4 (set a time zone other than UTC in the user's settings first) |
 | ALPHA: AgencyID in a read (`70001` or `070001`), in a key or `$filter` given without the zeros, a value written as `42` (stored `000042`?) and a value that is not a number (`AB12`) | output without the zeros, input right-aligned with zeros, `AB12` as it is (D150) | step 5, `results/alpha/*.json` |
 | Does the application of `rapt new --template management` activate as is? | yes (D148) | step 6, `results/activation-management.md` |
+| A UI and a Web API binding of one service (variant `webapi`): both published? A PATCH through the Web API of a travel another user edits in a draft of the UI: status and message | both served by the application (D158); `409`, the instance is locked by the draft (durable lock) | step 3f, `results/webapi-lock.json` |
 
 Not on the trial, and why: notifications (D137, SAP Build Work Zone), print forms (D145, the
 Forms service by Adobe), intent-based navigation (D132, a launchpad), business catalogs and IAM
@@ -36,7 +37,7 @@ Use suffixes of your own of 3 letters or digits at most, a different one for eac
 and not those of round 2: they all live on the same trial.
 
 1. **Draft service with the variants of round 3**
-   `node scripts/btp-roundtrip.mjs --suffix <ABF> --variants draft,trial,attachment,events,jobs,mail,changedocs,checks --out ../trial-r3`,
+   `node scripts/btp-roundtrip.mjs --suffix <ABF> --variants draft,trial,attachment,events,jobs,mail,changedocs,checks,webapi --out ../trial-r3`,
    then follow its `README.md`: push, pull, activate, publish the binding, open the preview. Note
    in `results/activation.md` the result of each object, above all the SAJC, SAJT, SMTG, EVTB and
    CHDO, with the exact texts.
@@ -54,6 +55,10 @@ and not those of round 2: they all live on the same trial.
    - e. Call `…/0001/Travel(TravelUUID=<uuid>,IsActiveEntity=true)/<namespace>.changeDocs()` of a
      travel changed in a. to d. and save the answer as `results/changedocs.json` (no user name
      kept: replace it by `USER`).
+   - f. Publish the binding `ZRT_API_TRAVEL_O4<ABF>` too. In the preview, edit a travel (keep the
+     draft open); then, as another user or a communication arrangement, send
+     `PATCH …/zrt_api_travel_o4<abf>/…/0001/Travel(<uuid>)` with `{"Description":"API"}` and save
+     the status and body as `results/webapi-lock.json`.
 4. **The class `ZRT_CL_ROUND3_CHECKS<ABF>`**: run it in ADT (F9, *Run as ABAP Application
    (Console)*) and copy its output to `results/checks.txt`. Set a time zone other than UTC in the
    settings of the user first, and note it.
