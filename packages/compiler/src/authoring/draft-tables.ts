@@ -12,7 +12,7 @@ import { parseTableSource, tableSourceToXml } from "../ddic/table-source.js";
 /** The draft tables the BDEFs name and the project does not define: abapGit file name and XML. */
 export function draftTableFiles(model: Model, defined: Set<string>): Array<{ name: string; fileName: string; content: string; errors: string[] }> {
   const result: Array<{ name: string; fileName: string; content: string; errors: string[] }> = [];
-  // D158: the draft tables of a business object of a component are written by the component
+  // D160: the draft tables of a business object of a component are written by the component
   for (const behavior of model.behaviors.filter((b) => b.draft === true && b.component === undefined)) {
     for (const entity of behavior.entities) {
       const table = entity.draftTable?.toLowerCase();

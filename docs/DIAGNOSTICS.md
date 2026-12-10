@@ -8,7 +8,7 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | PRJ001 | error | No service definition, or several without `--service` |
 | PRJ002 | error | The requested service definition does not exist |
 | SRVD001 | error | Syntax error in a service definition |
-| SRVD002 | info / warning | Several bindings for the service: a UI binding and Web API ones, all served together (info, D76, D156); otherwise the first one (warning); `--binding <name>` builds one alone |
+| SRVD002 | info / warning | Several bindings for the service: a UI binding and Web API ones, all served together (info, D76, D158); otherwise the first one (warning); `--binding <name>` builds one alone |
 | SRVD003 | warning | Binding that is not OData V4 |
 | SRVD004 | error | Entity set exposed twice |
 | SRVD005 | error | Exposed entity not found |
@@ -77,7 +77,7 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | BDEF023 | error | The projection reuses a feature missing from the base |
 | BDEF024 | error | Composition child without behavior |
 | BDEF025 | error | Child entity without an association to parent |
-| BDEF026 | error | Projection BDEF on something other than a projection of a managed BO; BO interface (D158) on a view without provider contract transactional_interface, on two business objects, renaming an element, or with another alias than its base |
+| BDEF026 | error | Projection BDEF on something other than a projection of a managed BO; BO interface (D160) on a view without provider contract transactional_interface, on two business objects, renaming an element, or with another alias than its base |
 | BDEF027 | error or info | Managed BO with unmanaged save on a custom entity: an extension of Open RAP Runtime, not activatable on SAP (D43). Error in `standard` mode, info in `enhanced` mode (D45) |
 | BDEF028 | error | Draft BO (`with draft`) with an entity without a `draft table` (D54) |
 | BDEF029 | error | `with collaborative draft` without `draft action Share` (D59) |
@@ -95,7 +95,7 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | ABP003 | warning | Handler or saver method without a matching BDEF element (including an undeclared precheck, a saver without additional or unmanaged save): it is not called |
 | ABP004 | error | ABAP error (abaplint): syntax of the original sources, complete check of the rewritten sources, at the original line |
 | ABP005 | error | Malformed EML statement or unsupported form (`OPERATIONS`, `RELATING TO`…) |
-| ABP006 | error | Unknown name in the EML or a derived type: BDEF, entity, field, association, action; on a BO interface, an operation it does not use, or `IN LOCAL MODE` (D158) |
+| ABP006 | error | Unknown name in the EML or a derived type: BDEF, entity, field, association, action; on a BO interface, an operation it does not use, or `IN LOCAL MODE` (D160) |
 | ABP007 | error | Unsupported construct: ABAP SQL write outside the saver class, `WITH`, `SELECT … ENDSELECT` with a field list into an inline target, a list of targets or by `PACKAGE SIZE`, EML on a projection, `GET PERMISSIONS`, out-of-scope derived type or handler |
 | ABP008 | error | Internal error (generated ABAP) or error of the transpiler |
 | ABP009 | error | Result of a `SELECT` abaplint does not type (literal, aggregate other than `COUNT(*)`, `MAX` and `MIN`, expression) in an inline declaration: declare the target |
@@ -129,18 +129,18 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | LPD013 | error | Tile `parameters` that is not an object of names and text, number or boolean values (D128) |
 | LPD014 | error | Tile `catalogs` that is not a list of names, or naming a business catalog of no application (D139) |
 | LPD015 | error | Malformed `kpi` of a tile: entity set, measure (a numeric property), aggregation, decimals, unit, criticality and its range values, `kpi` with `count`, unknown setting, tile without an application (D147) |
-| LPD016 | error | Applications linked by components (D157): a component that is no application of the launchpad with sources (`source`), components that read one another (a cycle), or `rapt launchpad dev` without a PostgreSQL `DATABASE_URL` for them |
+| LPD016 | error | Applications linked by components (D159): a component that is no application of the launchpad with sources (`source`), components that read one another (a cycle), or `rapt launchpad dev` without a PostgreSQL `DATABASE_URL` for them |
 | SEED001 | error | Unreadable or malformed `rapt/seed.json` (object table → array of rows expected) |
 | SEED002 | error | `rapt/seed.json`: table or field unknown to the application |
 | NR001 | error | Unreadable or malformed `rapt/number-ranges.json`: object longer than 10 characters, interval longer than 2 characters, non-numeric or inverted bounds |
 | CFG001 | error | Unreadable `rapt/config.json`, or unknown mode (`standard` or `enhanced`), in the file or `--mode` (D45) |
 | CFG002 | warning | Unknown setting in `rapt/config.json`, ignored |
-| CMP001 | error | An object of a component of the workspace that the component does not release (C1): its views and types are used by name only once released, by their API state *Use System-Internally (C1)* in ADT (`.apis.xml`) or, without one, its `released` list; its tables never (D157); a BO interface likewise, its BDEF and its views, and an authorization object (D158) |
-| CMP002 | error | Malformed `components` of `rapt/config.json` (a list of `{ "name", "source" }`, a name in lower case, a folder that exists and is not the project, a name declared twice), or malformed `released` of a component (D157) |
-| CMP003 | error | An object defined both by the project and by one of its components (D157) |
-| CMP004 | error | An object of a component that another application cannot read in the database: a custom entity (its query class runs in the component), a CDS hierarchy, an entity with parameters, or one the project cannot resolve (D157) |
-| CMP005 | warning | An API state of a component (`.apis.xml`) that cannot be read: no element `APIS`, no view nor type of the component named, no `COMPATIBILITY_CONTRACT` with a `RELEASE_STATE`; the object is not taken as released (D157) |
-| CMP006 | warning | Use of an object of a component whose API state C1 is deprecated (D157) |
+| CMP001 | error | An object of a component of the workspace that the component does not release (C1): its views and types are used by name only once released, by their API state *Use System-Internally (C1)* in ADT (`.apis.xml`) or, without one, its `released` list; its tables never (D159); a BO interface likewise, its BDEF and its views, and an authorization object (D160) |
+| CMP002 | error | Malformed `components` of `rapt/config.json` (a list of `{ "name", "source" }`, a name in lower case, a folder that exists and is not the project, a name declared twice), or malformed `released` of a component (D159) |
+| CMP003 | error | An object defined both by the project and by one of its components (D159) |
+| CMP004 | error | An object of a component that another application cannot read in the database: a custom entity (its query class runs in the component), a CDS hierarchy, an entity with parameters, or one the project cannot resolve (D159) |
+| CMP005 | warning | An API state of a component (`.apis.xml`) that cannot be read: no element `APIS`, no view nor type of the component named, no `COMPATIBILITY_CONTRACT` with a `RELEASE_STATE`; the object is not taken as released (D159) |
+| CMP006 | warning | Use of an object of a component whose API state C1 is deprecated (D159) |
 | CFG003 | error | Malformed `ui` of `rapt/config.json`: unknown floorplan, incomplete Overview Page card, entity set missing from the service (D53), `changeHistory` not a boolean (D146) |
 | UIX001 | error | Malformed `ui.extensions` of `rapt/config.json` (key, `template`, `press`, `position`, unknown setting), entity set without a page in the service, `listReport` of a child entity set, extensions of a Web API (D126) |
 | UIX002 | error | `ui.extensions`: a fragment (`.fragment.xml`) or a module (`.js`) missing from the `ext/` folder of the project (D126) |

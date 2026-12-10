@@ -1,5 +1,5 @@
 /**
- * The BO interface of the Travel fixture (decision D158): two views and their BDEF; and a
+ * The BO interface of the Travel fixture (decision D160): two views and their BDEF; and a
  * workspace of two applications on it (core, which releases it, and agency, which uses it).
  */
 
@@ -80,7 +80,7 @@ export interface InterfaceWorkspace {
 }
 
 /**
- * Two applications of a workspace (D158): core, the Travel fixture (its draft variant with
+ * Two applications of a workspace (D160): core, the Travel fixture (its draft variant with
  * `draft`) and its BO interface, released; agency, notes on travels (rapt new), whose determination
  * on create runs `abap` after reading its instances (`instances`, with NoteID and Description).
  */

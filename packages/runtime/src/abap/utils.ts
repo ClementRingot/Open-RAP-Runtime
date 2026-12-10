@@ -21,7 +21,7 @@ export interface UtilityServices {
   user(): string;
   /** D97: `enhanced` creates a number range interval that is not configured; `standard` raises, as SAP. */
   enhanced?: boolean;
-  /** D158: the table of the intervals of a number range object (of the application, or of a component). */
+  /** D160: the table of the intervals of a number range object (of the application, or of a component). */
   numberRangeTable?: (object: string) => string;
 }
 

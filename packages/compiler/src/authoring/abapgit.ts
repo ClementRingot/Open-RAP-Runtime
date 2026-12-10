@@ -316,7 +316,7 @@ export function generateAbapGitFiles(dir: string, options: AbapGitOptions = {}):
   const objects = new Map<string, SourceFile[]>();
   for (const file of project.files) {
     if (file.standard === true || file.component !== undefined) {
-      continue; // a standard object of SAP (D44) or an object of a component (D157), not a file of the project
+      continue; // a standard object of SAP (D44) or an object of a component (D159), not a file of the project
     }
     const key = `${file.type}:${file.name}`;
     objects.set(key, [...(objects.get(key) ?? []), file]);

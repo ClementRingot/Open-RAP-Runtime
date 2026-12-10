@@ -142,7 +142,7 @@ function buildEntityBehavior(
     diagnostics.error("BDEF004", `unknown CDS entity ${ast.entity.text}`, at(ast.entity.loc));
     return undefined;
   }
-  // a projection or a BO interface (D158): both reuse the behavior of their base with use
+  // a projection or a BO interface (D160): both reuse the behavior of their base with use
   const isProjection = behavior.implementationType !== "managed";
   const model: EntityBehaviorModel = {
     entity: entity.name,
@@ -479,7 +479,7 @@ function buildItem(
   checkAssociation: (name: string, loc: Loc, what: string) => string | undefined,
 ): void {
   const { diagnostics } = ctx;
-  // a projection or a BO interface (D158): both reuse the behavior of their base with use
+  // a projection or a BO interface (D160): both reuse the behavior of their base with use
   const isProjection = behavior.implementationType !== "managed";
   const triggers = (t: TriggerAst, what: string): TriggerModel => ({
     create: t.create,

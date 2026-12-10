@@ -1,5 +1,5 @@
 /**
- * Software components of a workspace (decision D157, step 1): the sources of other projects of
+ * Software components of a workspace (decision D159, step 1): the sources of other projects of
  * the workspace a project reads, declared in its `rapt/config.json`
  * (`"components": [{ "name": "core", "source": "../core" }]`).
  *
@@ -41,12 +41,12 @@ export interface ComponentInfo {
 
 /**
  * The object types of a component the project may use: views, tables and types; and, for its
- * business objects behind a released BO interface (D158), their behavior definitions, classes,
+ * business objects behind a released BO interface (D160), their behavior definitions, classes,
  * messages and authorization objects. Never its services nor its UI.
  */
 export const COMPONENT_TYPES = new Set(["DDLS", "TABL", "DTEL", "DOMA", "DRTY", "BDEF", "CLAS", "INTF", "MSAG", "SUSO"]);
 
-/** The object types a release (C1) applies to: CDS entities, CDS types, BO interfaces and authorization objects (D158). */
+/** The object types a release (C1) applies to: CDS entities, CDS types, BO interfaces and authorization objects (D160). */
 const RELEASABLE_TYPES = new Set(["DDLS", "DRTY", "BDEF", "SUSO"]);
 
 const NAME = /^[a-z][a-z0-9_]{0,29}$/;

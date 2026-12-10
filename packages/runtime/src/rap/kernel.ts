@@ -294,7 +294,7 @@ export function installKernel(runtime: RapRuntime): void {
     db: () => runtime.context().tx.db,
     user: () => runtime.context().user.abapName,
     enhanced: runtime.model.mode === "enhanced",
-    // D158: the number range objects of a component whose business object the application runs
+    // D160: the number range objects of a component whose business object the application runs
     numberRangeTable: (object) => componentRuntimeTable("rapt_number_range", runtime.model.componentNumberRanges?.[object]),
   });
   // background processing (bgPF) and e-mails, after the commit of the LUW (D41)

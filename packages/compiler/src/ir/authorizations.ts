@@ -54,7 +54,7 @@ const isValue = (v: unknown): v is AuthorizationValue =>
  */
 export function loadAuthorizations(project: Project, diagnostics: Diagnostics, options: { services?: string[] } = {}): AuthorizationsModel | undefined {
   const objects = new Map<string, AuthorizationObjectModel>();
-  // D158: the authorization objects of the components come with their authorizations (mergeAuthorizations)
+  // D160: the authorization objects of the components come with their authorizations (mergeAuthorizations)
   for (const file of filesOfType(project, "SUSO").filter((f) => f.extension === "xml" && f.component === undefined)) {
     const object = readSusoXml(file.content);
     if (object === undefined) {
@@ -203,7 +203,7 @@ export function loadAuthorizations(project: Project, diagnostics: Diagnostics, o
 }
 
 /**
- * D158: the authorizations of a component whose business object the application runs: its
+ * D160: the authorizations of a component whose business object the application runs: its
  * authorization objects, and the authorizations of its roles added to the roles of the same name
  * (a business role is one for the whole system, as on SAP), or as roles of their own. Its IAM
  * apps and catalogs stay those of the component.
@@ -242,7 +242,7 @@ export function checkAuthorityChecks(registry: abaplint.IRegistry, project: Proj
     for (const file of object.getABAPFiles()) {
       const source = project.files.find((f) => f.fileName === file.getFilename());
       if (source === undefined || source.component !== undefined) {
-        continue; // D158: a class of a component is checked with the component
+        continue; // D160: a class of a component is checked with the component
       }
       for (const statement of file.getStatements()) {
         if (!(statement.get() instanceof abaplint.Statements.AuthorityCheck)) {

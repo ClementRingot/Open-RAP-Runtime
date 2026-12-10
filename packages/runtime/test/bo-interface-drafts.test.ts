@@ -1,5 +1,5 @@
 /**
- * Business object interfaces across software components (decision D158, step 3): drafts. Core is
+ * Business object interfaces across software components (decision D160, step 3): drafts. Core is
  * a draft business object; its drafts are its own, for the agency too: a travel a user of core
  * edits in a draft is locked for the agency, and a draft the agency creates with EML on the
  * interface (`%is_draft`) is written in the draft tables and the draft administration of core.
@@ -72,10 +72,10 @@ afterAll(async () => {
 
 const post = async (payload: Record<string, unknown>): Promise<{ statusCode: number; body: string; json: () => unknown }> => app.inject({ method: "POST", url: `${NOTES}Note`, headers: { "content-type": "application/json" }, payload });
 
-describe("business object interfaces across components (D158, step 3): drafts of the component", () => {
+describe("business object interfaces across components (D160, step 3): drafts of the component", () => {
   it("reads the draft administration of core through views of the agency", () => {
     expect(workspace.agency.schema).toContain(`CREATE VIEW "rapt_draft_admin@core" AS SELECT`);
-    expect(workspace.agency.schema).toContain(`-- D158 writes "rapt_component_core"."rapt_draft_admin"`);
+    expect(workspace.agency.schema).toContain(`-- D160 writes "rapt_component_core"."rapt_draft_admin"`);
   });
 
   it("finds locked a travel a user of core edits in a draft", async () => {

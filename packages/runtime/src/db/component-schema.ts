@@ -1,14 +1,14 @@
 /**
- * The schemas of the components of the workspace an application reads (decision D157, step 2).
+ * The schemas of the components of the workspace an application reads (decision D159, step 2).
  *
  * The generated script reads the released views of a component through views of the application
  * on `"rapt_component_<name>"."<view>"`: a placeholder schema, renamed at the start as the schema
  * of the component in the database. It is `RAPT_COMPONENT_<NAME>_SCHEMA` when set, else the
  * schema named after the component, else `public` (the component alone in its database). The
  * start checks that the database user of the application can read the views of the component and
- * says which grant is missing. D158: an application that runs the business object of a component
+ * says which grant is missing. D160: an application that runs the business object of a component
  * behind its released BO interface writes its tables, draft tables and runtime tables too (each one
- * named by a line `-- D158 writes "rapt_component_<name>"."<table>"`): the start checks the grants
+ * named by a line `-- D160 writes "rapt_component_<name>"."<table>"`): the start checks the grants
  * to write them as well.
  */
 
@@ -23,9 +23,9 @@ export function componentSchemaVariable(component: string): string {
   return `RAPT_COMPONENT_${component.toUpperCase()}_SCHEMA`;
 }
 
-const WRITES = /^-- D158 writes "rapt_component_([a-z][a-z0-9_]*)"\."((?:[^"]|"")+)"$/gm;
+const WRITES = /^-- D160 writes "rapt_component_([a-z][a-z0-9_]*)"\."((?:[^"]|"")+)"$/gm;
 
-/** D158: the relations of each component the script writes, by component. */
+/** D160: the relations of each component the script writes, by component. */
 export function componentWrites(script: string): Map<string, Set<string>> {
   const writes = new Map<string, Set<string>>();
   for (const match of script.matchAll(WRITES)) {
@@ -86,7 +86,7 @@ export async function resolveComponentSchemas<DB>(db: Kysely<DB>, script: string
       continue;
     }
     if (schema === current) {
-      problems.push(`the component ${component} is in the schema of the application (${schema}): give each application a schema of its own (D155), or set ${variable}`);
+      problems.push(`the component ${component} is in the schema of the application (${schema}): give each application a schema of its own (D157), or set ${variable}`);
       continue;
     }
     if (path.includes(schema)) {
@@ -109,7 +109,7 @@ export async function resolveComponentSchemas<DB>(db: Kysely<DB>, script: string
         problems.push(`the ${written ? "table" : "view"} ${schema}.${relation} of the component ${component} does not exist: start the component ${component} first, on this database (${variable})`);
         continue;
       }
-      // D158: the tables of a business object of the component the application runs, written too
+      // D160: the tables of a business object of the component the application runs, written too
       const privileges = written ? ["SELECT", "INSERT", "UPDATE", "DELETE"] : ["SELECT"];
       const missing: string[] = [];
       for (const privilege of privileges) {
@@ -127,7 +127,7 @@ export async function resolveComponentSchemas<DB>(db: Kysely<DB>, script: string
     problems.push(`the database user ${user} cannot ${writing ? "read and write" : "read"} the components: run as their owner\n  ${grants.join("\n  ")}`);
   }
   if (problems.length > 0) {
-    throw new Error(`components of the workspace (D157): ${problems.join("; ")}`);
+    throw new Error(`components of the workspace (D159): ${problems.join("; ")}`);
   }
   return schemas;
 }
@@ -151,7 +151,7 @@ export function isMissingRelation(error: unknown): boolean {
 }
 
 /**
- * D157, step 3: the views of the application recreated after a start of one of its components,
+ * D159, step 3: the views of the application recreated after a start of one of its components,
  * whose own views are dropped with theirs (`CASCADE`): the script applied again, once at a time
  * however many reads failed together.
  */

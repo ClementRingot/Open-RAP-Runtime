@@ -4452,7 +4452,7 @@ _The issues moved to the repository itself once public: see D74._
   `fixtures/variants.json` (`attachments`, `events`, `jobs`, `mail-templates`,
   `rap-change-documents`, `change-history`, `ui-change-history`, `alpha-conversion`).
 
-## D155 — Several applications on one database, one schema each
+## D157 — Several applications on one database, one schema each
 
 - **Context**: the launchpad of a workspace deploys one PostgreSQL per application (D75). An
   operator who runs several applications (a business of its own with its reservations, its
@@ -4487,7 +4487,7 @@ _The issues moved to the repository itself once public: see D74._
   16 with the travel and table entity fixtures started together on one database, one restarted
   without touching the other, and a backup that lists the tables of its schema only.
 
-## D156 — A UI and Web API bindings served together
+## D158 — A UI and Web API bindings served together
 
 - **Context**: on SAP, a service definition often has two bindings, *OData V4 - UI* for the
   Fiori application and *OData V4 - Web API* for other systems, and both are published. Since
@@ -4531,12 +4531,12 @@ _The issues moved to the repository itself once public: see D74._
   credentials token and read through the UI. The lock of the Web API by a draft of the UI is the
   question of round 3 (`conformance/btp/round-3.md`, step 3f).
 
-## D157 — Software components of a workspace (release check, SQL on one database, launchpad, API state)
+## D159 — Software components of a workspace (release check, SQL on one database, launchpad, API state)
 
 - **Context**: on SAP, the applications of a business share one system: a CDS view of one
   software component reads the views another one releases for use in the system (contract C1),
   and the system refuses the objects that are not released. Here each application compiles its
-  own sources (D155): a view of the stocks could not read the reservations of the core
+  own sources (D157): a view of the stocks could not read the reservations of the core
   application, not even on one database. The design is in [ROADMAP.md](ROADMAP.md), in four
   steps: the check in the compiler, the SQL of the reads on one database, the restarts and the
   launchpad, then the API state of abapGit and the copy for the trial.
@@ -4655,7 +4655,7 @@ _The issues moved to the repository itself once public: see D74._
   be released over a `released` list, the object named by the file only; CMP005; the copies of
   a component and of its consumer with one suffix).
 
-## D158 — Business object interfaces, and EML across components in one LUW (steps 1 to 3: BO interfaces, reads and writes across components)
+## D160 — Business object interfaces, and EML across components in one LUW (steps 1 to 3: BO interfaces, reads and writes across components)
 
 - **Context**: on SAP, a business object is used by others through its BO interface: a BDEF
   `interface;` over projection views with `provider contract transactional_interface`, which
@@ -4696,16 +4696,16 @@ _The issues moved to the repository itself once public: see D74._
     component, the consumer loads the interface and its base BDEF, and their entities become
     entities of its own model (not read-only, `component` left out), with their behavior pools
     and the classes they use. Their behaviors carry `component`; the other BDEFs of the component
-    are never read, and a consumer of released views only (D157) is unchanged.
+    are never read, and a consumer of released views only (D159) is unchanged.
   - **Tables of the component (step 2)** (`gen/sql.ts`, `componentBoTables`): the persistent and
     draft tables of that business object are views of the consumer on the tables of the
     component in its placeholder schema (`CREATE VIEW "zrt_travel" AS SELECT … FROM
-    "rapt_component_core"."zrt_travel"`, renamed at the start, D157): simple views, which
+    "rapt_component_core"."zrt_travel"`, renamed at the start, D159): simple views, which
     PostgreSQL reads, writes and locks (`FOR UPDATE`) as the table. The views of the business
     object (its CDS entities and those of the interface) are built on them like those of the
     consumer. The consumer never creates those tables, nor their foreign keys (those of the
     component), and its seed (D42) neither waits for them to be empty nor fills them; the start
-    checks the schema of the component and the grants on the tables as for the reads of D157.
+    checks the schema of the component and the grants on the tables as for the reads of D159.
     `READ ENTITIES` and ABAP SQL on the interface view read the data of the component, in the
     transaction of the consumer.
   - **Writes in the LUW of the consumer (step 3)**: `MODIFY ENTITIES` and actions on the
@@ -4732,7 +4732,7 @@ _The issues moved to the repository itself once public: see D74._
     object → component): `cl_numberrange_runtime` reads and moves their intervals in the schema of
     the component (`rapt_number_range@core`), never in the one of the consumer.
   - **Grants to write (step 3)** (`db/component-schema.ts`, `componentWrites`): each view on a
-    table the consumer writes follows a line `-- D158 writes "rapt_component_core"."<table>"`;
+    table the consumer writes follows a line `-- D160 writes "rapt_component_core"."<table>"`;
     the start checks `SELECT, INSERT, UPDATE, DELETE` on it and writes the missing grants
     (`cannot read and write the components: run as their owner …`).
 - **Why**: rule 1 of AGENTS.md: the BO interface is the stable contract of SAP for using a business

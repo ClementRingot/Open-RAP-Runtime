@@ -366,7 +366,7 @@ export class Transaction {
   }
 
   /**
-   * Locks the lock master of an existing instance (`SELECT … FOR UPDATE NOWAIT`). D156: an active
+   * Locks the lock master of an existing instance (`SELECT … FOR UPDATE NOWAIT`). D158: an active
    * instance with a draft is locked by the draft (the durable lock of SAP), for a Web API and the
    * EML that is not IN LOCAL MODE; the activation of the draft and the LUW of the drafts pass.
    */
@@ -774,7 +774,7 @@ export class Transaction {
     const user = this.user.abapName;
     for (const uuid of new Set(this.newDrafts.map((d) => d.uuid))) {
       const root = this.newDrafts.find((d) => d.uuid === uuid && d.bo.parent === undefined) ?? this.newDrafts.find((d) => d.uuid === uuid);
-      // D158: a draft of a business object of a component is administered by the component
+      // D160: a draft of a business object of a component is administered by the component
       const component = root?.bo.bdef.component;
       await sql`INSERT INTO ${sql.table(componentRuntimeTable("rapt_draft_admin", component))} ("DraftUUID", "CreatedByUser", "LastChangedByUser", "InProcessByUser", "RootEntity") VALUES (${uuid}, ${user}, ${user}, ${user}, ${root?.bo.entity.name ?? ""})`.execute(this.db);
       if (root?.bo.bdef.collaborativeDraft === true) {

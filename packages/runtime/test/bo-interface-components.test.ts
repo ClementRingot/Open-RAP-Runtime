@@ -1,5 +1,5 @@
 /**
- * Business object interfaces across software components (decision D158, step 2): the core
+ * Business object interfaces across software components (decision D160, step 2): the core
  * application releases the BO interface of its travels (C1); the agency application reads them
  * with EML on the interface (READ ENTITIES) and ABAP SQL on its view. The agency runs the business
  * object of core itself, on the tables of core: views of its schema on the tables of the schema
@@ -44,7 +44,7 @@ afterAll(() => {
   workspace.remove();
 });
 
-describe("business object interfaces across components (D158, step 2)", () => {
+describe("business object interfaces across components (D160, step 2)", () => {
   it("runs the business object of the component on its tables, never its own copy of them", () => {
     expect(agency.model.behaviors.map((b) => [b.name, b.implementationType, b.component])).toEqual([
       ["ZAG_C_NOTE", "projection", undefined],

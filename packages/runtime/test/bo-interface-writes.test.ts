@@ -1,5 +1,5 @@
 /**
- * Business object interfaces across software components (decision D158, step 3): the agency
+ * Business object interfaces across software components (decision D160, step 3): the agency
  * writes the travels of core with EML on its released BO interface (MODIFY ENTITIES, actions), in
  * its own LUW: the authorizations, determinations, validations, locks and number ranges of core
  * apply in the save sequence of the agency, and one PostgreSQL transaction saves the note and the
@@ -110,7 +110,7 @@ async function post(target: Awaited<ReturnType<typeof createApp>>, token: string
   return target.inject({ method: "POST", url: `${NOTES}Note`, headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, payload });
 }
 
-describe("business object interfaces across components (D158, step 3): writes in one LUW", () => {
+describe("business object interfaces across components (D160, step 3): writes in one LUW", () => {
   it("runs an action of core from the agency: its determinations and its number range, saved with the note", async () => {
     const response = await post(app, await tokenOf("mona", ["travel_manager"]), { NoteID: "00000001", Description: "discount" });
     expect(response.statusCode, response.body).toBe(201);

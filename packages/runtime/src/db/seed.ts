@@ -18,7 +18,7 @@ export async function applySeed(db: Database, model: Model, dir: string): Promis
   if (!existsSync(jsonFile) && !existsSync(sqlFile)) {
     return undefined;
   }
-  // D158: the tables of a component (its business object behind a released BO interface) are its own
+  // D160: the tables of a component (its business object behind a released BO interface) are its own
   for (const table of model.tables.filter((t) => t.standard !== true && t.component === undefined)) {
     const row = await db.selectFrom(table.name).select(sql<number>`1`.as("one")).limit(1).executeTakeFirst();
     if (row !== undefined) {
