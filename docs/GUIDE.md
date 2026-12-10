@@ -485,12 +485,16 @@ daylight saving time of New York). The generated UI shows the dates and times
 | `number-ranges.json` | intervals of `cl_numberrange_runtime` (required in `standard` mode: `cx_nr_object_not_found` otherwise, D97) | [D40](DECISIONS.md) |
 | `mcp.json` | MCP tools and their descriptions | [D47](DECISIONS.md) |
 
-**Components of the workspace** ([D159](DECISIONS.md), steps 1 to 3). A project can read the
+**Components of the workspace** ([D159](DECISIONS.md)). A project can read the
 views of another project of the workspace, as a software component reads on SAP the views
 another one releases for use in the system (contract C1). The project names it in its
 `config.json` (`"components": [{ "name": "core", "source": "../core" }]`), and the component
-lists what it releases in its own (`"released": ["ZBOB_I_RESERVATION"]`): CDS view entities,
-table entities and CDS types. The views, tables and types of the component are loaded
+releases its CDS view entities, table entities and CDS types as on SAP: in ADT, *Properties*,
+*API State*, *Use System-Internally (Contract C1)*, which abapGit writes as `<name>.apis.xml`
+(a C1 state that cannot be read is a CMP005 warning; a deprecated one, a CMP006 warning at each
+use). For sources written outside ADT, the component lists them in its own `config.json`
+(`"released": ["ZBOB_I_RESERVATION"]`); an API state, when there is one, takes precedence.
+The views, tables and types of the component are loaded
 read-only, in the folder `<component:core>` of the diagnostics: the CDS views of the project
 are resolved against them, `rapt abapgit` never writes them, and an object the component does
 not release is an error at its position (CMP001). The project reads them (`select from`, joins,
@@ -500,6 +504,8 @@ hierarchy or an entity with parameters of a component cannot be read (CMP004). W
 component starts again, the views of the project on it are recreated at its next read. In a
 launchpad, the project and its components share one PostgreSQL, a schema each, and the
 components start first (LPD016 when a component is not an application of the launchpad).
+`rapt abapgit --suffix` of the project renames its references to its components as it renames
+its own objects: copy the component with the same suffix.
 
 The two applications share one database, each in its schema ([D157](DECISIONS.md)): the
 component starts first, in the schema named after it (`core`), or the one of

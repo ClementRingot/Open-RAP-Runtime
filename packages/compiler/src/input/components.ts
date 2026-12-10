@@ -5,12 +5,15 @@
  *
  * Their views, tables and types are loaded read-only, so that the CDS views of the project can be
  * resolved against them; they are never generated into the application, never written by
- * `rapt abapgit`. Only the objects a component releases (contract C1, listed for now in its own
- * `rapt/config.json`: `"released": ["ZBOB_I_RESERVATION"]`) may be used by the project (CMP001).
+ * `rapt abapgit`. Only the objects a component releases may be used by the project (CMP001): the
+ * API state C1 of ADT, in the abapGit files of the component (`.apis.xml`, step 4, api-state.ts),
+ * or, for an object without one, the list `"released": ["ZBOB_I_RESERVATION"]` of its own
+ * `rapt/config.json`.
  */
 
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { apiStates } from "./api-state.js";
 import type { ProjectIssue, SourceFile } from "./project.js";
 
 export const COMPONENT_CONFIG = "rapt/config.json";
@@ -32,6 +35,8 @@ export interface ComponentInfo {
   root: string;
   /** The objects it releases (C1), upper case. */
   released: Set<string>;
+  /** The released objects that are deprecated (C1, DEPRECATED), upper case. */
+  deprecated?: Set<string>;
 }
 
 /** The object types of a component the project may read: views, tables and types (no BO, no service). */
@@ -133,6 +138,10 @@ export function declaredComponents(root: string, issues: ProjectIssue[]): Compon
  * it needs itself). An object the project defines too is an error (CMP003), and left out.
  */
 export function componentFiles(component: ComponentInfo, files: SourceFile[], own: SourceFile[], issues: ProjectIssue[]): SourceFile[] {
+  // step 4: the API states of its abapGit files; the list of its rapt/config.json for the others
+  const states = apiStates(files, new Set(files.filter((f) => RELEASABLE_TYPES.has(f.type)).map((f) => f.name)), issues, componentFolder(component.name));
+  component.released = new Set([...[...component.released].filter((name) => !states.stated.has(name)), ...states.released]);
+  component.deprecated = states.deprecated;
   const defined = new Map(own.map((f) => [`${f.type}:${f.name}`, f]));
   const reported = new Set<string>();
   const result: SourceFile[] = [];
@@ -153,6 +162,7 @@ export function componentFiles(component: ComponentInfo, files: SourceFile[], ow
       path: `${componentFolder(component.name)}/${file.path}`,
       component: component.name,
       ...(RELEASABLE_TYPES.has(file.type) && component.released.has(file.name) ? { released: true as const } : {}),
+      ...(RELEASABLE_TYPES.has(file.type) && component.deprecated?.has(file.name) === true ? { deprecated: true as const } : {}),
     });
   }
   return result;
@@ -164,6 +174,8 @@ export interface ComponentUse {
   name: string;
   component: string;
   released: boolean;
+  /** Released, but deprecated (C1, DEPRECATED). */
+  deprecated: boolean;
   file: string;
   line: number;
   column: number;
@@ -213,7 +225,7 @@ export function componentUses(files: SourceFile[]): ComponentUse[] {
       const offset = match.index ?? 0;
       let line = 0;
       while (line + 1 < starts.length && (starts[line + 1] as number) <= offset) line++;
-      uses.push({ name: object.name, component: object.component as string, released: object.released === true, file: file.path, line: line + 1, column: offset - (starts[line] as number) + 1 });
+      uses.push({ name: object.name, component: object.component as string, released: object.released === true, deprecated: object.deprecated === true, file: file.path, line: line + 1, column: offset - (starts[line] as number) + 1 });
     }
   }
   return uses;

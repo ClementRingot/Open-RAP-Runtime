@@ -5,7 +5,7 @@
  * the released views of the component in the schema of the component (step 2).
  */
 
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -75,6 +75,25 @@ function workspace(released: string[] | undefined, components: unknown = [{ name
 }
 
 const codes = (items: Array<{ code: string; severity: string }>, prefix = "CMP"): string[] => items.filter((d) => d.code.startsWith(prefix)).map((d) => `${d.severity} ${d.code}`);
+
+/** An API state as abapGit writes it (object APIS, structure ARS_S_API_ABAPGIT of SAP), one row per contract. */
+function apiState(header: string, rows: Array<[contract: string, state: string]>): string {
+  const items = rows.map(([contract, state]) => `      <item>\n       <COMPATIBILITY_CONTRACT>${contract}</COMPATIBILITY_CONTRACT>\n       <RELEASE_STATE>${state}</RELEASE_STATE>\n      </item>`).join("\n");
+  return `<?xml version="1.0" encoding="utf-8"?>
+<abapGit version="v1.0.0" serializer="LCL_OBJECT_APIS" serializer_version="v2.0.0">
+ <asx:abap xmlns:asx="http://www.sap.com/abapxml" version="1.0">
+  <asx:values>
+   <APIS>
+${header}
+    <API_STATES>
+${items}
+    </API_STATES>
+   </APIS>
+  </asx:values>
+ </asx:abap>
+</abapGit>
+`;
+}
 
 describe("software components of a workspace (D159)", () => {
   it("loads the views, tables and types of a component, read-only, in <component:name>", () => {
@@ -167,6 +186,67 @@ describe("software components of a workspace (D159)", () => {
     const { stocks } = workspace(["ZRT_R_TRAVEL"]);
     const result = generateAbapGitFiles(stocks, { check: true });
     expect(result.written.some((f) => /zrt_|component/i.test(f))).toBe(false);
+  });
+
+  it("reads the release from the API state of the component in its abapGit files (step 4)", () => {
+    const { core, stocks } = workspace(undefined);
+    const state = path.join(core, "src", "zrt_r_travel.apis.xml");
+    // C1 released: the view is used, with no config.json list
+    writeFileSync(state, apiState("    <OBJECT_TYPE>DDLS</OBJECT_TYPE>\n    <OBJECT_KEY>ZRT_R_TRAVEL</OBJECT_KEY>", [["C1", "RELEASED"]]));
+    expect(codes(buildModel(loadProject(stocks)).diagnostics.items)).toEqual([]);
+    // C1 deprecated: usable, a warning at the use
+    writeFileSync(state, apiState("    <OBJECT_KEY>ZRT_R_TRAVEL</OBJECT_KEY>", [["C1", "DEPRECATED"]]));
+    expect(buildModel(loadProject(stocks)).diagnostics.items.filter((d) => d.code.startsWith("CMP"))).toEqual([
+      expect.objectContaining({ severity: "warning", code: "CMP006", file: "src/zst_i_travelstock.ddls.asddls", line: 4, message: "ZRT_R_TRAVEL of the component core is deprecated (API state C1): use its successor" }),
+    ]);
+    // a C2 release only, or a C1 not to be released: not released, even if config.json lists it
+    writeFileSync(path.join(core, "rapt", "config.json"), JSON.stringify({ released: ["ZRT_R_TRAVEL"] }));
+    writeFileSync(state, apiState("    <OBJECT_KEY>ZRT_R_TRAVEL</OBJECT_KEY>", [["C2", "RELEASED"]]));
+    expect(buildModel(loadProject(stocks)).diagnostics.items.find((d) => d.code === "CMP001")?.message).toContain("API state Use System-Internally (C1) in ADT");
+    writeFileSync(state, apiState("    <OBJECT_KEY>ZRT_R_TRAVEL</OBJECT_KEY>", [["C1", "NOT_TO_BE_RELEASED"], ["C2", "RELEASED"]]));
+    expect(codes(buildModel(loadProject(stocks)).diagnostics.items)).toEqual(["error CMP001"]);
+    // a key with the object type in the name of the file, no name in the header
+    rmSync(state);
+    writeFileSync(path.join(core, "rapt", "config.json"), "{}");
+    writeFileSync(path.join(core, "src", "ddls%20zrt_r_travel.apis.xml"), apiState("    <OBJECT_TYPE>DDLS</OBJECT_TYPE>", [["C1", "RELEASED"]]));
+    expect(codes(buildModel(loadProject(stocks)).diagnostics.items)).toEqual([]);
+  });
+
+  it("warns of an API state it does not understand, and takes nothing as released (CMP005)", () => {
+    const { core, stocks } = workspace(undefined);
+    writeFileSync(path.join(core, "src", "zrt_r_travel.apis.xml"), apiState("    <OBJECT_KEY>ZRT_R_TRAVEL</OBJECT_KEY>", []).replace("<API_STATES>", "<STATES>").replace("</API_STATES>", "</STATES>"));
+    writeFileSync(path.join(core, "src", "zrt_nothing.apis.xml"), apiState("", [["C1", "RELEASED"]]));
+    const items = buildModel(loadProject(stocks)).diagnostics.items;
+    expect(items.filter((d) => d.code === "CMP005")).toEqual([
+      expect.objectContaining({ severity: "warning", file: "<component:core>/src/zrt_nothing.apis.xml", message: "the API state zrt_nothing.apis.xml names no view nor type of the component: the object is not taken as released" }),
+      expect.objectContaining({ severity: "warning", file: "<component:core>/src/zrt_r_travel.apis.xml", message: "the API state zrt_r_travel.apis.xml of ZRT_R_TRAVEL has no COMPATIBILITY_CONTRACT with a RELEASE_STATE: the object is not taken as released" }),
+    ]);
+    expect(codes(items)).toContain("error CMP001");
+    // the component alone builds with its API states
+    expect(buildModel(loadProject(core)).diagnostics.errors()).toEqual([]);
+  });
+
+  it("copies a consumer for the trial with the names its component gets from the same suffix (rapt abapgit --suffix, step 4)", async () => {
+    const { core, stocks } = workspace(undefined);
+    writeFileSync(path.join(core, "src", "zrt_r_travel.apis.xml"), apiState("    <OBJECT_KEY>ZRT_R_TRAVEL</OBJECT_KEY>", [["C1", "RELEASED"]]));
+    const root = path.dirname(core);
+    for (const project of [core, stocks]) {
+      generateAbapGitFiles(project);
+    }
+    const out = (name: string): string => path.join(root, "trial", name);
+    const lines: string[] = [];
+    vi.spyOn(process.stdout, "write").mockImplementation((chunk) => lines.push(String(chunk)) > 0);
+    try {
+      expect(await main(["abapgit", core, "--suffix", "CR1", "--out", out("core"), "--json"]), lines.join("")).toBe(0);
+      expect(await main(["abapgit", stocks, "--suffix", "CR1", "--out", out("stocks"), "--json"]), lines.join("")).toBe(0);
+    } finally {
+      vi.restoreAllMocks();
+    }
+    // the API state follows its view; the consumer reads the renamed view, and writes none of the component
+    expect(readFileSync(path.join(out("core"), "src", "zrt_r_travelcr1.apis.xml"), "utf8")).toContain("<OBJECT_KEY>ZRT_R_TRAVELCR1</OBJECT_KEY>");
+    expect(readFileSync(path.join(out("core"), "src", "zrt_r_travelcr1.ddls.asddls"), "utf8")).toContain("define root view entity ZRT_R_Travelcr1");
+    expect(readFileSync(path.join(out("stocks"), "src", "zst_i_travelstockcr1.ddls.asddls"), "utf8")).toContain("as select from ZRT_R_Travelcr1");
+    expect(existsSync(path.join(out("stocks"), "src", "zrt_r_travelcr1.ddls.asddls"))).toBe(false);
   });
 
   it("runs the applications linked by components on one database, a component first (rapt launchpad, step 3)", async () => {

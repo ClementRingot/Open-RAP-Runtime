@@ -5,6 +5,9 @@
  * project (Z or Y, not namespaced), in its file names and in every reference of the sources (CDS,
  * BDEF, ABAP, XML). A name longer than its type allows keeps the start of its base before the
  * suffix.
+ *
+ * The objects of the components of the project (D159, step 4) are renamed in its references, not
+ * written: the component is copied with the same suffix, which gives them the same new names.
  */
 
 import type { Project, SourceFile } from "../input/project.js";
@@ -31,7 +34,7 @@ export function renameProject(project: Project, suffix: string): RenameResult {
   // the objects of the project, by name (a table and a message class may share a name)
   const types = new Map<string, Set<string>>();
   for (const file of project.files) {
-    if (file.standard !== true && file.component === undefined && /^[ZY]/i.test(file.name) && !file.name.startsWith("/")) {
+    if (file.standard !== true && /^[ZY]/i.test(file.name) && !file.name.startsWith("/")) {
       const set = types.get(file.name) ?? new Set<string>();
       set.add(file.type);
       types.set(file.name, set);
@@ -66,17 +69,26 @@ export function renameProject(project: Project, suffix: string): RenameResult {
     if (file.standard === true || file.component !== undefined) {
       continue; // a standard object of SAP (D44) or an object of a component (D159), not a file of the project
     }
-    files.push({ path: `src/${renameFileName(file, byName)}`, content: replace(file.content) });
+    files.push({ path: `src/${renameFileName(file, byName, replace)}`, content: replace(file.content) });
   }
   return { files, renamed, errors };
 }
 
-function renameFileName(file: SourceFile, byName: Map<string, string>): string {
-  const to = byName.get(file.name);
+function renameFileName(file: SourceFile, byName: Map<string, string>, replace: (text: string) => string): string {
+  const to = byName.get(file.name) ?? (file.type === "APIS" ? apiStateName(file.name, replace) : undefined);
   if (to === undefined) {
     return file.fileName;
   }
   return `${to.toLowerCase()}${file.fileName.slice(file.fileName.indexOf("."))}`;
+}
+
+/**
+ * The new name of an API state (D159) whose name is not the one of its object but contains it (a
+ * key with the object type, `DDLS ZRT_R_TRAVEL`), encoded as abapGit encodes file names.
+ */
+function apiStateName(name: string, replace: (text: string) => string): string | undefined {
+  const to = replace(name);
+  return to === name ? undefined : encodeURIComponent(to).replace(/%2F/gi, "#");
 }
 
 /** The new name written in the case of the old one: upper, lower, or mixed (the suffix in the case of the last letter). */
