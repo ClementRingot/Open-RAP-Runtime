@@ -117,3 +117,31 @@ export function withComponentSchemas(script: string, schemas: Map<string, string
 function quote(name: string): string {
   return `"${name.replace(/"/g, '""')}"`;
 }
+
+/** Whether a database error is "relation does not exist" (`42P01`). */
+export function isMissingRelation(error: unknown): boolean {
+  return typeof error === "object" && error !== null && (error as { code?: unknown }).code === "42P01";
+}
+
+/**
+ * D159, step 3: the views of the application recreated after a start of one of its components,
+ * whose own views are dropped with theirs (`CASCADE`): the script applied again, once at a time
+ * however many reads failed together.
+ */
+export function viewRecovery(apply: () => Promise<unknown>, log: (line: string) => void = () => undefined): () => Promise<void> {
+  let running: Promise<void> | undefined;
+  return () => {
+    running ??= (async () => {
+      try {
+        log("schema: the views on the components are missing (a component started again): created again");
+        await apply();
+      } catch (error) {
+        log(`schema: the views on the components cannot be created again: ${(error as Error).message}`);
+        throw error;
+      } finally {
+        running = undefined;
+      }
+    })();
+    return running;
+  };
+}

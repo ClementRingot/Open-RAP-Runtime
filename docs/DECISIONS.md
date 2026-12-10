@@ -4578,15 +4578,15 @@ _The issues moved to the repository itself once public: see D74._
   credentials token and read through the UI. The lock of the Web API by a draft of the UI is the
   question of round 3 (`conformance/btp/round-3.md`, step 3f).
 
-## D159 — Software components of a workspace (steps 1 and 2: release check, SQL on one database)
+## D159 — Software components of a workspace (steps 1 to 3: release check, SQL on one database, launchpad)
 
 - **Context**: on SAP, the applications of a business share one system: a CDS view of one
   software component reads the views another one releases for use in the system (contract C1),
   and the system refuses the objects that are not released. Here each application compiles its
   own sources (D157): a view of the stocks could not read the reservations of the core
   application, not even on one database. The design is in [ROADMAP.md](ROADMAP.md), in four
-  steps; this decision covers the first two: the check in the compiler, then the SQL of the
-  reads on one database.
+  steps; this decision covers the first three: the check in the compiler, the SQL of the reads
+  on one database, then the restarts and the launchpad.
 - **Decision**:
   - **Declaration**: `components` of `rapt/config.json` (`[{ "name": "core", "source":
     "../core" }]`), a name in lower case and the folder of another project of the workspace;
@@ -4626,10 +4626,25 @@ _The issues moved to the repository itself once public: see D74._
     and creates its views by their bare name: it would drop those of the component); and the
     grants the database user lacks, written out (`GRANT USAGE ON SCHEMA …`, `GRANT SELECT ON …`),
     read from the catalog, which needs no grant.
-  - **Restarts**: each start of the component drops and creates its views (`DROP VIEW … CASCADE`
-    of its script; and D140 drops the views on a changed table), the views of the application on
-    them too. Until step 3 recreates them on `42P01`, the application starts
-    again after the component.
+  - **Restarts** (step 3, `viewRecovery`, `ReadEngine`): each start of the component drops and
+    creates its views (`DROP VIEW … CASCADE` of its script; and D140 drops the views on a changed
+    table), the views of the application on them too. A read of the application that fails with
+    `42P01` (relation does not exist), outside a transaction, applies its schema again, once for
+    all the requests that fail together, and runs again, once; the log says so. A failure inside
+    a transaction (a save, an action) is the error it was: the next read recreates the views.
+  - **Launchpad** (step 3, `launchpad/components.ts`): `rapt launchpad` links the applications of
+    `launchpad.json` by the `components` of their `rapt/config.json` (the folder of the component
+    is the `source` of an application). The linked applications share one PostgreSQL
+    (`db-workspace`), each in its schema named after its id (`-` as `_`, in the `search_path` of
+    its `DATABASE_URL`), created by a one-shot service (`db-workspace-schemas`); a consumer
+    `depends_on` its components (`service_healthy`) and gets their `RAPT_COMPONENT_<NAME>_SCHEMA`.
+    The other applications keep their own PostgreSQL. A component that is no application of the
+    launchpad with sources, or a cycle, is LPD016.
+  - **Development** (step 3, `rapt launchpad dev`): the linked applications run on the
+    `DATABASE_URL` of the session, a schema each in its `search_path`, created by the runtime at
+    the start (`DEV_CREATE_SCHEMA=on`, set by `rapt launchpad dev` only); without `DATABASE_URL` they are LPD016
+    (PGlite is one database per process). The components start first; each rebuild of a
+    component rebuilds its consumers once it is ready.
 - **Why**: rule 1 of AGENTS.md, as far as it goes: the error comes where SAP gives it, on the use
   of an object that is not released, and nothing of the component is copied into the project. A
   list in `rapt/config.json` stands for the API state of ADT until its abapGit format is settled
@@ -4643,7 +4658,10 @@ _The issues moved to the repository itself once public: see D74._
   gives every missing grant at once, rather than the first `permission denied`. The scan
   of the names, rather than the references of each parser, covers every kind of source at once,
   ABAP included; a name of a component in a string literal is the price of it, rare with the
-  names of ABAP objects.
+  names of ABAP objects. Recreating the views on `42P01`, rather than a notification from the
+  component, needs no link between the processes and covers a component started by hand; a
+  read only, as a write would replay its side effects. One database for the linked
+  applications only keeps the others as isolated as before.
 - **Not covered**: the access controls (DCLS) of the component are not loaded: a view of the
   application reads all the rows of the released view, as the views of the application on its
   own views do; an access control of the application protects what it exposes
@@ -4654,6 +4672,11 @@ _The issues moved to the repository itself once public: see D74._
   entity, nothing written by `rapt abapgit`); `runtime/test/workspace-components.test.ts` (a
   consumer and a component on one PGlite database, each in its schema: the messages of the
   start, a join of a released view and a released table entity read over OData and by the ABAP
-  SQL schema, two starts of the consumer; on PostgreSQL, a database user without grants, then
-  with USAGE, then with SELECT). Checked by hand: `rapt check` and `rapt build` of a workspace
-  with the Travel fixture as component `core`.
+  SQL schema, two starts of the consumer, its views recreated after a new start of the
+  component; on PostgreSQL, a database user without grants, then with USAGE, then with SELECT);
+  `components.test.ts` also covers the `docker-compose.yml` of linked applications, LPD016 (a
+  component outside the launchpad, a cycle, `rapt launchpad dev` without `DATABASE_URL`) and the
+  order. Checked by hand: `rapt check` and `rapt build` of a workspace with the Travel fixture as
+  component `core`; `rapt launchpad dev` of a core and a stock application on PostgreSQL (the
+  schemas created, the stock reading the core, a change of the core rebuilding both); the
+  `docker-compose.yml` of `rapt launchpad` checked by `docker compose config`.
