@@ -94,7 +94,7 @@ tables (a table of your own with a foreign key) is emptied with it, and named in
 (`pg_dump`, the backups of a managed service) remain the choice for very large databases and
 point-in-time recovery.
 
-## Several applications on one PostgreSQL ([D155](DECISIONS.md))
+## Several applications on one PostgreSQL ([D157](DECISIONS.md))
 
 The applications of a launchpad can share one PostgreSQL server, and even one database: give
 each one a schema of its own with the `search_path` of its `DATABASE_URL`, and create the
@@ -117,7 +117,7 @@ DATABASE`), for its ABAP SQL schema. Its backup and restore cover its schema onl
 `DATABASE_URL` at one server to share it.
 
 An application reads the views another one releases when it declares it as a component
-([D157](DECISIONS.md), [GUIDE](GUIDE.md)): its views read the views of the component in the
+([D159](DECISIONS.md), [GUIDE](GUIDE.md)): its views read the views of the component in the
 schema of the component, the schema named after it or `RAPT_COMPONENT_<NAME>_SCHEMA`. Start the
 component first, keep its schema out of the `search_path` of the application, and give the
 database user of the application the grants its start asks for:

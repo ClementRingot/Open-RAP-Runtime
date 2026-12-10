@@ -99,7 +99,7 @@ The sections below use the provisional numbers, unless they say "final".
 | D100 | — | Conformance metrics in the CI | 0 |
 | D101 | — | ATC-like quality checks and clean-up | 6 |
 | D102 | D80 | abaplint gaps fixed in our layers, without upstream issue | 0 |
-| D157 | D157 (steps 1 and 2) | Software components of a workspace: the released views of an application read by the others, on one database (after D155, D156) | 5 |
+| D159 | D159 (steps 1 and 2) | Software components of a workspace: the released views of an application read by the others, on one database (after D157, D158) | 5 |
 
 ## Phase 0: measure
 
@@ -230,10 +230,10 @@ The sections below use the provisional numbers, unless they say "final".
   DE, then ES, IT, JA); units from UN/ECE Recommendation 20, with a mapping to the common SAP
   codes written by the project; session language from `sap-language` or `Accept-Language`.
 
-- **Software components of a workspace (D157).** On SAP, the applications of a business live in
+- **Software components of a workspace (D159).** On SAP, the applications of a business live in
   one system: a CDS view of one software component reads the views another one has released for
   use in the system (contract C1), and the system refuses the objects that are not released. Here
-  each application compiles its own sources and owns its tables (D155): its CDS views cannot read
+  each application compiles its own sources and owns its tables (D157): its CDS views cannot read
   those of another application, even on one shared database (KNOWN_GAPS.md). The design:
   - **Declaration.** `rapt/config.json` of the consumer names its components:
     `"components": [{ "name": "core", "source": "../core" }]`, a folder of the workspace with its
@@ -245,15 +245,15 @@ The sections below use the provisional numbers, unless they say "final".
     sets it. Using another object is an error positioned in the source of the consumer (a new
     code, `CMP001`: "… is not released for use in other software components"), as on SAP. The
     release is read from the abapGit files of the component (the format ADT and abapGit give the
-    API state is to be settled on the trial: a question of the round of D157); until then
+    API state is to be settled on the trial: a question of the round of D159); until then
     `rapt/config.json` of the component may list `"released": [...]`.
   - **What the consumer may do.** Read: `select from`, joins, associations to released views,
     value helps, ABAP SQL `SELECT` of its behavior pools. Not write: no EML `MODIFY` on a business
     object of the component (reading released BO interfaces with EML is a later step); a Web API
-    of the component (D156) stays the way in for its writes.
+    of the component (D158) stays the way in for its writes.
   - **SQL.** The views of the consumer name the objects of the component in a placeholder schema
     (`"rapt_component_core"`), renamed at the start by the runtime as the ABAP SQL schema of
-    D155: `RAPT_COMPONENT_CORE_SCHEMA`, by default the schema `core`, then `public` when the
+    D157: `RAPT_COMPONENT_CORE_SCHEMA`, by default the schema `core`, then `public` when the
     component is alone in its database. The ABAP SQL views of the consumer
     (`<schema>_rapt_abap`) read them the same way. The database user of the consumer needs
     `USAGE` and `SELECT` on the schema of the component; the start checks it and says which
@@ -266,8 +266,8 @@ The sections below use the provisional numbers, unless they say "final".
   - **Development.** `rapt launchpad dev` builds the components first; a change in a released
     view rebuilds its consumers. `rapt check` of a consumer reports a released view it uses that
     the component no longer releases.
-  - **Steps.** 1 (done, final D157): declaration, loading and the release check in the compiler
-    (`rapt check`, diagnostics CMP001 to CMP003); 2 (done, final D157): SQL with the placeholder
+  - **Steps.** 1 (done, final D159): declaration, loading and the release check in the compiler
+    (`rapt check`, diagnostics CMP001 to CMP003); 2 (done, final D159): SQL with the placeholder
     schema and its renaming, the grants check, a consumer and a component on PostgreSQL in the
     tests, CMP004 for what the database of a component does not hold; 3: the recreation after `42P01`, the
     order of the launchpad, `rapt launchpad dev`; 4: the release state read from abapGit once

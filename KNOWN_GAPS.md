@@ -155,8 +155,8 @@ What the project deliberately leaves out; the planned work is in
 | KPI tiles (D147) | Described in `launchpad.json`, not by `@UI.kpi` / `@UI.dataPoint` annotations nor by the KPI design apps of SAP; one value per tile (no trend arrow, no comparison, no micro chart); the aggregate is over the whole filter: a measure with a currency or a unit needs a filter on one currency or unit. |
 | Shared session: same `SESSION_SECRET` for the launchpad and its applications, no revocation before expiry | Accepted: one level of trust, like the sessions (D28). |
 | Applications behind the launchpad in `AUTH_MODE=none`: their development user, independent of the one of the launchpad | Development only. |
-| CDS views over the tables of another application of the launchpad | Through its released views only, on one database (D157, steps 1 and 2): declare it as a component, list what it releases in its `rapt/config.json` (until the abapGit format of the release, C1, is settled on the trial), give the database user the grants the start asks for. A start of the component drops the views of its consumers on its views: start them again after it (step 3 recreates them, and orders the launchpad, [ROADMAP](docs/ROADMAP.md)). Other ways: put the business objects that read each other in one application, or read the other one through its OData service (custom entity, or its Web API, D156). |
-| Access controls of a component | Not applied to its consumers (D157): a view of another application reads all the rows of a released view. Workaround: an access control on the view of the consumer that it exposes. |
+| CDS views over the tables of another application of the launchpad | Through its released views only, on one database (D159, steps 1 and 2): declare it as a component, list what it releases in its `rapt/config.json` (until the abapGit format of the release, C1, is settled on the trial), give the database user the grants the start asks for. A start of the component drops the views of its consumers on its views: start them again after it (step 3 recreates them, and orders the launchpad, [ROADMAP](docs/ROADMAP.md)). Other ways: put the business objects that read each other in one application, or read the other one through its OData service (custom entity, or its Web API, D158). |
+| Access controls of a component | Not applied to its consumers (D159): a view of another application reads all the rows of a released view. Workaround: an access control on the view of the consumer that it exposes. |
 | OpenUI5 resources served by each application (`/apps/<id>/resources/`) | Accepted: no cache shared between the applications. |
 
 ## ABAP Cloud utilities (D40)
@@ -247,7 +247,7 @@ What the project deliberately leaves out; the planned work is in
 |---|---|
 | Development OAuth server | Development only: no refresh token, nor consent, nor revocation; signing key regenerated on each start. |
 | Web API of a draft BO | Active instances only (the draft is not exposed). |
-| Service with a UI and a Web API binding | Both served by the application (D156). The Web API is not in the MCP server (D47), which follows the UI binding; the development launchpad of `rapt dev` shows no tile for it. |
+| Service with a UI and a Web API binding | Both served by the application (D158). The Web API is not in the MCP server (D47), which follows the UI binding; the development launchpad of `rapt dev` shows no tile for it. |
 | OData V2 | Not supported: the generated service is always OData V4 (SRVD003). |
 
 ## Enhanced mode (D45)
