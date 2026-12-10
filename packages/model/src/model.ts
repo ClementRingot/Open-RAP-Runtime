@@ -296,7 +296,7 @@ export interface ServiceModel {
   /** OData V4 - Web API binding (D60): no UI annotations, value helps, side effects nor feature control in the service; no draft. */
   webApi?: true;
   /**
-   * D156: the Web API bindings of the service served beside its UI binding, as SAP publishes both;
+   * D158: the Web API bindings of the service served beside its UI binding, as SAP publishes both;
    * each one is built in `apis/<binding in lower case>/` (model.json, metadata.xml).
    */
   webApis?: WebApiBindingModel[];
@@ -304,7 +304,7 @@ export interface ServiceModel {
   annotations: Annotations;
 }
 
-/** A Web API binding served beside the UI binding of the service (D156). */
+/** A Web API binding served beside the UI binding of the service (D158). */
 export interface WebApiBindingModel {
   /** Service binding name, upper case: ZRT_API_TRAVEL_O4. */
   binding: string;

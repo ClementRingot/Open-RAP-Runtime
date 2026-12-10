@@ -3,7 +3,7 @@
 Status: **open**, not run yet (set it to *done* with the date and the release once its results are
 in the repository).
 
-What the trial must settle about the features of D112 to D153 (and D156), and how. It comes after
+What the trial must settle about the features of D112 to D153 (and D158), and how. It comes after
 [round 2](round-2.md), which is still to run: both can be done in the same session, round 2
 first. Each answer goes back into the repository (`conformance/btp/<release>/round-3/`, the case
 files, `fixtures/negative/cases.json`) and decides a fix of Open RAP Runtime, which then follows
@@ -24,7 +24,7 @@ here (AGENTS.md, rule 4).
 | The time zone of the user: `cl_abap_context_info=>get_user_time_zone( )`, `sy-zonlo`, `sy-datlo`, `sy-timlo` after `GET TIME` | the time zone of the user's settings, the local date and time in it (D131) | step 4 (set a time zone other than UTC in the user's settings first) |
 | ALPHA: AgencyID in a read (`70001` or `070001`), in a key or `$filter` given without the zeros, a value written as `42` (stored `000042`?) and a value that is not a number (`AB12`) | output without the zeros, input right-aligned with zeros, `AB12` as it is (D150) | step 5, `results/alpha/*.json` |
 | Does the application of `rapt new --template management` activate as is? | yes (D148) | step 6, `results/activation-management.md` |
-| A UI and a Web API binding of one service (variant `webapi`): both published? A PATCH through the Web API of a travel another user edits in a draft of the UI: status and message | both served by the application (D156); `409`, the instance is locked by the draft (durable lock) | step 3f, `results/webapi-lock.json` |
+| A UI and a Web API binding of one service (variant `webapi`): both published? A PATCH through the Web API of a travel another user edits in a draft of the UI: status and message | both served by the application (D158); `409`, the instance is locked by the draft (durable lock) | step 3f, `results/webapi-lock.json` |
 
 Not on the trial, and why: notifications (D137, SAP Build Work Zone), print forms (D145, the
 Forms service by Adobe), intent-based navigation (D132, a launchpad), business catalogs and IAM

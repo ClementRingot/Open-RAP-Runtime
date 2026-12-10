@@ -77,7 +77,7 @@ export async function start(options: StartOptions): Promise<RunningServer> {
   const env = identityEnvironment(platform, publicUrl, port);
   const model = JSON.parse(readFileSync(path.join(dir, "model", "model.json"), "utf8")) as Model;
   const metadata = readFileSync(path.join(dir, "odata", "metadata.xml"), "utf8");
-  // D156: the Web API bindings served beside the UI binding
+  // D158: the Web API bindings served beside the UI binding
   const apis = (model.service.webApis ?? []).map((api) => {
     const folder = path.join(dir, "apis", api.binding.toLowerCase());
     return { model: JSON.parse(readFileSync(path.join(folder, "model.json"), "utf8")) as Model, metadata: readFileSync(path.join(folder, "metadata.xml"), "utf8") };
@@ -99,7 +99,7 @@ export async function start(options: StartOptions): Promise<RunningServer> {
     }
     await applySchema(db, readFileSync(path.join(dir, "db", "schema.sql"), "utf8"), { convert: schemaMode === "convert", log: (line) => process.stderr.write(`${line}\n`) });
   } else {
-    // D155: the schema is managed separately, but the ABAP SQL schema still follows the search_path
+    // D157: the schema is managed separately, but the ABAP SQL schema still follows the search_path
     await resolveAbapSqlSchema(db);
   }
   if (env["SEED"] === "auto") {

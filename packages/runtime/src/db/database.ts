@@ -32,7 +32,7 @@ export const PGLITE_PARSERS: Record<number, (value: string) => unknown> = {
 
 /**
  * The connection string and the options of the session: UTC, with the options of the URL (its
- * `search_path`, D155). pg reads the options of the URL instead of those of the pool: they are
+ * `search_path`, D157). pg reads the options of the URL instead of those of the pool: they are
  * taken out of the URL and given with UTC.
  */
 export function sessionOptions(connectionString: string): { connectionString: string; options: string } {
@@ -154,7 +154,7 @@ export function splitStatements(script: string): string[] {
 export async function applySchema(db: Database, script: string, options: { convert?: boolean; log?: (line: string) => void } = {}): Promise<SchemaMigration> {
   return db.transaction().execute(async (trx) => {
     await sql.raw("SET LOCAL TIME ZONE 'UTC'").execute(trx);
-    // D155: the ABAP SQL schema is named after the schema of the application (search_path)
+    // D157: the ABAP SQL schema is named after the schema of the application (search_path)
     const schema = withAbapSqlSchema(script, await resolveAbapSqlSchema(trx));
     const migration = await planMigration(trx, schema);
     await applyMigration(trx, migration, options.convert === undefined ? {} : { convert: options.convert });

@@ -1,5 +1,5 @@
 /**
- * Several applications on one database, each in a schema of its own (decision D155): the schema
+ * Several applications on one database, each in a schema of its own (decision D157): the schema
  * of the ABAP SQL of each one is named after its schema, so that the start of one does not drop
  * the views of the others.
  */

@@ -155,7 +155,7 @@ What the project deliberately leaves out; the planned work is in
 | KPI tiles (D147) | Described in `launchpad.json`, not by `@UI.kpi` / `@UI.dataPoint` annotations nor by the KPI design apps of SAP; one value per tile (no trend arrow, no comparison, no micro chart); the aggregate is over the whole filter: a measure with a currency or a unit needs a filter on one currency or unit. |
 | Shared session: same `SESSION_SECRET` for the launchpad and its applications, no revocation before expiry | Accepted: one level of trust, like the sessions (D28). |
 | Applications behind the launchpad in `AUTH_MODE=none`: their development user, independent of the one of the launchpad | Development only. |
-| CDS views over the tables of another application of the launchpad | Not supported: each application compiles its own sources and owns its tables, even on one shared database (D155). Workaround: put the business objects that read each other in one application, or read the other one through its OData service (custom entity, or its Web API, D156). Planned: software components of a workspace (D157, [ROADMAP](docs/ROADMAP.md)). |
+| CDS views over the tables of another application of the launchpad | Not supported: each application compiles its own sources and owns its tables, even on one shared database (D157). Workaround: put the business objects that read each other in one application, or read the other one through its OData service (custom entity, or its Web API, D158). Planned: software components of a workspace (D159, [ROADMAP](docs/ROADMAP.md)). |
 | OpenUI5 resources served by each application (`/apps/<id>/resources/`) | Accepted: no cache shared between the applications. |
 
 ## ABAP Cloud utilities (D40)
@@ -246,7 +246,7 @@ What the project deliberately leaves out; the planned work is in
 |---|---|
 | Development OAuth server | Development only: no refresh token, nor consent, nor revocation; signing key regenerated on each start. |
 | Web API of a draft BO | Active instances only (the draft is not exposed). |
-| Service with a UI and a Web API binding | Both served by the application (D156). The Web API is not in the MCP server (D47), which follows the UI binding; the development launchpad of `rapt dev` shows no tile for it. |
+| Service with a UI and a Web API binding | Both served by the application (D158). The Web API is not in the MCP server (D47), which follows the UI binding; the development launchpad of `rapt dev` shows no tile for it. |
 | OData V2 | Not supported: the generated service is always OData V4 (SRVD003). |
 
 ## Enhanced mode (D45)

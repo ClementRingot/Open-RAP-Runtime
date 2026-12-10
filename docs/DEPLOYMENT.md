@@ -94,7 +94,7 @@ tables (a table of your own with a foreign key) is emptied with it, and named in
 (`pg_dump`, the backups of a managed service) remain the choice for very large databases and
 point-in-time recovery.
 
-## Several applications on one PostgreSQL ([D155](DECISIONS.md))
+## Several applications on one PostgreSQL ([D157](DECISIONS.md))
 
 The applications of a launchpad can share one PostgreSQL server, and even one database: give
 each one a schema of its own with the `search_path` of its `DATABASE_URL`, and create the
