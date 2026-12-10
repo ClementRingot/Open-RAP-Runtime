@@ -125,7 +125,7 @@ The same documentation opens from the launchpad of `rapt dev` (*Documentation* t
 project website, [open-rap-runtime.abaper.app](https://open-rap-runtime.abaper.app/): it presents
 Open RAP Runtime, publishes this documentation and links the `.vsix` of the latest version. It is
 built in the [Abaper](https://github.com/ClementRingot/Abaper) repository with the other Abaper
-tools; the former GitHub Pages address redirects to it (D155).
+tools (D155, D156).
 
 ## Feedback
 

@@ -37,7 +37,6 @@ pnpm test           # vitest, ~3 min; browser tests with Playwright when it is i
 npx vitest run packages/compiler/test/ui.test.ts      # one file
 node packages/compiler/dist/cli.js check fixtures/travel
 node packages/compiler/dist/cli.js dev fixtures/travel --port 8081
-node scripts/build-redirects.mjs _site                # the former GitHub Pages website: redirections (D155)
 pnpm changeset      # the changeset of a pull request: the bump and its line in the changelog (D77)
 pnpm check:version  # one version in every file that carries it
 ```

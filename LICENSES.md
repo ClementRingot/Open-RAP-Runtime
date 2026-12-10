@@ -134,9 +134,8 @@ dependency.
 ### Website
 
 The website (https://open-rap-runtime.abaper.app/) is built outside this repository, in the
-[Abaper](https://github.com/ClementRingot/Abaper) repository (D155). What remains here, the
-redirection pages of the former GitHub Pages address (`scripts/build-redirects.mjs`), has no
-dependency.
+[Abaper](https://github.com/ClementRingot/Abaper) repository (D155); nothing of it remains here
+(D156).
 
 ## Identifiers of the interfaces of SAP
 

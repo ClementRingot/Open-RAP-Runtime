@@ -4481,3 +4481,16 @@ _The issues moved to the repository itself once public: see D74._
   redirection pages keep the former links working.
 - **Tests**: `packages/vscode/test/rapt.test.ts` (feedback URL), `packages/runtime/test/launchpad.test.ts`;
   `node scripts/build-redirects.mjs` writes one page per former URL.
+
+## D156 — No more GitHub Pages workflow
+
+- **Context**: D155 kept the `site.yml` workflow and `scripts/build-redirects.mjs` to publish, on
+  GitHub Pages, one redirection page per former URL of the website. They ran on every change of
+  the documentation, for pages that no longer change.
+- **Decision**: `site.yml` and `scripts/build-redirects.mjs` are removed. The redirection pages
+  published on 2026-12-10 stay online on GitHub Pages: a deployment of GitHub Pages remains until
+  the next one, or until Pages is disabled in *Settings → Pages*, which would make the former
+  links answer 404.
+- **Why**: the website is built in the Abaper repository; this repository no longer publishes
+  anything on GitHub Pages, and a fork has no workflow to disable.
+- **Tests**: none (no code).
