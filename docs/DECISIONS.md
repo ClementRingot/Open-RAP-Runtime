@@ -4578,14 +4578,15 @@ _The issues moved to the repository itself once public: see D74._
   credentials token and read through the UI. The lock of the Web API by a draft of the UI is the
   question of round 3 (`conformance/btp/round-3.md`, step 3f).
 
-## D159 — Software components of a workspace (step 1: declaration and release check)
+## D159 — Software components of a workspace (steps 1 and 2: release check, SQL on one database)
 
 - **Context**: on SAP, the applications of a business share one system: a CDS view of one
   software component reads the views another one releases for use in the system (contract C1),
   and the system refuses the objects that are not released. Here each application compiles its
   own sources (D157): a view of the stocks could not read the reservations of the core
   application, not even on one database. The design is in [ROADMAP.md](ROADMAP.md), in four
-  steps; this decision is the first one, in the compiler only.
+  steps; this decision covers the first two: the check in the compiler, then the SQL of the
+  reads on one database.
 - **Decision**:
   - **Declaration**: `components` of `rapt/config.json` (`[{ "name": "core", "source":
     "../core" }]`), a name in lower case and the folder of another project of the workspace;
@@ -4603,16 +4604,56 @@ _The issues moved to the repository itself once public: see D74._
     extension, access control, behavior definition, service definition, ABAP class or interface)
     that names an object of a component outside comments is checked: an object that is not
     released is CMP001 at the position of the name.
-  - **Build**: a project that reads a component is checked by `rapt check` (CMP004 warning) but
-    not built (`rapt build`, `rapt dev`: CMP004 error), until the SQL of step 2.
+  - **What the application reads** (step 2, `ir/builder.ts`): the released entities its sources
+    name, and those its service exposes, enter its model with `component` set, as they are
+    (`root` false, their plain associations only: the compositions and the parent belong to the
+    business object of the component). Their sources, tables and behaviors are not followed.
+    An entity the database of the component does not hold for another application is CMP004 at
+    the position of its name: a custom entity (its query class runs in the component), a CDS
+    hierarchy, an entity with parameters, one the project cannot resolve. An abstract entity is
+    a type and stays usable (an action parameter).
+  - **SQL** (`gen/sql.ts`): for each such entity, a view of the application with the name of
+    its SQL view and the released elements as columns, on `"rapt_component_core"."<view>"`;
+    for a table entity, the same on its table, then its view as the component writes it. The
+    views of the application, its ABAP SQL views (D26) included, read these views as their own:
+    nothing else of the generator changes, and the placeholder appears once per entity.
+  - **Start** (`runtime/db/component-schema.ts`, in `applySchema`): the placeholder schema of
+    each component in the script is renamed as `RAPT_COMPONENT_<NAME>_SCHEMA`, else the schema
+    named after the component, else `public`. The start refuses, with every problem in one
+    message: a configured schema that does not exist; no schema of the component and no view in
+    `public`; a view of the component that does not exist (the component starts first); the
+    schema of the application itself, or a schema in its `search_path` (the application drops
+    and creates its views by their bare name: it would drop those of the component); and the
+    grants the database user lacks, written out (`GRANT USAGE ON SCHEMA …`, `GRANT SELECT ON …`),
+    read from the catalog, which needs no grant.
+  - **Restarts**: each start of the component drops and creates its views (`DROP VIEW … CASCADE`
+    of its script; and D140 drops the views on a changed table), the views of the application on
+    them too. Until step 3 recreates them on `42P01`, the application starts
+    again after the component.
 - **Why**: rule 1 of AGENTS.md, as far as it goes: the error comes where SAP gives it, on the use
   of an object that is not released, and nothing of the component is copied into the project. A
   list in `rapt/config.json` stands for the API state of ADT until its abapGit format is settled
-  on the trial (the questions of the roadmap): it is the only assumption of this step. The scan
+  on the trial (round 3, step 7): it is the only assumption of step 1.
+  A view of the application per released entity, rather than the schema in every reference,
+  keeps the views, the OData reads, the paths and the ABAP SQL of the application unchanged, and
+  pins the columns to the release: a column the component adds is not seen until the release
+  of the consumer is built again, as a C1 contract is stable. The schema follows a convention
+  rather than a setting because the launchpad of step 3 creates one schema per application,
+  named after it; the variable is for the other deployments. Reading the grants from the catalog
+  gives every missing grant at once, rather than the first `permission denied`. The scan
   of the names, rather than the references of each parser, covers every kind of source at once,
   ABAP included; a name of a component in a string literal is the price of it, rare with the
   names of ABAP objects.
+- **Not covered**: the access controls (DCLS) of the component are not loaded: a view of the
+  application reads all the rows of the released view, as the views of the application on its
+  own views do; an access control of the application protects what it exposes
+  ([KNOWN_GAPS.md](../KNOWN_GAPS.md)).
 - **Tests**: `compiler/test/components.test.ts` (the files loaded and left out, a view resolved
-  on a released view, CMP001 on a view and on a table, CMP002, CMP003, CMP004 of `rapt check` and
-  of `rapt build`, nothing written by `rapt abapgit`). Checked by hand: `rapt check` and `rapt
-  build` of a workspace with the Travel fixture as component `core`.
+  on a released view, CMP001 on a view and on a table, CMP002, CMP003, the SQL of `rapt build`
+  without the tables, abstract entities and behaviors of the component, CMP004 for a custom
+  entity, nothing written by `rapt abapgit`); `runtime/test/workspace-components.test.ts` (a
+  consumer and a component on one PGlite database, each in its schema: the messages of the
+  start, a join of a released view and a released table entity read over OData and by the ABAP
+  SQL schema, two starts of the consumer; on PostgreSQL, a database user without grants, then
+  with USAGE, then with SELECT). Checked by hand: `rapt check` and `rapt build` of a workspace
+  with the Travel fixture as component `core`.

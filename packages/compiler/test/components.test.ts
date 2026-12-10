@@ -1,7 +1,8 @@
 /**
- * Software components of a workspace (D159, step 1): a project declares the components it reads
- * in its rapt/config.json; their views, tables and types are loaded read-only, its CDS views are
- * resolved against them, and only what a component releases may be used (CMP001).
+ * Software components of a workspace (D159): a project declares the components it reads in its
+ * rapt/config.json; their views, tables and types are loaded read-only, its CDS views are resolved
+ * against them, only what a component releases may be used (CMP001, step 1), and its views read
+ * the released views of the component in the schema of the component (step 2).
  */
 
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -71,7 +72,7 @@ function workspace(released: string[] | undefined, components: unknown = [{ name
 
 const codes = (items: Array<{ code: string; severity: string }>, prefix = "CMP"): string[] => items.filter((d) => d.code.startsWith(prefix)).map((d) => `${d.severity} ${d.code}`);
 
-describe("software components of a workspace (D159, step 1)", () => {
+describe("software components of a workspace (D159)", () => {
   it("loads the views, tables and types of a component, read-only, in <component:name>", () => {
     const { stocks } = workspace(["ZRT_R_TRAVEL"]);
     const project = loadProject(stocks);
@@ -128,15 +129,34 @@ describe("software components of a workspace (D159, step 1)", () => {
     ]);
   });
 
-  it("checks the sources (rapt check) but does not build the SQL yet (CMP004)", async () => {
+  it("builds views of the project on the released views of a component, in its placeholder schema (step 2)", async () => {
     const { stocks } = workspace(["ZRT_R_TRAVEL"]);
-    const checked = await generateApplication(loadProject(stocks), { scaffold: false, transpile: false });
-    expect(codes(checked.diagnostics.items)).toEqual(["warning CMP004"]);
-    expect(checked.files.length).toBeGreaterThan(0);
-    expect(checked.files.some((f) => f.path.includes("component"))).toBe(false);
     const built = await generateApplication(loadProject(stocks), { transpile: false });
-    expect(codes(built.diagnostics.items)).toEqual(["error CMP004"]);
-    expect(built.files).toEqual([]);
+    expect(built.diagnostics.errors()).toEqual([]);
+    const schema = built.files.find((f) => f.path === "db/schema.sql")?.content ?? "";
+    // a view of the project with the name and the released columns of the view of the component
+    expect(schema).toContain(`CREATE VIEW "zrt_r_travel" AS SELECT\n  "TravelUUID",\n  "TravelID",`);
+    expect(schema).toContain(`FROM "rapt_component_core"."zrt_r_travel";`);
+    // the view of the project reads it by its element names
+    expect(schema).toMatch(/CREATE VIEW "zst_i_travelstock" AS SELECT\n  "TravelUUID" AS "TravelUUID",[\s\S]*?FROM "zrt_r_travel";/);
+    // never the tables, the abstract entities nor the business object of the component
+    expect(schema).not.toMatch(/CREATE TABLE IF NOT EXISTS "zrt_/);
+    const entity = built.model?.entities.find((e) => e.name === "ZRT_R_Travel");
+    expect(entity).toMatchObject({ component: "core", root: false });
+    expect(entity?.associations.some((a) => a.kind !== "association")).toBe(false);
+    expect(built.model?.entities.some((e) => e.name === "ZRT_A_Discount")).toBe(false);
+    expect(built.model?.behaviors.map((b) => b.name).sort()).toEqual(["ZST_C_STOCK", "ZST_R_STOCK"]);
+  });
+
+  it("refuses what the database of the component does not hold: a custom entity (CMP004)", () => {
+    const { core, stocks } = workspace(["ZRT_R_TRAVEL", "ZRT_CE_WEATHER"]);
+    writeFileSync(path.join(core, "src", "zrt_ce_weather.ddls.asddls"), "@EndUserText.label: 'Weather'\n@ObjectModel.query.implementedBy: 'ZCL_RT_WEATHER'\ndefine custom entity ZRT_CE_Weather\n{\n  key City : abap.char(20);\n  Temperature : abap.int4;\n}\n");
+    writeFileSync(path.join(core, "src", "zrt_ce_weather.ddls.xml"), VIEW_XML.replace("ZST_I_TRAVELSTOCK", "ZRT_CE_WEATHER"));
+    writeFileSync(path.join(stocks, "src", "zst_ui_stock.srvd.srvdsrv"), "@EndUserText.label: 'Stock service'\ndefine service ZST_UI_STOCK {\n  expose ZST_C_Stock as Stock;\n  expose ZRT_CE_Weather as Weather;\n}\n");
+    const { diagnostics } = buildModel(loadProject(stocks));
+    expect(diagnostics.items.filter((d) => d.code === "CMP004")).toEqual([
+      expect.objectContaining({ severity: "error", file: "src/zst_ui_stock.srvd.srvdsrv", line: 4, message: "ZRT_CE_Weather of the component core cannot be read by another application: a custom entity is read by its query class, in the component" }),
+    ]);
   });
 
   it("never writes the objects of a component with rapt abapgit", () => {
