@@ -214,7 +214,7 @@ export function checkAuthorityChecks(registry: abaplint.IRegistry, project: Proj
     for (const file of object.getABAPFiles()) {
       const source = project.files.find((f) => f.fileName === file.getFilename());
       if (source === undefined || source.component !== undefined) {
-        continue; // D158: a class of a component is checked with the component
+        continue; // D160: a class of a component is checked with the component
       }
       for (const statement of file.getStatements()) {
         if (!(statement.get() instanceof abaplint.Statements.AuthorityCheck)) {

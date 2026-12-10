@@ -99,8 +99,8 @@ The sections below use the provisional numbers, unless they say "final".
 | D100 | — | Conformance metrics in the CI | 0 |
 | D101 | — | ATC-like quality checks and clean-up | 6 |
 | D102 | D80 | abaplint gaps fixed in our layers, without upstream issue | 0 |
-| D157 | D157 (steps 1 to 4) | Software components of a workspace: the released views of an application read by the others, on one database (after D155, D156) | 5 |
-| D158 | D158 (steps 1 and 2) | Released business object interfaces of a component: `READ ENTITIES` and `MODIFY ENTITIES` of one application on the business object of another, in one LUW (after D157) | 5 |
+| D159 | D159 (steps 1 to 4) | Software components of a workspace: the released views of an application read by the others, on one database (after D157, D158) | 5 |
+| D160 | D160 (steps 1 and 2) | Released business object interfaces of a component: `READ ENTITIES` and `MODIFY ENTITIES` of one application on the business object of another, in one LUW (after D159) | 5 |
 
 ## Phase 0: measure
 
@@ -231,10 +231,10 @@ The sections below use the provisional numbers, unless they say "final".
   DE, then ES, IT, JA); units from UN/ECE Recommendation 20, with a mapping to the common SAP
   codes written by the project; session language from `sap-language` or `Accept-Language`.
 
-- **Software components of a workspace (D157).** On SAP, the applications of a business live in
+- **Software components of a workspace (D159).** On SAP, the applications of a business live in
   one system: a CDS view of one software component reads the views another one has released for
   use in the system (contract C1), and the system refuses the objects that are not released. Here
-  each application compiles its own sources and owns its tables (D155): its CDS views cannot read
+  each application compiles its own sources and owns its tables (D157): its CDS views cannot read
   those of another application, even on one shared database (KNOWN_GAPS.md). The design:
   - **Declaration.** `rapt/config.json` of the consumer names its components:
     `"components": [{ "name": "core", "source": "../core" }]`, a folder of the workspace with its
@@ -246,15 +246,15 @@ The sections below use the provisional numbers, unless they say "final".
     sets it. Using another object is an error positioned in the source of the consumer (a new
     code, `CMP001`: "… is not released for use in other software components"), as on SAP. The
     release is read from the abapGit files of the component (the format ADT and abapGit give the
-    API state is to be settled on the trial: a question of the round of D157); until then
+    API state is to be settled on the trial: a question of the round of D159); until then
     `rapt/config.json` of the component may list `"released": [...]`.
   - **What the consumer may do.** Read: `select from`, joins, associations to released views,
     value helps, ABAP SQL `SELECT` of its behavior pools. Not write: no EML `MODIFY` on a business
-    object of the component (EML on its released BO interfaces, in the LUW of the consumer: D158); a Web API
-    of the component (D156) stays the way in for its writes.
+    object of the component (EML on its released BO interfaces, in the LUW of the consumer: D160); a Web API
+    of the component (D158) stays the way in for its writes.
   - **SQL.** The views of the consumer name the objects of the component in a placeholder schema
     (`"rapt_component_core"`), renamed at the start by the runtime as the ABAP SQL schema of
-    D155: `RAPT_COMPONENT_CORE_SCHEMA`, by default the schema `core`, then `public` when the
+    D157: `RAPT_COMPONENT_CORE_SCHEMA`, by default the schema `core`, then `public` when the
     component is alone in its database. The ABAP SQL views of the consumer
     (`<schema>_rapt_abap`) read them the same way. The database user of the consumer needs
     `USAGE` and `SELECT` on the schema of the component; the start checks it and says which
@@ -267,35 +267,35 @@ The sections below use the provisional numbers, unless they say "final".
   - **Development.** `rapt launchpad dev` builds the components first; a change in a component
     rebuilds its consumers. `rapt check` of a consumer reports a released view it uses that
     the component no longer releases.
-  - **Steps.** 1 (done, final D157): declaration, loading and the release check in the compiler
-    (`rapt check`, diagnostics CMP001 to CMP003); 2 (done, final D157): SQL with the placeholder
+  - **Steps.** 1 (done, final D159): declaration, loading and the release check in the compiler
+    (`rapt check`, diagnostics CMP001 to CMP003); 2 (done, final D159): SQL with the placeholder
     schema and its renaming, the grants check, a consumer and a component on PostgreSQL in the
-    tests, CMP004 for what the database of a component does not hold; 3 (done, final D157): the
+    tests, CMP004 for what the database of a component does not hold; 3 (done, final D159): the
     recreation after `42P01`, the order and the shared database of the launchpad (LPD016),
-    `rapt launchpad dev`; 4 (done, final D157, its format to be confirmed by round 3): the release state read from abapGit once
+    `rapt launchpad dev`; 4 (done, final D159, its format to be confirmed by round 3): the release state read from abapGit once
     the trial has settled its format, and the round trip of a consumer and a component.
   - **Questions for the trial.** The abapGit format of the API state (C1) of a CDS view entity;
     the message of SAP when a view of another software component that is not released is read;
     whether a C1 release of a projection view or of an interface view (`I_`) is what SAP
     recommends for reads across components.
 
-- **Business object interfaces across components (D158).** On SAP, a software component writes
+- **Business object interfaces across components (D160).** On SAP, a software component writes
   the business object of another through its released BO interface: a BDEF `interface;` over
   views with `provider contract transactional_interface`, released for use in the system (C1),
   and EML on it (`READ ENTITIES`, `MODIFY ENTITIES`, actions, `%is_draft`). Both run in one
   system, so in one LUW: the determinations, validations, prechecks, feature and authorization
   checks, locks and numbering of the component run in the save sequence of the caller, and one
   `COMMIT ENTITIES` saves both business objects or neither. Here a component is another
-  process (D157): a call to its Web API would commit on its own, before the caller saves. The
+  process (D159): a call to its Web API would commit on its own, before the caller saves. The
   design keeps the LUW:
   - **The behavior of the component runs in the caller.** A consumer that uses a released BO
     interface loads, read-only, the business object behind it: its BDEF, its behavior pools and
     the classes they use, its tables, draft tables and authorization objects. The consumer
     builds it into its application as a business object of its own, whose tables are those of
-    the component (the placeholder schema of D157, renamed at the start). Its EML on the
+    the component (the placeholder schema of D159, renamed at the start). Its EML on the
     interface is delegated to that business object as on SAP, in the transactional buffer of
     the consumer: one LUW, one PostgreSQL transaction (D23), on the one database of the
-    launchpad (D157 step 3). A failure in either business object rolls back both.
+    launchpad (D159 step 3). A failure in either business object rolls back both.
   - **Checks as in the component.** Determinations and validations, `precheck`, instance and
     global feature control, instance and global authorization (the authorization objects of
     the component, checked against the business roles of the user, who is the same behind the
@@ -313,16 +313,16 @@ The sections below use the provisional numbers, unless they say "final".
     when the consumer was built. The component writes the fingerprint of its released business
     objects in its schema at each start; a consumer built on another one refuses its EML on the
     interface with a clear error (rebuild the consumer). `rapt launchpad` builds them together,
-    and `rapt launchpad dev` already rebuilds the consumers of a rebuilt component (D157).
+    and `rapt launchpad dev` already rebuilds the consumers of a rebuilt component (D159).
   - **After the commit.** The business events (D134), mails and jobs the behavior of the
     component raises are written in its tables in the same transaction (its schema), and
     delivered by the consumer after the commit, as the component would.
   - **Grants.** The database user of the consumer needs `SELECT, INSERT, UPDATE, DELETE` on the
     tables of the business object behind the interface (and its draft and runtime tables), in
-    the schema of the component; the start checks them and writes the missing grants, as D157
+    the schema of the component; the start checks them and writes the missing grants, as D159
     does for the reads. On separate databases (no launchpad), EML on a component is an error:
     there is no LUW across two databases.
-  - **Steps.** 1 (done, final D158): BO interfaces within one application (`interface;` BDEF,
+  - **Steps.** 1 (done, final D160): BO interfaces within one application (`interface;` BDEF,
     transactional interface views, `use` of the operations, EML delegated to the base business
     object), as on SAP; 2 (done): the release (C1) of an interface by a component and `READ ENTITIES` on it from a
     consumer, the tables of the component as views of the consumer on its schema; 3: `MODIFY ENTITIES`, actions and drafts on it in the LUW of the consumer (checks,

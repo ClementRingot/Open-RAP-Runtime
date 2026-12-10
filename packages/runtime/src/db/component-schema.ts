@@ -1,5 +1,5 @@
 /**
- * The schemas of the components of the workspace an application reads (decision D157, step 2).
+ * The schemas of the components of the workspace an application reads (decision D159, step 2).
  *
  * The generated script reads the released views of a component through views of the application
  * on `"rapt_component_<name>"."<view>"`: a placeholder schema, renamed at the start as the schema
@@ -68,7 +68,7 @@ export async function resolveComponentSchemas<DB>(db: Kysely<DB>, script: string
       continue;
     }
     if (schema === current) {
-      problems.push(`the component ${component} is in the schema of the application (${schema}): give each application a schema of its own (D155), or set ${variable}`);
+      problems.push(`the component ${component} is in the schema of the application (${schema}): give each application a schema of its own (D157), or set ${variable}`);
       continue;
     }
     if (path.includes(schema)) {
@@ -100,7 +100,7 @@ export async function resolveComponentSchemas<DB>(db: Kysely<DB>, script: string
     problems.push(`the database user ${user} cannot read the components: run as their owner\n  ${grants.join("\n  ")}`);
   }
   if (problems.length > 0) {
-    throw new Error(`components of the workspace (D157): ${problems.join("; ")}`);
+    throw new Error(`components of the workspace (D159): ${problems.join("; ")}`);
   }
   return schemas;
 }
@@ -124,7 +124,7 @@ export function isMissingRelation(error: unknown): boolean {
 }
 
 /**
- * D157, step 3: the views of the application recreated after a start of one of its components,
+ * D159, step 3: the views of the application recreated after a start of one of its components,
  * whose own views are dropped with theirs (`CASCADE`): the script applied again, once at a time
  * however many reads failed together.
  */

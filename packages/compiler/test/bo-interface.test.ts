@@ -1,5 +1,5 @@
 /**
- * Business object interfaces (decision D158, step 1): the checks of the compiler. A BDEF
+ * Business object interfaces (decision D160, step 1): the checks of the compiler. A BDEF
  * `interface;` is defined on views with provider contract transactional_interface, projecting the
  * elements of one business object under their names; EML on it is limited to what it uses.
  */
@@ -81,7 +81,7 @@ async function build(abap: string, files: Record<string, string> = {}): Promise<
   return result.diagnostics.errors().map((d) => ({ code: d.code, message: d.message, line: d.line }));
 }
 
-describe("business object interfaces (D158, step 1): checks", () => {
+describe("business object interfaces (D160, step 1): checks", () => {
   it("builds EML on the interface: the fields, operations and actions it uses", async () => {
     expect(
       await build(`    READ ENTITIES OF zrt_i_travel_tp ENTITY Travel FIELDS ( BookingFee Description ) WITH CORRESPONDING #( keys ) RESULT DATA(via_interface).
@@ -118,7 +118,7 @@ describe("business object interfaces (D158, step 1): checks", () => {
 });
 
 /**
- * A workspace (D158, step 2): core, the Travel fixture with its BO interface (released with
+ * A workspace (D160, step 2): core, the Travel fixture with its BO interface (released with
  * `released`); agency, a BO whose determination runs `abap` on the interface of core.
  */
 async function buildAgency(abap: string, released: string[], draft = false): Promise<Awaited<ReturnType<typeof generateApplication>>> {
@@ -153,7 +153,7 @@ async function buildAgency(abap: string, released: string[], draft = false): Pro
 
 const READ_TRAVEL = `    READ ENTITIES OF zrt_i_travel_tp ENTITY Travel FIELDS ( Description ) WITH VALUE #( ( TravelUUID = CONV #( '00000000000000000000000000000001' ) ) ) RESULT DATA(travels).`;
 
-describe("business object interfaces across components (D158, step 2)", () => {
+describe("business object interfaces across components (D160, step 2)", () => {
   it("runs the business object of the component behind its released interface, on its tables", async () => {
     const result = await buildAgency(READ_TRAVEL, ["ZRT_I_TRAVEL_TP", "ZRT_I_BOOKING_TP"]);
     expect(result.diagnostics.errors()).toEqual([]);
@@ -166,7 +166,7 @@ describe("business object interfaces across components (D158, step 2)", () => {
     expect(model?.entities.find((e) => e.name === "ZRT_R_Travel")?.component).toBeUndefined();
     expect(model?.tables.filter((t) => t.component === "core").map((t) => t.name)).toEqual(["zrt_booking", "zrt_travel"]);
     const schema = result.files.find((f) => f.path === "db/schema.sql")?.content ?? "";
-    expect(schema).toContain(`-- the table zrt_travel of the business object of the component core (D158)\nCREATE VIEW "zrt_travel" AS SELECT`);
+    expect(schema).toContain(`-- the table zrt_travel of the business object of the component core (D160)\nCREATE VIEW "zrt_travel" AS SELECT`);
     expect(schema).toContain(`FROM "rapt_component_core"."zrt_travel";`);
     expect(schema).not.toMatch(/CREATE TABLE IF NOT EXISTS "zrt_/);
     // its foreign keys are those of the component
@@ -185,7 +185,7 @@ describe("business object interfaces across components (D158, step 2)", () => {
     expect(result.diagnostics.errors()).toEqual([]);
     expect(result.model?.behaviors.find((b) => b.name === "ZRT_R_TRAVEL")?.draft).toBe(true);
     const schema = result.files.find((f) => f.path === "db/schema.sql")?.content ?? "";
-    expect(schema).toContain(`-- the table zrt_d_travel of the business object of the component core (D158)\nCREATE VIEW "zrt_d_travel" AS SELECT`);
+    expect(schema).toContain(`-- the table zrt_d_travel of the business object of the component core (D160)\nCREATE VIEW "zrt_d_travel" AS SELECT`);
     expect(schema).toMatch(/"DraftEntityLastChangeDateTime"\nFROM "rapt_component_core"\."zrt_d_travel";/);
     expect(schema).not.toContain(`CREATE TABLE IF NOT EXISTS "zrt_d_travel"`);
   });

@@ -1,4 +1,4 @@
-/** The BO interface of the Travel fixture (decision D158): two views and their BDEF. */
+/** The BO interface of the Travel fixture (decision D160): two views and their BDEF. */
 
 const xml = (type: string, body: string): string =>
   `<?xml version="1.0" encoding="utf-8"?>\n<abapGit version="v1.0.0" serializer="LCL_OBJECT_${type}" serializer_version="v1.0.0">\n <asx:abap xmlns:asx="http://www.sap.com/abapxml" version="1.0">\n  <asx:values>\n${body}\n  </asx:values>\n </asx:abap>\n</abapGit>\n`;

@@ -46,7 +46,7 @@ import { checkChangeHistory, checkExtensions } from "./ui-extensions.js";
 import { componentUses, isComponentPath, type ComponentUse } from "../input/components.js";
 
 /**
- * D157: an entity of a component as the application reads it: its plain associations only (its
+ * D159: an entity of a component as the application reads it: its plain associations only (its
  * compositions and its parent belong to the business object of the component).
  */
 function readOnlyComponentEntity(entity: EntityModel): EntityModel {
@@ -54,7 +54,7 @@ function readOnlyComponentEntity(entity: EntityModel): EntityModel {
 }
 
 /**
- * D158: the business objects of the components behind the released BO interfaces the sources
+ * D160: the business objects of the components behind the released BO interfaces the sources
  * name: the interface BDEF and its base BDEF (upper case), and the entities of both. The
  * application runs them itself, on the tables of the component (proxy views of its schema).
  */
@@ -208,7 +208,7 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
     diagnostics.add(issue.severity, issue.code, issue.message, { file: issue.file, line: issue.line, column: issue.column });
   }
   const config = loadConfig(project, diagnostics, options.mode);
-  // D157: the objects of the components the sources use must be released (C1)
+  // D159: the objects of the components the sources use must be released (C1)
   const uses = componentUses(project.files);
   for (const use of uses) {
     if (!use.released) {
@@ -252,7 +252,7 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
     set.entity = entity.name;
     queue.push(entity.name);
   }
-  // D158: the business objects of the components behind their released BO interfaces, run by the
+  // D160: the business objects of the components behind their released BO interfaces, run by the
   // application: their entities are its own, on the tables of the component
   const componentBos = componentBusinessObjects(project, uses, entities);
   queue.push(...componentBos.entities);
@@ -268,7 +268,7 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
     let entity = resolved;
     if (resolved.component !== undefined) {
       if (!componentBos.entities.has(resolved.name.toUpperCase())) {
-        // D157: an entity of a component is read as it is, its sources and its business object are its own
+        // D159: an entity of a component is read as it is, its sources and its business object are its own
         required.set(name.toUpperCase(), readOnlyComponentEntity(resolved));
         continue;
       }
@@ -294,7 +294,7 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
       }
     }
   }
-  // D158: the BO interfaces of the business objects of the model, for the EML of the behavior
+  // D160: the BO interfaces of the business objects of the model, for the EML of the behavior
   // pools: their views, never exposed
   for (const file of filesOfType(project, "BDEF").filter((f) => f.extension === "asbdef" && (f.component === undefined || componentBos.bdefs.has(f.name)) && /^\s*interface\s*;/.test(withoutBdefComments(f.content)))) {
     for (const match of file.content.matchAll(/define\s+behavior\s+for\s+([A-Za-z0-9_/]+)/gi)) {
@@ -304,7 +304,7 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
       }
     }
   }
-  // D157: the released entities of the components the sources name (views, joins, associations,
+  // D159: the released entities of the components the sources name (views, joins, associations,
   // ABAP SQL), each read through a view of the application on the view of its component
   for (const use of uses) {
     if (!use.released || required.has(use.name)) {
@@ -322,7 +322,7 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
     }
     required.set(use.name, readOnlyComponentEntity(entity));
   }
-  // D157: what the application cannot read in the database of the component
+  // D159: what the application cannot read in the database of the component
   for (const [key, entity] of required) {
     const reason =
       entity.component === undefined
@@ -388,7 +388,7 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
 
   // ------------------------------------------------------------------------------ behaviors
   const bdefs = new Map<string, { ast: BdefAst; file: SourceFile }>();
-  // D158: of the components, the BDEFs of the business objects behind the released interfaces
+  // D160: of the components, the BDEFs of the business objects behind the released interfaces
   for (const file of filesOfType(project, "BDEF").filter((f) => f.extension === "asbdef" && (f.component === undefined || componentBos.bdefs.has(f.name)))) {
     const parsed = parseBdef(file.content);
     if (parsed.ast === undefined) {
@@ -534,11 +534,11 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
     if (!isComponentPath(table.src?.file)) {
       tables.set(name, table);
     } else if (componentBo) {
-      // D158: a table of a business object of a component, run by the application: a view of
+      // D160: a table of a business object of a component, run by the application: a view of
       // the application on the table, in the schema of the component
       tables.set(name, { ...table, component: /^<component:([^>]+)>/.exec(table.src?.file ?? "")?.[1] ?? "" });
     }
-    // D157: the other tables of a component are its own, read through its released views
+    // D159: the other tables of a component are its own, read through its released views
   };
   for (const entity of required.values()) {
     if (entity.component === undefined && entity.kind === "view" && entity.source !== undefined && dictionary.hasTable(entity.source)) {
@@ -895,7 +895,7 @@ function checkBusinessObjects(entities: EntityModel[], behaviors: BehaviorModel[
         diagnostics.error("BDEF026", `${projected.entity}: a ${isInterface ? "BO interface" : "projection BDEF"} must be defined on a projection view`, projected.src);
         continue;
       }
-      // D158: a BO interface is defined on views with provider contract transactional_interface
+      // D160: a BO interface is defined on views with provider contract transactional_interface
       // (written on the root view; its child views have none, as on SAP)
       if (isInterface && (entity.root ? entity.providerContract !== "transactional_interface" : entity.providerContract !== undefined && entity.providerContract !== "transactional_interface")) {
         diagnostics.error("BDEF026", `${projected.entity}: a BO interface must be defined on a projection view with provider contract transactional_interface`, projected.src);
@@ -915,11 +915,11 @@ function checkBusinessObjects(entities: EntityModel[], behaviors: BehaviorModel[
         // EML on the interface reads and writes the elements of the base by their names
         for (const field of entity.fields.filter((f) => f.draft !== true)) {
           if (field.expression !== undefined || (field.baseField !== undefined && !same(field.baseField, field.name))) {
-            diagnostics.error("BDEF026", `${entity.name}.${field.name}: an element of a BO interface keeps the name of the element of ${entity.source} it projects (renamed and calculated elements are not supported, D158)`, field.src ?? projected.src);
+            diagnostics.error("BDEF026", `${entity.name}.${field.name}: an element of a BO interface keeps the name of the element of ${entity.source} it projects (renamed and calculated elements are not supported, D160)`, field.src ?? projected.src);
           }
         }
         if (projected.alias !== projected.entity && !same(projected.alias, base.entity.alias)) {
-          diagnostics.error("BDEF026", `${projected.entity}: the alias ${projected.alias} of a BO interface is the alias of its base entity (${base.entity.alias}, D158)`, projected.src);
+          diagnostics.error("BDEF026", `${projected.entity}: the alias ${projected.alias} of a BO interface is the alias of its base entity (${base.entity.alias}, D160)`, projected.src);
         }
       }
       for (const operation of projected.operations) {
@@ -946,7 +946,7 @@ function checkBusinessObjects(entities: EntityModel[], behaviors: BehaviorModel[
   }
 }
 
-/** A BDEF source without its comments (D158: its header). */
+/** A BDEF source without its comments (D160: its header). */
 function withoutBdefComments(source: string): string {
   return source.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, "");
 }

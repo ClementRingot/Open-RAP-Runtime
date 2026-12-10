@@ -46,7 +46,7 @@ import { adjacent, joinTokens, SourceEdits, toks, type Tok } from "./tokens.js";
 // Catalog of the managed BDEFs
 
 /**
- * D158: the behavior a BO interface gives to EML: the behavior of each base entity, under the
+ * D160: the behavior a BO interface gives to EML: the behavior of each base entity, under the
  * name and alias of the interface entity, restricted to the operations, actions and
  * associations the interface uses. `base` maps each interface entity to its base entity.
  */
@@ -87,7 +87,7 @@ export interface EntityInfo {
   cds: EntityModel;
   /** 1-based index of the entity in the BDEF (the `eN` of the derived type names). */
   index: number;
-  /** The entity the runtime runs: its own, or the base entity of a BO interface (D158). */
+  /** The entity the runtime runs: its own, or the base entity of a BO interface (D160). */
   runtime: string;
 }
 
@@ -96,9 +96,9 @@ export interface BdefInfo {
   /** Name of the derived types interface, lower case. */
   iface: string;
   entities: EntityInfo[];
-  /** The BDEF the runtime runs: its own, or the base of a BO interface (D158). */
+  /** The BDEF the runtime runs: its own, or the base of a BO interface (D160). */
   runtime: string;
-  /** D158: a BO interface (`interface;`) on the managed BDEF `runtime`. */
+  /** D160: a BO interface (`interface;`) on the managed BDEF `runtime`. */
   isInterface?: true;
 }
 
@@ -125,7 +125,7 @@ export class BdefCatalog {
       });
       this.bdefs.push(info);
     }
-    // D158: the BO interfaces, with the behavior of their base restricted to what they use
+    // D160: the BO interfaces, with the behavior of their base restricted to what they use
     for (const behavior of model.behaviors.filter((b) => b.implementationType === "interface" && b.base !== undefined)) {
       const effective = interfaceBehavior(model, behavior);
       if (effective === undefined) {
@@ -1313,7 +1313,7 @@ function emlCode(statement: EmlStatement, context: RewriteContext): string {
     const e = entity.index;
     const E = literal(entity.runtime);
     const head = ` bdef = ${B} entity = ${E}`;
-    // D158: EML on a BO interface runs only what the interface uses
+    // D160: EML on a BO interface runs only what the interface uses
     const used = (kind: "create" | "update" | "delete"): void => {
       if (bdef?.isInterface === true && !entity.behavior.operations.some((o) => o.kind === kind)) {
         throw new RewriteError("ABP006", `${entity.behavior.alias} of the BO interface ${bdef.behavior.name} has no use ${kind}`, group.entity);
