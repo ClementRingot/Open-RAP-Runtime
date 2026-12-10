@@ -334,8 +334,8 @@ export function harToCases(har, options) {
     fixture: options.fixture ?? "travel-draft",
     source: "har",
     release: options.release,
-    note: "Produced by scripts/fe-har-to-cases.mjs from a HAR of the Fiori elements preview on SAP BTP: the shape of the requests and the structure of the responses only.",
-    cases: [{ id: options.caseId ?? "recorded", title: options.title ?? `${options.scenario}, as recorded on SAP BTP ${options.release}`, steps }],
+    note: "Produced by scripts/fe-har-to-cases.mjs from a HAR of the Fiori elements preview on SAP BAIP: the shape of the requests and the structure of the responses only.",
+    cases: [{ id: options.caseId ?? "recorded", title: options.title ?? `${options.scenario}, as recorded on SAP BAIP ${options.release}`, steps }],
   };
   return { file, warnings };
 }

@@ -1632,7 +1632,7 @@ const README = `# Sales management
 
 A small sales management application written in RAP (ABAP RESTful Application Programming Model),
 created by \`rapt new --template management\` of Open RAP Runtime: customers, products and sales
-orders with their items. It runs without an SAP system (\`rapt dev .\`) and imports into an SAP BTP
+orders with their items. It runs without an SAP system (\`rapt dev .\`) and imports into an SAP BAIP
 ABAP environment with abapGit.
 
 ## What it shows

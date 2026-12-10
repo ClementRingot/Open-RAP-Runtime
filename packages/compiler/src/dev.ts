@@ -99,7 +99,7 @@ export function devEventLines(event: DevEvent): Array<{ line: string; error: boo
       "rapt dev: SAP Fiori elements check (D79), local and under your own SAP license: Open RAP Runtime serves no SAPUI5",
       `rapt dev:   service   ${event.service}`,
       `rapt dev:   metadata  ${event.metadata}`,
-      `rapt dev:   point the backend of your Fiori elements application to ${event.origin}: the service path is the one of SAP BTP`,
+      `rapt dev:   point the backend of your Fiori elements application to ${event.origin}: the service path is the one of SAP BAIP`,
       'rapt dev:   see "Checking with SAP Fiori elements locally" in the guide; the results are yours, the project publishes none',
     ].map((line) => ({ line, error: false }));
   }

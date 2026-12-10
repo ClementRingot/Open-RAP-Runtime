@@ -58,13 +58,13 @@ after a change to the compiler.
    tests), update docs/FEATURES.md, docs/DIAGNOSTICS.md (new codes), KNOWN_GAPS.md and the guide.
    A behavior that SAP must confirm (an assumption where its documentation is silent, a new object
    type for abapGit) adds its question to the open round of `conformance/btp/` (`round-N.md`),
-   with the variant of `fixtures/variants.json` that shows it on the SAP BTP trial.
+   with the variant of `fixtures/variants.json` that shows it on the SAP BAIP trial.
 5. **Positioned diagnostics**: `file:line:column`, one code per problem (`CDS0xx`, `BDEF0xx`,
    `ABP0xx`…), the right severity; never an uncaught exception on a wrong source.
 6. **Tests**: each feature has its tests (compiler and runtime; browser for the UI). Variants of
    the fixture go through `generatedVariant` / `fixtureVariant` rather than changing
    `fixtures/travel` (whose snapshots are the reference); a variant also needed on SAP (draft,
-   SAP BTP trial) is written in `fixtures/variants.json` (D84).
+   SAP BAIP trial) is written in `fixtures/variants.json` (D84).
 7. **Generated UI**: ES5 JavaScript in TypeScript strings (`gen/ui/static.ts`); mind the escaping
    (`\\d` in the TS gives `\d` in the JS). The ids of the controls are used by the browser tests.
 8. **Everything in English**: documentation, website, code, comments, messages, the README of

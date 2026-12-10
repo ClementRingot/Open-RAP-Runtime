@@ -22,7 +22,7 @@ import { parseArgs } from "node:util";
 import { harToCases } from "./lib/fe-har.mjs";
 import { SCENARIOS, scenariosOf } from "./lib/fe-scenarios.mjs";
 
-const USAGE = `Usage: node scripts/fe-record-trial.mjs --url <preview URL> --release <SAP BTP release>
+const USAGE = `Usage: node scripts/fe-record-trial.mjs --url <preview URL> --release <SAP BAIP release>
   [--scenarios ${SCENARIOS.map((s) => s.id).join(",")}]
   [--map <guid>=T1]... [--out <dir>] [--keep-har <dir>] [--state <file>] [--login]
 
@@ -112,7 +112,7 @@ try {
     const context = await browser.newContext();
     const page = await context.newPage();
     await page.goto(values.url);
-    await pause("Sign in to SAP BTP in the browser window, wait for the preview, then press Enter: ");
+    await pause("Sign in to SAP BAIP in the browser window, wait for the preview, then press Enter: ");
     mkdirSync(path.dirname(statePath), { recursive: true });
     await context.storageState({ path: statePath });
     await context.close();

@@ -46,7 +46,7 @@ export function applyVariants(srcDir, definitions, names) {
 /** The steps on the trial, written next to the repository. */
 export function roundTripReadme(expected) {
   const service = expected.service;
-  return `# Round trip to the SAP BTP ABAP trial (D99)
+  return `# Round trip to the SAP BAIP ABAP trial (D99)
 
 Fixture \`${expected.fixture}\`, variants ${expected.variants.map((v) => `\`${v}\``).join(", ") || "none"}, suffix \`${expected.suffix}\`:
 every object of this repository ends with \`${expected.suffix}\`, because the trial is shared by

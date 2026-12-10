@@ -1,4 +1,4 @@
-# Recording of the Fiori elements scenarios on the SAP BTP trial
+# Recording of the Fiori elements scenarios on the SAP BAIP trial
 
 - System: SAP Business AI Platform, ABAP environment 2611 (HFC 3), TRL Shared Trial US10 - 2026/11
 - Service: `ZRT_UI_TRAVEL_O4CRG` (OData V4 - UI), Fiori elements preview of `Travel`
@@ -66,7 +66,7 @@ node scripts/fe-record-trial.mjs --url <preview URL> --release 2611 --out ..\tri
 | 8 | side-effects | `trial-side-effects-har.json` | 12 | as described: Total Price updated when Booking Fee is left |
 | 9 | child | `trial-child-har.json` | 18 | as described |
 
-Output of the script: after `Sign in to SAP BTP in the browser window, wait for the preview, then
+Output of the script: after `Sign in to SAP BAIP in the browser window, wait for the preview, then
 press Enter:`, each scenario printed its case file and its step count, and these warnings:
 
 | Scenario | Warnings |

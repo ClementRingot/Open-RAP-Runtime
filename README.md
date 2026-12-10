@@ -16,7 +16,7 @@ imported into SAP with abapGit.
   pool → OData → Fiori, locally, in a few seconds.
 - **Prototyping** a BO and showing it to a customer or a business team before opening a system.
 - **Testing** the logic of a BO (determinations, validations, actions, authorizations) in CI.
-- **Shipping a small standalone application** (Docker, SAP BTP Cloud Foundry, an internal server)
+- **Shipping a small standalone application** (Docker, SAP BAIP Cloud Foundry, an internal server)
   when an SAP system is not justified.
 - **Opening the BO to AI agents**: the service becomes an MCP server whose tools all apply the
   checks of the BO.
@@ -96,7 +96,7 @@ items in draft, numbering, status, print, export): `rapt new sales --template ma
   them together behind it (`rapt launchpad dev`, *RAP: Start the launchpad* in VS Code); ship
   either the launchpad with all its applications (`rapt launchpad`) or one application alone
   (`rapt build`).
-- **Deployment**: Docker, `docker compose`, SAP BTP Cloud Foundry (`cf push`), any Node.js
+- **Deployment**: Docker, `docker compose`, SAP BAIP Cloud Foundry (`cf push`), any Node.js
   server.
 - **VS Code extension**: object creation wizard as in ADT, *RAP Objects* view, floorplan choice,
   every command of the CLI, diagnostics in the Problems tab, ABAP, CDS and BDEF highlighting;
@@ -116,7 +116,7 @@ items in draft, numbering, status, print, export): `rapt new sales --template ma
 | [Annotations](docs/ANNOTATIONS.md) | Each CDS annotation: what the `$metadata` and the UI do with it |
 | [Diagnostics](docs/DIAGNOSTICS.md) | The codes of `rapt check` |
 | [MCP server](docs/MCP.md) | The service for AI agents |
-| [Deployment](docs/DEPLOYMENT.md) | Docker, SAP BTP Cloud Foundry, HTTPS, publishing a version (npm, extension) |
+| [Deployment](docs/DEPLOYMENT.md) | Docker, SAP BAIP Cloud Foundry, HTTPS, publishing a version (npm, extension) |
 | [Utility classes](docs/UTILITIES.md), [Remote APIs](docs/REMOTE_APIS.md) | The behavior pool beyond RAP |
 | [Known gaps](KNOWN_GAPS.md), [Roadmap](docs/ROADMAP.md) | What is missing, what is coming |
 | [Decisions](docs/DECISIONS.md), [Plan](PLAN.md) | The technical choices and their reasons |

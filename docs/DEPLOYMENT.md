@@ -48,7 +48,7 @@ docker run -p 8080:8080 --env-file .env travel
 The generated `docker-compose.yml` starts the application with PostgreSQL (and Keycloak with
 `--profile oidc`): useful for a test server.
 
-## SAP BTP, Cloud Foundry environment
+## SAP BAIP, Cloud Foundry environment
 
 ```sh
 rapt build my-project --out out/travel && cd out/travel

@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { harToCases } from "./lib/fe-har.mjs";
 
-const USAGE = `Usage: node scripts/fe-har-to-cases.mjs <file.har> --scenario <name> --floorplan <floorplan> --release <SAP BTP release>
+const USAGE = `Usage: node scripts/fe-har-to-cases.mjs <file.har> --scenario <name> --floorplan <floorplan> --release <SAP BAIP release>
   [--fixture travel|travel-draft] [--case <id>] [--title <text>] [--map <guid>=<T1|T2|T3|B1…>]... [--observe a,b] [--out <file>]
 
   --observe    properties whose values are kept in "observed" (Name* for a prefix, error, sap-messages)

@@ -1,4 +1,4 @@
-# Round 2 on the SAP BTP trial (D99)
+# Round 2 on the SAP BAIP trial (D99)
 
 Status: **open**, not run yet (set it to *done* with the date and the release once its results are
 in the repository).

@@ -82,7 +82,7 @@ ENDIF.
 ## 3. The destination
 
 On SAP, the URL and the credentials come from a communication arrangement or from the
-destination service of BTP. In the generated application, they are environment variables:
+destination service of SAP BAIP. In the generated application, they are environment variables:
 
 | Variable | Content |
 |---|---|
@@ -100,7 +100,7 @@ destination service of BTP. In the generated application, they are environment v
 | `DESTINATION_<NAME>_CA` | certificate authorities trusted for the server of the destination, besides the ones of Node.js (PEM or file) |
 | `DESTINATION_<NAME>_CLIENT_KEY_ID` | `kid` of the client assertion of `_CLIENT_AUTH=jwt` |
 | `DESTINATION_<NAME>_OAUTH1_CONSUMER_KEY`, `_OAUTH1_CONSUMER_SECRET`, `_OAUTH1_TOKEN`, `_OAUTH1_TOKEN_SECRET`, `_OAUTH1_SIGNATURE_METHOD`, `_OAUTH1_REALM` | OAuth 1.0 (D124) |
-| `DESTINATION_<NAME>_NOTIF_SERVICEPATH` | the path of `ExecuteAction` when the destination runs the actions of launchpad notifications (the `OriginId` of a notification, D137), as the property `NOTIF_SERVICEPATH` of a destination of SAP BTP |
+| `DESTINATION_<NAME>_NOTIF_SERVICEPATH` | the path of `ExecuteAction` when the destination runs the actions of launchpad notifications (the `OriginId` of a notification, D137), as the property `NOTIF_SERVICEPATH` of a destination of SAP BAIP |
 
 `<NAME>` is the name of `create_by_cloud_destination` (`RATINGS`), or for
 `create_by_comm_arrangement`: `<SCENARIO>_<SERVICE_ID>`, otherwise `<SCENARIO>`
@@ -116,7 +116,7 @@ With `_TOKEN_URL`, the application asks the authorization server for an access t
 (`grant_type=client_credentials`, RFC 6749 section 4.4) and sends it as `Authorization: Bearer`;
 it replaces the authorization of `_USER`/`_PASSWORD` and `_TOKEN`. This is the *OAuth 2.0 Client
 Credentials* authentication of an outbound communication user on SAP, and of the destinations of
-type `OAuth2ClientCredentials` of SAP BTP (for SAP BTP: the `url` of the XSUAA or IAS instance
+type `OAuth2ClientCredentials` of SAP BAIP (for SAP BAIP: the `url` of the XSUAA or IAS instance
 followed by `/oauth/token`, its `clientid` and `clientsecret`).
 
 - The token is kept in the memory of the server, shared by the requests, until 30 seconds before

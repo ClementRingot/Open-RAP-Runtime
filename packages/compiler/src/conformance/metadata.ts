@@ -237,13 +237,13 @@ export function comparisonReport(comparison: MetadataComparison, title: string):
   const lines = [
     `# ${title}`,
     "",
-    "Written by `rapt conformance compare` (D90): the facts of the `$metadata` of SAP BTP and of Open RAP",
+    "Written by `rapt conformance compare` (D90): the facts of the `$metadata` of SAP BAIP and of Open RAP",
     "Runtime on normalized names (aliases of the vocabularies, namespace of the service, suffix).",
     "",
     "| | Structure | Annotations |",
     "|---|---|---|",
     `| Same | ${comparison.same} | |`,
-    `| Only on SAP BTP | ${count((d) => onlySap(d) && d.kind === "structure")} | ${count((d) => onlySap(d) && d.kind === "annotation")} |`,
+    `| Only on SAP BAIP | ${count((d) => onlySap(d) && d.kind === "structure")} | ${count((d) => onlySap(d) && d.kind === "annotation")} |`,
     `| Only in Open RAP Runtime | ${count((d) => onlyOurs(d) && d.kind === "structure")} | ${count((d) => onlyOurs(d) && d.kind === "annotation")} |`,
     `| Different | ${count((d) => !onlySap(d) && !onlyOurs(d) && d.kind === "structure")} | ${count((d) => !onlySap(d) && !onlyOurs(d) && d.kind === "annotation")} |`,
   ];
@@ -256,7 +256,7 @@ export function comparisonReport(comparison: MetadataComparison, title: string):
     for (const d of items) {
       if (d.target !== target) {
         target = d.target;
-        lines.push("", `### \`${target}\``, "", "| | SAP BTP | Open RAP Runtime |", "|---|---|---|");
+        lines.push("", `### \`${target}\``, "", "| | SAP BAIP | Open RAP Runtime |", "|---|---|---|");
       }
       lines.push(`| ${d.name} | ${cell(d.sap)} | ${cell(d.ours)} |`);
     }

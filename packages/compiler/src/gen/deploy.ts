@@ -5,7 +5,7 @@
  */
 
 export function cloudFoundryManifest(name: string, options: { database: boolean; memory?: string }): string {
-  return `# Cloud Foundry (SAP BTP, Cloud Foundry runtime): cf push
+  return `# Cloud Foundry (SAP BAIP, Cloud Foundry runtime): cf push
 # The runtime reads its route (PUBLIC_URL) and the bound PostgreSQL service (DATABASE_URL) by itself.
 # Secrets never go in this file: cf set-env ${name} SESSION_SECRET <random>, OIDC_CLIENT_SECRET <secret>.
 applications:
@@ -47,7 +47,7 @@ provider, a random \`SESSION_SECRET\`${kind === "application" ? " and a PostgreS
 
 - **Docker** (any VM, Kubernetes, Azure Container Apps, Google Cloud Run…): \`docker build -t ${name} .\`
   then run the image with the variables of \`.env.example\`.
-- **SAP BTP, Cloud Foundry**: ${kind === "application" ? `\`cf create-service postgresql-db <plan> ${name}-db\`, ` : ""}fill the
+- **SAP BAIP, Cloud Foundry**: ${kind === "application" ? `\`cf create-service postgresql-db <plan> ${name}-db\`, ` : ""}fill the
   identity provider in \`manifest.yml\`, \`cf set-env ${name} SESSION_SECRET <random>\`, then \`cf push\`.
   The route and the bound database are read from \`VCAP_APPLICATION\` and \`VCAP_SERVICES\`.
 - **A machine of your network**: \`npm install && npm start\` (\`HOST=0.0.0.0\` by default).

@@ -1,4 +1,4 @@
-# Activation on the SAP BTP ABAP trial
+# Activation on the SAP BAIP ABAP trial
 
 - System: SAP Business AI Platform, ABAP environment 2611 (HFC 3), TRL Shared Trial US10 - 2026/11
 - Suffix `CRG`, package `ZRAPT_CRG` (under `ZLOCAL`), repository commit `4ab97fd`
@@ -40,7 +40,7 @@ Log message: `Pulled with errors`
 ### Cause of the 3 failed imports (analysis)
 
 The `.ddlx.xml` and `.srvb.xml` files of the repository use a flat structure (the fields directly
-under `<DDLX>` / `<SRVB>`). The files that the abapGit of SAP BTP writes for these types, for
+under `<DDLX>` / `<SRVB>`). The files that the abapGit of SAP BAIP writes for these types, for
 example in `SAP-samples/abap-platform-rap-workshops`
 (`src/zrap100_000/zrap100_c_traveltp_000.ddlx.xml`, `zrap100_ui_traveltp_o4_000.srvb.xml`),
 nest them:
@@ -64,7 +64,7 @@ Same files in the repository of Open RAP Runtime: `fixtures/travel/src/zrt_c_tra
 
 On request, the generation was fixed in the repository of Open RAP Runtime rather than on the trial:
 
-- `ddlxXml` / `srvbXml` (`packages/compiler/src/authoring/abapgit.ts`) write the format of SAP BTP,
+- `ddlxXml` / `srvbXml` (`packages/compiler/src/authoring/abapgit.ts`) write the format of SAP BAIP,
   for `rapt abapgit`, `rapt new` and `rapt generate … binding`; `readSrvbXml` and the VS Code
   extension read both formats.
 - The 3 DDLX and 3 SRVB of `fixtures/` are rewritten in this format.
