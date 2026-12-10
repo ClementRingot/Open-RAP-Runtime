@@ -1,5 +1,14 @@
 # open-rap-runtime
 
+## 0.5.1
+
+### Patch Changes
+
+- 7588d31: SAP product names: SAP BTP is now SAP BAIP (SAP Business AI Platform) and SAP S/4HANA Cloud Public Edition is SAP Cloud ERP Public, in the help of rapt, the generated deployment files and the documentation.
+- 5b65ca8: The website moves to https://open-rap-runtime.abaper.app/ (D155): the links of `rapt --help`, the diagnostics, the VS Code extension (feedback form) and the generated applications point to it.
+- @open-rap/compiler@0.5.1
+  - @open-rap/runtime@0.5.1
+
 ## 0.5.0
 
 ### Minor Changes
