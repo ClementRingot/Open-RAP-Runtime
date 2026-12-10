@@ -328,11 +328,44 @@ function componentBoTables(model: Model): ComponentProxy[] {
   for (const component of new Set(Object.values(model.componentNumberRanges ?? {}))) {
     result.push({ name: componentRuntimeTable("rapt_number_range", component), component, columns: ["nr_object", "nr_subobject", "nr_interval", "nr_toyear", "from_number", "to_number", "current_number"], source: "rapt_number_range" });
   }
+  // step 4: the change documents of its business objects, in its tables
+  for (const component of changeDocumentComponents(model)) {
+    for (const [table, columns] of Object.entries(CHANGE_DOCUMENT_COLUMNS)) {
+      result.push({ name: componentRuntimeTable(table, component), component, columns, source: table });
+    }
+  }
+  // step 4: the application jobs of its templates, scheduled in its table and run by the component
+  for (const component of new Set((model.jobs?.templates ?? []).flatMap((t) => (t.component === undefined ? [] : [t.component])))) {
+    result.push({ name: componentRuntimeTable("rapt_application_job", component), component, columns: JOB_COLUMNS, source: "rapt_application_job" });
+  }
   // step 4: the release of the component, read at the start and at the first EML of a LUW on it
   for (const [component, fingerprint] of Object.entries(model.componentReleases ?? {})) {
     result.push({ name: componentRuntimeTable("rapt_release", component), component, columns: ["release_key", "fingerprint"], source: "rapt_release", release: fingerprint });
   }
   return result;
+}
+
+/** D160, step 4: the components whose business objects the application runs write change documents. */
+function changeDocumentComponents(model: Model): Set<string> {
+  return new Set(model.behaviors.filter((b) => b.component !== undefined && b.implementationType === "managed" && b.entities.some((e) => e.changeDocuments !== undefined)).map((b) => b.component as string));
+}
+
+const JOB_COLUMNS = ["job_name", "job_count", "template_name", "catalog_name", "class_name", "job_text", "parameters", "start_at", "period_unit", "period_value", "time_zone", "end_type", "end_iterations", "end_at", "iteration", "status", "status_text", "error_text", "job_user", "job_identity", "job_language", "created_at", "started_at", "finished_at"];
+
+const CHANGE_DOCUMENT_COLUMNS: Record<string, string[]> = {
+  rapt_change_document: ["objectclas", "objectid", "changenr", "username", "udate", "utime", "tcode", "change_ind", "utc"],
+  rapt_change_document_item: ["objectclas", "objectid", "changenr", "item_number", "tabname", "tabkey", "fname", "ftext", "chngind", "value_old", "value_new"],
+};
+
+/**
+ * D160, step 4: the next change number of a component, from its sequence: a function of the
+ * application (a view cannot give a sequence), `"rapt_change_number@<component>"()`.
+ */
+function componentChangeNumbers(model: Model): string[] {
+  return [...changeDocumentComponents(model)].map((component) => {
+    const sequence = `${quoteIdentifier(componentSchemaPlaceholder(component))}.${quoteIdentifier("rapt_change_number_seq")}`;
+    return `-- the change numbers of the component ${component} (D160)\n${writesLine(component, "rapt_change_number_seq")}CREATE OR REPLACE FUNCTION ${quoteIdentifier(componentRuntimeTable("rapt_change_number", component))}() RETURNS bigint LANGUAGE sql AS $$ SELECT nextval('${sequence.replace(/'/g, "''")}') $$;\n`;
+  });
 }
 
 const DRAFT_RUNTIME_COLUMNS: Record<string, string[]> = {
@@ -711,7 +744,7 @@ export function generateSql(model: Model): SqlOutput {
   );
   const viewStatements = [...(views.some((v) => v.hierarchy !== undefined) ? [HIERARCHY_ERROR] : []), ...views.map((v) => createView(model, v))];
   const abapSql = abapSqlSchema(model, views);
-  const schema = [header, "-- tables", ...tables, ...standardData(model), "-- compositions", ...foreignKeys(model), ...[frameworkTables(model)].filter((t) => t !== ""), ...releaseTable(model), ...draftTables(model), "-- CDS views", drop, ...proxyStatements, ...viewStatements, ...draftViews(model), "-- ABAP SQL of the behavior pools (values in ABAP form)", ...abapSql].join("\n");
+  const schema = [header, "-- tables", ...tables, ...standardData(model), "-- compositions", ...foreignKeys(model), ...[frameworkTables(model)].filter((t) => t !== ""), ...releaseTable(model), ...draftTables(model), "-- CDS views", drop, ...proxyStatements, ...componentChangeNumbers(model), ...viewStatements, ...draftViews(model), "-- ABAP SQL of the behavior pools (values in ABAP form)", ...abapSql].join("\n");
   return { schema, tables: own.map((t) => t.name), views: views.map((v) => v.sqlView ?? "") };
 }
 

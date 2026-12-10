@@ -955,6 +955,8 @@ export interface JobCatalogModel {
   text?: string;
   parameters: JobParameterModel[];
   src?: SourceRef;
+  /** D160: the job catalog entry of a component whose business objects the application runs (its class runs in the component). */
+  component?: string;
 }
 
 /** A value range of a job parameter, as in a selection table. */
@@ -972,6 +974,8 @@ export interface JobTemplateModel {
   text?: string;
   parameters: Array<{ name: string; ranges: JobValueRangeModel[] }>;
   src?: SourceRef;
+  /** D160: the job template of a component: its jobs are scheduled in the table of the component, which runs them. */
+  component?: string;
 }
 
 // ---------------------------------------------------------------------------------------------

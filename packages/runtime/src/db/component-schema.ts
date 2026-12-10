@@ -114,14 +114,23 @@ export async function resolveComponentSchemas<DB>(db: Kysely<DB>, script: string
     }
     for (const relation of [...relations].sort()) {
       // from the catalog: to_regclass needs the USAGE of the schema
-      const found = (await sql<{ oid: number }>`SELECT c.oid::int AS oid FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = ${schema} AND c.relname = ${relation}`.execute(db)).rows[0]?.oid;
+      const row = (await sql<{ oid: number; kind: string }>`SELECT c.oid::int AS oid, c.relkind::text AS kind FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = ${schema} AND c.relname = ${relation}`.execute(db)).rows[0];
+      const found = row?.oid;
       if (found === undefined && !named && !isConfigured) {
         problems.push(`the database has no schema ${component} (nor the view ${relation} in public): start the component ${component} first, in its schema ${component} of this database, or set ${variable}`);
         break;
       }
       const written = writes.get(component)?.has(relation) === true;
       if (found === undefined) {
-        problems.push(`the ${written ? "table" : "view"} ${schema}.${relation} of the component ${component} does not exist: start the component ${component} first, on this database (${variable})`);
+        problems.push(`the ${relation.endsWith("_seq") ? "sequence" : written ? "table" : "view"} ${schema}.${relation} of the component ${component} does not exist: start the component ${component} first, on this database (${variable})`);
+        continue;
+      }
+      // D160, step 4: a sequence of the component (its change numbers), used
+      if (row?.kind === "S") {
+        if ((await sql<{ ok: boolean }>`SELECT has_sequence_privilege(${found}::oid, 'USAGE') AS ok`.execute(db)).rows[0]?.ok !== true) {
+          writing ||= written;
+          grants.push(`GRANT USAGE ON SEQUENCE ${quote(schema)}.${quote(relation)} TO ${quote(user)};`);
+        }
         continue;
       }
       // D160: the tables of a business object of the component the application runs, written too

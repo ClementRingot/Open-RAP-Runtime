@@ -175,7 +175,8 @@ export function declaredComponents(root: string, issues: ProjectIssue[]): Compon
 /**
  * The files of a component the project may read, renamed into the folder `<component:name>`:
  * the views, tables and types (COMPONENT_TYPES) and the objects its business objects save with
- * (COMPONENT_SAVE_TYPES, D160), not its standard objects (the project adds those it needs itself). An object the project defines too is an error (CMP003), and left out.
+ * (COMPONENT_SAVE_TYPES, D160), not its standard objects (the project adds those it needs
+ * itself). An object the project defines too is an error (CMP003), and left out.
  */
 export function componentFiles(component: ComponentInfo, files: SourceFile[], own: SourceFile[], issues: ProjectIssue[]): SourceFile[] {
   // step 4: the API states of its abapGit files; the list of its rapt/config.json for the others

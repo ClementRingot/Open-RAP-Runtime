@@ -100,7 +100,7 @@ The sections below use the provisional numbers, unless they say "final".
 | D101 | — | ATC-like quality checks and clean-up | 6 |
 | D102 | D80 | abaplint gaps fixed in our layers, without upstream issue | 0 |
 | D159 | D159 (steps 1 to 4) | Software components of a workspace: the released views of an application read by the others, on one database (after D157, D158) | 5 |
-| D160 | D160 (steps 1 to 3) | Released business object interfaces of a component: `READ ENTITIES` and `MODIFY ENTITIES` of one application on the business object of another, in one LUW (after D159) | 5 |
+| D160 | D160 (steps 1 to 4) | Released business object interfaces of a component: `READ ENTITIES` and `MODIFY ENTITIES` of one application on the business object of another, in one LUW (after D159) | 5 |
 
 ## Phase 0: measure
 
@@ -326,8 +326,9 @@ The sections below use the provisional numbers, unless they say "final".
     transactional interface views, `use` of the operations, EML delegated to the base business
     object), as on SAP; 2 (done): the release (C1) of an interface by a component and `READ ENTITIES` on it from a
     consumer, the tables of the component as views of the consumer on its schema; 3 (done): `MODIFY ENTITIES`, actions and drafts on it in the LUW of the consumer (checks,
-    locks, numbering, save sequence), with the grants; 4: the fingerprint of the release, and
-    the events, mails and jobs after the commit.
+    locks, numbering, save sequence), with the grants; 4 (done): the fingerprint of the release,
+    checked at the start and at the first EML of a LUW, and what the component saves with (its
+    change documents and jobs in its tables, its events and e-mails after the commit).
   - **Questions for the trial.** The message of SAP for EML on an interface that is not
     released, and on an entity of another component that is not an interface; whether a
     behavior pool of a component may call `COMMIT ENTITIES` inside the save sequence of another

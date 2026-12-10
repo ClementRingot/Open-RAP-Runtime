@@ -16,7 +16,7 @@
 
 import { randomInt, randomUUID } from "node:crypto";
 import { sql, type Kysely } from "kysely";
-import { ianaTimeZone, same, type JobCatalogModel, type JobTemplateModel } from "@open-rap/model";
+import { componentRuntimeTable, ianaTimeZone, same, type JobCatalogModel, type JobTemplateModel } from "@open-rap/model";
 import type { User } from "../auth/user.js";
 import type { JobLuw, RapRuntime } from "../rap/runtime.js";
 import { setSubrc } from "./bridge.js";
@@ -276,6 +276,28 @@ export async function runDueJobs(runtime: RapRuntime, db: Kysely<unknown>): Prom
   await schedulerOf(runtime, db).poll();
 }
 
+/** D160: the table of the jobs of a template: the table of its component, whose scheduler runs them. */
+function jobTable(template: JobTemplateModel): string {
+  return componentRuntimeTable("rapt_application_job", template.component);
+}
+
+/** D160: the tables the jobs the application schedules are in: its own, those of its components. */
+function jobTables(model: RapRuntime["model"]): string[] {
+  const components = new Set((model.jobs?.templates ?? []).flatMap((t) => (t.component === undefined ? [] : [t.component])));
+  return [...(model.services?.jobs === true ? ["rapt_application_job"] : []), ...[...components].map((c) => componentRuntimeTable("rapt_application_job", c))];
+}
+
+/** D160: the table of a scheduled job, found in the tables of the application and of its components. */
+async function tableOfJob(model: RapRuntime["model"], db: Kysely<unknown>, name: string, count: string): Promise<{ table: string; status: string; text: string } | undefined> {
+  for (const table of jobTables(model)) {
+    const { rows } = await sql<{ status: string; status_text: string }>`SELECT status, status_text FROM ${sql.table(table)} WHERE job_name = ${name} AND job_count = ${count}`.execute(db);
+    if (rows[0] !== undefined) {
+      return { table, status: rows[0].status, text: rows[0].status_text };
+    }
+  }
+  return undefined;
+}
+
 export function installJobs(kernel: AbapData, runtime: RapRuntime): void {
   const model = runtime.model;
   const catalogOf = (template: JobTemplateModel): JobCatalogModel | undefined => (model.jobs?.catalogs ?? []).find((c) => c.name === template.catalog);
@@ -353,7 +375,8 @@ export function installJobs(kernel: AbapData, runtime: RapRuntime): void {
     const timeZone = abapString(input?.["time_zone"]).trim();
     const endAt = stampToDate(input?.["end_at"]);
     try {
-      await sql`INSERT INTO rapt_application_job (job_name, job_count, template_name, catalog_name, class_name, job_text, parameters, start_at,
+      // D160: a job of a template of a component goes to its table: its scheduler runs it
+      await sql`INSERT INTO ${sql.table(jobTable(template))} (job_name, job_count, template_name, catalog_name, class_name, job_text, parameters, start_at,
           period_unit, period_value, time_zone, end_type, end_iterations, end_at, iteration, status, status_text, job_user, job_identity, job_language)
         VALUES (${jobname}, ${jobcount}, ${template.name}, ${catalog.name}, ${catalog.className}, ${abapString(input?.["text"]).trim() || template.text || template.name},
           ${JSON.stringify(values)}, ${immediately ? new Date() : (at as Date)}, ${unit}, ${unit === "" ? 0 : period}, ${timeZone}, ${endType},
@@ -364,35 +387,36 @@ export function installJobs(kernel: AbapData, runtime: RapRuntime): void {
     }
     input?.["ev_jobname"]?.set(jobname);
     input?.["ev_jobcount"]?.set(jobcount);
-    // the job runs once the LUW is committed, if its start has come
-    context.afterCommit.push(async (luw) => {
-      await schedulerOf(runtime, luw.db).poll();
-    });
+    // the job runs once the LUW is committed, if its start has come (a job of a component, at the
+    // next poll of the component)
+    if (template.component === undefined) {
+      context.afterCommit.push(async (luw) => {
+        await schedulerOf(runtime, luw.db).poll();
+      });
+    }
   };
 
   kernel.apj_status = async (input: Input): Promise<void> => {
-    const { rows } = await sql<{ status: string; status_text: string }>`SELECT status, status_text FROM rapt_application_job
-      WHERE job_name = ${abapString(input?.["jobname"])} AND job_count = ${abapString(input?.["jobcount"])}`.execute(runtime.context().tx.db);
-    input?.["status"]?.set(rows[0]?.status ?? "");
-    input?.["text"]?.set(rows[0]?.status_text ?? "");
+    const job = await tableOfJob(model, runtime.context().tx.db, abapString(input?.["jobname"]), abapString(input?.["jobcount"]));
+    input?.["status"]?.set(job?.status ?? "");
+    input?.["text"]?.set(job?.text ?? "");
   };
 
   kernel.apj_cancel = async (input: Input): Promise<void> => {
     const db = runtime.context().tx.db;
     const name = abapString(input?.["jobname"]);
     const count = abapString(input?.["jobcount"]);
-    const { rows } = await sql<{ status: string }>`SELECT status FROM rapt_application_job WHERE job_name = ${name} AND job_count = ${count}`.execute(db);
-    const status = rows[0]?.status;
-    if (status === undefined) {
+    const job = await tableOfJob(model, db, name, count);
+    if (job === undefined) {
       input?.["error"]?.set(`the job ${name} ${count} does not exist`);
       return;
     }
-    if (status === "R") {
+    if (job.status === "R") {
       input?.["error"]?.set(`the job ${name} ${count} is running: Open RAP Runtime cannot cancel a running job`);
       return;
     }
     // a job that has not started is deleted; a periodic job, with the runs of its chain to come
-    await sql`DELETE FROM rapt_application_job WHERE job_name = ${name} AND status = 'S'`.execute(db);
+    await sql`DELETE FROM ${sql.table(job.table)} WHERE job_name = ${name} AND status = 'S'`.execute(db);
   };
 
   kernel.apj_runtime_info = async (input: Input): Promise<void> => {
@@ -438,7 +462,8 @@ export interface AdminJobRequest {
  */
 export async function scheduleJob(runtime: RapRuntime, db: Kysely<unknown>, user: User, language: string, request: AdminJobRequest): Promise<{ jobName: string; jobCount: string } | { error: string }> {
   const name = request.template.trim().toUpperCase();
-  const template = (runtime.model.jobs?.templates ?? []).find((t) => t.name === name);
+  // D160: the jobs of the templates of a component are scheduled by the component, not by this application
+  const template = (runtime.model.jobs?.templates ?? []).find((t) => t.name === name && t.component === undefined);
   const catalog = template === undefined ? undefined : (runtime.model.jobs?.catalogs ?? []).find((c) => c.name === template.catalog);
   if (template === undefined || catalog === undefined) {
     return { error: `the job template ${name} does not exist` };

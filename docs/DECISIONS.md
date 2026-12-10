@@ -4702,7 +4702,7 @@ _The issues moved to the repository itself once public: see D74._
   be released over a `released` list, the object named by the file only; CMP005; the copies of
   a component and of its consumer with one suffix).
 
-## D160 — Business object interfaces, and EML across components in one LUW (steps 1 to 3: BO interfaces, reads and writes across components)
+## D160 — Business object interfaces, and EML across components in one LUW (steps 1 to 4: BO interfaces, reads and writes across components, release and save of the component)
 
 - **Context**: on SAP, a business object is used by others through its BO interface: a BDEF
   `interface;` over projection views with `provider contract transactional_interface`, which
@@ -4782,6 +4782,38 @@ _The issues moved to the repository itself once public: see D74._
     table the consumer writes follows a line `-- D160 writes "rapt_component_core"."<table>"`;
     the start checks `SELECT, INSERT, UPDATE, DELETE` on it and writes the missing grants
     (`cannot read and write the components: run as their owner …`).
+  - **Release of the component (step 4)** (`input/components.ts`, `releaseFingerprint`): the
+    fingerprint of a release is the SHA-256 of what a consumer reads of a project: its objects of
+    the types of the components and of their saves, their API states (APIS), and its
+    `rapt/config.json`, `rapt/authorizations.json` and `rapt/number-ranges.json`. An application
+    that defines a BO interface writes it at each start in its table `rapt_release`
+    (`BO_INTERFACES`); a consumer built on its sources keeps it (`componentReleases` of the model)
+    and reads it through `rapt_release@core`: at its start (`-- D160 release …`, checked by
+    `resolveComponentSchemas`), and at its first EML of a LUW on a business object of the
+    component (`kernel.begin`), since a component started again from other sources leaves the
+    views of the consumer in place. A component that runs another release refuses both: `the
+    component core runs another release (…) than the one the application is built on: build the
+    application again on the sources of the component, or start the component from the sources
+    the application is built on`. On SAP the consumer and the component are in one system, where
+    the activation of the component checks its consumers; two applications deployed apart need
+    this check instead.
+  - **What the component saves with (step 4)**: the objects of a component its business
+    objects save with (`COMPONENT_SAVE_TYPES`: change document objects, event bindings,
+    application job catalog entries and templates, e-mail templates) are read with the component,
+    and used only for the components whose business objects the application runs:
+    - its **change documents** are written in the tables of the component
+      (`rapt_change_document@core`, `rapt_change_document_item@core`), with the change numbers of
+      its sequence (the function `"rapt_change_number@core"()`, a view cannot give a sequence; the
+      start checks the `USAGE` of the sequence), so that its change history stays whole;
+    - its **application jobs** are scheduled in its table (`rapt_application_job@core`) and run by
+      the scheduler of the component, at its next poll; `cl_apj_rt_api` finds and cancels them
+      there too; the administration of the consumer lists its own jobs only;
+    - its **RAP business events** are raised in the LUW of the consumer (`rapt_event` of the
+      consumer): its local consumers run after the commit, as within one application, and its
+      event bindings publish them through the event destination of the consumer;
+    - its **e-mails** are rendered with its templates and sent after the commit of the consumer,
+      through the mail server of the consumer.
+    The consumer creates no table of jobs nor of change documents for those of the component.
 - **Why**: rule 1 of AGENTS.md: the BO interface is the stable contract of SAP for using a business
   object from outside its implementation, and the base of the cross-component EML of the next
   steps. Running the base rather than a copy of its behavior keeps one implementation of each
@@ -4789,9 +4821,10 @@ _The issues moved to the repository itself once public: see D74._
   renamed element, which would need a mapping of every row, control structure and message.
 - **Not covered**: renamed and calculated elements in an interface view, an alias other than the
   one of the base, `use event`, `augment` and the precheck of the interface itself
-  ([KNOWN_GAPS.md](../KNOWN_GAPS.md)). Across components, until step 4: the fingerprint of the
-  release of the component, and its events, mails and jobs; the change documents and the
-  application log its behavior writes go to the tables of the consumer.
+  ([KNOWN_GAPS.md](../KNOWN_GAPS.md)). Across components: the application log the behavior
+  of the component writes goes to the tables of the consumer, and `cl_chdo_read_tools` in its code
+  reads the change documents of the consumer; its events and e-mails go through the destinations
+  of the consumer, and its jobs wait for the next poll of the component.
 - **Tests**: `runtime/test/bo-interface.test.ts` (the interface in the model; an action of the
   fixture written with `READ` and `MODIFY ENTITIES` on the interface, the determination of the
   base recalculating the total); `compiler/test/bo-interface.test.ts` (reads, reads by
@@ -4811,5 +4844,13 @@ _The issues moved to the repository itself once public: see D74._
   start and a travel locked by a transaction of core), `runtime/test/bo-interface-drafts.test.ts`
   (a travel in a draft of core locked for the agency; a draft created through the interface in
   the draft tables and administration of core), `compiler/test/bo-interface.test.ts` (the roles
-  and objects of core, its number range objects, the views on its draft administration).
+  and objects of core, its number range objects, the views on its draft administration); step 4:
+  `runtime/test/bo-interface-components.test.ts` (the release of core written and kept; a core
+  started from other sources refused at the first EML of a LUW, and at the start of the agency),
+  `runtime/test/bo-interface-effects.test.ts` (core with the variants `events`, `jobs`, `mail` and
+  `changedocs`: an update and two actions of core from the agency write its change document in
+  its tables with its change number, schedule its jobs in its table, raise its event and queue
+  its e-mail after the commit of the agency), `compiler/test/components.test.ts` (the objects a
+  component saves with, read for its business objects only; the fingerprint follows what the
+  consumers read, not the service nor the UI of the component).
 

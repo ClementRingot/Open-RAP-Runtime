@@ -43,7 +43,7 @@ import { loadConfig } from "./config.js";
 import { loadWebapps } from "./webapps.js";
 import { loadFormDataProviders, loadForms } from "./forms.js";
 import { checkChangeHistory, checkExtensions } from "./ui-extensions.js";
-import { componentUses, isComponentPath, releaseFingerprint, type ComponentUse } from "../input/components.js";
+import { COMPONENT_SAVE_TYPES, componentUses, isComponentPath, releaseFingerprint, type ComponentUse } from "../input/components.js";
 
 /**
  * D159: an entity of a component as the application reads it: its plain associations only (its
@@ -256,6 +256,10 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
   // application: their entities are its own, on the tables of the component
   const componentBos = componentBusinessObjects(project, uses, entities);
   queue.push(...componentBos.entities);
+  // step 4: the objects these business objects save with (event bindings, application jobs,
+  // e-mail templates), read for those components only
+  const savingComponents = new Set(componentBos.bdefs.values());
+  const saving: Project = { ...project, files: project.files.filter((f) => f.component === undefined || !COMPONENT_SAVE_TYPES.has(f.type) || savingComponents.has(f.component)) };
   while (queue.length > 0) {
     const name = queue.shift() as string;
     if (required.has(name.toUpperCase())) {
@@ -355,8 +359,8 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
 
   // D136: the e-mail templates and their CDS views, read by cl_smtg_email_templ_renderer
   let mailTemplates: MailTemplateModel[] | undefined;
-  if (project.files.some((f) => f.type === "SMTG" && f.extension === "xml")) {
-    mailTemplates = loadMailTemplates(project, (name) => entities.resolve(name), diagnostics);
+  if (saving.files.some((f) => f.type === "SMTG" && f.extension === "xml")) {
+    mailTemplates = loadMailTemplates(saving, (name) => entities.resolve(name), diagnostics);
     for (const template of mailTemplates) {
       let name: string | undefined = template.cdsView;
       while (name !== undefined && !required.has(name.toUpperCase())) {
@@ -493,7 +497,8 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
   }
   let services = usedServices(project, boComponents);
   // D119: the tables of the change documents, written by the managed runtime
-  if (behaviors.some((b) => b.implementationType === "managed" && b.entities.some((e) => e.changeDocuments !== undefined))) {
+  // (D160: those of the business objects of a component are in its tables)
+  if (behaviors.some((b) => b.component === undefined && b.implementationType === "managed" && b.entities.some((e) => e.changeDocuments !== undefined))) {
     services = { ...services, changeDocuments: true };
   }
 
@@ -511,7 +516,7 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
   let events: Model["events"];
   if (behaviors.some((b) => b.entities.some((e) => (e.events ?? []).length > 0))) {
     const handlers = findEventHandlers(abaplintRegistry(project), project, behaviors, diagnostics);
-    const bindings = loadEventBindings(project, behaviors, diagnostics);
+    const bindings = loadEventBindings(saving, behaviors, diagnostics);
     events = { handlers, bindings };
     services = { ...services, events: true };
     if (handlers.length > 0) {
@@ -520,13 +525,17 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
   }
   // D135: the application job catalog entries and templates
   let jobs: Model["jobs"];
-  if (project.files.some((f) => (f.type === "SAJC" || f.type === "SAJT") && f.extension === "json")) {
+  if (saving.files.some((f) => (f.type === "SAJC" || f.type === "SAJT") && f.extension === "json")) {
     const registry = abaplintRegistry(project);
-    const catalogs = loadJobCatalogs(project, registry, diagnostics);
-    jobs = { catalogs, templates: loadJobTemplates(project, catalogs, diagnostics) };
-    services = { ...services, jobs: true };
-    if (catalogs.length > 0) {
-      syntaxCheck(project, registry, [...new Set(catalogs.map((c) => c.className))], diagnostics);
+    const catalogs = loadJobCatalogs(saving, registry, diagnostics);
+    jobs = { catalogs, templates: loadJobTemplates(saving, catalogs, diagnostics) };
+    // D160: the jobs of a component are scheduled in its table, and run by the component
+    const own = catalogs.filter((c) => c.component === undefined);
+    if (own.length > 0 || jobs.templates.some((t) => t.component === undefined)) {
+      services = { ...services, jobs: true };
+    }
+    if (own.length > 0) {
+      syntaxCheck(project, registry, [...new Set(own.map((c) => c.className))], diagnostics);
     }
   }
   // query classes of the custom entities (D43)
