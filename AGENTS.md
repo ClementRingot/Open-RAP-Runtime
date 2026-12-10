@@ -9,7 +9,7 @@ writes an `AGENTS.md` in the projects it creates.
 A TypeScript compiler (pnpm monorepo) that turns the sources of a RAP BO (abapGit format) into a
 Node.js application: OData V4, RAP managed runtime, ABAP transpiled by abaplint, PostgreSQL,
 OpenUI5 UI. Read [README.md](README.md), [docs/GUIDE.md](docs/GUIDE.md) and the list of decisions
-[docs/DECISIONS.md](docs/DECISIONS.md) (D1 to D154) first.
+[docs/DECISIONS.md](docs/DECISIONS.md) (D1 to D158) first.
 
 ```
 packages/model/      types of the IR (model.json) and shared derivations (OData, value helps, MCP)
@@ -25,7 +25,6 @@ fixtures/custom-entity   custom entity, enhanced mode
 fixtures/table-entity    BO on a table entity, simple and enumerated types, enhanced mode
 fixtures/variants        files the variants of fixtures/variants.json add (tests and the SAP BTP trial)
 conformance/btp          the rounds on the SAP BTP trial: what is still to settle (round-N.md), the results
-site/                    project website (GitHub Pages, site.yml workflow, docs rendered by scripts/build-site.mjs)
 ```
 
 ## Commands
@@ -38,7 +37,6 @@ pnpm test           # vitest, ~3 min; browser tests with Playwright when it is i
 npx vitest run packages/compiler/test/ui.test.ts      # one file
 node packages/compiler/dist/cli.js check fixtures/travel
 node packages/compiler/dist/cli.js dev fixtures/travel --port 8081
-node scripts/build-site.mjs _site                     # the website, with the documentation pages
 pnpm changeset      # the changeset of a pull request: the bump and its line in the changelog (D77)
 pnpm check:version  # one version in every file that carries it
 ```

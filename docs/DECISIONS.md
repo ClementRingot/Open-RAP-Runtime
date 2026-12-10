@@ -4452,6 +4452,49 @@ _The issues moved to the repository itself once public: see D74._
   `fixtures/variants.json` (`attachments`, `events`, `jobs`, `mail-templates`,
   `rap-change-documents`, `change-history`, `ui-change-history`, `alpha-conversion`).
 
+## D155 — The website moves to open-rap-runtime.abaper.app
+
+- **Context**: the website of D62 and D63 had its own style and its own build (`site/`,
+  `scripts/build-site.mjs`), apart from the other tools of the author (ADAM, LISA, ROSA), whose
+  documentation is published by abaper.app. The `.vsix` it served was copied from the latest
+  GitHub release by the `site.yml` workflow, and its command line section still installed the
+  former npm package `open-rap-runtime`, which no longer exists (`@open-rap/cli`, D65).
+- **Decision**:
+  - The website is **https://open-rap-runtime.abaper.app/** (also **orr.abaper.app**, which
+    redirects to it), built in the [Abaper](https://github.com/ClementRingot/Abaper) repository
+    with the websites of the other tools, in the charter of abaper.app: home page (screenshots,
+    how it works, features, getting started, FAQ), the documentation from this repository's
+    README, `docs/` and `KNOWN_GAPS.md` (same order as `rapt dev`, D49; AGENTS.md and PLAN.md stay
+    in the repository), the feedback form, `llms.txt` for AI assistants. Abaper's
+    `scripts/sync-docs.mjs` copies the Markdown and the screenshots from the main branch.
+  - The download links the `.vsix` attached to the GitHub release, the Visual Studio Marketplace
+    and Open VSX; the `site` job of `release.yml` is removed.
+  - `site/` and `scripts/build-site.mjs` are removed. `site.yml` now publishes on GitHub Pages
+    the pages of `scripts/build-redirects.mjs`: each former URL (home, `feedback.html`,
+    `docs/<name>.html`, screenshots, `.vsix`) redirects to the same page of the new website,
+    keeping the anchor (`#anchor-<id>` → `#<id>`); the other paths go to its home.
+  - The links of the code and of the documentation (`rapt --help`, the diagnostics of
+    `rapt new`, the feedback form of the extension, the README of the generated applications and
+    launchpads, the `homepage` of the npm packages, the issue templates) point to the new address.
+- **Why**: one charter and one place for the documentation of every tool, a shorter address,
+  and pages AI assistants read as Markdown; GitHub Pages cannot answer with a 301, so the
+  redirection pages keep the former links working.
+- **Tests**: `packages/vscode/test/rapt.test.ts` (feedback URL), `packages/runtime/test/launchpad.test.ts`;
+  `node scripts/build-redirects.mjs` writes one page per former URL.
+
+## D156 — No more GitHub Pages workflow
+
+- **Context**: D155 kept the `site.yml` workflow and `scripts/build-redirects.mjs` to publish, on
+  GitHub Pages, one redirection page per former URL of the website. They ran on every change of
+  the documentation, for pages that no longer change.
+- **Decision**: `site.yml` and `scripts/build-redirects.mjs` are removed. The redirection pages
+  published on 2026-12-10 stay online on GitHub Pages: a deployment of GitHub Pages remains until
+  the next one, or until Pages is disabled in *Settings → Pages*, which would make the former
+  links answer 404.
+- **Why**: the website is built in the Abaper repository; this repository no longer publishes
+  anything on GitHub Pages, and a fork has no workflow to disable.
+- **Tests**: none (no code).
+
 ## D157 — Several applications on one database, one schema each
 
 - **Context**: the launchpad of a workspace deploys one PostgreSQL per application (D75). An
