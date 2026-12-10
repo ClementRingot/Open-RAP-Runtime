@@ -4,7 +4,7 @@
   "description": "rapt, the command line of Open RAP Runtime: compiles SAP RAP sources (abapGit format) into a standalone Node.js OData V4 application, with what rapt dev serves (runtime, OpenUI5, PGlite).",
   "type": "module",
   "license": "MIT",
-  "homepage": "https://clementringot.github.io/Open-Rap-Runtime/",
+  "homepage": "https://open-rap-runtime.abaper.app/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/ClementRingot/Open-RAP-Runtime.git",
