@@ -345,9 +345,13 @@ function componentBoTables(model: Model): ComponentProxy[] {
   return result;
 }
 
-/** D160, step 4: the components whose business objects the application runs write change documents. */
+/** D160, step 4: the components whose business objects the application runs write or read change documents. */
 function changeDocumentComponents(model: Model): Set<string> {
-  return new Set(model.behaviors.filter((b) => b.component !== undefined && b.implementationType === "managed" && b.entities.some((e) => e.changeDocuments !== undefined)).map((b) => b.component as string));
+  return new Set([
+    ...model.behaviors.filter((b) => b.component !== undefined && b.implementationType === "managed" && b.entities.some((e) => e.changeDocuments !== undefined)).map((b) => b.component as string),
+    // and those read with cl_chdo_read_tools by its behavior
+    ...Object.values(model.componentChangeDocuments ?? {}),
+  ]);
 }
 
 const JOB_COLUMNS = ["job_name", "job_count", "template_name", "catalog_name", "class_name", "job_text", "parameters", "start_at", "period_unit", "period_value", "time_zone", "end_type", "end_iterations", "end_at", "iteration", "status", "status_text", "error_text", "job_user", "job_identity", "job_language", "created_at", "started_at", "finished_at"];
