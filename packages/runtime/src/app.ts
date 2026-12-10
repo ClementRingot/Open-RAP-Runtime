@@ -62,7 +62,7 @@ export interface AppOptions {
   /** D142: the built-in identity provider under /identity (`IDENTITY=on`). */
   identity?: IdentityProvider;
   /**
-   * D156: the Web API bindings of the service, served beside it with their own model and
+   * D158: the Web API bindings of the service, served beside it with their own model and
    * `$metadata`, on the same RAP runtime and database (`apis/<binding>/` of the build).
    */
   apis?: Array<{ model: Model; metadata: string }>;
@@ -128,7 +128,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   const administration = options.db !== undefined && adminAreas(options.model.services).length > 0 ? new Administration(options.db as unknown as Kysely<unknown>, options.rap, options.adminRole ?? DEFAULT_ADMIN_ROLE, authorizations) : undefined;
   const servicePath = options.model.service.path;
   handler.setServicePath(servicePath);
-  // D156: the Web API bindings served beside the service, each with its service, reads and writes
+  // D158: the Web API bindings served beside the service, each with its service, reads and writes
   const apis = (options.apis ?? []).map((api) => {
     const apiService = new ServiceRuntime(api.model);
     const apiRead = new ReadEngine(apiService, () => options.db, new AccessControls(api.model.accessControls, authorizations));
@@ -357,7 +357,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   app.route({ method: ["GET", "HEAD", "POST", "PATCH", "PUT", "DELETE"], url: root, handler: serve });
   app.route({ method: ["GET", "HEAD", "POST", "PATCH", "PUT", "DELETE"], url: `${root}/*`, handler: serve });
 
-  // D156: a Web API serves OData only (no permissions, variants, administration nor export of the UI)
+  // D158: a Web API serves OData only (no permissions, variants, administration nor export of the UI)
   for (const api of apis) {
     const serveApi = async (request: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> => {
       const user = request.user as User;

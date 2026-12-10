@@ -165,7 +165,7 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
     diagnostics.add(issue.severity, issue.code, issue.message, { file: issue.file, line: issue.line, column: issue.column });
   }
   const config = loadConfig(project, diagnostics, options.mode);
-  // D157: the objects of the components the sources use must be released (C1)
+  // D159: the objects of the components the sources use must be released (C1)
   for (const use of componentUses(project.files)) {
     if (!use.released) {
       diagnostics.error("CMP001", `${use.name} of the component ${use.component} is not released for use in other software components (add it to "released" in the rapt/config.json of the component)`, { file: use.file, line: use.line, column: use.column });

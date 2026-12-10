@@ -91,7 +91,7 @@ export function selectService(project: Project, options: ServiceOptions, diagnos
     entitySets: chosen.ast.exposes.map((e) => ({ name: e.alias ?? e.entity, entity: e.entity })),
     annotations: chosen.ast.annotations,
   };
-  // D156: without --binding, the Web API bindings are served beside the UI binding, as on SAP
+  // D158: without --binding, the Web API bindings are served beside the UI binding, as on SAP
   if (options.binding === undefined && options.bindingType === undefined && ui.length === 1 && binding === ui[0]) {
     const webApis = bindings
       .filter((b) => b.xml.bindingCategory === "1")

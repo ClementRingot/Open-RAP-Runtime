@@ -478,14 +478,14 @@ daylight saving time of New York). The generated UI shows the dates and times
 
 | File | Content | Decision |
 |---|---|---|
-| `config.json` | `{ "mode": "standard" \| "enhanced", "ui": { "floorplans": …, "overview": …, "extensions": …, "changeHistory": false }, "components": [{ "name": "core", "source": "../core" }], "released": ["ZBOB_I_RESERVATION"] }` | [D45](DECISIONS.md), [D53](DECISIONS.md), [D146](DECISIONS.md), [D157](DECISIONS.md) |
+| `config.json` | `{ "mode": "standard" \| "enhanced", "ui": { "floorplans": …, "overview": …, "extensions": …, "changeHistory": false }, "components": [{ "name": "core", "source": "../core" }], "released": ["ZBOB_I_RESERVATION"] }` | [D45](DECISIONS.md), [D53](DECISIONS.md), [D146](DECISIONS.md), [D159](DECISIONS.md) |
 | `seed.json` | `{ "table": [ { "field": "value" } ] }`: data loaded on the first start of `rapt dev` (`SEED=auto`); random UUID keys | [D42](DECISIONS.md) |
 | `seed.sql` | data in SQL | [D42](DECISIONS.md) |
 | `authorizations.json` | roles of the IdP → authorization objects and values (`{claim:agency}`: value read from the token); IAM apps, business catalogs and the catalogs of the roles | [D34](DECISIONS.md), [D139](DECISIONS.md) |
 | `number-ranges.json` | intervals of `cl_numberrange_runtime` (required in `standard` mode: `cx_nr_object_not_found` otherwise, D97) | [D40](DECISIONS.md) |
 | `mcp.json` | MCP tools and their descriptions | [D47](DECISIONS.md) |
 
-**Components of the workspace** ([D157](DECISIONS.md), first step). A project can read the
+**Components of the workspace** ([D159](DECISIONS.md), first step). A project can read the
 views of another project of the workspace, as a software component reads on SAP the views
 another one releases for use in the system (contract C1). The project names it in its
 `config.json` (`"components": [{ "name": "core", "source": "../core" }]`), and the component
@@ -1056,7 +1056,7 @@ and `rapt floorplan`: `--launchpad <file>` (another launchpad) and `--no-launchp
 |---|---|---|
 | `PORT`, `HOST` | 8080, 0.0.0.0 | listening |
 | `PUBLIC_URL` | `http://localhost:<PORT>/` | public address (OIDC); Cloud Foundry route |
-| `DATABASE_URL`, `DATABASE_CA` | — | PostgreSQL and certificate; bound Cloud Foundry service; the `search_path` of the URL (`?options=-c%20search_path%3Dcore`) puts the application in a schema of its own, to share a database with other applications ([D155](DECISIONS.md)) |
+| `DATABASE_URL`, `DATABASE_CA` | — | PostgreSQL and certificate; bound Cloud Foundry service; the `search_path` of the URL (`?options=-c%20search_path%3Dcore`) puts the application in a schema of its own, to share a database with other applications ([D157](DECISIONS.md)) |
 | `PGLITE_DIR` | — | embedded database (development) |
 | `SCHEMA` | `apply` | `apply`: creates the tables and adjusts those that exist, refusing a loss of data; `convert`: also with a loss of data (a dropped column, a narrowed type); `skip`: schema managed separately (D140) |
 | `SEED` | — | `auto`: initial data on the first start |
@@ -1108,7 +1108,7 @@ picks) asks its type, UI or Web API, and proposes the name SAP would give (`ZRT_
 ZRT_UI_TRAVEL --binding-type webapi`.
 
 A service can have both bindings, and the application serves both, as SAP publishes both
-([D156](DECISIONS.md), SRVD002 info): the UI binding at its path, each Web API binding at its own
+([D158](DECISIONS.md), SRVD002 info): the UI binding at its path, each Web API binding at its own
 (`/sap/opu/odata4/sap/zpa_api_partner_o4/srvd/sap/zpa_ui_partner/0001/`), with its own
 `$metadata` (`apis/<binding>/` of the build), on the same RAP runtime and database. A draft
 opened in the UI locks the active instance for the Web API (`409`), as the durable lock of SAP

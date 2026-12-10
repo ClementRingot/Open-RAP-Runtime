@@ -48,11 +48,11 @@ export async function generateApplication(project: Project, options: GenerateOpt
   if (model === undefined || diagnostics.hasErrors()) {
     return model === undefined ? { diagnostics, files: [] } : { diagnostics, model, files: [] };
   }
-  // D157, step 1: the objects of the components are resolved and checked, their SQL is not generated yet
+  // D159, step 1: the objects of the components are resolved and checked, their SQL is not generated yet
   const reads = componentUses(project.files).filter((use) => use.released);
   if (reads.length > 0) {
     const first = reads[0] as (typeof reads)[number];
-    const message = `${first.name} of the component ${first.component}: the application cannot read a component in the database yet (D157, step 2)${reads.length > 1 ? `; ${reads.length - 1} other use(s)` : ""}`;
+    const message = `${first.name} of the component ${first.component}: the application cannot read a component in the database yet (D159, step 2)${reads.length > 1 ? `; ${reads.length - 1} other use(s)` : ""}`;
     if (options.scaffold === false) {
       diagnostics.warning("CMP004", message, { file: first.file, line: first.line, column: first.column });
     } else {
@@ -83,7 +83,7 @@ export async function generateApplication(project: Project, options: GenerateOpt
     // the freestyle applications of the project, as they are (D125)
     ...(model.webapps ?? []).flatMap((w) => webappFiles(project.root, w.name).map((f) => ({ ...f, path: `ui/webapps/${w.name}/${f.path}` }))),
   ];
-  // D156: each Web API binding served beside the UI binding, with its own model and $metadata
+  // D158: each Web API binding served beside the UI binding, with its own model and $metadata
   for (const api of model.service.webApis ?? []) {
     // the same sources: only the errors of the Web API are new (its other diagnostics repeat those of the UI)
     const built = buildModel(project, { ...(options.service === undefined ? {} : { service: options.service }), ...(options.mode === undefined ? {} : { mode: options.mode }), binding: api.binding });
