@@ -330,6 +330,27 @@ COMMIT ENTITIES END.
 `FROM TEMPORARY VALUE #( %pid = … %tmp = … )` converts a `%pre`; the saver methods of another BO
 use `CONVERT KEY` without the `COMMIT ENTITIES` block.
 
+**BO interfaces** ([D160](DECISIONS.md)). Another business object, or a job, uses a business
+object through its BO interface, as on SAP: projection views with `provider contract
+transactional_interface` on its root (its child views have none), and a BDEF `interface;` that
+uses what it offers:
+
+```
+interface;
+
+define behavior for ZRT_I_Travel_TP alias Travel
+{
+  use update;
+  use action deductDiscount;
+  use association _Booking;
+}
+```
+
+`READ ENTITIES OF zrt_i_travel_tp` and `MODIFY ENTITIES OF zrt_i_travel_tp` run the business
+object behind it, with all its checks, in the LUW of the caller; an operation, an action or a
+field the interface does not have is an error (ABP006), and so is `IN LOCAL MODE`. Keep the names
+of the elements and the aliases of the entities of the base (BDEF026).
+
 ### Behavior pool (ABAP)
 
 The ABAP Cloud code of the handlers and of the saver is transpiled as is: complete EML

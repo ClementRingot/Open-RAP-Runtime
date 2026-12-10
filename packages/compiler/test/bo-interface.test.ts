@@ -1,0 +1,117 @@
+/**
+ * Business object interfaces (decision D160, step 1): the checks of the compiler. A BDEF
+ * `interface;` is defined on views with provider contract transactional_interface, projecting the
+ * elements of one business object under their names; EML on it is limited to what it uses.
+ */
+
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it } from "vitest";
+import { generateApplication } from "../src/build.js";
+import { loadProject } from "../src/input/project.js";
+
+const TRAVEL = fileURLToPath(new URL("../../../fixtures/travel", import.meta.url));
+const dirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+const TRAVEL_TP = `@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'Travel (BO interface)'
+define root view entity ZRT_I_Travel_TP
+  provider contract transactional_interface
+  as projection on ZRT_R_Travel
+{
+  key TravelUUID,
+      TravelID,
+      BookingFee,
+      CurrencyCode,
+      Description,
+      LocalLastChangedAt,
+      _Booking : redirected to composition child ZRT_I_Booking_TP
+}
+`;
+
+const BOOKING_TP = `@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'Booking (BO interface)'
+define view entity ZRT_I_Booking_TP
+  as projection on ZRT_R_Booking
+{
+  key BookingUUID,
+      TravelUUID,
+      BookingID,
+      _Travel : redirected to parent ZRT_I_Travel_TP
+}
+`;
+
+const BDEF = `interface;
+
+define behavior for ZRT_I_Travel_TP alias Travel
+{
+  use update;
+  use action deductDiscount;
+  use association _Booking;
+}
+
+define behavior for ZRT_I_Booking_TP alias Booking
+{
+  use update;
+  use association _Travel;
+}
+`;
+
+/** The Travel fixture with its BO interface, and `abap` at the end of the method deductDiscount. */
+async function build(abap: string, files: Record<string, string> = {}): Promise<Array<{ code: string; message: string; line: number | undefined }>> {
+  const dir = mkdtempSync(path.join(tmpdir(), "rapt-interface-"));
+  dirs.push(dir);
+  cpSync(TRAVEL, dir, { recursive: true });
+  const all: Record<string, string> = { "zrt_i_travel_tp.ddls.asddls": TRAVEL_TP, "zrt_i_booking_tp.ddls.asddls": BOOKING_TP, "zrt_i_travel_tp.bdef.asbdef": BDEF, ...files };
+  for (const [file, content] of Object.entries(all)) {
+    writeFileSync(path.join(dir, "src", file), content);
+  }
+  const pool = path.join(dir, "src", "zbp_rt_r_travel.clas.locals_imp.abap");
+  const source = readFileSync(pool, "utf8");
+  const end = source.indexOf("  ENDMETHOD.", source.indexOf("  METHOD deductDiscount."));
+  writeFileSync(pool, `${source.slice(0, end)}${abap}\n${source.slice(end)}`);
+  const result = await generateApplication(loadProject(dir), { transpile: false, scaffold: false });
+  return result.diagnostics.errors().map((d) => ({ code: d.code, message: d.message, line: d.line }));
+}
+
+describe("business object interfaces (D160, step 1): checks", () => {
+  it("builds EML on the interface: the fields, operations and actions it uses", async () => {
+    expect(
+      await build(`    READ ENTITIES OF zrt_i_travel_tp ENTITY Travel FIELDS ( BookingFee Description ) WITH CORRESPONDING #( keys ) RESULT DATA(via_interface).
+    READ ENTITIES OF zrt_i_travel_tp ENTITY Travel BY \\_Booking FIELDS ( BookingID ) WITH CORRESPONDING #( keys ) RESULT DATA(bookings).
+    MODIFY ENTITIES OF zrt_i_travel_tp ENTITY Travel UPDATE FIELDS ( Description ) WITH VALUE #( FOR k IN keys ( %tky = k-%tky Description = 'x' ) ).`),
+    ).toEqual([]);
+  });
+
+  it("refuses what the interface does not use or expose, and the local mode", async () => {
+    const errors = await build(`    MODIFY ENTITIES OF zrt_i_travel_tp ENTITY Travel DELETE FROM VALUE #( FOR k IN keys ( %tky = k-%tky ) ).`);
+    expect(errors).toEqual([expect.objectContaining({ code: "ABP006", message: "Travel of the BO interface ZRT_I_TRAVEL_TP has no use delete" })]);
+    expect(await build(`    READ ENTITIES OF zrt_i_travel_tp ENTITY Travel FIELDS ( AgencyID ) WITH CORRESPONDING #( keys ) RESULT DATA(hidden).`)).toEqual([
+      expect.objectContaining({ code: "ABP006", message: "Travel has no field AgencyID" }),
+    ]);
+    expect(await build(`    MODIFY ENTITIES OF zrt_i_travel_tp ENTITY Travel EXECUTE acceptTravel FROM CORRESPONDING #( keys ).`)).toEqual([
+      expect.objectContaining({ code: "ABP006", message: expect.stringContaining("acceptTravel") }),
+    ]);
+    expect(await build(`    READ ENTITIES OF zrt_i_travel_tp IN LOCAL MODE ENTITY Travel FIELDS ( BookingFee ) WITH CORRESPONDING #( keys ) RESULT DATA(local).`)).toEqual([
+      expect.objectContaining({ code: "ABP006", message: expect.stringContaining("IN LOCAL MODE is not allowed on the BO interface ZRT_I_TRAVEL_TP") }),
+    ]);
+  });
+
+  it("refuses an interface on a view that is not a transactional interface, or that renames an element", async () => {
+    expect(await build("", { "zrt_i_travel_tp.ddls.asddls": TRAVEL_TP.replace("transactional_interface", "transactional_query") })).toEqual([
+      expect.objectContaining({ code: "BDEF026", message: "ZRT_I_Travel_TP: a BO interface must be defined on a projection view with provider contract transactional_interface" }),
+    ]);
+    expect(await build("", { "zrt_i_travel_tp.ddls.asddls": TRAVEL_TP.replace("      Description,", "      Description as Purpose,") })).toEqual([
+      expect.objectContaining({ code: "BDEF026", message: expect.stringContaining("ZRT_I_Travel_TP.Purpose: an element of a BO interface keeps the name of the element of ZRT_R_Travel it projects") }),
+    ]);
+    expect(await build("", { "zrt_i_travel_tp.bdef.asbdef": BDEF.replace("alias Travel", "alias Trip") })).toEqual([
+      expect.objectContaining({ code: "BDEF026", message: expect.stringContaining("the alias Trip of a BO interface is the alias of its base entity (Travel") }),
+    ]);
+  });
+});

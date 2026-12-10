@@ -77,7 +77,7 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | BDEF023 | error | The projection reuses a feature missing from the base |
 | BDEF024 | error | Composition child without behavior |
 | BDEF025 | error | Child entity without an association to parent |
-| BDEF026 | error | Projection BDEF on something other than a projection of a managed BO |
+| BDEF026 | error | Projection BDEF on something other than a projection of a managed BO; BO interface (D160) on a view without provider contract transactional_interface, on two business objects, renaming an element, or with another alias than its base |
 | BDEF027 | error or info | Managed BO with unmanaged save on a custom entity: an extension of Open RAP Runtime, not activatable on SAP (D43). Error in `standard` mode, info in `enhanced` mode (D45) |
 | BDEF028 | error | Draft BO (`with draft`) with an entity without a `draft table` (D54) |
 | BDEF029 | error | `with collaborative draft` without `draft action Share` (D59) |
@@ -95,7 +95,7 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | ABP003 | warning | Handler or saver method without a matching BDEF element (including an undeclared precheck, a saver without additional or unmanaged save): it is not called |
 | ABP004 | error | ABAP error (abaplint): syntax of the original sources, complete check of the rewritten sources, at the original line |
 | ABP005 | error | Malformed EML statement or unsupported form (`OPERATIONS`, `RELATING TO`…) |
-| ABP006 | error | Unknown name in the EML or a derived type: BDEF, entity, field, association, action |
+| ABP006 | error | Unknown name in the EML or a derived type: BDEF, entity, field, association, action; on a BO interface, an operation it does not use, or `IN LOCAL MODE` (D160) |
 | ABP007 | error | Unsupported construct: ABAP SQL write outside the saver class, `WITH`, `SELECT … ENDSELECT` with a field list into an inline target, a list of targets or by `PACKAGE SIZE`, EML on a projection, `GET PERMISSIONS`, out-of-scope derived type or handler |
 | ABP008 | error | Internal error (generated ABAP) or error of the transpiler |
 | ABP009 | error | Result of a `SELECT` abaplint does not type (literal, aggregate other than `COUNT(*)`, `MAX` and `MIN`, expression) in an inline declaration: declare the target |
