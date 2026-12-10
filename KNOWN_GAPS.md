@@ -155,8 +155,8 @@ What the project deliberately leaves out; the planned work is in
 | KPI tiles (D147) | Described in `launchpad.json`, not by `@UI.kpi` / `@UI.dataPoint` annotations nor by the KPI design apps of SAP; one value per tile (no trend arrow, no comparison, no micro chart); the aggregate is over the whole filter: a measure with a currency or a unit needs a filter on one currency or unit. |
 | Shared session: same `SESSION_SECRET` for the launchpad and its applications, no revocation before expiry | Accepted: one level of trust, like the sessions (D28). |
 | Applications behind the launchpad in `AUTH_MODE=none`: their development user, independent of the one of the launchpad | Development only. |
-| CDS views over the tables of another application of the launchpad | Through its released views only, on one database (D157, steps 1 to 3): declare it as a component, release its views in ADT (API state C1, read from the `.apis.xml` of abapGit by the fields its sources show, to be confirmed on the trial, [ROADMAP](docs/ROADMAP.md)) or list them in its `rapt/config.json`, give the database user the grants the start asks for (`rapt launchpad` does it). `rapt launchpad dev` needs a PostgreSQL `DATABASE_URL` for them (PGlite is one database per process). Other ways: put the business objects that read each other in one application, or read the other one through its OData service (custom entity, or its Web API, D156). |
-| Access controls of a component | Not applied to its consumers (D157): a view of another application reads all the rows of a released view. Workaround: an access control on the view of the consumer that it exposes. |
+| CDS views over the tables of another application of the launchpad | Through its released views only, on one database (D159, steps 1 to 3): declare it as a component, release its views in ADT (API state C1, read from the `.apis.xml` of abapGit by the fields its sources show, to be confirmed on the trial, [ROADMAP](docs/ROADMAP.md)) or list them in its `rapt/config.json`, give the database user the grants the start asks for (`rapt launchpad` does it). `rapt launchpad dev` needs a PostgreSQL `DATABASE_URL` for them (PGlite is one database per process). Other ways: put the business objects that read each other in one application, or read the other one through its OData service (custom entity, or its Web API, D158). |
+| Access controls of a component | Not applied to its consumers (D159): a view of another application reads all the rows of a released view. Workaround: an access control on the view of the consumer that it exposes. |
 | OpenUI5 resources served by each application (`/apps/<id>/resources/`) | Accepted: no cache shared between the applications. |
 
 ## ABAP Cloud utilities (D40)
@@ -247,7 +247,7 @@ What the project deliberately leaves out; the planned work is in
 |---|---|
 | Development OAuth server | Development only: no refresh token, nor consent, nor revocation; signing key regenerated on each start. |
 | Web API of a draft BO | Active instances only (the draft is not exposed). |
-| Service with a UI and a Web API binding | Both served by the application (D156). The Web API is not in the MCP server (D47), which follows the UI binding; the development launchpad of `rapt dev` shows no tile for it. |
+| Service with a UI and a Web API binding | Both served by the application (D158). The Web API is not in the MCP server (D47), which follows the UI binding; the development launchpad of `rapt dev` shows no tile for it. |
 | OData V2 | Not supported: the generated service is always OData V4 (SRVD003). |
 
 ## Enhanced mode (D45)

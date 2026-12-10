@@ -107,7 +107,7 @@ describe("a Web API and the launchpad of the workspace (D76)", () => {
 });
 
 describe("a service with a UI and a Web API binding (D76)", () => {
-  it("serves the UI binding with the Web API beside it (D156), or the one given with --binding", () => {
+  it("serves the UI binding with the Web API beside it (D158), or the one given with --binding", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "rapt-two-bindings-"));
     try {
       expect(newBusinessObject(dir, "Order", { prefix: "ZOR" }).error).toBeUndefined();

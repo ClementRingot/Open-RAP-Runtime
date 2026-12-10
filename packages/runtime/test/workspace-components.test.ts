@@ -1,5 +1,5 @@
 /**
- * Software components of a workspace (decision D157, step 2): an application reads the released
+ * Software components of a workspace (decision D159, step 2): an application reads the released
  * views of another application of its workspace, on one database, each in a schema of its own.
  * The views of the consumer read `"rapt_component_core"."<view>"`, renamed at the start as the
  * schema of the component; the start checks the schema and the grants of the database user.
@@ -90,7 +90,7 @@ afterAll(() => {
   rmSync(workspace, { recursive: true, force: true });
 });
 
-describe("software components of a workspace on one database (D157, step 2)", () => {
+describe("software components of a workspace on one database (D159, step 2)", () => {
   it("reads the released objects of the component in its placeholder schema", () => {
     expect([...componentReads(stocks.schema)].map(([c, r]) => [c, [...r].sort()])).toEqual([["core", ["zrt_r_travel", "zrt_rate"]]]);
     // never the tables nor the views of the component itself
@@ -169,7 +169,7 @@ describe("software components of a workspace on one database (D157, step 2)", ()
       await admin.query(`DROP ROLE IF EXISTS ${role}`);
       await admin.query(`CREATE ROLE ${role} LOGIN PASSWORD 'stocks'`);
       await admin.query(`CREATE SCHEMA core; CREATE SCHEMA stocks AUTHORIZATION ${role}`);
-      // its ABAP SQL schema (D155) is created by the application
+      // its ABAP SQL schema (D157) is created by the application
       await admin.query(`GRANT CREATE ON DATABASE "${new URL(database.url).pathname.slice(1)}" TO ${role}`);
       await applySchema(owner, core.schema);
       await sql.raw(SEED).execute(owner);
@@ -179,7 +179,7 @@ describe("software components of a workspace on one database (D157, step 2)", ()
         (e: Error) => e.message,
       );
       expect(error).toBe(
-        `components of the workspace (D157): the database user ${role} cannot read the components: run as their owner\n` +
+        `components of the workspace (D159): the database user ${role} cannot read the components: run as their owner\n` +
           `  GRANT USAGE ON SCHEMA "core" TO "${role}";\n  GRANT SELECT ON "core"."zrt_r_travel" TO "${role}";\n  GRANT SELECT ON "core"."zrt_rate" TO "${role}";`,
       );
       await admin.query(`GRANT USAGE ON SCHEMA core TO ${role}`);

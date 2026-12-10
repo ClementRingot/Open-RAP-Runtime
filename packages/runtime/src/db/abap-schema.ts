@@ -1,5 +1,5 @@
 /**
- * The ABAP SQL schema of the application in its database (decision D155).
+ * The ABAP SQL schema of the application in its database (decision D157).
  *
  * The generated script (`db/schema.sql`) writes the views of the ABAP SQL of the behavior pools
  * (D26) in the schema `rapt_abap`, which it drops and creates again at each start. Several

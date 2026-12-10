@@ -6,7 +6,7 @@
  * BDEF, ABAP, XML). A name longer than its type allows keeps the start of its base before the
  * suffix.
  *
- * The objects of the components of the project (D157, step 4) are renamed in its references, not
+ * The objects of the components of the project (D159, step 4) are renamed in its references, not
  * written: the component is copied with the same suffix, which gives them the same new names.
  */
 
@@ -67,7 +67,7 @@ export function renameProject(project: Project, suffix: string): RenameResult {
   const files: RenameResult["files"] = [];
   for (const file of project.files) {
     if (file.standard === true || file.component !== undefined) {
-      continue; // a standard object of SAP (D44) or an object of a component (D157), not a file of the project
+      continue; // a standard object of SAP (D44) or an object of a component (D159), not a file of the project
     }
     files.push({ path: `src/${renameFileName(file, byName, replace)}`, content: replace(file.content) });
   }
@@ -83,7 +83,7 @@ function renameFileName(file: SourceFile, byName: Map<string, string>, replace: 
 }
 
 /**
- * The new name of an API state (D157) whose name is not the one of its object but contains it (a
+ * The new name of an API state (D159) whose name is not the one of its object but contains it (a
  * key with the object type, `DDLS ZRT_R_TRAVEL`), encoded as abapGit encodes file names.
  */
 function apiStateName(name: string, replace: (text: string) => string): string | undefined {

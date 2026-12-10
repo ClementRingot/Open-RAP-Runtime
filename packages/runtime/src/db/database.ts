@@ -51,9 +51,9 @@ export function createPostgresDatabase(connectionString: string, options: { max?
 }
 
 /**
- * D157: in development (`rapt launchpad dev`, `DEV_CREATE_SCHEMA=on`), the first schema of the
+ * D159: in development (`rapt launchpad dev`, `DEV_CREATE_SCHEMA=on`), the first schema of the
  * search_path is created when the database has none of them; a deployment creates its schemas
- * itself (D155).
+ * itself (D157).
  */
 export async function createSearchPathSchema(db: Database): Promise<string | undefined> {
   const session = (await sql<{ schema: string | null; path: string }>`SELECT current_schema() AS schema, current_setting('search_path') AS path`.execute(db)).rows[0];
@@ -154,8 +154,8 @@ export function splitStatements(script: string): string[] {
 export async function applySchema(db: Database, script: string, options: { convert?: boolean; log?: (line: string) => void } = {}): Promise<SchemaMigration> {
   return db.transaction().execute(async (trx) => {
     await sql.raw("SET LOCAL TIME ZONE 'UTC'").execute(trx);
-    // D155: the ABAP SQL schema is named after the schema of the application (search_path)
-    // D157: the views of the components the application reads are in the schemas of the components
+    // D157: the ABAP SQL schema is named after the schema of the application (search_path)
+    // D159: the views of the components the application reads are in the schemas of the components
     const schema = withComponentSchemas(withAbapSqlSchema(script, await resolveAbapSqlSchema(trx)), await resolveComponentSchemas(trx, script));
     const migration = await planMigration(trx, schema);
     await applyMigration(trx, migration, options.convert === undefined ? {} : { convert: options.convert });

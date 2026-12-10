@@ -70,7 +70,7 @@ export async function generateApplication(project: Project, options: GenerateOpt
     // the freestyle applications of the project, as they are (D125)
     ...(model.webapps ?? []).flatMap((w) => webappFiles(project.root, w.name).map((f) => ({ ...f, path: `ui/webapps/${w.name}/${f.path}` }))),
   ];
-  // D156: each Web API binding served beside the UI binding, with its own model and $metadata
+  // D158: each Web API binding served beside the UI binding, with its own model and $metadata
   for (const api of model.service.webApis ?? []) {
     // the same sources: only the errors of the Web API are new (its other diagnostics repeat those of the UI)
     const built = buildModel(project, { ...(options.service === undefined ? {} : { service: options.service }), ...(options.mode === undefined ? {} : { mode: options.mode }), binding: api.binding });
