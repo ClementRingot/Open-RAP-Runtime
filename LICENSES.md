@@ -131,11 +131,12 @@ The `rapt` command (D65): it depends on the packages above and on what `rapt dev
 (OpenUI5, `less-openui5`, PGlite, at the versions of the runtime, licenses listed above). No other
 dependency.
 
-### Website (`site/`)
+### Website
 
-Static HTML and CSS written for the project (MIT of the repository); the documentation pages are
-rendered from `docs/` by the Markdown renderer of the compiler (`scripts/build-site.mjs`). No
-external dependency, no font or script loaded from a third party.
+The website (https://open-rap-runtime.abaper.app/) is built outside this repository, in the
+[Abaper](https://github.com/ClementRingot/Abaper) repository (D155). What remains here, the
+redirection pages of the former GitHub Pages address (`scripts/build-redirects.mjs`), has no
+dependency.
 
 ## Identifiers of the interfaces of SAP
 

@@ -122,15 +122,15 @@ items in draft, numbering, status, print, export): `rapt new sales --template ma
 | [Decisions](docs/DECISIONS.md), [Plan](PLAN.md) | The technical choices and their reasons |
 
 The same documentation opens from the launchpad of `rapt dev` (*Documentation* tile), and on the
-project website.
-
-The project website (`site/`, published on GitHub Pages by the `site.yml` workflow) presents
-Open RAP Runtime, contains this documentation and serves the `.vsix` of the latest version.
+project website, [open-rap-runtime.abaper.app](https://open-rap-runtime.abaper.app/): it presents
+Open RAP Runtime, publishes this documentation and links the `.vsix` of the latest version. It is
+built in the [Abaper](https://github.com/ClementRingot/Abaper) repository with the other Abaper
+tools; the former GitHub Pages address redirects to it (D155).
 
 ## Feedback
 
 Report a bug or request a feature with the
-[feedback form](https://clementringot.github.io/Open-Rap-Runtime/feedback.html) (it opens a
+[feedback form](https://open-rap-runtime.abaper.app/feedback/) (it opens a
 pre-filled issue in the [issues](https://github.com/ClementRingot/Open-RAP-Runtime/issues) of this repository), or in VS Code
 with *RAP: Report a bug or request a feature…*.
 
@@ -149,7 +149,6 @@ packages/runtime/    runtime of the generated applications (OData V4, RAP manage
 packages/vscode/     VS Code extension (calls the rapt CLI)
 packages/cli/        npm package @open-rap/cli (the rapt command)
 fixtures/            reference BOs: travel (Travel / Booking), custom-entity, table-entity
-site/                project website
 ```
 
 The rules for working on the repository (for humans and agents alike) are in
