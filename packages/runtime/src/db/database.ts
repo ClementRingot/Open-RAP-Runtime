@@ -30,13 +30,35 @@ export const PGLITE_PARSERS: Record<number, (value: string) => unknown> = {
   [INT8]: asString,
 };
 
-export function createPostgresDatabase(connectionString: string, options: { max?: number; ca?: string } = {}): Database {
+/**
+ * The connection string and the options of the session: UTC, with the options of the URL (its
+ * `search_path`, D157). pg reads the options of the URL instead of those of the pool: they are
+ * taken out of the URL and given with UTC.
+ */
+export function sessionOptions(connectionString: string): { connectionString: string; options: string } {
+  const utc = "-c TimeZone=UTC";
+  let url: URL;
+  try {
+    url = new URL(connectionString);
+  } catch {
+    return { connectionString, options: utc };
+  }
+  const fromUrl = url.searchParams.get("options");
+  if (fromUrl === null || fromUrl.trim() === "") {
+    return { connectionString, options: utc };
+  }
+  url.searchParams.delete("options");
+  return { connectionString: url.toString(), options: `${fromUrl.trim()} ${utc}` };
+}
+
+export function createPostgresDatabase(url: string, options: { max?: number; ca?: string } = {}): Database {
+  const session = sessionOptions(url);
   const pool = new pg.Pool({
-    connectionString,
+    connectionString: session.connectionString,
     // the certificate of the database server (DATABASE_CA, a bound service on Cloud Foundry, D50)
     ...(options.ca === undefined || options.ca === "" ? {} : { ssl: { ca: options.ca, rejectUnauthorized: true } }),
     max: options.max ?? 10,
-    options: "-c TimeZone=UTC",
+    options: session.options,
     types: {
       getTypeParser: ((oid: number, format?: "text" | "binary") => {
         if (oid === DATE || oid === TIME || oid === TIMESTAMP || oid === TIMESTAMPTZ || oid === NUMERIC || oid === INT8) {

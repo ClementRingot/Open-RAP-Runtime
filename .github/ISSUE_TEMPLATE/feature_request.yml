@@ -6,8 +6,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        Before asking, have a look at the [features](https://clementringot.github.io/Open-Rap-Runtime/docs/features.html)
-        and the [roadmap](https://clementringot.github.io/Open-Rap-Runtime/docs/roadmap.html).
+        Before asking, have a look at the [features](https://open-rap-runtime.abaper.app/docs/features/)
+        and the [roadmap](https://open-rap-runtime.abaper.app/docs/roadmap/).
   - type: dropdown
     id: component
     attributes:
