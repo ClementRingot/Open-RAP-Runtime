@@ -22,9 +22,16 @@ const SAVE_TRAVEL = `    " the travel of the note, in core: its description, acc
     LOOP AT instances INTO DATA(note).
       SELECT SINGLE TravelUUID FROM zrt_i_travel_tp WHERE TravelID = @note-NoteID INTO @DATA(travel_uuid).
       CHECK sy-subrc = 0.
+      " its change history, read by core in its change documents: the number of changes, after the description
+      READ ENTITIES OF zrt_i_travel_tp
+        ENTITY Travel
+          EXECUTE changeDocs FROM VALUE #( ( TravelUUID = travel_uuid ) )
+        RESULT DATA(history).
+      DELETE history WHERE %param-TableName = 'HEADER' OR %param-TableName = 'LATER'.
+      DATA(description) = COND string( WHEN history IS INITIAL THEN note-Description ELSE |{ note-Description } ({ lines( history ) } changes)| ).
       MODIFY ENTITIES OF zrt_i_travel_tp
         ENTITY Travel
-          UPDATE FIELDS ( Description ) WITH VALUE #( ( TravelUUID = travel_uuid Description = note-Description ) )
+          UPDATE FIELDS ( Description ) WITH VALUE #( ( TravelUUID = travel_uuid Description = description ) )
         FAILED DATA(failed_update).
       MODIFY ENTITIES OF zrt_i_travel_tp
         ENTITY Travel
@@ -47,7 +54,7 @@ let workspace: InterfaceWorkspace;
 beforeAll(async () => {
   workspace = await interfaceWorkspace("bo-interface-effects", SAVE_TRAVEL, {
     variants: ["events", "jobs", "mail", "changedocs"],
-    core: { "zrt_i_travel_tp.bdef.asbdef": (INTERFACE_FILES["zrt_i_travel_tp.bdef.asbdef"] as string).replace("  use action deductDiscount;", "  use action deductDiscount;\n  use action acceptTravel;") },
+    core: { "zrt_i_travel_tp.bdef.asbdef": (INTERFACE_FILES["zrt_i_travel_tp.bdef.asbdef"] as string).replace("  use action deductDiscount;", "  use action deductDiscount;\n  use action acceptTravel;\n  use function changeDocs;") },
   });
 }, 300_000);
 
@@ -123,6 +130,44 @@ describe("BO interfaces across components, what core does on save (D160, step 4)
       expect(mails.rows[0]?.recipients).toContain("customer@example.com");
       const travel = await sql<{ description: string }>`SELECT description FROM core.zrt_travel WHERE travel_uuid = ${T1}`.execute(db);
       expect(travel.rows[0]?.description).toBe("Seen by the agency");
+    } finally {
+      await db.destroy();
+    }
+  }, 120_000);
+
+  it("reads the change documents of core with its code, run by the agency: cl_chdo_read_tools in the tables of core", async () => {
+    // the change document objects of core, whose documents are in its tables
+    expect(workspace.agency.model.componentChangeDocuments).toEqual({ ZRT_TRAVEL_CD: "core" });
+    const pglite = await PGlite.create({ parsers: PGLITE_PARSERS });
+    const db = createDatabase(new PGliteDialect({ pglite }));
+    try {
+      await pglite.exec("SET TIME ZONE 'UTC'; CREATE SCHEMA core; CREATE SCHEMA agency; SET search_path TO core");
+      await applySchema(db, workspace.coreSchema);
+      await pglite.exec(SEED);
+      await pglite.exec("SET search_path TO agency");
+      await applySchema(db, workspace.agency.schema);
+      const rap = await RapRuntime.load(workspace.agency.model, workspace.agency.abapDir);
+      const app = await createApp({ model: workspace.agency.model, metadata: workspace.agency.metadata, db, rap });
+      await app.ready();
+      try {
+        const post = (description: string) => app.inject({ method: "POST", url: `${NOTES}Note`, headers: { "content-type": "application/json" }, payload: { NoteID: "00000001", Description: description } });
+        // the first LUW: no history yet
+        const first = await post("Seen by the agency");
+        expect(first.statusCode, first.body).toBe(201);
+        await pglite.exec("DELETE FROM agency.zag_note");
+        // the second LUW reads the history the first one wrote, with the function of core
+        const second = await post("Seen again");
+        expect(second.statusCode, second.body).toBe(201);
+        for (let i = 0; i < 100; i++) {
+          const pending = await sql<{ n: number }>`SELECT count(*)::int AS n FROM agency.rapt_event WHERE state = 'NEW'`.execute(db);
+          if (pending.rows[0]?.n === 0) break;
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+      } finally {
+        await app.close();
+      }
+      const travel = await sql<{ description: string }>`SELECT description FROM core.zrt_travel WHERE travel_uuid = ${T1}`.execute(db);
+      expect(travel.rows[0]?.description).toMatch(/^Seen again \([1-9][0-9]* changes\)$/);
     } finally {
       await db.destroy();
     }

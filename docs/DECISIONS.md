@@ -4805,6 +4805,9 @@ _The issues moved to the repository itself once public: see D74._
       (`rapt_change_document@core`, `rapt_change_document_item@core`), with the change numbers of
       its sequence (the function `"rapt_change_number@core"()`, a view cannot give a sequence; the
       start checks the `USAGE` of the sequence), so that its change history stays whole;
+      `cl_chdo_read_tools` reads the change documents of a change document object (CHDO) of the
+      component in those tables too, whoever runs the code that reads them (the model maps each
+      object to its component: `componentChangeDocuments`);
     - its **application jobs** are scheduled in its table (`rapt_application_job@core`) and run by
       the scheduler of the component, at its next poll; `cl_apj_rt_api` finds and cancels them
       there too; the administration of the consumer lists its own jobs only;
@@ -4822,8 +4825,8 @@ _The issues moved to the repository itself once public: see D74._
 - **Not covered**: renamed and calculated elements in an interface view, an alias other than the
   one of the base, `use event`, `augment` and the precheck of the interface itself
   ([KNOWN_GAPS.md](../KNOWN_GAPS.md)). Across components: the application log the behavior
-  of the component writes goes to the tables of the consumer, and `cl_chdo_read_tools` in its code
-  reads the change documents of the consumer; its events and e-mails go through the destinations
+  of the component writes goes to the tables of the consumer (Open RAP has no application log
+  object, APLO, that would say whose log it is); its events and e-mails go through the destinations
   of the consumer, and its jobs wait for the next poll of the component.
 - **Tests**: `runtime/test/bo-interface.test.ts` (the interface in the model; an action of the
   fixture written with `READ` and `MODIFY ENTITIES` on the interface, the determination of the
@@ -4850,7 +4853,9 @@ _The issues moved to the repository itself once public: see D74._
   `runtime/test/bo-interface-effects.test.ts` (core with the variants `events`, `jobs`, `mail` and
   `changedocs`: an update and two actions of core from the agency write its change document in
   its tables with its change number, schedule its jobs in its table, raise its event and queue
-  its e-mail after the commit of the agency), `compiler/test/components.test.ts` (the objects a
+  its e-mail after the commit of the agency; a second LUW reads the history the first wrote with
+  the function `changeDocs` of core, `cl_chdo_read_tools` in the tables of core),
+  `compiler/test/components.test.ts` (the objects a
   component saves with, read for its business objects only; the fingerprint follows what the
   consumers read, not the service nor the UI of the component).
 
