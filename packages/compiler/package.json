@@ -51,10 +51,10 @@
     "build": "tsc -p tsconfig.build.json && node scripts/copy-docs.mjs"
   },
   "dependencies": {
-    "@abaplint/core": "2.120.136",
-    "@abaplint/transpiler": "2.14.46",
+    "@abaplint/core": "2.120.145",
+    "@abaplint/transpiler": "2.15.2",
     "@open-rap/model": "workspace:*",
-    "chevrotain": "13.2.0",
+    "chevrotain": "13.3.0",
     "fast-xml-parser": "5.12.1"
   }
 }

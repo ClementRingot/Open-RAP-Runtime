@@ -5,8 +5,8 @@ This file lists what is not (yet) supported, in particular the ABAP features
 than to work around the transpiler. The overall feature coverage is tracked in
 [docs/FEATURES.md](docs/FEATURES.md).
 
-Reference versions: `@abaplint/core` 2.120.136, `@abaplint/transpiler` 2.14.46,
-`@abaplint/runtime` 2.14.46.
+Reference versions: `@abaplint/core` 2.120.145, `@abaplint/transpiler` 2.15.2,
+`@abaplint/runtime` 2.15.2.
 
 ## Not planned
 

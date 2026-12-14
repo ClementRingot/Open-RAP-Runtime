@@ -45,18 +45,18 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@abaplint/runtime": "2.14.46",
+    "@abaplint/runtime": "2.15.2",
     "@open-rap/model": "workspace:*",
-    "chevrotain": "13.2.0",
+    "chevrotain": "13.3.0",
     "fast-xml-parser": "5.12.1",
-    "fastify": "5.12.8",
-    "jose": "6.3.0",
+    "fastify": "5.12.9",
+    "jose": "6.3.1",
     "kysely": "0.29.9",
-    "nodemailer": "10.6.4",
+    "nodemailer": "10.6.7",
     "pg": "8.23.1"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "0.6.1",
+    "@electric-sql/pglite": "0.6.3",
     "@openui5/sap.f": "1.154.0",
     "@openui5/sap.m": "1.154.0",
     "@openui5/sap.ui.core": "1.154.0",

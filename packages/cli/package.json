@@ -40,7 +40,7 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@electric-sql/pglite": "0.6.1",
+    "@electric-sql/pglite": "0.6.3",
     "@openui5/sap.f": "1.154.0",
     "@openui5/sap.m": "1.154.0",
     "@openui5/sap.ui.core": "1.154.0",
