@@ -20,6 +20,9 @@ function editable(field: UiField): string {
   if (field.immutable) {
     conditions.push("${ui>/createMode}");
   }
+  if (field.updateOnly === true) {
+    conditions.push("!${ui>/createMode}");
+  }
   if (field.dynamic) {
     // %{…}: the value itself; ${…} would give the text formatted by the OData type ("1")
     conditions.push(`%{__FieldControl/${field.property}} !== 1`);

@@ -78,7 +78,7 @@ describe("variants of the fixtures (D99)", () => {
       return dir;
     };
     // the draft service of round 3 (conformance/btp/round-3.md, step 1)
-    const dir = copy(["draft", "trial", "attachment", "events", "jobs", "mail", "changedocs", "checks"]);
+    const dir = copy(["draft", "trial", "attachment", "events", "jobs", "mail", "changedocs", "checks", "fieldaccess"]);
     const alpha = copy(["trial", "alpha"]);
     try {
       expect(readdirSync(path.join(dir, "src"))).toEqual(
@@ -89,6 +89,8 @@ describe("variants of the fixtures (D99)", () => {
       expect(bdef).toContain("draft table zrt_d_travel");
       expect(bdef).toContain("changedocuments master ( ZRT_TRAVEL_CD )");
       expect(bdef).toContain("event DescriptionChanged parameter ZRT_A_Discount;");
+      expect(bdef).toContain("field ( readonly : create ) BookingFee;");
+      expect(bdef).toContain("field ( mandatory : update ) Description;");
       const pool = readFileSync(path.join(dir, "src", "zbp_rt_r_travel.clas.locals_imp.abap"), "utf8");
       expect(pool).toContain("cl_apj_rt_api=>schedule_job(");
       expect(pool).toContain("cl_smtg_email_templ_renderer=>create_instance");

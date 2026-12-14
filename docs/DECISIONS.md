@@ -4492,3 +4492,37 @@ _The issues moved to the repository itself once public: see D74._
 - **Why**: the website is built in the Abaper repository; this repository no longer publishes
   anything on GitHub Pages, and a fork has no workflow to disable.
 - **Tests**: none (no code).
+
+## D161 — `readonly : create` and `mandatory : update`
+
+- **Context**: ABAP 9.19 (SAP BAIP 2605) adds two field characteristics to the BDEF,
+  `field ( readonly : create )` and `field ( mandatory : update )`, next to `readonly : update`
+  and `mandatory : create` (SAP Developer News of 2026-06-04; the BDEF cheat sheet of
+  SAP-samples/abap-cheat-sheets). The keyword documentation only says that the first makes a
+  field read-only on create and the second mandatory on update. Until now the compiler ignored
+  both with a warning BDEF003, so a `readonly : create` field was written on create.
+- **Decision**:
+  - The IR reads them (`readonlyCreate`, `mandatoryUpdate`); the other characteristics are
+    unchanged and an unknown one is still ignored with BDEF003. (D157 to D160 are taken by open
+    pull requests, hence D161.)
+  - `readonly : create`: on create, an OData consumer's value is not taken, like `readonly` (D25)
+    and `readonly : update` on update: ignored without draft, `400` in a new draft (a draft
+    without active instance), also on its `PATCH`; on update, and in the draft of an active
+    instance, the value is taken. Local mode (`IN LOCAL MODE`, the handlers) writes it. The
+    `$metadata` has no term for it: neither `Core.Computed` nor `Core.Immutable`. The generated
+    UI makes the field editable outside create mode (`updateOnly` in `layout.json`); the tool of
+    `rapt mcp` leaves it out of the properties of a create.
+  - `mandatory : update`: a hint, like `mandatory` (D20): `Common.FieldControl` Mandatory in the
+    `$metadata`, as for `mandatory : create`; no runtime check in `standard` mode. In `enhanced`
+    mode (D45), the check on save applies to a changed instance (and `mandatory : create` to a
+    created one).
+  - Where SAP is silent (the `$metadata`, the answer to a value in a `POST`, a runtime check of
+    `mandatory : update`), the behavior is an assumption: round 3 on the trial checks it, with the
+    variant `fieldaccess` of `fixtures/variants.json` (`readonly : create` on BookingFee,
+    `mandatory : update` on Description), step 3f.
+- **Why**: a source written for SAP BAIP 2605 or later behaves as its BDEF says rather than with a
+  warning; the runtime follows the closest documented characteristics (`readonly : update`,
+  `mandatory`) until the trial settles the rest.
+- **Tests**: `compiler/test/ir.test.ts` (IR, BDEF003), `compiler/test/ui.test.ts` (editable on
+  update only), `runtime/test/rap-field-access.test.ts` (`$metadata`, create and update without
+  draft, `enhanced` mode, draft), `scripts/lib/roundtrip.test.mjs` (the variant in round 3).

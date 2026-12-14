@@ -272,10 +272,11 @@ dialog with the descriptions. `additionalBinding` (`#FILTER`, `#RESULT`),
 A complete managed RAP BO, with or without draft: `strict ( 2 )`, `lock master` / `dependent`,
 `etag master` / `dependent`, `global` / `instance` authorizations, managed, external or early
 numbering, `create`/`update`/`delete` (internal, `precheck`, `features`), `readonly`,
-`mandatory`, `readonly : update`, `features : instance` fields, `on modify` / `on save`
-determinations, validations, actions (instance, static, factory, internal, with parameters and
-results), functions, `with additional save`, `with unmanaged save`, `with privileged mode`,
-projections (`use …`), side effects. Details and exceptions: [FEATURES.md](FEATURES.md).
+`mandatory`, `readonly : update`, `mandatory : create`, `readonly : create`, `mandatory : update`
+(D161), `features : instance` fields, `on modify` / `on save` determinations, validations,
+actions (instance, static, factory, internal, with parameters and results), functions,
+`with additional save`, `with unmanaged save`, `with privileged mode`, projections (`use …`),
+side effects. Details and exceptions: [FEATURES.md](FEATURES.md).
 
 **Copy action** ([D118](DECISIONS.md)): in an editable treeview, `instance hierarchy
 ZI_NodeHier { copy action copyNode; }` names the CDS hierarchy of the entity (its source) and its

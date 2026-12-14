@@ -230,6 +230,7 @@ What the project deliberately leaves out; the planned work is in
 | Advertised actions (D89) | Every action under operation control is advertised (`{}`) in a full representation, available or not, without `title` nor `target`; not in a `$select` naming it. |
 | Strict handling (D88) | `Prefer: handling=strict` is answered in `Preference-Applied` as on SAP BAIP, but no warning refuses an action with `412 Precondition Failed` (the confirmation popup of SAP Fiori elements). |
 | Exclusive lock | Taken over by another user after 15 minutes without a change, as on SAP; no adjustable duration. |
+| `field ( readonly : create )` (D161) | A value in a new draft (no active instance) is refused with `400`. The generated UI makes the field read-only in create mode only: a new draft reopened later (*Resume*) shows the field editable and its change is refused. No OData term says it, so SAP Fiori elements shows the field editable on create; what SAP BAIP gives is to confirm on the trial (round 3). |
 
 ## Floorplans (D53)
 

@@ -279,5 +279,16 @@
   "description": "Round 3: the class ZRT_CL_ROUND3_CHECKS, run in ADT (F9) on the trial: the packed division of D152 and the time zone of the user of D131, to compare with the values of Open RAP Runtime (round-3.md).",
   "add": "fixtures/variants/checks",
   "files": {}
+ },
+ "fieldaccess": {
+  "description": "Round 3 (D161): the field characteristics of ABAP 9.19 (SAP BAIP 2605), readonly : create on BookingFee and mandatory : update on Description: their $metadata, the Fiori elements preview on create and on edit, and what an update that empties Description gives.",
+  "files": {
+   "zrt_r_travel.bdef.asbdef": [
+    [
+     "  field ( mandatory ) TravelID, AgencyID, CustomerID, BeginDate, EndDate, CurrencyCode;",
+     "  field ( mandatory ) TravelID, AgencyID, CustomerID, BeginDate, EndDate, CurrencyCode;\n  field ( readonly : create ) BookingFee;\n  field ( mandatory : update ) Description;"
+    ]
+   ]
+  }
  }
 }

@@ -24,6 +24,7 @@ here (AGENTS.md, rule 4).
 | The time zone of the user: `cl_abap_context_info=>get_user_time_zone( )`, `sy-zonlo`, `sy-datlo`, `sy-timlo` after `GET TIME` | the time zone of the user's settings, the local date and time in it (D131) | step 4 (set a time zone other than UTC in the user's settings first) |
 | ALPHA: AgencyID in a read (`70001` or `070001`), in a key or `$filter` given without the zeros, a value written as `42` (stored `000042`?) and a value that is not a number (`AB12`) | output without the zeros, input right-aligned with zeros, `AB12` as it is (D150) | step 5, `results/alpha/*.json` |
 | Does the application of `rapt new --template management` activate as is? | yes (D148) | step 6, `results/activation-management.md` |
+| `field ( readonly : create )` and `field ( mandatory : update )` (ABAP 9.19, 2605): their `$metadata` (BookingFee, Description), whether BookingFee is editable in a new draft and in the draft of an active travel, what a value of BookingFee in the `POST` of a new draft gives, and what saving a travel whose Description was emptied gives | BookingFee neither `Core.Computed` nor `Core.Immutable`, not taken on create (ignored without draft, `400` in a new draft); Description `Common.FieldControl` Mandatory, no runtime check (D161; assumptions where SAP is silent) | step 3f, `results/metadata.xml` and `results/fieldaccess.md` |
 
 Not on the trial, and why: notifications (D137, SAP Build Work Zone), print forms (D145, the
 Forms service by Adobe), intent-based navigation (D132, a launchpad), business catalogs and IAM
@@ -36,7 +37,7 @@ Use suffixes of your own of 3 letters or digits at most, a different one for eac
 and not those of round 2: they all live on the same trial.
 
 1. **Draft service with the variants of round 3**
-   `node scripts/btp-roundtrip.mjs --suffix <ABF> --variants draft,trial,attachment,events,jobs,mail,changedocs,checks --out ../trial-r3`,
+   `node scripts/btp-roundtrip.mjs --suffix <ABF> --variants draft,trial,attachment,events,jobs,mail,changedocs,checks,fieldaccess --out ../trial-r3`,
    then follow its `README.md`: push, pull, activate, publish the binding, open the preview. Note
    in `results/activation.md` the result of each object, above all the SAJC, SAJT, SMTG, EVTB and
    CHDO, with the exact texts.
@@ -54,6 +55,10 @@ and not those of round 2: they all live on the same trial.
    - e. Call `…/0001/Travel(TravelUUID=<uuid>,IsActiveEntity=true)/<namespace>.changeDocs()` of a
      travel changed in a. to d. and save the answer as `results/changedocs.json` (no user name
      kept: replace it by `USER`).
+   - f. Field characteristics (D161): create a travel, is *Booking Fee* editable? Then
+     `POST …/0001/Travel` with `"BookingFee": "40.00"` (the status and the message); edit an
+     active travel, is *Booking Fee* editable, and is its value kept after the save? Empty the
+     *Description* of a travel and save. Note everything in `results/fieldaccess.md` (exact texts).
 4. **The class `ZRT_CL_ROUND3_CHECKS<ABF>`**: run it in ADT (F9, *Run as ABAP Application
    (Console)*) and copy its output to `results/checks.txt`. Set a time zone other than UTC in the
    settings of the user first, and note it.

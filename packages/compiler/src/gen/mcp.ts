@@ -115,13 +115,13 @@ class ToolBuilder {
     return type.keys.map((k) => ({ name: k, edm: type.properties.find((p) => p.name === k)?.edm.type ?? "Edm.String" }));
   }
 
-  /** Writable properties of a create (not computed) or an update (neither computed nor immutable). */
+  /** Writable properties of a create (neither computed nor update only, D161) or an update (neither computed nor immutable). */
   private writable(type: ODataEntityType, update: boolean): { properties: Record<string, JsonSchema>; fields: Array<{ name: string; edm: string }>; required: string[] } {
     const properties: Record<string, JsonSchema> = {};
     const fields: Array<{ name: string; edm: string }> = [];
     const required: string[] = [];
     for (const p of type.properties) {
-      if (p.computed || p.name.startsWith("__") || (update && (p.immutable || p.key))) continue;
+      if (p.computed || p.name.startsWith("__") || (update && (p.immutable || p.key)) || (!update && p.updateOnly === true)) continue;
       properties[p.name] = schemaOf(p.edm, this.labelOf(type, p.name));
       fields.push({ name: p.name, edm: p.edm.type });
       if (!update && p.mandatory) required.push(p.name);

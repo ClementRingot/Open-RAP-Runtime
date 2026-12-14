@@ -623,9 +623,11 @@ export interface BehaviorAssociationModel {
 
 export type FieldCharacteristic =
   | "readonly"
+  | "readonlyCreate"
   | "readonlyUpdate"
   | "mandatory"
   | "mandatoryCreate"
+  | "mandatoryUpdate"
   | "numberingManaged"
   | "featuresInstance"
   | "suppress";

@@ -60,6 +60,7 @@ dependent ETag, remote APIs.
 | `mandatory` | ✅ | No runtime check, as in RAP (D20). In `enhanced` mode (D45): checked on save, without a validation, one message per field. |
 | `numbering : managed` | ✅ | |
 | `readonly : update`, `mandatory : create` | ✅ | |
+| `readonly : create`, `mandatory : update` (ABAP 9.19, SAP BAIP 2605) | ✅ | D161: a value on create is not taken (ignored, `400` in a new draft); `mandatory : update` is a hint (checked on save in `enhanced` mode). `$metadata` to confirm on the trial (round 3). |
 | `features : instance` (dynamic field feature control) | ✅ | `__FieldControl` (`Common.FieldControl`), change of a read-only field refused (400), field not editable in the UI. |
 | `suppress` | ✅ | Property absent from the service. |
 

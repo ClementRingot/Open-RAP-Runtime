@@ -28,9 +28,12 @@ import type { Dictionary } from "./dictionary.js";
 
 const FIELD_CHARACTERISTICS: Record<string, FieldCharacteristic> = {
   readonly: "readonly",
+  // D161: readonly : create and mandatory : update, ABAP 9.19 (SAP BAIP 2605)
+  "readonly:create": "readonlyCreate",
   "readonly:update": "readonlyUpdate",
   mandatory: "mandatory",
   "mandatory:create": "mandatoryCreate",
+  "mandatory:update": "mandatoryUpdate",
   "numbering:managed": "numberingManaged",
   "features:instance": "featuresInstance",
   suppress: "suppress",

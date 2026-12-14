@@ -342,7 +342,7 @@ export class DraftRuntime {
     for (const field of [...fields]) {
       const characteristics = this.writes.rap.bo.characteristics(set.bo, field);
       const isKey = set.bo.keys.some((k) => k.name === field);
-      const readonly = characteristics.includes("readonly") || characteristics.includes("numberingManaged") || (!create && isKey) || (hasActive && characteristics.includes("readonlyUpdate"));
+      const readonly = characteristics.includes("readonly") || characteristics.includes("numberingManaged") || (!create && isKey) || (hasActive && characteristics.includes("readonlyUpdate")) || (!hasActive && characteristics.includes("readonlyCreate"));
       if (readonly) {
         if (replace) {
           fields.delete(field);
@@ -843,7 +843,7 @@ export class DraftRuntime {
         const c = this.writes.rap.bo.characteristics(bo, f.name);
         const isKey = bo.keys.some((k) => k.name === f.name);
         if (isKey) return create;
-        return !c.includes("readonly") && !c.includes("numberingManaged") && !(c.includes("readonlyUpdate") && !create) && f.semantics === undefined;
+        return !c.includes("readonly") && !c.includes("numberingManaged") && !(c.includes("readonlyUpdate") && !create) && !(c.includes("readonlyCreate") && create) && f.semantics === undefined;
       })
       .map((f) => f.name);
   }

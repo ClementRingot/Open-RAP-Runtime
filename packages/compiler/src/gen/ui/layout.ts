@@ -49,6 +49,8 @@ export interface UiField {
   computed: boolean;
   /** Editable on creation only (readonly : update, keys of external numbering). */
   immutable: boolean;
+  /** Editable on update only (readonly : create, D161). */
+  updateOnly?: boolean;
   mandatory: boolean;
   /** Under instance feature control (`__FieldControl`). */
   dynamic: boolean;
@@ -383,6 +385,7 @@ class LayoutBuilder {
       mandatory: property.mandatory,
       dynamic: property.dynamic,
     };
+    if (property.updateOnly === true) result.updateOnly = true;
     if (property.edm.maxLength !== undefined && property.edm.enum === undefined) result.maxLength = property.edm.maxLength;
     if (property.media !== undefined) {
       // D133: never an input; uploaded and removed at its own URL

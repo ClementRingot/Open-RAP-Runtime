@@ -621,6 +621,10 @@ export class Transaction {
     if (!create && characteristics.includes("readonlyUpdate")) {
       return false;
     }
+    // D161: readonly : create, the consumer gives the value on update only
+    if (create && characteristics.includes("readonlyCreate")) {
+      return false;
+    }
     if (!create && bo.keys.some((k) => k.name === field)) {
       return false;
     }
@@ -1506,6 +1510,7 @@ export class Transaction {
    * Enhanced mode (D45): `field ( mandatory )` is checked when saving, as a validation on save
    * would (on SAP, the mandatory characteristic is only a hint for the consumer, D20): each
    * created or changed instance with an initial mandatory field fails, with a message per field.
+   * `mandatory : create` applies to a created instance, `mandatory : update` to a changed one (D161).
    */
   private checkMandatory(): Responses {
     const responses = new Responses();
@@ -1517,7 +1522,7 @@ export class Transaction {
       const bo = instance.bo;
       const missing = bo.fields.filter((field) => {
         const characteristics = this.bo.characteristics(bo, field.name);
-        return (characteristics.includes("mandatory") || (created && characteristics.includes("mandatoryCreate"))) && isInitial(field.type, instance.row[field.name]);
+        return (characteristics.includes("mandatory") || (created && characteristics.includes("mandatoryCreate")) || (!created && characteristics.includes("mandatoryUpdate"))) && isInitial(field.type, instance.row[field.name]);
       });
       if (missing.length === 0) {
         continue;
