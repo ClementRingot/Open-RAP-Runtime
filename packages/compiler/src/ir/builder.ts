@@ -43,7 +43,7 @@ import { loadConfig } from "./config.js";
 import { loadWebapps } from "./webapps.js";
 import { loadFormDataProviders, loadForms } from "./forms.js";
 import { checkChangeHistory, checkExtensions } from "./ui-extensions.js";
-import { componentUses, isComponentPath } from "../input/components.js";
+import { componentUses, isComponentPath, type ComponentUse } from "../input/components.js";
 
 /**
  * D159: an entity of a component as the application reads it: its plain associations only (its
@@ -51,6 +51,41 @@ import { componentUses, isComponentPath } from "../input/components.js";
  */
 function readOnlyComponentEntity(entity: EntityModel): EntityModel {
   return { ...entity, root: false, associations: entity.associations.filter((a) => a.kind === "association") };
+}
+
+/**
+ * D160: the business objects of the components behind the released BO interfaces the sources
+ * name: the interface BDEF and its base BDEF (upper case), and the entities of both. The
+ * application runs them itself, on the tables of the component (proxy views of its schema).
+ */
+interface ComponentBusinessObjects {
+  bdefs: Map<string, string>;
+  entities: Set<string>;
+}
+
+function componentBusinessObjects(project: Project, uses: ComponentUse[], entities: EntityResolver): ComponentBusinessObjects {
+  const result: ComponentBusinessObjects = { bdefs: new Map(), entities: new Set() };
+  const bdefFiles = filesOfType(project, "BDEF").filter((f) => f.component !== undefined && f.extension === "asbdef");
+  const behaviorsOf = (file: SourceFile): string[] => [...withoutBdefComments(file.content).matchAll(/define\s+behavior\s+for\s+([A-Za-z0-9_/]+)/gi)].map((m) => (m[1] ?? "").toUpperCase());
+  for (const use of uses) {
+    const iface = bdefFiles.find((f) => f.name === use.name && f.released === true && /^\s*interface\s*;/.test(withoutBdefComments(f.content)));
+    if (iface === undefined || result.bdefs.has(iface.name)) {
+      continue;
+    }
+    const names = behaviorsOf(iface);
+    const root = names[0] === undefined ? undefined : entities.resolve(names[0]);
+    const baseRoot = root?.source?.toUpperCase();
+    const base = baseRoot === undefined ? undefined : bdefFiles.find((f) => f.component === iface.component && f.name !== iface.name && behaviorsOf(f).includes(baseRoot));
+    if (base === undefined) {
+      continue; // the interface is not on a BO of the component: BDEF errors of the interface tell why
+    }
+    result.bdefs.set(iface.name, iface.component as string);
+    result.bdefs.set(base.name, base.component as string);
+    for (const name of [...names, ...behaviorsOf(base)]) {
+      result.entities.add(name);
+    }
+  }
+  return result;
 }
 
 export interface BuildOptions extends ServiceOptions {
@@ -217,19 +252,28 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
     set.entity = entity.name;
     queue.push(entity.name);
   }
+  // D160: the business objects of the components behind their released BO interfaces, run by the
+  // application: their entities are its own, on the tables of the component
+  const componentBos = componentBusinessObjects(project, uses, entities);
+  queue.push(...componentBos.entities);
   while (queue.length > 0) {
     const name = queue.shift() as string;
     if (required.has(name.toUpperCase())) {
       continue;
     }
-    const entity = entities.resolve(name);
-    if (entity === undefined) {
+    const resolved = entities.resolve(name);
+    if (resolved === undefined) {
       continue;
     }
-    // D159: an entity of a component is read as it is, its sources and its business object are its own
-    if (entity.component !== undefined) {
-      required.set(name.toUpperCase(), readOnlyComponentEntity(entity));
-      continue;
+    let entity = resolved;
+    if (resolved.component !== undefined) {
+      if (!componentBos.entities.has(resolved.name.toUpperCase())) {
+        // D159: an entity of a component is read as it is, its sources and its business object are its own
+        required.set(name.toUpperCase(), readOnlyComponentEntity(resolved));
+        continue;
+      }
+      entity = { ...resolved };
+      delete entity.component;
     }
     required.set(name.toUpperCase(), entity);
     if (entity.kind === "projection" && entity.source !== undefined) {
@@ -252,7 +296,7 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
   }
   // D160: the BO interfaces of the business objects of the model, for the EML of the behavior
   // pools: their views, never exposed
-  for (const file of filesOfType(project, "BDEF").filter((f) => f.extension === "asbdef" && /^\s*interface\s*;/.test(withoutBdefComments(f.content)))) {
+  for (const file of filesOfType(project, "BDEF").filter((f) => f.extension === "asbdef" && (f.component === undefined || componentBos.bdefs.has(f.name)) && /^\s*interface\s*;/.test(withoutBdefComments(f.content)))) {
     for (const match of file.content.matchAll(/define\s+behavior\s+for\s+([A-Za-z0-9_/]+)/gi)) {
       const entity = entities.resolve(match[1] ?? "");
       if (entity !== undefined && entity.kind === "projection" && entity.source !== undefined && required.has(entity.source.toUpperCase()) && !required.has(entity.name.toUpperCase())) {
@@ -344,7 +388,8 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
 
   // ------------------------------------------------------------------------------ behaviors
   const bdefs = new Map<string, { ast: BdefAst; file: SourceFile }>();
-  for (const file of filesOfType(project, "BDEF").filter((f) => f.extension === "asbdef")) {
+  // D160: of the components, the BDEFs of the business objects behind the released interfaces
+  for (const file of filesOfType(project, "BDEF").filter((f) => f.extension === "asbdef" && (f.component === undefined || componentBos.bdefs.has(f.name)))) {
     const parsed = parseBdef(file.content);
     if (parsed.ast === undefined) {
       for (const e of parsed.errors) {
@@ -370,6 +415,9 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
     }
     const behavior = buildBehavior(name, ast, file, { diagnostics, dictionary, entity: resolveForBehavior, mode: config.mode });
     if (behavior !== undefined) {
+      if (file.component !== undefined) {
+        behavior.component = file.component;
+      }
       behaviors.push(behavior);
     }
   }
@@ -475,24 +523,31 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
 
   // --------------------------------------------------------------------------- tables, texts
   const tables = new Map<string, TableModel>();
-  const addTable = (name: string | undefined): void => {
+  const addTable = (name: string | undefined, componentBo = false): void => {
     if (name === undefined || tables.has(name)) {
       return;
     }
     const table = dictionary.table(name);
-    // D159: the tables of a component are its own, read through its released views
-    if (table !== undefined && !isComponentPath(table.src?.file)) {
-      tables.set(name, table);
+    if (table === undefined) {
+      return;
     }
+    if (!isComponentPath(table.src?.file)) {
+      tables.set(name, table);
+    } else if (componentBo) {
+      // D160: a table of a business object of a component, run by the application: a view of
+      // the application on the table, in the schema of the component
+      tables.set(name, { ...table, component: /^<component:([^>]+)>/.exec(table.src?.file ?? "")?.[1] ?? "" });
+    }
+    // D159: the other tables of a component are its own, read through its released views
   };
   for (const entity of required.values()) {
     if (entity.component === undefined && entity.kind === "view" && entity.source !== undefined && dictionary.hasTable(entity.source)) {
-      addTable(entity.source);
+      addTable(entity.source, componentBos.entities.has(entity.name.toUpperCase()));
     }
   }
   for (const behavior of behaviors) {
     for (const entity of behavior.entities) {
-      addTable(entity.persistentTable ?? entity.mapping?.table);
+      addTable(entity.persistentTable ?? entity.mapping?.table, behavior.component !== undefined);
     }
   }
   // the table entities of the project (D55): their tables, for the ABAP SQL of the behavior pools

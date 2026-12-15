@@ -102,9 +102,11 @@ describe("software components of a workspace (D159)", () => {
     expect(project.components?.map((c) => c.name)).toEqual(["core"]);
     const read = project.files.filter((f) => f.component === "core");
     expect(read.length).toBeGreaterThan(0);
-    expect(new Set(read.map((f) => f.type))).toEqual(new Set(["DDLS", "TABL", "DTEL", "DOMA"].filter((t) => read.some((f) => f.type === t))));
-    // no behavior, class, service or binding of the component
-    expect(read.some((f) => ["BDEF", "CLAS", "SRVD", "SRVB", "DDLX"].includes(f.type))).toBe(false);
+    expect(new Set(read.map((f) => f.type))).toEqual(new Set(["DDLS", "TABL", "DTEL", "DOMA", "BDEF", "CLAS", "MSAG"].filter((t) => read.some((f) => f.type === t))));
+    // no service, binding, UI or access control of the component; its behaviors and classes are
+    // for its business objects behind a released BO interface (D160), and not run here
+    expect(read.some((f) => ["SRVD", "SRVB", "DDLX", "DCLS", "SUSO"].includes(f.type))).toBe(false);
+    expect(buildModel(project).model?.behaviors.some((b) => b.component !== undefined)).toBe(false);
     expect(read.find((f) => f.name === "ZRT_R_TRAVEL" && f.extension === "asddls")).toMatchObject({ path: expect.stringMatching(/^<component:core>\/src\//), released: true });
     expect(read.find((f) => f.name === "ZRT_TRAVEL")?.released).toBeUndefined();
   });
