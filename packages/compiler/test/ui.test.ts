@@ -56,6 +56,20 @@ describe("UI layout from the UI annotations", () => {
     expect(travel?.fields["TravelID"]).toMatchObject({ computed: false, mandatory: true, kind: "digits" });
     expect(travel?.fields["CreatedBy"]).toMatchObject({ computed: true });
   });
+
+  it("makes a readonly : create field editable on update only (D161)", () => {
+    const { dir, cleanup } = fixtureVariant({ "zrt_r_travel.bdef.asbdef": (c) => c.replace("  field ( mandatory ) TravelID,", "  field ( readonly : create ) Description;\n  field ( mandatory ) TravelID,") });
+    try {
+      const { model } = buildModel(loadProject(dir));
+      const page = buildUiLayout(model as Model).pages.find((p) => p.set === "Travel");
+      expect(page?.fields["Description"]).toMatchObject({ computed: false, immutable: false, updateOnly: true });
+      expect(travel?.fields["Description"]?.updateOnly).toBeUndefined();
+      const view = generateUi(model as Model).find((f) => f.path === "view/TravelObject.view.xml")?.content ?? "";
+      expect(view).toContain('editable="{= ${ui&gt;/editMode} &amp;&amp; !${ui&gt;/createMode} }"');
+    } finally {
+      cleanup();
+    }
+  });
 });
 
 describe("UI files", () => {

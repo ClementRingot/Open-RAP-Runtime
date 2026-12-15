@@ -5,8 +5,8 @@ This file lists what is not (yet) supported, in particular the ABAP features
 than to work around the transpiler. The overall feature coverage is tracked in
 [docs/FEATURES.md](docs/FEATURES.md).
 
-Reference versions: `@abaplint/core` 2.120.136, `@abaplint/transpiler` 2.14.46,
-`@abaplint/runtime` 2.14.46.
+Reference versions: `@abaplint/core` 2.120.145, `@abaplint/transpiler` 2.15.2,
+`@abaplint/runtime` 2.15.2.
 
 ## Not planned
 
@@ -37,6 +37,7 @@ What the project deliberately leaves out; the planned work is in
 | An `int8` value (`get_offset( )`, `get_page_size( )` of the paging of a query) in `LOOP AT … FROM`/`TO` | The runtime mixes BigInt and numbers: exception "Cannot mix BigInt" | The rewriting pass writes the bounds `CONV i( … )` (D80). | Worked around |
 | An enumerated object converted to `c` or `string` (string template, `&&`, `CONV string( … )`, assignment to a character-like variable) gives its base value (`1`), not the name of its constant (`M`). | Texts and messages differ from SAP. | The rewriting pass calls the kernel with the members of the enumerated type (D80). Other conversions (a component of a structure, a method parameter of type `string`, `WRITE … TO`) keep the base value. | Worked around |
 | `OPEN CURSOR … ORDER BY`: the transpiler writes `ORDER BY` twice; `FETCH NEXT CURSOR … INTO TABLE @DATA(…)` makes it fail ("InlineDeclarations"). | — | The duplicate is removed on SQL translation; declare the target of the `FETCH`. Cursors are not part of ABAP Cloud anyway (refused by the check). | — |
+| ABAP syntax of the releases 9.18 to 9.21 (SAP BAIP 2602 to 2611) that `@abaplint/core` 2.120.145 does not parse or type: `DELETE DUPLICATES FROM itab`, a data object as a logical expression (`IF lv.`), recursive structure references (`TYPES … TYPE REF TO` the structure being defined), `FIELD-SYMBOLS <fs> TYPE ANY STRUCTURE`, `IS COMPATIBLE WITH` and `CASE DATA TYPE OF`, Boolean value expressions (`lv_flag = lv > 0.`), ABAP SQL `MERGE`. | Error ABP004 (syntax or check error) in `rapt check`. | The classic forms: `SORT` then `DELETE ADJACENT DUPLICATES`, `IS NOT INITIAL`, `xsdbool( … )`, `TYPE any` / `TYPE data` with RTTI, `MODIFY` from a table in the saver. `cl_abap_weak_object_reference` (9.18) is not in the clean-room base either. | Checked on 2026-12-14 (weekly review) |
 
 ## Behavior pool (ABAP)
 
@@ -234,6 +235,7 @@ What the project deliberately leaves out; the planned work is in
 | Advertised actions (D89) | Every action under operation control is advertised (`{}`) in a full representation, available or not, without `title` nor `target`; not in a `$select` naming it. |
 | Strict handling (D88) | `Prefer: handling=strict` is answered in `Preference-Applied` as on SAP BAIP, but no warning refuses an action with `412 Precondition Failed` (the confirmation popup of SAP Fiori elements). |
 | Exclusive lock | Taken over by another user after 15 minutes without a change, as on SAP; no adjustable duration. |
+| `field ( readonly : create )` (D161) | A value in a new draft (no active instance) is refused with `400`. The generated UI makes the field read-only in create mode only: a new draft reopened later (*Resume*) shows the field editable and its change is refused. No OData term says it, so SAP Fiori elements shows the field editable on create; what SAP BAIP gives is to confirm on the trial (round 3). |
 
 ## Floorplans (D53)
 

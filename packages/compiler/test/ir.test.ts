@@ -110,6 +110,16 @@ describe("IR diagnostics", () => {
     expect(items).toContainEqual({ severity: "error", code: "BDEF005", message: "field: ZRT_R_Travel has no element Unknown", file: "src/zrt_r_travel.bdef.asbdef", line: 16, column: 22 });
   });
 
+  it("reads readonly : create and mandatory : update (D161), ignores an unknown characteristic with BDEF003", () => {
+    const variant = fixtureVariant({
+      [bdef]: (c) => c.replace("  field ( mandatory ) TravelID,", "  field ( readonly : create, mandatory : update ) Description;\n  field ( mandatory : later ) BookingFee;\n  field ( mandatory ) TravelID,"),
+    });
+    cleanup = variant.cleanup;
+    const { model, diagnostics } = buildModel(loadProject(variant.dir));
+    expect(diagnostics.items.map((d) => `${d.severity} ${d.code} ${d.message} ${d.line}:${d.column}`)).toEqual(["warning BDEF003 field characteristic mandatory:later is ignored 18:11"]);
+    expect(findEntityBehavior(model as Model, "ZRT_R_Travel")?.entity.fieldCharacteristics["Description"]).toEqual(["readonlyCreate", "mandatoryUpdate"]);
+  });
+
   it("reports BDEF elements without handler, and handlers without BDEF element", () => {
     const items = diagnosticsOf({ [bdef]: (c) => c.replace("validation validateDates on save", "validation checkDates on save") });
     expect(items.map((d) => `${d.severity} ${d.code} ${d.message}`)).toEqual([

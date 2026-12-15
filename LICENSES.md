@@ -13,9 +13,9 @@ Check command: `pnpm licenses list --prod` (and `--dev`).
 
 | Package | Version | License | Use | Checked on |
 |---|---|---|---|---|
-| `@abaplint/core` | 2.120.136 | MIT | ABAP and CDS parsing, syntax check | 2026-12-07 |
-| `@abaplint/transpiler` | 2.14.46 | MIT | Transpilation of the behavior pool to JavaScript | 2026-12-07 |
-| `chevrotain` | 13.2.0 | Apache-2.0 | BDEF and SRVD grammars | 2026-11-09 |
+| `@abaplint/core` | 2.120.145 | MIT | ABAP and CDS parsing, syntax check | 2026-12-14 |
+| `@abaplint/transpiler` | 2.15.2 | MIT | Transpilation of the behavior pool to JavaScript | 2026-12-14 |
+| `chevrotain` | 13.3.0 | Apache-2.0 | BDEF and SRVD grammars | 2026-12-14 |
 | `fast-xml-parser` | 5.12.1 | MIT | Reading of the abapGit XML files (TABL, DTEL, DOMA, MSAG, SRVB) | 2026-11-30 |
 
 Transitive dependencies (production): `@chevrotain/*` (Apache-2.0), `source-map`
@@ -30,13 +30,13 @@ No external dependency.
 
 | Package | Version | License | Use | Checked on |
 |---|---|---|---|---|
-| `fastify` | 5.12.8 | MIT | HTTP server | 2026-11-09 |
+| `fastify` | 5.12.9 | MIT | HTTP server | 2026-12-14 |
 | `kysely` | 0.29.9 | MIT | Building parameterized SQL queries; built-in PGlite dialect | 2026-11-30 |
 | `pg` | 8.23.1 | MIT | PostgreSQL driver | 2026-11-09 |
-| `chevrotain` | 13.2.0 | Apache-2.0 | Grammar of the OData URLs (`$filter`, `$orderby`, `$select`, `$expand`) | 2026-11-09 |
-| `jose` | 6.3.0 | MIT | Verification of JWTs and JWKS (OIDC), client assertions of the destinations (D124) | 2026-12-07 |
-| `nodemailer` | 10.6.4 | MIT-0 | MIME composition and SMTP sending of the mails of `cl_bcs_mail_message` (D41) | 2026-12-07 |
-| `@abaplint/runtime` | 2.14.46 | MIT | Execution of the transpiled JavaScript of the ABP (ABAP types and statements) | 2026-12-07 |
+| `chevrotain` | 13.3.0 | Apache-2.0 | Grammar of the OData URLs (`$filter`, `$orderby`, `$select`, `$expand`) | 2026-12-14 |
+| `jose` | 6.3.1 | MIT | Verification of JWTs and JWKS (OIDC), client assertions of the destinations (D124) | 2026-12-14 |
+| `nodemailer` | 10.6.7 | MIT-0 | MIME composition and SMTP sending of the mails of `cl_bcs_mail_message` (D41) | 2026-12-14 |
+| `@abaplint/runtime` | 2.15.2 | MIT | Execution of the transpiled JavaScript of the ABP (ABAP types and statements) | 2026-12-14 |
 | `fast-xml-parser` | 5.12.1 | MIT | Reading of the `$metadata` of the remote OData services (client proxy, D31) | 2026-11-30 |
 
 Transitive dependencies (production): MIT for most of them (`avvio`, `find-my-way`,
@@ -76,11 +76,11 @@ Agreement (not a permissive license).
 |---|---|---|---|
 | `typescript` | 7.0.2 | Apache-2.0 | Compilation and typecheck |
 | `vitest` | 5.1.2 | MIT | Tests (required by the specification) |
-| `@types/node` | 22.20.7 | MIT | Node.js types |
-| `@electric-sql/pglite` | 0.6.1 | Apache-2.0 | In-process PostgreSQL (WASM) for the tests (D18) |
+| `@types/node` | 22.20.8 | MIT | Node.js types |
+| `@electric-sql/pglite` | 0.6.3 | Apache-2.0 | In-process PostgreSQL (WASM) for the tests (D18) |
 | `@types/pg` | 8.x | MIT | Types of `pg` |
 | `playwright` | 1.63 | Apache-2.0 | Tests of the UI in Chromium (pre-installed in the development environment; added in M6 for the CI) |
-| `@changesets/cli` | 3.1.0 | MIT | Versions and changelogs of the packages (D77) |
+| `@changesets/cli` | 3.2.0 | MIT | Versions and changelogs of the packages (D77) |
 
 Transitive development dependencies: MIT for most of them, plus `picocolors` and `yaml` (ISC),
 `source-map-js` (BSD-3-Clause), `detect-libc` and `expect-type` (Apache-2.0).

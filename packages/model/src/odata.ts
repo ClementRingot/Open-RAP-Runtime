@@ -25,7 +25,9 @@ export interface ODataProperty {
   computed: boolean;
   /** readonly : update (Core.Immutable). */
   immutable: boolean;
-  /** mandatory or mandatory : create. */
+  /** readonly : create (D161): written on update only; no OData term says it. */
+  updateOnly?: true;
+  /** mandatory, mandatory : create or mandatory : update (D161). */
   mandatory: boolean;
   /** features : instance (Common.FieldControl through __FieldControl). */
   dynamic: boolean;
@@ -419,7 +421,9 @@ export function buildODataService(model: Model): ODataService {
         key: field.key,
         computed: field.draft === true || characteristics.includes("readonly") || characteristics.includes("numberingManaged"),
         immutable: characteristics.includes("readonlyUpdate"),
-        mandatory: characteristics.includes("mandatory") || characteristics.includes("mandatoryCreate"),
+        ...(characteristics.includes("readonlyCreate") ? { updateOnly: true as const } : {}),
+        // D161: mandatory : update is a hint like mandatory : create (to confirm on SAP BAIP, round 3)
+        mandatory: characteristics.includes("mandatory") || characteristics.includes("mandatoryCreate") || characteristics.includes("mandatoryUpdate"),
         dynamic: model.service.webApi !== true && characteristics.includes("featuresInstance"),
         ...(isCalculatedField(model, entity, field) ? { calculated: true as const } : {}),
         ...(media === undefined ? {} : { media }),

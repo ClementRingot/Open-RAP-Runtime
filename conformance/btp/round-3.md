@@ -3,7 +3,7 @@
 Status: **open**, not run yet (set it to *done* with the date and the release once its results are
 in the repository).
 
-What the trial must settle about the features of D112 to D153 (and D158), and how. It comes after
+What the trial must settle about the features of D112 to D153 (and D158 to D161), and how. It comes after
 [round 2](round-2.md), which is still to run: both can be done in the same session, round 2
 first. Each answer goes back into the repository (`conformance/btp/<release>/round-3/`, the case
 files, `fixtures/negative/cases.json`) and decides a fix of Open RAP Runtime, which then follows
@@ -30,6 +30,7 @@ here (AGENTS.md, rule 4).
 | The release of a BO interface for other software components: the abapGit file of the API state C1 of the BDEF `ZRT_I_Travel_TP` (and of its views); the message of EML from another software component on an interface that is not released | the same `.apis.xml` as for a view, for the BDEF and for each view; CMP001 `… is not released for use in other software components` (D160 step 2) | step 8, `results/bo-interface.md` |
 | `MODIFY ENTITIES` from another software component on the released interface (`EXECUTE deductDiscount`, then an `UPDATE` of `EndDate` before `BeginDate`, then a `CREATE` with `%is_draft` on an interface with `use draft`): does the behavior of the component run its AUTHORITY-CHECK with the roles of the user, and does its failed validation reject the `COMMIT ENTITIES` of the caller? | the action runs with the checks of the component; the validation fails the commit of both (`failed`, the message of the component in `reported`); the draft is the component's (D160 step 3) | step 8, `results/bo-interface.md` |
 | What the business object of a component does when another software component saves it through the released interface (an `UPDATE` of `Description` and `EXECUTE acceptTravel` with the variants `changedocs`, `jobs` and `events`): whose change document is it (the change document object of the component, its change number), does the job of `acceptTravel` run in the component, is the event `DescriptionChanged` raised and consumed after the `COMMIT ENTITIES` of the caller? | the change document and the change number of the component; the job scheduled and run by the component; the event raised in the LUW of the caller, consumed after its commit (D160 step 4) | step 8, `results/bo-interface.md` |
+| `field ( readonly : create )` and `field ( mandatory : update )` (ABAP 9.19, 2605): their `$metadata` (BookingFee, Description), whether BookingFee is editable in a new draft and in the draft of an active travel, what a value of BookingFee in the `POST` of a new draft gives, and what saving a travel whose Description was emptied gives | BookingFee neither `Core.Computed` nor `Core.Immutable`, not taken on create (ignored without draft, `400` in a new draft); Description `Common.FieldControl` Mandatory, no runtime check (D161; assumptions where SAP is silent) | step 3g, `results/metadata.xml` and `results/fieldaccess.md` |
 
 Not on the trial, and why: notifications (D137, SAP Build Work Zone), print forms (D145, the
 Forms service by Adobe), intent-based navigation (D132, a launchpad), business catalogs and IAM
@@ -42,7 +43,7 @@ Use suffixes of your own of 3 letters or digits at most, a different one for eac
 and not those of round 2: they all live on the same trial.
 
 1. **Draft service with the variants of round 3**
-   `node scripts/btp-roundtrip.mjs --suffix <ABF> --variants draft,trial,attachment,events,jobs,mail,changedocs,checks,webapi --out ../trial-r3`,
+   `node scripts/btp-roundtrip.mjs --suffix <ABF> --variants draft,trial,attachment,events,jobs,mail,changedocs,checks,webapi,fieldaccess --out ../trial-r3`,
    then follow its `README.md`: push, pull, activate, publish the binding, open the preview. Note
    in `results/activation.md` the result of each object, above all the SAJC, SAJT, SMTG, EVTB and
    CHDO, with the exact texts.
@@ -64,6 +65,10 @@ and not those of round 2: they all live on the same trial.
      draft open); then, as another user or a communication arrangement, send
      `PATCH …/zrt_api_travel_o4<abf>/…/0001/Travel(<uuid>)` with `{"Description":"API"}` and save
      the status and body as `results/webapi-lock.json`.
+   - g. Field characteristics (D161): create a travel, is *Booking Fee* editable? Then
+     `POST …/0001/Travel` with `"BookingFee": "40.00"` (the status and the message); edit an
+     active travel, is *Booking Fee* editable, and is its value kept after the save? Empty the
+     *Description* of a travel and save. Note everything in `results/fieldaccess.md` (exact texts).
 4. **The class `ZRT_CL_ROUND3_CHECKS<ABF>`**: run it in ADT (F9, *Run as ABAP Application
    (Console)*) and copy its output to `results/checks.txt`. Set a time zone other than UTC in the
    settings of the user first, and note it.
