@@ -4890,3 +4890,42 @@ _The issues moved to the repository itself once public: see D74._
 - **Tests**: `compiler/test/ir.test.ts` (IR, BDEF003), `compiler/test/ui.test.ts` (editable on
   update only), `runtime/test/rap-field-access.test.ts` (`$metadata`, create and update without
   draft, `enhanced` mode, draft), `scripts/lib/roundtrip.test.mjs` (the variant in round 3).
+
+## D162 — What a component releases, and where the sources of a project name it
+
+- **Context**: D159 and D160 check that a project names only the objects its components release
+  (CMP001). Two gaps came out of the review of D157 to D160. Only CDS entities, CDS types, BO
+  interfaces and authorization objects could be released: a project that used a data element, a
+  structure, a class, an interface or a message class of a component had CMP001 with no way to
+  fix it, although ADT releases those objects for contract C1 too. And a use was any identifier of
+  a source equal to the name of an object of a component, outside comments: a data object, an
+  alias, a component of a structure or a text with that name was a use as well, so a local name
+  could raise CMP001; a `"` in an ABAP literal blanked the rest of its line as a comment.
+- **Decision**:
+  - A component releases (C1) its CDS entities, CDS types, BO interfaces, authorization objects,
+    data elements, domains, structures, classes, interfaces and message classes, by their API state
+    or the `released` list of its `rapt/config.json`. A database table is still never released
+    (D159): a listed or stated table stays unreleased, and an API state that names one is CMP005.
+  - A released class or interface of a component runs in the application, as on SAP in the LUW of
+    its caller: it is transpiled with the behavior pools that call it.
+  - The uses are found in the tokens of each source (`input/component-uses.ts`), its comments and
+    ABAP string templates left out, by the context of each name: a name in a member position
+    (after `-`, `~`, `->`, `=>`, `.`, `\`, `#`, `@`, `$`, `:`, `!`, `%`) is not an object; a name the
+    source declares (in ABAP followed by `TYPE` or `LIKE`, `DATA(x)`, `FINAL(x)`, `VALUE(x)`,
+    `REFERENCE(x)`, `BEGIN OF x`; in CDS, BDEF and service definitions an alias `as x`, `alias x`,
+    a parameter or element `x :`) is the source's own, in every occurrence, except where it is
+    used as a type (after `TYPE`, `REF TO`, `OF`, `as` in a `cast`, `:`) or a class (`x=>`); a
+    string literal is a use when it is the whole name (a value help, a message class in
+    `id = 'X'`); a message class is used only where ABAP names one (`e001(x)`, `MESSAGE ID`,
+    `id =`, `msgid =`), and only a message class there (a message class and a table often share
+    a name, as `ZRT_TRAVEL` in the Travel fixture).
+- **Why**: the objects ADT releases are those a software component may use on SAP; a local name
+  is no use of a global object on SAP either. A lexical reading stays predictable for every kind
+  of source (CDS, BDEF, EML, ABAP) where the references of abaplint know neither CDS nor EML.
+  What the API state of a data element or a class looks like in abapGit is to be confirmed on
+  the trial (round 3, step 7).
+- **Tests**: `compiler/test/component-uses.test.ts` (members, aliases, declared names, comments,
+  literals, message classes, a declared name used as a type or a class),
+  `compiler/test/components.test.ts` (a data element in a cast and a class in a behavior pool:
+  CMP001, then released by an API state and by `released`, the class transpiled; a listed table
+  still refused).
