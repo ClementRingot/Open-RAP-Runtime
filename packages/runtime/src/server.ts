@@ -25,6 +25,7 @@ import { createApp } from "./app.js";
 import type { DevOAuthClient } from "./auth/dev-oauth.js";
 import { authFromEnvironment } from "./auth/environment.js";
 import { Authorizations, authorizationsFromJson } from "./auth/authorizations.js";
+import { resolveAbapSqlSchema } from "./db/abap-schema.js";
 import { applySchema, createDatabase, createPostgresDatabase, PGLITE_PARSERS, type Database } from "./db/database.js";
 import { applySeed } from "./db/seed.js";
 import { identityEnvironment, identityFromEnvironment } from "./identity/environment.js";
@@ -76,6 +77,11 @@ export async function start(options: StartOptions): Promise<RunningServer> {
   const env = identityEnvironment(platform, publicUrl, port);
   const model = JSON.parse(readFileSync(path.join(dir, "model", "model.json"), "utf8")) as Model;
   const metadata = readFileSync(path.join(dir, "odata", "metadata.xml"), "utf8");
+  // D158: the Web API bindings served beside the UI binding
+  const apis = (model.service.webApis ?? []).map((api) => {
+    const folder = path.join(dir, "apis", api.binding.toLowerCase());
+    return { model: JSON.parse(readFileSync(path.join(folder, "model.json"), "utf8")) as Model, metadata: readFileSync(path.join(folder, "metadata.xml"), "utf8") };
+  });
   // the roles of rapt/authorizations.json, or of the file AUTHORIZATIONS_FILE (D34)
   const file = env["AUTHORIZATIONS_FILE"];
   const authorizations =
@@ -92,6 +98,9 @@ export async function start(options: StartOptions): Promise<RunningServer> {
       throw new Error(`SCHEMA=${schemaMode}: apply, convert or skip`);
     }
     await applySchema(db, readFileSync(path.join(dir, "db", "schema.sql"), "utf8"), { convert: schemaMode === "convert", log: (line) => process.stderr.write(`${line}\n`) });
+  } else {
+    // D157: the schema is managed separately, but the ABAP SQL schema still follows the search_path
+    await resolveAbapSqlSchema(db);
   }
   if (env["SEED"] === "auto") {
     const rows = await applySeed(db, model, dir);
@@ -118,6 +127,7 @@ export async function start(options: StartOptions): Promise<RunningServer> {
   const app = await createApp({
     model,
     metadata,
+    ...(apis.length === 0 ? {} : { apis }),
     db,
     auth,
     ...(devOAuth === undefined ? {} : { devOAuth }),

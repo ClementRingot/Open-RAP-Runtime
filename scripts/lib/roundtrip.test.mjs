@@ -78,11 +78,11 @@ describe("variants of the fixtures (D99)", () => {
       return dir;
     };
     // the draft service of round 3 (conformance/btp/round-3.md, step 1)
-    const dir = copy(["draft", "trial", "attachment", "events", "jobs", "mail", "changedocs", "checks"]);
+    const dir = copy(["draft", "trial", "attachment", "events", "jobs", "mail", "changedocs", "checks", "webapi"]);
     const alpha = copy(["trial", "alpha"]);
     try {
       expect(readdirSync(path.join(dir, "src"))).toEqual(
-        expect.arrayContaining(["zrt_travel_job_t.sajt.json", "zrt_travel_accepted.smtg.xml", "zrt_travel_created.evtb.json", "zrt_travel_cd.chdo.xml", "zrt_cl_round3_checks.clas.abap"]),
+        expect.arrayContaining(["zrt_travel_job_t.sajt.json", "zrt_travel_accepted.smtg.xml", "zrt_travel_created.evtb.json", "zrt_travel_cd.chdo.xml", "zrt_cl_round3_checks.clas.abap", "zrt_api_travel_o4.srvb.xml"]),
       );
       const bdef = readFileSync(path.join(dir, "src", "zrt_r_travel.bdef.asbdef"), "utf8");
       expect(bdef).toContain("managed with additional save implementation in class zbp_rt_r_travel unique;");

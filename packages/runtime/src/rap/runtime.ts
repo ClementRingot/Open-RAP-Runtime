@@ -9,7 +9,8 @@
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import { sql, type Kysely } from "kysely";
-import { ABAP_SQL_SCHEMA, type Model } from "@open-rap/model";
+import type { Model } from "@open-rap/model";
+import { abapSqlSchema } from "../db/abap-schema.js";
 import { AbapBridge, abapLanguage, loadAbap, setSystemFields, timeZoneSettings } from "../abap/bridge.js";
 import { abapGlobal } from "../abap/convert.js";
 import { AbapSqlClient } from "../abap/sql.js";
@@ -95,7 +96,7 @@ export class RapRuntime {
     const runtime = new RapRuntime(model);
     installKernel(runtime);
     const abap = abapGlobal();
-    abap.dbo.schemaPrefix = ABAP_SQL_SCHEMA;
+    abap.dbo.schemaPrefix = abapSqlSchema();
     abap.context.databaseConnections["DEFAULT"] = new AbapSqlClient(() => {
       const context = runtime.storage.getStore();
       if (context === undefined) {
