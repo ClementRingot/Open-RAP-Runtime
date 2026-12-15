@@ -213,6 +213,50 @@ describe("software components of a workspace (D159)", () => {
     expect(built.model?.behaviors.map((b) => b.name).sort()).toEqual(["ZST_C_STOCK", "ZST_R_STOCK"]);
   });
 
+  it("builds the views a component releases and its own service does not expose, and checks them (D165)", async () => {
+    const { core, stocks } = workspace(["ZRT_I_TRAVELAGENCY"]);
+    const view = (body: string): string => `@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'Travels with their agency'
+define view entity ZRT_I_TravelAgency
+  as select from ZRT_R_Travel as Travel
+    inner join   zrt_travel   as Row on Row.travel_uuid = Travel.TravelUUID
+{
+${body}
+}
+`;
+    writeFileSync(path.join(core, "src", "zrt_i_travelagency.ddls.asddls"), view("  key Travel.TravelUUID,\n      Travel.TravelID,\n      Travel.Description,\n      Row.agency_id as AgencyID"));
+    writeFileSync(path.join(stocks, "src", "zst_i_travelstock.ddls.asddls"), VIEW.replace("ZRT_R_Travel", "ZRT_I_TravelAgency"));
+    // the component builds it, with what its SQL reads, though its service does not reach it
+    const component = await generateApplication(loadProject(core), { transpile: false });
+    expect(component.diagnostics.errors()).toEqual([]);
+    expect(component.model?.entities.some((e) => e.name === "ZRT_I_TravelAgency")).toBe(true);
+    expect(component.files.find((f) => f.path === "db/schema.sql")?.content).toMatch(/CREATE VIEW "zrt_i_travelagency" AS SELECT/);
+    // and its consumer reads it
+    expect(buildModel(loadProject(stocks)).diagnostics.errors()).toEqual([]);
+    // a released view that does not build is an error of the component, not only of its consumers
+    writeFileSync(path.join(core, "src", "zrt_i_travelagency.ddls.asddls"), view("  key Travel.TravelUUID,\n      Travel.Unknown"));
+    expect(buildModel(loadProject(core)).diagnostics.errors().map((d) => d.code)).toContain("CDS004");
+    // a view the component does not release is still built only when its service reaches it
+    writeFileSync(path.join(core, "rapt", "config.json"), JSON.stringify({ released: [] }));
+    expect(buildModel(loadProject(core)).diagnostics.errors()).toEqual([]);
+  });
+
+  it("builds the views an exposed view joins, though the service does not expose them (D165)", async () => {
+    const { core } = workspace(undefined);
+    const write = (name: string, body: string): void => writeFileSync(path.join(core, "src", `${name.toLowerCase()}.ddls.asddls`), `@AccessControl.authorizationCheck: #NOT_REQUIRED\n@EndUserText.label: '${name}'\n${body}`);
+    write("ZRT_I_BookingCount", "define view entity ZRT_I_BookingCount\n  as select from zrt_booking\n{\n  key parent_uuid as TravelUUID,\n      count(*)    as Bookings\n}\ngroup by\n  parent_uuid\n");
+    write("ZRT_I_TravelBase", "define view entity ZRT_I_TravelBase\n  as select from zrt_travel\n{\n  key travel_uuid as TravelUUID,\n      travel_id   as TravelID\n}\n");
+    write("ZRT_I_TravelLoad", "define view entity ZRT_I_TravelLoad\n  as select from    ZRT_I_TravelBase   as Travel\n    left outer join ZRT_I_BookingCount as Counted on Counted.TravelUUID = Travel.TravelUUID\n{\n  key Travel.TravelUUID,\n      Travel.TravelID,\n      coalesce( Counted.Bookings, 0 ) as Bookings\n}\n");
+    writeFileSync(path.join(core, "src", "zrt_ui_travel.srvd.srvdsrv"), "@EndUserText.label: 'Travel service'\ndefine service ZRT_UI_TRAVEL {\n  expose ZRT_C_Travel  as Travel;\n  expose ZRT_C_Booking as Booking;\n  expose ZRT_I_TravelLoad as TravelLoad;\n}\n");
+    const built = await generateApplication(loadProject(core), { transpile: false });
+    expect(built.diagnostics.errors()).toEqual([]);
+    const schema = built.files.find((f) => f.path === "db/schema.sql")?.content ?? "";
+    expect(schema).toContain(`CREATE VIEW "zrt_i_bookingcount" AS SELECT`);
+    expect(schema).toContain(`CREATE VIEW "zrt_i_travelbase" AS SELECT`);
+    expect(schema).toContain(`LEFT OUTER JOIN "zrt_i_bookingcount" AS "counted"`);
+    expect(schema).not.toContain(`JOIN "" AS`);
+  });
+
   it("refuses what the database of the component does not hold: a custom entity (CMP004)", () => {
     const { core, stocks } = workspace(["ZRT_R_TRAVEL", "ZRT_CE_WEATHER"]);
     writeFileSync(path.join(core, "src", "zrt_ce_weather.ddls.asddls"), "@EndUserText.label: 'Weather'\n@ObjectModel.query.implementedBy: 'ZCL_RT_WEATHER'\ndefine custom entity ZRT_CE_Weather\n{\n  key City : abap.char(20);\n  Temperature : abap.int4;\n}\n");

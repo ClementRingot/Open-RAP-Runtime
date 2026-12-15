@@ -43,7 +43,7 @@ import { loadConfig } from "./config.js";
 import { loadWebapps } from "./webapps.js";
 import { loadFormDataProviders, loadForms } from "./forms.js";
 import { checkChangeHistory, checkExtensions } from "./ui-extensions.js";
-import { COMPONENT_SAVE_TYPES, componentUses, isComponentPath, releaseFingerprint, type ComponentUse } from "../input/components.js";
+import { COMPONENT_SAVE_TYPES, componentUses, isComponentPath, ownReleasedObjects, releaseFingerprint, type ComponentUse } from "../input/components.js";
 
 /**
  * D159: an entity of a component as the application reads it: its plain associations only (its
@@ -283,6 +283,13 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
     if (entity.kind === "projection" && entity.source !== undefined) {
       queue.push(entity.source);
     }
+    // D165: the entities a view with joins reads, its primary data source included, are read by its SQL
+    if (entity.joins !== undefined && entity.source !== undefined) {
+      queue.push(entity.source);
+    }
+    for (const joined of entity.joins?.sources ?? []) {
+      if (joined.entity !== undefined) queue.push(joined.entity);
+    }
     // D108: the CDS hierarchy of an OData recursive hierarchy, and the source of a hierarchy
     const hierarchy = recursiveHierarchyName(entity);
     if (hierarchy !== undefined) {
@@ -325,6 +332,30 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
       continue;
     }
     required.set(use.name, readOnlyComponentEntity(entity));
+  }
+  // D165: the views the project releases are read by other applications in its database: they
+  // are built, with what their SQL reads, even when its service does not reach them
+  const ownReleased = ownReleasedObjects(project);
+  const releasedViews = filesOfType(project, "DDLS").filter((f) => f.component === undefined && f.standard !== true && ownReleased.has(f.name)).map((f) => f.name);
+  while (releasedViews.length > 0) {
+    const name = releasedViews.shift() as string;
+    if (required.has(name.toUpperCase())) {
+      continue;
+    }
+    const entity = entities.resolve(name);
+    if (entity === undefined || entity.component !== undefined || entity.kind === "abstract" || entity.kind === "custom") {
+      continue;
+    }
+    required.set(name.toUpperCase(), entity);
+    if (entity.source !== undefined && (entity.kind === "projection" || entity.kind === "view")) {
+      releasedViews.push(entity.source);
+    }
+    for (const joined of entity.joins?.sources ?? []) {
+      if (joined.entity !== undefined) releasedViews.push(joined.entity);
+    }
+    for (const association of entity.associations) {
+      if (association.kind === "association") releasedViews.push(association.target);
+    }
   }
   // D159: what the application cannot read in the database of the component
   for (const [key, entity] of required) {

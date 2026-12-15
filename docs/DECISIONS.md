@@ -4975,3 +4975,31 @@ _The issues moved to the repository itself once public: see D74._
   mode the metadata of the launchpad, a `401` pointing to them, the token forwarded and the
   access control of the application applied to its user), `runtime/test/mcp.test.ts` and
   `mcp-oauth.test.ts` unchanged on the shared endpoint.
+
+## D165 — A component builds the views it releases, and a view what it joins
+
+- **Context**: an application builds the CDS entities its service reaches (and those its
+  behaviors, forms, e-mail templates and hierarchies need). A view released for the other
+  applications of the workspace (D159), such as `ZBA_I_Slot` of a workshop app read by a booking
+  app, is often exposed by no service of its own: the component did not create it in its schema,
+  so the consumer stopped at its start (`the view ateliers.zba_i_slot of the component ateliers
+  does not exist`), and `rapt check` of the component did not check it, its errors appearing
+  only in the consumer.
+- **Decision**: the views a project releases itself (its API states C1, else the `released`
+  list of its `rapt/config.json`, as its consumers read them) are part of its model, with what
+  their SQL reads: their data sources, joined entities and the targets of their associations.
+  Their diagnostics are the project's own. A custom entity or an abstract entity released is
+  still not built (a consumer cannot read it in the database, CMP004). The other views are built
+  only when something reaches them, as before.
+- **And**: a view with joins (D104) brings its primary data source and the entities it joins
+  into the model, wherever it is reached from. Before, an exposed view joining a view that no
+  service exposed got an empty relation (`LEFT OUTER JOIN "" AS …`, refused by PostgreSQL), and
+  a view as its primary source was read as a table.
+- **Why**: on SAP, a released view is activated with its software component, whether or not a
+  service of the component exposes it; the consumer relies on it being there. Checking it where
+  it is written gives its errors to the developer of the component, with the release.
+- **Tests**: `compiler/test/components.test.ts` (a released view on a view and a table of the
+  component, exposed by no service: built into the schema of the component and read by the
+  consumer; an error in it reported by the component; not built once no longer released; an
+  exposed view on a view joined with an aggregating view, neither exposed: both built, the join
+  on their views).
