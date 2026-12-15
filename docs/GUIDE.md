@@ -288,11 +288,15 @@ statements of the block are not supported yet (BDEF003).
 
 **Draft** ([D54](DECISIONS.md)): `with draft;`, one `draft table` per entity (BDEF028
 otherwise), `total etag`, `draft action Edit; draft action Activate optimized; draft action
-Discard; draft action Resume; draft determine action Prepare;`. The draft table does not have to
-exist: it is generated. SAP needs it as a DDIC table: `rapt abapgit` writes it (`<name>.tabl.xml`:
-the client, the fields of the entity, the admin include `SYCH_BDL_DRAFT_ADMIN_INC`) when the project
-does not define it, and leaves it to the project after that: write it again after a change of the
-entity by deleting it and running `rapt abapgit` ([D164](DECISIONS.md)). The service has the `IsActiveEntity` key, `HasDraftEntity`,
+Discard; draft action Resume; draft determine action Prepare;`. Open RAP Runtime creates its own
+draft tables, but SAP needs the one the BDEF names, so `rapt check` requires it as SAP does
+(BDEF039, a warning in `enhanced` mode): a dictionary table or a CDS table entity with a field for
+each element of the entity, named as the element and of the same type, and no other; the admin
+include `SYCH_BDL_DRAFT_ADMIN_INC` (in a table entity `include SYCH_BDL_DRAFT_ADMIN_INC.* signature
+only;`, and no annotation nor association); the client first in a dictionary table; the key
+`DRAFTUUID` (RAW 16) with `late numbering`. `rapt abapgit` writes it (`<name>.tabl.xml`) when the
+project does not define it, and leaves it to the project after that: after a change of the entity,
+delete it and run `rapt abapgit` again, or change it as BDEF039 says ([D164](DECISIONS.md)). The service has the `IsActiveEntity` key, `HasDraftEntity`,
 `DraftAdministrativeData` (to the entity set `I_DraftAdministrativeData`, as on SAP BAIP, [D87](DECISIONS.md)) and the actions of SAP; determinations and validations run on
 activation. The UI follows Fiori Elements: *Editing Status* filter, *Locked by X*,
 "Draft updated", *Keep Draft* when leaving the page ([D58](DECISIONS.md)).

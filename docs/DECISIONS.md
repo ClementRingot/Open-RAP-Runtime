@@ -4976,7 +4976,7 @@ _The issues moved to the repository itself once public: see D74._
   access control of the application applied to its user), `runtime/test/mcp.test.ts` and
   `mcp-oauth.test.ts` unchanged on the shared endpoint.
 
-## D164 — `rapt abapgit` writes the draft tables, and the seed takes `'X'` for an ABAP_BOOLEAN
+## D164 — Draft tables as SAP needs them, and the seed takes `'X'` for an ABAP_BOOLEAN
 
 - **Context**: Open RAP Runtime creates the draft tables itself (D54), so a project names them in
   its BDEF without defining them; SAP needs them as DDIC tables. `rapt new` wrote them (D148) and
@@ -4993,16 +4993,40 @@ _The issues moved to the repository itself once public: see D74._
     change of the entity, delete it and run `rapt abapgit` again. A project that does not build
     gets no draft table (`rapt check` tells why); the draft tables of a component are the
     component's (D160). `rapt new` writes them through `rapt abapgit`.
-  - Open RAP Runtime still creates its own draft tables (D54); a draft table in the sources only
-    gets the info DDIC005 of a table with an include structure.
+  - Open RAP Runtime still creates its own draft tables (D54); a draft table in the sources is
+    not created in the database (info DDIC005, which names it a draft table).
+  - **The draft tables are checked as SAP checks them** (BDEF039), from the ABAP keyword
+    documentation (*draft table*) and the SAP Help page *Using Table Entities*: the draft table a
+    BDEF names is defined in the sources, as a dictionary table (TABL) or a CDS table entity (D55);
+    it has a field for each element of the CDS entity, named as the element, of the same type and
+    length (a data element or the built-in type it stands for: an `abap_boolean` is a CHAR 1, a
+    time stamp a packed number) and the same key, and no other field; the admin include
+    `SYCH_BDL_DRAFT_ADMIN_INC` (in a table entity `include SYCH_BDL_DRAFT_ADMIN_INC.* signature
+    only;`); a dictionary table has its client field first; with `late numbering`, the key field
+    `DRAFTUUID` of type RAW 16, which `rapt abapgit` now writes too; a draft table entity has no
+    annotations and no associations. Field order does not matter. In `standard` mode an error, in
+    `enhanced` mode a warning (Open RAP Runtime does not need the table). Only the BDEFs of the
+    project are checked: those of a component by the component (D160).
+  - A table entity reads `include SYCH_BDL_DRAFT_ADMIN_INC.* signature only;` (any other include
+    is CDS025) and `key x : type not null;` (`not null` was read as `null`, CDS020 on the key).
+    `rapt abapgit` writes no `.tabl.xml` for a draft table defined as a table entity.
+  - The variant `draft` of `fixtures/variants.json` adds its draft tables
+    (`fixtures/variants/draft`, written by `rapt abapgit`). The runtime tests change the entities
+    of their draft variants: their helper `generatedVariant` writes the missing draft tables from
+    the entities as `rapt abapgit` does (`missingDraftTables`, exported by `@open-rap/compiler`).
   - In `rapt/seed.json`, a field of type `abap_boolean` takes `"X"` (or `"x"`) as `true` and `""`
     or blanks as `false`, as well as a JSON boolean. Other strings go to the database unchanged.
 - **Why**: the draft tables are part of what SAP needs to import the project, which is what `rapt
   abapgit` writes; writing them only once keeps a table the developer changed (a field, a data
   element) as it is, as for the other abapGit files. `'X'` and `' '` are the values of
   `abap_true` and `abap_false`: seed data copied from SAP (SE16, a test double) keeps them. SAP
-  has nothing to confirm: the draft tables are those D84 already writes for the trial.
+  has nothing to confirm: the draft tables are those D84 already writes for the trial. The check
+  follows SAP rule 1 of AGENTS.md: a draft BO without its draft table, or with one SAP refuses,
+  passed `rapt check` and failed on activation; now it fails where the developer sees it. The
+  messages of SAP for each case are to confirm on the trial (round 3).
 - **Tests**: `compiler/test/abapgit-draft-tables.test.ts` (the draft tables reported by `--check`,
   written as `rapt new` writes them, then up to date; a draft table of the project left as it
   is), `new-template.test.ts` unchanged; `runtime/test/seed.test.ts` (`"X"`, `""`, `" "`, `true`
-  and `false` for an `abap_boolean` column).
+  and `false` for an `abap_boolean` column); `compiler/test/draft-tables-check.test.ts` (each
+  BDEF039 case in standard mode, a warning in enhanced mode, the table entity accepted, an
+  annotation and another include refused, `DRAFTUUID` with late numbering, `not null`).

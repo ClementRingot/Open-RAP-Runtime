@@ -15,8 +15,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { abapGitXml, xmlElement } from "../ddic/table-source.js";
 import { loadProject, type Project, type ProjectIssue, type SourceFile } from "../input/project.js";
-import { buildModel } from "../ir/builder.js";
-import { draftTableFiles } from "./draft-tables.js";
+import { missingDraftTables } from "./draft-tables.js";
 
 export interface AbapGitOptions {
   /** Only report what would be written (exit code 1 when something is missing). */
@@ -357,16 +356,12 @@ export function generateAbapGitFiles(dir: string, options: AbapGitOptions = {}):
 
   // D164: the draft tables the BDEFs name and the project does not define, which SAP needs (D84);
   // Open RAP Runtime keeps creating its own (D54). Once written, a draft table is the project's.
-  const model = buildModel(project).model;
-  if (model !== undefined) {
-    const defined = new Set(project.files.filter((f) => f.type === "TABL").map((f) => f.name));
-    for (const table of draftTableFiles(model, defined)) {
-      if (table.errors.length > 0) {
-        result.skipped.push({ file: relative(path.join(sourceRoot, table.fileName)), reason: table.errors.join("; ") });
-        continue;
-      }
-      write(relative(path.join(sourceRoot, table.fileName)), table.content);
+  for (const table of missingDraftTables(project)) {
+    if (table.errors.length > 0) {
+      result.skipped.push({ file: relative(path.join(sourceRoot, table.fileName)), reason: table.errors.join("; ") });
+      continue;
     }
+    write(relative(path.join(sourceRoot, table.fileName)), table.content);
   }
   return result;
 }

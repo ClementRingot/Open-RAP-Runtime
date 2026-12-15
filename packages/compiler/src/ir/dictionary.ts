@@ -242,6 +242,37 @@ export class Dictionary {
     return ok ? enumType : undefined;
   }
 
+  /**
+   * D164: the fields of a dictionary table as written, its includes included, each with its type
+   * when it can be resolved; for the check of a draft table, which Open RAP Runtime does not create.
+   */
+  public tableDefinition(name: string): { name: string; file: string; fields: Array<{ name: string; key: boolean; type?: AbapType; include?: string; line: number }> } | undefined {
+    const entry = this.tables.get(name.toUpperCase());
+    if (entry === undefined) {
+      return undefined;
+    }
+    const { xml, file } = entry;
+    const fields = xml.fields.map((field, index) => {
+      const line = file.fieldLines?.[field.fieldName] ?? lineOf(file.content, field.fieldName, index);
+      if (field.include !== undefined || field.fieldName.startsWith(".")) {
+        return { name: field.fieldName, key: field.key, include: (field.include ?? "").toUpperCase(), line };
+      }
+      let type: AbapType | undefined;
+      if (field.rollName !== undefined && field.rollName !== "") {
+        type = this.dataElement(field.rollName)?.type;
+      } else if (field.dataType !== undefined) {
+        const kind = ddicTypeKind(field.dataType);
+        if (kind !== undefined) {
+          type = { kind };
+          if (field.length !== undefined && field.length > 0) type.length = field.length;
+          if (field.decimals !== undefined && field.decimals > 0) type.decimals = field.decimals;
+        }
+      }
+      return { name: field.fieldName, key: field.key, ...(type === undefined ? {} : { type }), line };
+    });
+    return { name: xml.name, file: file.path, fields };
+  }
+
   public tableFile(name: string): SourceFile | undefined {
     return this.tables.get(name.toUpperCase())?.file;
   }

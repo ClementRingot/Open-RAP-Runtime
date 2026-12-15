@@ -100,6 +100,8 @@ export interface CdsEntityAst {
   annotations: Annotations;
   elements: CdsElementAst[];
   associations: CdsAssociationAst[];
+  /** D164: the includes of a table entity (`include SYCH_BDL_DRAFT_ADMIN_INC.* signature only;`). */
+  includes?: Array<{ name: string; all: boolean; signatureOnly: boolean; loc: CdsLoc }>;
   loc: CdsLoc;
 }
 
@@ -260,6 +262,7 @@ class AdapterContext {
     const typed = this.typedElements(tree);
     entity.elements = typed.elements;
     entity.associations = typed.associations;
+    if (typed.includes.length > 0) entity.includes = typed.includes;
     return entity;
   }
 
@@ -632,17 +635,35 @@ class AdapterContext {
   }
 
   /** Elements of abstract/custom entities: `[key] name : type;`. */
-  private typedElements(tree: abaplint.Nodes.ExpressionNode): { elements: CdsElementAst[]; associations: CdsAssociationAst[] } {
+  private typedElements(tree: abaplint.Nodes.ExpressionNode): { elements: CdsElementAst[]; associations: CdsAssociationAst[]; includes: NonNullable<CdsEntityAst["includes"]> } {
     const result: CdsElementAst[] = [];
     const associations: CdsAssociationAst[] = [];
+    const includes: NonNullable<CdsEntityAst["includes"]> = [];
     let pendingAnnotations: abaplint.Nodes.ExpressionNode[] = [];
     let key = false;
     let name: abaplint.Nodes.ExpressionNode | undefined;
     const children = tree.getChildren();
     let afterBrace = false;
     // the fields of a table entity are nodes of their own (CDSTableField): their content is read alike
-    const flat = children.flatMap((c) => (!isToken(c) && c.get() instanceof E.CDSTableField ? c.getChildren() : [c]));
+    // D164: an include of a table entity (`include S.* signature only;`) is a field of its own
+    const isInclude = (c: (typeof children)[number]): boolean => {
+      const first = isToken(c) ? undefined : c.getChildren()[0];
+      return !isToken(c) && c.get() instanceof E.CDSTableField && first !== undefined && isToken(first) && tokenText(first).toUpperCase() === "INCLUDE";
+    };
+    for (const child of children.filter(isInclude)) {
+      const words = (child as abaplint.Nodes.ExpressionNode).concatTokens().replace(/;\s*$/, "").trim().split(/\s+/);
+      const target = words[1] ?? "";
+      const rest = words.slice(2).map((w) => w.toUpperCase());
+      includes.push({
+        name: target.replace(/\.\*$/, "").replace(/\s+/g, ""),
+        all: /\.\*$/.test(target),
+        signatureOnly: rest.join(" ") === "SIGNATURE ONLY",
+        loc: this.loc(child as abaplint.Nodes.ExpressionNode),
+      });
+    }
+    const flat = children.flatMap((c) => (isInclude(c) ? [] : !isToken(c) && c.get() instanceof E.CDSTableField ? c.getChildren() : [c]));
     let previous: CdsElementAst | undefined;
+    let not = false;
     for (const child of flat) {
       if (isToken(child)) {
         const text = tokenText(child).toUpperCase();
@@ -650,10 +671,15 @@ class AdapterContext {
           afterBrace = true;
         } else if (text === "KEY" && afterBrace) {
           key = true;
+        } else if (text === "NOT") {
+          not = true;
         } else if (text === "NULL" && previous !== undefined) {
-          previous.nullable = true;
+          // `not null` is the default of a table entity element; `null` makes it nullable
+          if (!not) previous.nullable = true;
+          not = false;
         } else if (text === ";") {
           previous = undefined;
+          not = false;
         }
         continue;
       }
@@ -689,7 +715,7 @@ class AdapterContext {
         result.push(this.element(child));
       }
     }
-    return { elements: result, associations };
+    return { elements: result, associations, includes };
   }
 
   public metadataExtension(tree: abaplint.Nodes.ExpressionNode): CdsMetadataExtensionAst {
