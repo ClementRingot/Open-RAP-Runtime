@@ -214,7 +214,8 @@ export class LaunchpadDevSession {
         this.out(`rapt launchpad dev: the launchpad waits for ${event.apps.join(", ")} to build`);
         return;
       case "launchpad-ready":
-        this.out(`rapt launchpad dev: launchpad ready at ${event.url}`);
+        // D163: the MCP server of every application, at /mcp of the launchpad
+        this.out(`rapt launchpad dev: launchpad ready at ${event.url}, MCP server of the applications at ${new URL("mcp", event.url).href}`);
         return;
       case "launchpad-failed":
         this.err(`rapt launchpad dev: ${event.message}`);

@@ -260,6 +260,11 @@ OIDC_REQUIRED_ROLE=
 # IDENTITY_CLIENTS=[{"clientId":"jobs","clientSecret":"…","roles":["…"]}]
 # the same secret in the applications behind the launchpad: they read its sessions
 SESSION_SECRET=change-me-change-me-change-me-change-me
+# the MCP server of the applications at /mcp (D163): off to leave it out; in OIDC mode, the
+# applications accept the tokens issued for it (OIDC_AUDIENCE=<PUBLIC_URL>mcp in each of them)
+# MCP=off
+# OIDC_AUDIENCE=http://localhost:8090/mcp
+# OIDC_MCP_SCOPES=openid profile email
 # where the launchpad reaches the applications
 ${model.apps.map((a) => `${appUrlVariable(a.id)}=${a.url}`).join("\n")}
 `;
@@ -304,6 +309,20 @@ the authorizations of the applications read are kept in the session: ${model.cla
 | Application | Mounted at | Services | Variable |
 |---|---|---|---|
 ${model.apps.map((a) => `| ${a.title} | \`/apps/${a.id}/\` | ${a.servicePaths.map((p) => `\`${p}\``).join("<br>") || "—"} | \`${appUrlVariable(a.id)}\` |`).join("\n")}
+
+## AI agents: one MCP server
+
+\`/mcp\` of the launchpad is one MCP server with the tools of every application that has one
+(\`rapt mcp\`): their names start with the id of the application (\`travel_Travel_list\`), and each
+call is run by its application, as the user of the token, with its authorizations and checks.
+
+\`\`\`sh
+claude mcp add --transport http ${name} http://localhost:8090/mcp
+\`\`\`
+
+In OIDC mode, the token of the agent is forwarded to the applications: they accept the audience of
+the MCP server of the launchpad (\`OIDC_AUDIENCE=<PUBLIC_URL>mcp\`, the same in the launchpad and the
+applications). \`MCP=off\` leaves it out.
 
 ## Tiles
 

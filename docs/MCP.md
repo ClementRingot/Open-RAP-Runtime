@@ -120,4 +120,35 @@ The identity provider must:
 `OIDC_MCP_SCOPES` (separated by spaces) gives the scopes the clients ask for
 (`scopes_supported`); without it, the client chooses.
 
+## 5. One MCP server for the launchpad (D163)
+
+A launchpad (`rapt launchpad`, `rapt launchpad dev`) serves at `/mcp` one MCP server with the
+tools of every application behind it: the agent is configured once, whatever the number of
+applications.
+
+```sh
+rapt launchpad dev launchpad.json                                   # http://localhost:8090/mcp
+claude mcp add --transport http launchpad http://localhost:8090/mcp
+```
+
+- The name of a tool starts with the id of its application in `launchpad.json` and `_`:
+  `travel_Travel_list`, `helpdesk_Ticket_create`. Its title and description start with the title
+  of the application; the instructions given on connection list the applications with their own
+  `server.instructions`.
+- The launchpad is a gateway: it asks the MCP server of each application for its tools (on each
+  `tools/list`) and sends each call to its application. The application runs it as for its own
+  MCP clients: its authorizations, access controls, validations and messages. An application
+  without MCP server (no `rapt/mcp.json`, `MCP=off`) or that does not answer has no tools; the
+  others are served.
+- Authentication: as `/mcp` of an application, a bearer token (never the session of the
+  browser), or the development user with `AUTH_MODE=none`. The launchpad checks the token, then
+  forwards it to the application, which checks it again and reads its user.
+- In OIDC mode the launchpad is the protected resource (D113): its metadata are at
+  `<PUBLIC_URL>.well-known/oauth-protected-resource/mcp`, and the tokens are issued for
+  `<PUBLIC_URL>mcp`. The applications behind it receive those tokens: give them the same
+  `OIDC_AUDIENCE` as the launchpad (the applications of the generated `docker-compose.yml`
+  already share its `PUBLIC_URL`).
+- `MCP=off` in the environment of the launchpad leaves it out; `MCP=off` in an application
+  removes its tools.
+
 Limits: [KNOWN_GAPS.md](../KNOWN_GAPS.md#mcp-d47).

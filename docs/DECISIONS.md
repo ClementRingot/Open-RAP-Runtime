@@ -4929,3 +4929,49 @@ _The issues moved to the repository itself once public: see D74._
   `compiler/test/components.test.ts` (a data element in a cast and a class in a behavior pool:
   CMP001, then released by an API state and by `released`, the class transpiled; a listed table
   still refused).
+
+## D163 — One MCP server for the applications of a launchpad
+
+- **Context**: each application serves its own MCP server at `/mcp` (D47, D113). Behind a
+  launchpad, an agent had to be configured once per application, and `/mcp` of the applications
+  was not even reachable through the launchpad, which forwards only their UIs and services. The
+  launchpad is already the single origin and the single sign-on of the applications (D37): it
+  should be the single MCP server too. SAP has no counterpart (an MCP server is not part of
+  RAP), so nothing is to be confirmed on the trial.
+- **Decision**:
+  - The launchpad (`rapt launchpad`, `rapt launchpad dev`) serves `/mcp`: one MCP server with
+    the tools of every application of `launchpad.json` that has one. `MCP=off` in its
+    environment leaves it out.
+  - It is a gateway (`runtime/src/launchpad/mcp.ts`): on `initialize` and `tools/list` it asks
+    the MCP server of each application (`initialize` and `tools/list` in one JSON-RPC batch, in
+    parallel), on `tools/call` it sends the call to the application of the tool. The name of a
+    tool is the id of its application, `_` and its own name (`travel_Travel_list`): the ids of
+    the applications have no `_`, so the name says the application without a table. Titles and
+    descriptions start with the title of the application; the instructions list each
+    application with its own. The result of a call is the application's, unchanged.
+  - An application without MCP server (`404`), that refuses the user or does not answer has no
+    tools, logged; a call to it answers an error result (`isError`), never a failure of the
+    whole server.
+  - The protocol, the authentication and the protected resource metadata of D113 are those of
+    the MCP server of an application, shared (`registerMcpServer` with a backend; the
+    application's backend runs the OData requests, the launchpad's forwards). The launchpad
+    accepts a bearer token or, with `AUTH_MODE=none`, the development user, never its session;
+    it forwards the `Authorization` header to the application, which checks the token again and
+    runs the tool as its user, with its authorizations, access controls, validations and
+    messages. In OIDC mode the launchpad is the protected resource (`<PUBLIC_URL>mcp`); the
+    applications behind it accept the same audience (`OIDC_AUDIENCE`).
+  - `rapt launchpad dev` prints the URL of the MCP server with the URL of the launchpad; the
+    README of a generated launchpad tells how to connect an agent.
+- **Why**: a gateway keeps one implementation of the tools, in the application that owns the
+  business object: its descriptions (`rapt/mcp.json`), its checks and its version, and a
+  launchpad of applications it did not build (`url` only) gets their tools as well. Asking the
+  applications at each `tools/list` keeps the list right when an application is rebuilt or
+  restarts (`rapt launchpad dev`), at the cost of one request per application, rare in an agent
+  session. Forwarding the token, rather than a user asserted by the launchpad, keeps each
+  application the judge of who calls it, as for its OData services behind the launchpad.
+- **Tests**: `runtime/test/launchpad-mcp.test.ts` (the instructions and the tools of the
+  applications named after them, a call run by the business object with its messages, an
+  unknown tool, an application without MCP server and one that does not run, `MCP=off`; in OIDC
+  mode the metadata of the launchpad, a `401` pointing to them, the token forwarded and the
+  access control of the application applied to its user), `runtime/test/mcp.test.ts` and
+  `mcp-oauth.test.ts` unchanged on the shared endpoint.
