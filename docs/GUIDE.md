@@ -485,7 +485,7 @@ daylight saving time of New York). The generated UI shows the dates and times
 | `number-ranges.json` | intervals of `cl_numberrange_runtime` (required in `standard` mode: `cx_nr_object_not_found` otherwise, D97) | [D40](DECISIONS.md) |
 | `mcp.json` | MCP tools and their descriptions | [D47](DECISIONS.md) |
 
-**Components of the workspace** ([D159](DECISIONS.md), steps 1 and 2). A project can read the
+**Components of the workspace** ([D159](DECISIONS.md), steps 1 to 3). A project can read the
 views of another project of the workspace, as a software component reads on SAP the views
 another one releases for use in the system (contract C1). The project names it in its
 `config.json` (`"components": [{ "name": "core", "source": "../core" }]`), and the component
@@ -496,7 +496,10 @@ are resolved against them, `rapt abapgit` never writes them, and an object the c
 not release is an error at its position (CMP001). The project reads them (`select from`, joins,
 associations, its service, the ABAP SQL of its behavior pools) but never writes them: a Web API
 of the component ([D158](DECISIONS.md)) stays the way in for its writes. A custom entity, a
-hierarchy or an entity with parameters of a component cannot be read (CMP004).
+hierarchy or an entity with parameters of a component cannot be read (CMP004). When the
+component starts again, the views of the project on it are recreated at its next read. In a
+launchpad, the project and its components share one PostgreSQL, a schema each, and the
+components start first (LPD016 when a component is not an application of the launchpad).
 
 The two applications share one database, each in its schema ([D157](DECISIONS.md)): the
 component starts first, in the schema named after it (`core`), or the one of
@@ -970,7 +973,10 @@ starts `rapt dev` for each application with sources (`source`), each on the port
 the launchpad, starts the added applications and stops the removed ones. The applications with
 `build` are not started (LPD010 warning); two applications on the same port, or an application
 without a local port, are errors (LPD010). `--json` writes one event per line, with the `app`
-of the application.
+of the application. Applications linked by components ([D159](DECISIONS.md)) need
+`DATABASE_URL` (a PostgreSQL database, LPD016 otherwise): each runs in its schema of it, named
+after its id and created at its start; the components start first, and a rebuild of a component
+rebuilds its consumers.
 
 ## 10. Shipping
 
@@ -1067,6 +1073,7 @@ and `rapt floorplan`: `--launchpad <file>` (another launchpad) and `--no-launchp
 | `PUBLIC_URL` | `http://localhost:<PORT>/` | public address (OIDC); Cloud Foundry route |
 | `DATABASE_URL`, `DATABASE_CA` | — | PostgreSQL and certificate; bound Cloud Foundry service; the `search_path` of the URL (`?options=-c%20search_path%3Dcore`) puts the application in a schema of its own, to share a database with other applications ([D157](DECISIONS.md)) |
 | `RAPT_COMPONENT_<NAME>_SCHEMA` | the schema `<name>`, else `public` | Schema of a component of the workspace the application reads (`RAPT_COMPONENT_CORE_SCHEMA`), on the database of the application ([D159](DECISIONS.md)) |
+| `DEV_CREATE_SCHEMA` | off | `on`: creates the first schema of the `search_path` of `DATABASE_URL` when it does not exist (set by `rapt launchpad dev` for the applications linked by components, [D159](DECISIONS.md)) |
 | `PGLITE_DIR` | — | embedded database (development) |
 | `SCHEMA` | `apply` | `apply`: creates the tables and adjusts those that exist, refusing a loss of data; `convert`: also with a loss of data (a dropped column, a narrowed type); `skip`: schema managed separately (D140) |
 | `SEED` | — | `auto`: initial data on the first start |

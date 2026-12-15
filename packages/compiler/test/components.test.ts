@@ -5,16 +5,20 @@
  * the released views of the component in the schema of the component (step 2).
  */
 
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { generateAbapGitFiles } from "../src/authoring/abapgit.js";
 import { newBusinessObject } from "../src/authoring/new.js";
 import { generateApplication } from "../src/build.js";
+import { main } from "../src/cli.js";
+import { Diagnostics } from "../src/diagnostics.js";
 import { loadProject } from "../src/input/project.js";
 import { buildModel } from "../src/ir/builder.js";
+import { launchpadComponents } from "../src/launchpad/components.js";
+import { LaunchpadDevSession, type LaunchpadDevEvent } from "../src/launchpad/dev.js";
 
 const TRAVEL = fileURLToPath(new URL("../../../fixtures/travel", import.meta.url));
 const workspaces: string[] = [];
@@ -163,5 +167,76 @@ describe("software components of a workspace (D159)", () => {
     const { stocks } = workspace(["ZRT_R_TRAVEL"]);
     const result = generateAbapGitFiles(stocks, { check: true });
     expect(result.written.some((f) => /zrt_|component/i.test(f))).toBe(false);
+  });
+
+  it("runs the applications linked by components on one database, a component first (rapt launchpad, step 3)", async () => {
+    const { stocks } = workspace(["ZRT_R_TRAVEL"]);
+    const root = path.dirname(stocks);
+    const file = path.join(root, "launchpad.json");
+    writeFileSync(
+      file,
+      JSON.stringify({
+        title: "Launchpad",
+        apps: [
+          { id: "stocks", source: "stocks", url: "http://localhost:8082/" },
+          { id: "core-travel", source: "core", url: "http://localhost:8081/" },
+        ],
+        groups: [{ title: "Applications", tiles: [{ app: "core-travel", count: "Travel" }] }],
+      }),
+    );
+    const out = path.join(root, "out");
+    const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      expect(await main(["launchpad", file, "--out", out, "--json"])).toBe(0);
+    } finally {
+      write.mockRestore();
+      vi.restoreAllMocks();
+    }
+    const compose = readFileSync(path.join(out, "docker-compose.yml"), "utf8");
+    const service = (id: string): string => compose.slice(compose.indexOf(`\n  ${id}:\n`), compose.indexOf("\n\n", compose.indexOf(`\n  ${id}:\n`)));
+    expect(service("stocks")).toContain("DATABASE_URL: postgres://app:app@db-workspace:5432/app?options=-c%20search_path%3Dstocks");
+    expect(service("stocks")).toContain("RAPT_COMPONENT_CORE_SCHEMA: core_travel");
+    expect(service("stocks")).toContain("      core-travel:\n        condition: service_healthy");
+    expect(service("core-travel")).toContain("search_path%3Dcore_travel");
+    expect(service("core-travel")).not.toContain("RAPT_COMPONENT_");
+    expect(service("db-workspace-schemas")).toContain("CREATE SCHEMA IF NOT EXISTS stocks; CREATE SCHEMA IF NOT EXISTS core_travel;");
+    expect(compose).not.toContain("db-stocks");
+    expect(compose).toContain("  db-workspace-data:");
+  }, 180_000);
+
+  it("refuses a component that is no application of the launchpad, and a cycle (LPD016)", () => {
+    const { core, stocks } = workspace(["ZRT_R_TRAVEL"]);
+    const file = path.join(path.dirname(stocks), "launchpad.json");
+    const missing = new Diagnostics();
+    expect(launchpadComponents([{ id: "stocks", source: stocks }], missing, file).reads.size).toBe(0);
+    expect(missing.items).toEqual([expect.objectContaining({ code: "LPD016", message: "the application stocks reads the component core (core), which is no application of the launchpad with sources: add it" })]);
+    writeFileSync(path.join(core, "rapt", "config.json"), JSON.stringify({ released: ["ZRT_R_TRAVEL"], components: [{ name: "stocks", source: "../stocks" }] }));
+    const cycle = new Diagnostics();
+    launchpadComponents([{ id: "stocks", source: stocks }, { id: "core", source: core }], cycle, file);
+    expect(cycle.items).toEqual([expect.objectContaining({ code: "LPD016", message: "the components of the applications form a cycle (stocks → core → stocks): a component starts before the applications that read it" })]);
+    const fine = new Diagnostics();
+    writeFileSync(path.join(core, "rapt", "config.json"), JSON.stringify({ released: ["ZRT_R_TRAVEL"] }));
+    expect(launchpadComponents([{ id: "stocks", source: stocks }, { id: "core", source: core }], fine, file)).toMatchObject({ order: ["core", "stocks"], reads: new Map([["stocks", [{ name: "core", app: "core" }]]]) });
+    expect(fine.items).toEqual([]);
+  });
+
+  it("runs the applications linked by components on one PostgreSQL database in rapt launchpad dev (LPD016)", async () => {
+    const { stocks } = workspace(["ZRT_R_TRAVEL"]);
+    const file = path.join(path.dirname(stocks), "launchpad.json");
+    writeFileSync(file, JSON.stringify({ title: "Launchpad", apps: [{ id: "stocks", source: "stocks", url: "http://localhost:8182/" }, { id: "core", source: "core", url: "http://localhost:8181/" }], groups: [] }));
+    const events: LaunchpadDevEvent[] = [];
+    const session = new LaunchpadDevSession(file, { port: 8190, env: { ...process.env, DATABASE_URL: "" }, events: (e) => events.push(e) });
+    try {
+      expect(await session.start()).toBe(false);
+    } finally {
+      await session.close();
+    }
+    const diagnostics = events.flatMap((e) => (e.type === "launchpad-diagnostics" ? e.diagnostics : []));
+    expect(diagnostics).toEqual([
+      expect.objectContaining({ code: "LPD016", message: "the applications stocks, core read the views of one another (components, D159): rapt launchpad dev runs them on one PostgreSQL database, a schema each; set DATABASE_URL" }),
+    ]);
+    // nothing started
+    expect(events.some((e) => e.type === "building")).toBe(false);
   });
 });

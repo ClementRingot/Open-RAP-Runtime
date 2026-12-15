@@ -36,6 +36,8 @@ export interface AppOptions {
   /** The generated $metadata document. */
   metadata: string;
   db: Database;
+  /** D159: creates the views of the application on its components again (after `42P01`). */
+  recoverViews?: () => Promise<void>;
   auth?: AuthOptions;
   /** D138: the role of the administrators (default `rapt_admin`; `ADMIN_ROLE` of startApp). */
   adminRole?: string;
@@ -106,7 +108,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   const service = new ServiceRuntime(options.model);
   const authorizations = options.authorizations ?? options.rap?.authorizations ?? new Authorizations(options.model.authorizations);
   // the access controls (DCL) of the reads, for the user of each request (D35)
-  const read = new ReadEngine(service, () => options.db, new AccessControls(options.model.accessControls, authorizations));
+  const read = new ReadEngine(service, () => options.db, new AccessControls(options.model.accessControls, authorizations), options.recoverViews);
   if (options.rap !== undefined && options.model.entities.some((e) => e.kind === "custom")) {
     read.queries = new CustomQueries(service, () => options.db, options.rap);
   }
@@ -131,7 +133,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   // D158: the Web API bindings served beside the service, each with its service, reads and writes
   const apis = (options.apis ?? []).map((api) => {
     const apiService = new ServiceRuntime(api.model);
-    const apiRead = new ReadEngine(apiService, () => options.db, new AccessControls(api.model.accessControls, authorizations));
+    const apiRead = new ReadEngine(apiService, () => options.db, new AccessControls(api.model.accessControls, authorizations), options.recoverViews);
     if (options.rap !== undefined && api.model.entities.some((e) => e.kind === "custom")) {
       apiRead.queries = new CustomQueries(apiService, () => options.db, options.rap);
     }

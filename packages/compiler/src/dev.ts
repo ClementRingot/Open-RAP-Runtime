@@ -227,6 +227,11 @@ export class DevSession {
     return { ok: true, diagnostics };
   }
 
+  /** Rebuilds again (one rebuild at a time): D159, a component of the project has changed. */
+  public refresh(): Promise<void> {
+    return this.closed ? Promise.resolve() : this.schedule();
+  }
+
   /** Rebuilds once, then on every change of the sources until close(). */
   public async watch(): Promise<void> {
     await this.schedule();

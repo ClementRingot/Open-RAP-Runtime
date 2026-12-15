@@ -5,6 +5,7 @@
 
 import { sql, type RawBuilder } from "kysely";
 import { HIERARCHY_PROPERTIES, STATE_MESSAGES, type AbapType, type EdmType, type FieldModel, type ODataNavigation } from "@open-rap/model";
+import { isMissingRelation } from "../db/component-schema.js";
 import type { Database } from "../db/database.js";
 import { fromSql, literalToCanonical, toSql, type CanonicalValue, type UrlLiteral } from "../values.js";
 import { badRequest, notImplemented, ODataError } from "./errors.js";
@@ -49,6 +50,8 @@ export class ReadEngine {
     private readonly db: () => Database,
     /** The access controls (DCL) of the entities, for the user of the request (D35). */
     private readonly access?: AccessControls,
+    /** D159: creates the views of the application again, after a start of one of its components. */
+    private readonly recoverViews?: () => Promise<void>,
   ) {
     this.session = /"kind":"session","variable":"(user|system_language|user_timezone|user_date)"/.test(JSON.stringify(service.model.entities));
   }
@@ -59,6 +62,20 @@ export class ReadEngine {
    * rapt.tz are those of the request.
    */
   private async run<R>(query: (db: Database) => Promise<R>): Promise<R> {
+    try {
+      return await this.runOnce(query);
+    } catch (error) {
+      // D159: the views on a component that started again are created again, and the read run
+      // again once (not in a transaction of the RAP runtime: it is aborted)
+      if (this.recoverViews === undefined || this.db().isTransaction || !isMissingRelation(error)) {
+        throw error;
+      }
+      await this.recoverViews();
+      return this.runOnce(query);
+    }
+  }
+
+  private async runOnce<R>(query: (db: Database) => Promise<R>): Promise<R> {
     const db = this.db();
     const parameters = currentParameters();
     if (!this.session && parameters.length === 0) {
