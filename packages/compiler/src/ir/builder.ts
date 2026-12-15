@@ -43,7 +43,15 @@ import { loadConfig } from "./config.js";
 import { loadWebapps } from "./webapps.js";
 import { loadFormDataProviders, loadForms } from "./forms.js";
 import { checkChangeHistory, checkExtensions } from "./ui-extensions.js";
-import { componentUses } from "../input/components.js";
+import { componentUses, isComponentPath } from "../input/components.js";
+
+/**
+ * D159: an entity of a component as the application reads it: its plain associations only (its
+ * compositions and its parent belong to the business object of the component).
+ */
+function readOnlyComponentEntity(entity: EntityModel): EntityModel {
+  return { ...entity, root: false, associations: entity.associations.filter((a) => a.kind === "association") };
+}
 
 export interface BuildOptions extends ServiceOptions {
   /** Mode of the project, overriding rapt/config.json (D45): standard or enhanced. */
@@ -166,7 +174,8 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
   }
   const config = loadConfig(project, diagnostics, options.mode);
   // D159: the objects of the components the sources use must be released (C1)
-  for (const use of componentUses(project.files)) {
+  const uses = componentUses(project.files);
+  for (const use of uses) {
     if (!use.released) {
       diagnostics.error("CMP001", `${use.name} of the component ${use.component} is not released for use in other software components (add it to "released" in the rapt/config.json of the component)`, { file: use.file, line: use.line, column: use.column });
     }
@@ -215,6 +224,11 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
     if (entity === undefined) {
       continue;
     }
+    // D159: an entity of a component is read as it is, its sources and its business object are its own
+    if (entity.component !== undefined) {
+      required.set(name.toUpperCase(), readOnlyComponentEntity(entity));
+      continue;
+    }
     required.set(name.toUpperCase(), entity);
     if (entity.kind === "projection" && entity.source !== undefined) {
       queue.push(entity.source);
@@ -234,7 +248,48 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
       }
     }
   }
+  // D159: the released entities of the components the sources name (views, joins, associations,
+  // ABAP SQL), each read through a view of the application on the view of its component
+  for (const use of uses) {
+    if (!use.released || required.has(use.name)) {
+      continue;
+    }
+    const quiet = new Diagnostics();
+    const entity = entities.resolveInto(use.name, quiet);
+    if (entity === undefined || entity.kind === "abstract") {
+      continue; // a simple type, or an abstract entity: a type, no data
+    }
+    const problem = quiet.items.find((d) => d.severity === "error");
+    if (problem !== undefined) {
+      diagnostics.error("CMP004", `${entity.name} of the component ${use.component} cannot be read by another application: ${problem.message}`, { file: use.file, line: use.line, column: use.column });
+      continue;
+    }
+    required.set(use.name, readOnlyComponentEntity(entity));
+  }
+  // D159: what the application cannot read in the database of the component
+  for (const [key, entity] of required) {
+    const reason =
+      entity.component === undefined
+        ? undefined
+        : entity.kind === "custom"
+          ? "a custom entity is read by its query class, in the component"
+          : entity.hierarchy !== undefined
+            ? "a CDS hierarchy is computed by the component"
+            : (entity.parameters ?? []).length > 0
+              ? "an entity with parameters is read with the parameters of the component"
+              : entity.sqlView === undefined && entity.kind !== "abstract"
+                ? "it has no view in the database"
+                : undefined;
+    if (reason !== undefined) {
+      const use = uses.find((u) => u.name === key);
+      diagnostics.error("CMP004", `${entity.name} of the component ${entity.component ?? ""} cannot be read by another application: ${reason}`, use === undefined ? entity.src : { file: use.file, line: use.line, column: use.column });
+      required.delete(key);
+    }
+  }
   for (const entity of required.values()) {
+    if (entity.component !== undefined) {
+      continue;
+    }
     for (const association of entity.associations) {
       if (association.kind === "association" && !exposed.has(association.target.toUpperCase()) && association.src?.file.startsWith(STANDARD_FOLDER) !== true) {
         diagnostics.info("SRVD006", `${entity.name}.${association.name}: target ${association.target} is not exposed, the navigation is omitted`, association.src);
@@ -413,12 +468,13 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
       return;
     }
     const table = dictionary.table(name);
-    if (table !== undefined) {
+    // D159: the tables of a component are its own, read through its released views
+    if (table !== undefined && !isComponentPath(table.src?.file)) {
       tables.set(name, table);
     }
   };
   for (const entity of required.values()) {
-    if (entity.kind === "view" && entity.source !== undefined && dictionary.hasTable(entity.source)) {
+    if (entity.component === undefined && entity.kind === "view" && entity.source !== undefined && dictionary.hasTable(entity.source)) {
       addTable(entity.source);
     }
   }

@@ -20,6 +20,11 @@ export function componentFolder(name: string): string {
   return `<component:${name}>`;
 }
 
+/** Whether a path of the diagnostics is the one of an object of a component. */
+export function isComponentPath(file: string | undefined): boolean {
+  return file?.startsWith("<component:") === true;
+}
+
 /** A component the project declares. */
 export interface ComponentInfo {
   name: string;

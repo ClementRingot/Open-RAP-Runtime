@@ -111,10 +111,24 @@ DATABASE_URL='postgres://user:secret@db:5432/bobine?options=-c%20search_path%3Ds
 Each application creates its tables, its views and the tables of the runtime (users, drafts,
 variants) in its schema, and the views of the ABAP SQL of its behavior pools in
 `<schema>_rapt_abap` (`rapt_abap` in `public`): the start of one never touches the others. Its
-backup and restore cover its schema only. An application cannot read the tables of another one
-in its CDS views: put the business objects that read each other in the same application. The
+database user owns its schema and may create schemas in the database (`GRANT CREATE ON
+DATABASE`), for its ABAP SQL schema. Its backup and restore cover its schema only. The
 `docker-compose.yml` of `rapt launchpad` keeps one PostgreSQL per application; point their
 `DATABASE_URL` at one server to share it.
+
+An application reads the views another one releases when it declares it as a component
+([D159](DECISIONS.md), [GUIDE](GUIDE.md)): its views read the views of the component in the
+schema of the component, the schema named after it or `RAPT_COMPONENT_<NAME>_SCHEMA`. Start the
+component first, keep its schema out of the `search_path` of the application, and give the
+database user of the application the grants its start asks for:
+
+```sh
+psql "$ADMIN_URL" -c "GRANT USAGE ON SCHEMA core TO stocks; GRANT SELECT ON ALL TABLES IN SCHEMA core TO stocks;"
+```
+
+`ALL TABLES` covers the views that exist; give the grant again after a new release, or name the
+views. Each start of the component drops and creates its views, and the views of the
+application on them: start the application again after it.
 
 ## Mass import ([D144](DECISIONS.md))
 

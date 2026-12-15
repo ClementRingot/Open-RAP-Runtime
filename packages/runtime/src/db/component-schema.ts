@@ -1,0 +1,119 @@
+/**
+ * The schemas of the components of the workspace an application reads (decision D159, step 2).
+ *
+ * The generated script reads the released views of a component through views of the application
+ * on `"rapt_component_<name>"."<view>"`: a placeholder schema, renamed at the start as the schema
+ * of the component in the database. It is `RAPT_COMPONENT_<NAME>_SCHEMA` when set, else the
+ * schema named after the component, else `public` (the component alone in its database). The
+ * start checks that the database user of the application can read the views of the component and
+ * says which grant is missing.
+ */
+
+import { componentSchemaPlaceholder } from "@open-rap/model";
+import { sql } from "kysely";
+import type { Kysely } from "kysely";
+
+const PLACEHOLDER = /"rapt_component_([a-z][a-z0-9_]*)"\."((?:[^"]|"")+)"/g;
+
+/** The environment variable of the schema of a component: `RAPT_COMPONENT_CORE_SCHEMA`. */
+export function componentSchemaVariable(component: string): string {
+  return `RAPT_COMPONENT_${component.toUpperCase()}_SCHEMA`;
+}
+
+/** The relations of each component the script reads (its placeholder schema), by component. */
+export function componentReads(script: string): Map<string, Set<string>> {
+  const reads = new Map<string, Set<string>>();
+  for (const match of script.matchAll(PLACEHOLDER)) {
+    const component = match[1] as string;
+    const relation = (match[2] as string).replace(/""/g, '"');
+    const relations = reads.get(component) ?? new Set<string>();
+    relations.add(relation);
+    reads.set(component, relations);
+  }
+  return reads;
+}
+
+/**
+ * The schema of each component the script reads, checked in the database: it exists, it is not
+ * the schema of the application nor in its search_path (the start drops the views of the
+ * application by name), and the database user can read the relations of the component the script
+ * reads. Throws with every problem found, and the grants that are missing.
+ */
+export async function resolveComponentSchemas<DB>(db: Kysely<DB>, script: string, env: NodeJS.ProcessEnv = process.env): Promise<Map<string, string>> {
+  const schemas = new Map<string, string>();
+  const reads = componentReads(script);
+  if (reads.size === 0) {
+    return schemas;
+  }
+  const session = (await sql<{ schema: string | null; path: string[]; user: string }>`SELECT current_schema() AS schema, current_schemas(false) AS path, current_user AS "user"`.execute(db)).rows[0];
+  const current = session?.schema ?? "";
+  const path = session?.path ?? [];
+  const user = session?.user ?? "";
+  const exists = async (schema: string): Promise<boolean> => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_namespace WHERE nspname = ${schema}`.execute(db)).rows[0]?.n === 1;
+  const problems: string[] = [];
+  const grants: string[] = [];
+  for (const [component, relations] of reads) {
+    const variable = componentSchemaVariable(component);
+    const configured = env[variable];
+    const isConfigured = configured !== undefined && configured !== "";
+    const named = !isConfigured && (await exists(component));
+    const schema = isConfigured ? configured : named ? component : "public";
+    schemas.set(component, schema);
+    if (isConfigured && !(await exists(schema))) {
+      problems.push(`the schema ${schema} of the component ${component} (${variable}) does not exist`);
+      continue;
+    }
+    if (schema === current && !isConfigured && !named) {
+      problems.push(`the database has no schema ${component}: start the component ${component} first, in its schema ${component} of this database, or set ${variable}`);
+      continue;
+    }
+    if (schema === current) {
+      problems.push(`the component ${component} is in the schema of the application (${schema}): give each application a schema of its own (D157), or set ${variable}`);
+      continue;
+    }
+    if (path.includes(schema)) {
+      problems.push(`the schema ${schema} of the component ${component} is in the search_path of the application (${path.join(", ")}): keep it out, the application drops and creates its views by name`);
+      continue;
+    }
+    const usage = (await sql<{ ok: boolean }>`SELECT has_schema_privilege(${schema}, 'USAGE') AS ok`.execute(db)).rows[0]?.ok === true;
+    if (!usage) {
+      grants.push(`GRANT USAGE ON SCHEMA ${quote(schema)} TO ${quote(user)};`);
+    }
+    for (const relation of [...relations].sort()) {
+      // from the catalog: to_regclass needs the USAGE of the schema
+      const found = (await sql<{ oid: number }>`SELECT c.oid::int AS oid FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = ${schema} AND c.relname = ${relation}`.execute(db)).rows[0]?.oid;
+      if (found === undefined && !named && !isConfigured) {
+        problems.push(`the database has no schema ${component} (nor the view ${relation} in public): start the component ${component} first, in its schema ${component} of this database, or set ${variable}`);
+        break;
+      }
+      if (found === undefined) {
+        problems.push(`the view ${schema}.${relation} of the component ${component} does not exist: start the component ${component} first, on this database (${variable})`);
+        continue;
+      }
+      const select = (await sql<{ ok: boolean }>`SELECT has_table_privilege(${found}::oid, 'SELECT') AS ok`.execute(db)).rows[0]?.ok === true;
+      if (!select) {
+        grants.push(`GRANT SELECT ON ${quote(schema)}.${quote(relation)} TO ${quote(user)};`);
+      }
+    }
+  }
+  if (grants.length > 0) {
+    problems.push(`the database user ${user} cannot read the components: run as their owner\n  ${grants.join("\n  ")}`);
+  }
+  if (problems.length > 0) {
+    throw new Error(`components of the workspace (D159): ${problems.join("; ")}`);
+  }
+  return schemas;
+}
+
+/** The generated script with the placeholder schema of each component renamed as its schema. */
+export function withComponentSchemas(script: string, schemas: Map<string, string>): string {
+  let result = script;
+  for (const [component, schema] of schemas) {
+    result = result.split(quote(componentSchemaPlaceholder(component))).join(quote(schema));
+  }
+  return result;
+}
+
+function quote(name: string): string {
+  return `"${name.replace(/"/g, '""')}"`;
+}

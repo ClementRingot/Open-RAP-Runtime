@@ -549,6 +549,12 @@ export interface EntityModel {
    */
   tableEntity?: true;
   /**
+   * D159: an entity of a component of the workspace (its name), released for use in other
+   * software components (C1). Its SQL view is a view of the application on the view of the
+   * component, in the schema of the component; it is never written by the application.
+   */
+  component?: string;
+  /**
    * Draft (D54). On an exposed entity of a draft BO: the SQL view of its active instances and drafts
    * (`IsActiveEntity`), the draft table, the base entity. `admin`: the synthetic entity
    * DraftAdministrativeData.
