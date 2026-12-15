@@ -288,8 +288,15 @@ statements of the block are not supported yet (BDEF003).
 
 **Draft** ([D54](DECISIONS.md)): `with draft;`, one `draft table` per entity (BDEF028
 otherwise), `total etag`, `draft action Edit; draft action Activate optimized; draft action
-Discard; draft action Resume; draft determine action Prepare;`. The draft table does not have to
-exist: it is generated. The service has the `IsActiveEntity` key, `HasDraftEntity`,
+Discard; draft action Resume; draft determine action Prepare;`. Open RAP Runtime creates its own
+draft tables, but SAP needs the one the BDEF names, so `rapt check` requires it as SAP does
+(BDEF039, a warning in `enhanced` mode): a dictionary table or a CDS table entity with a field for
+each element of the entity, named as the element and of the same type, and no other; the admin
+include `SYCH_BDL_DRAFT_ADMIN_INC` (in a table entity `include SYCH_BDL_DRAFT_ADMIN_INC.* signature
+only;`, and no annotation nor association); the client first in a dictionary table; the key
+`DRAFTUUID` (RAW 16) with `late numbering`. `rapt abapgit` writes it (`<name>.tabl.xml`) when the
+project does not define it, and leaves it to the project after that: after a change of the entity,
+delete it and run `rapt abapgit` again, or change it as BDEF039 says ([D164](DECISIONS.md)). The service has the `IsActiveEntity` key, `HasDraftEntity`,
 `DraftAdministrativeData` (to the entity set `I_DraftAdministrativeData`, as on SAP BAIP, [D87](DECISIONS.md)) and the actions of SAP; determinations and validations run on
 activation. The UI follows Fiori Elements: *Editing Status* filter, *Locked by X*,
 "Draft updated", *Keep Draft* when leaving the page ([D58](DECISIONS.md)).
@@ -520,7 +527,7 @@ daylight saving time of New York). The generated UI shows the dates and times
 | File | Content | Decision |
 |---|---|---|
 | `config.json` | `{ "mode": "standard" \| "enhanced", "ui": { "floorplans": …, "overview": …, "extensions": …, "changeHistory": false }, "components": [{ "name": "core", "source": "../core" }], "released": ["ZBOB_I_RESERVATION"] }` | [D45](DECISIONS.md), [D53](DECISIONS.md), [D146](DECISIONS.md), [D159](DECISIONS.md) |
-| `seed.json` | `{ "table": [ { "field": "value" } ] }`: data loaded on the first start of `rapt dev` (`SEED=auto`); random UUID keys | [D42](DECISIONS.md) |
+| `seed.json` | `{ "table": [ { "field": "value" } ] }`: data loaded on the first start of `rapt dev` (`SEED=auto`); random UUID keys; an `abap_boolean` as `true`/`false` or as ABAP writes it, `"X"`/`""` ([D164](DECISIONS.md)) | [D42](DECISIONS.md) |
 | `seed.sql` | data in SQL | [D42](DECISIONS.md) |
 | `authorizations.json` | roles of the IdP → authorization objects and values (`{claim:agency}`: value read from the token); IAM apps, business catalogs and the catalogs of the roles | [D34](DECISIONS.md), [D139](DECISIONS.md) |
 | `number-ranges.json` | intervals of `cl_numberrange_runtime` (required in `standard` mode: `cx_nr_object_not_found` otherwise, D97) | [D40](DECISIONS.md) |
@@ -1104,7 +1111,7 @@ Dockerfile, docker-compose.yml, keycloak/, manifest.yml   container, PostgreSQL,
 | `rapt floorplan <src> [<EntitySet> <floorplan>]` | floorplan of a root entity set; the application is added to the launchpad |
 | `rapt freestyle <src> <name> [--title t] [--namespace ns]` | a new freestyle SAPUI5 application in `webapps/<name>/` (the *Basic* template of the SAP Fiori tools), and its tile in the launchpad (D125) |
 | `rapt ui5lint <src> [--fix]` | the UI5 linter (installed by you) on the freestyle applications and the extensions (`ext/`); `--fix`: its fixes in the files (D130) |
-| `rapt abapgit <src> [--check]` | missing abapGit XML files; `--suffix XYZ --out <dir>`: a renamed copy for a shared SAP system (§7) |
+| `rapt abapgit <src> [--check]` | missing abapGit XML files, the draft tables for SAP included; `--suffix XYZ --out <dir>`: a renamed copy for a shared SAP system (§7) |
 | `rapt conformance compare <src> --sap <metadata.xml> [--suffix XYZ] [--out f]` | differences between the `$metadata` of the service and the one SAP BAIP generated for the same sources ([D90](DECISIONS.md)) |
 | `rapt mcp <src>` | MCP tools (`rapt/mcp.json`) |
 | `rapt launchpad <launchpad.json> --out <dir>` | launchpad, and the applications of their sources (`source`) |

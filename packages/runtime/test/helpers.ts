@@ -1,5 +1,5 @@
 import { PGlite } from "@electric-sql/pglite";
-import { buildModel, Diagnostics, generateApplication, generateCsdl, generateLaunchpadUi, generateSql, loadProject, resolveLaunchpad, writeFiles } from "@open-rap/compiler";
+import { buildModel, Diagnostics, generateApplication, generateCsdl, generateLaunchpadUi, generateSql, loadProject, missingDraftTables, resolveLaunchpad, writeFiles } from "@open-rap/compiler";
 import type { LaunchpadModel, Model } from "@open-rap/model";
 import type { FastifyInstance } from "fastify";
 import { PGliteDialect } from "kysely";
@@ -80,6 +80,11 @@ export async function generatedVariant(changes: Record<string, string | ((conten
       const target = path.join(dir, "src", file);
       mkdirSync(path.dirname(target), { recursive: true });
       writeFileSync(target, typeof change === "function" ? change(readFileSync(target, "utf8")) : change);
+    }
+    // D164: the draft tables SAP needs (BDEF039), written from the entities of the variant as rapt
+    // abapgit writes them, when the variant does not define them
+    for (const table of missingDraftTables(loadProject(dir))) {
+      writeFileSync(path.join(dir, "src", table.fileName), table.content);
     }
     const result = await generateApplication(loadProject(dir), { scaffold: false });
     if (result.model === undefined || result.diagnostics.hasErrors()) {
@@ -364,4 +369,7 @@ export function variantChanges(name: string): Record<string, string | ((content:
 }
 
 /** The Travel fixture as a draft BO (D54): `with draft`, draft tables, draft actions. */
-export const DRAFT_CHANGES: Record<string, (content: string) => string> = variantChanges("draft") as Record<string, (content: string) => string>;
+// the draft tables of the variant left out (D164): generatedVariant writes them from the entities, which the tests change
+export const DRAFT_CHANGES: Record<string, (content: string) => string> = Object.fromEntries(
+  Object.entries(variantChanges("draft")).filter((entry): entry is [string, (content: string) => string] => typeof entry[1] === "function"),
+);

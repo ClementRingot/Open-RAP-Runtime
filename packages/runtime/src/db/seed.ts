@@ -37,6 +37,7 @@ export async function applySeed(db: Database, model: Model, dir: string): Promis
       // a UUID key left out is drawn at random
       const uuidKeys = table.columns.filter((c) => c.key && !c.client && isUuid(c.type)).map((c) => c.name);
       const numc = table.columns.filter((c) => c.type.kind === "numc" && c.type.length !== undefined);
+      const booleans = table.columns.filter((c) => c.type.kind === "bool");
       const values = rows.map((row) => {
         const filled = { ...row };
         // NUMC fields are stored with their leading zeros, as ABAP writes them
@@ -44,6 +45,13 @@ export async function applySeed(db: Database, model: Model, dir: string): Promis
           const value = filled[column.name];
           if ((typeof value === "string" || typeof value === "number") && /^\d+$/.test(String(value))) {
             filled[column.name] = String(value).padStart(column.type.length ?? 0, "0");
+          }
+        }
+        // D164: an ABAP_BOOLEAN as ABAP writes it, 'X' or '' (or ' '), is the boolean of the column
+        for (const column of booleans) {
+          const value = filled[column.name];
+          if (typeof value === "string" && /^[Xx]?\s*$/.test(value)) {
+            filled[column.name] = value.trim() !== "";
           }
         }
         for (const key of uuidKeys) {

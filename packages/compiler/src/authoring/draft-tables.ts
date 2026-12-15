@@ -3,11 +3,27 @@
  * itself (D54), so a project names them in its BDEF (`draft table zrt_d_travel`) without defining
  * them; SAP needs them as DDIC tables. As the ABAP keyword documentation asks: a client field
  * first, a field for each field of the CDS entity, named as its element and of the same type, and
- * the draft admin include `SYCH_BDL_DRAFT_ADMIN_INC`.
+ * the draft admin include `SYCH_BDL_DRAFT_ADMIN_INC`; with late numbering, the key DRAFTUUID. The
+ * compiler checks them alike (ir/draft-tables.ts).
  */
 
 import { getAnnotation, type AbapType, type EntityModel, type Model } from "@open-rap/model";
 import { parseTableSource, tableSourceToXml } from "../ddic/table-source.js";
+import type { Project } from "../input/project.js";
+import { buildModel } from "../ir/builder.js";
+
+/**
+ * D164: the draft tables the BDEFs of the project name and it does not define, as a dictionary
+ * table or a table entity (D55); none when the project does not build.
+ */
+export function missingDraftTables(project: Project): Array<{ name: string; fileName: string; content: string; errors: string[] }> {
+  const model = buildModel(project).model;
+  if (model === undefined) {
+    return [];
+  }
+  const defined = new Set(project.files.filter((f) => f.type === "TABL" || (f.type === "DDLS" && /\bdefine\s+(root\s+)?table\s+entity\b/i.test(f.content))).map((f) => f.name.toUpperCase()));
+  return draftTableFiles(model, defined);
+}
 
 /** The draft tables the BDEFs name and the project does not define: abapGit file name and XML. */
 export function draftTableFiles(model: Model, defined: Set<string>): Array<{ name: string; fileName: string; content: string; errors: string[] }> {
@@ -23,7 +39,7 @@ export function draftTableFiles(model: Model, defined: Set<string>): Array<{ nam
       if (cds === undefined) {
         continue;
       }
-      const source = draftTableSource(table, cds);
+      const source = draftTableSource(table, cds, entity.lateNumbering !== undefined);
       const parsed = parseTableSource(source);
       const errors = parsed.issues.filter((i) => i.severity === "error").map((i) => `${table}: ${i.message} (line ${i.line})`);
       const xml = parsed.table === undefined ? "" : withAdminGroup(tableSourceToXml(parsed.table));
@@ -34,7 +50,7 @@ export function draftTableFiles(model: Model, defined: Set<string>): Array<{ nam
 }
 
 /** The source of the draft table of an entity, in the syntax of `define table`. */
-export function draftTableSource(table: string, entity: EntityModel): string {
+export function draftTableSource(table: string, entity: EntityModel, lateNumbering = false): string {
   const fields = entity.fields.filter((f) => f.draft !== true);
   const width = Math.max(6, ...fields.map((f) => f.name.length)) + 4;
   const lines = [
@@ -46,6 +62,10 @@ export function draftTableSource(table: string, entity: EntityModel): string {
     `define table ${table} {`,
     `  ${"key client".padEnd(width)} : abap.clnt not null;`,
   ];
+  if (lateNumbering) {
+    // D164: with late numbering, the draft instances are keyed by a UUID until the final key is drawn
+    lines.push(`  ${"key draftuuid".padEnd(width)} : sysuuid_x16 not null;`);
+  }
   for (const field of fields) {
     const name = field.name.toLowerCase();
     const reference = refOf(entity, field.annotations);

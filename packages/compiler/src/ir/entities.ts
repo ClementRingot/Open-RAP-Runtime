@@ -26,6 +26,7 @@ import { parseBuiltInType } from "../ddic/catalog.js";
 import type { Diagnostics } from "../diagnostics.js";
 import { filesOfType, type Project, type SourceFile } from "../input/project.js";
 import type { Dictionary } from "./dictionary.js";
+import { DRAFT_ADMIN_INCLUDE } from "./draft-tables.js";
 import { ExpressionIssue, resolveCondition, resolveExpression, type ExpressionScope } from "./expressions.js";
 
 const LAYERS = ["#CORE", "#LOCALIZATION", "#INDUSTRY", "#PARTNER", "#CUSTOMER"];
@@ -99,6 +100,12 @@ export class EntityResolver {
   /** Names of the table entities of the project (D55). */
   public tableEntityNames(): string[] {
     return [...this.parsed.values()].filter((p) => p.ast.kind === "table" && p.file.component === undefined).map((p) => p.ast.name);
+  }
+
+  /** D164: the parsed source of a table entity of the project, for the check of a draft table. */
+  public tableEntitySource(name: string): { ast: CdsEntityAst; file: SourceFile } | undefined {
+    const parsed = this.parsed.get(name.toUpperCase());
+    return parsed?.ast.kind === "table" ? parsed : undefined;
   }
 
   /** Resolves an entity with its diagnostics in `sink` (an entity the BO may not need). */
@@ -1211,6 +1218,16 @@ export class EntityResolver {
       const field = this.fieldFromElement(parsed, element, type, undefined);
       field.column = column.name;
       fields.push(field);
+    }
+    // D164: the only include of a table entity is the draft admin data of a draft table, as SAP has it
+    for (const include of ast.includes ?? []) {
+      if (include.name.toUpperCase() !== DRAFT_ADMIN_INCLUDE || !include.all || !include.signatureOnly) {
+        this.diagnostics.error(
+          "CDS025",
+          `${ast.name}: include ${include.name}: a table entity includes only the draft admin data of a draft table (include ${DRAFT_ADMIN_INCLUDE}.* signature only)`,
+          this.loc(file, include.loc),
+        );
+      }
     }
     const table: TableModel = { name: sqlName(ast.name), columns, src: this.loc(file, ast.loc) };
     const label = getString(ast.annotations, "EndUserText.label");

@@ -32,6 +32,7 @@ here (AGENTS.md, rule 4).
 | `MODIFY ENTITIES` from another software component on the released interface (`EXECUTE deductDiscount`, then an `UPDATE` of `EndDate` before `BeginDate`, then a `CREATE` with `%is_draft` on an interface with `use draft`): does the behavior of the component run its AUTHORITY-CHECK with the roles of the user, and does its failed validation reject the `COMMIT ENTITIES` of the caller? | the action runs with the checks of the component; the validation fails the commit of both (`failed`, the message of the component in `reported`); the draft is the component's (D160 step 3) | step 8, `results/bo-interface.md` |
 | What the business object of a component does when another software component saves it through the released interface (an `UPDATE` of `Description` and `EXECUTE acceptTravel` with the variants `changedocs`, `jobs` and `events`): whose change document is it (the change document object of the component, its change number), does the job of `acceptTravel` run in the component, is the event `DescriptionChanged` raised and consumed after the `COMMIT ENTITIES` of the caller? | the change document and the change number of the component; the job scheduled and run by the component; the event raised in the LUW of the caller, consumed after its commit (D160 step 4) | step 8, `results/bo-interface.md` |
 | `field ( readonly : create )` and `field ( mandatory : update )` (ABAP 9.19, 2605): their `$metadata` (BookingFee, Description), whether BookingFee is editable in a new draft and in the draft of an active travel, what a value of BookingFee in the `POST` of a new draft gives, and what saving a travel whose Description was emptied gives | BookingFee neither `Core.Computed` nor `Core.Immutable`, not taken on create (ignored without draft, `400` in a new draft); Description `Common.FieldControl` Mandatory, no runtime check (D161; assumptions where SAP is silent) | step 3g, `results/metadata.xml` and `results/fieldaccess.md` |
+| Draft tables: the activation message of the BDEF of the variant `draft` when its draft table is missing, has no field for an element, has a field the entity does not have, a field of another type (DATS for CHAR 8), no client field first, no include `SYCH_BDL_DRAFT_ADMIN_INC`. Does a CDS table entity activate as the draft table (`include SYCH_BDL_DRAFT_ADMIN_INC.* signature only`, no annotation), and is an annotation refused? | each refused, BDEF039 (D164; the rules of the ABAP keyword documentation, the messages are ours); the table entity accepted, an annotation refused (SAP Help, *Using Table Entities*) | step 9, `results/draft-tables.md` |
 
 Not on the trial, and why: notifications (D137, SAP Build Work Zone), print forms (D145, the
 Forms service by Adobe), intent-based navigation (D132, a launchpad), business catalogs and IAM
@@ -115,7 +116,14 @@ and not those of round 2: they all live on the same trial.
    an `EXECUTE acceptTravel` with a `COMMIT ENTITIES`: copy the change document of the travel
    (object, change number, items) from *Change Documents* or `cl_chdo_read_tools`, the job of
    *Application Jobs* (who runs it) and the state of the event in *Event Monitor*.
-9. **Bring back** the `results/` folders to `conformance/btp/<release>/round-3/` (exact texts, no
+9. **Draft tables**, in the repository of step 1: in ADT, change `ZRT_D_TRAVEL<ABF>` one way at a
+   time and activate it with the BDEF: remove the field `DESCRIPTION`; add a field `EXTRA`; type
+   `BEGINDATE` `abap.char(8)`; move the client after the key; remove the admin include. Copy
+   each message into `results/draft-tables.md` (exact texts), then restore the table. Then
+   create the table entity `ZRT_D_TRAVELTE<ABF>` from the fields of `ZRT_D_TRAVEL<ABF>` (no
+   client, `include SYCH_BDL_DRAFT_ADMIN_INC.* signature only`), name it in the BDEF instead
+   and activate; then add `@EndUserText.label` to it: copy what activation says of each.
+10. **Bring back** the `results/` folders to `conformance/btp/<release>/round-3/` (exact texts, no
    user name, key or host).
 
 The trial account lasts 30 days: the steps can be split over several sessions, in this order.
