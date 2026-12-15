@@ -357,8 +357,12 @@ views in ADT (`.apis.xml`), or `"released": ["ZRT_I_TRAVEL_TP", "ZRT_I_BOOKING_T
 `rapt/config.json` of the component. Its sources then use `READ ENTITIES OF zrt_i_travel_tp` and
 ABAP SQL on `zrt_i_travel_tp` as on SAP (CMP001 for an interface that is not released). The
 consumer runs the business object of the component itself, on the tables of the component: views
-of its schema on the schema of the component, on the one database of `rapt launchpad`. Writes
-across components (`MODIFY ENTITIES`, actions) come with step 3 of D160 ([ROADMAP.md](ROADMAP.md)).
+of its schema on the schema of the component, on the one database of `rapt launchpad`.
+`MODIFY ENTITIES` and actions on the interface run in the LUW of the consumer, as on SAP: the
+authorizations (the roles of the component and the user's), locks, drafts (with `use draft`),
+number ranges, determinations and validations of the component apply, and one commit saves both
+business objects, or neither. The database user of the consumer needs `SELECT, INSERT, UPDATE,
+DELETE` on those tables of the component: the start says which grant is missing.
 
 ### Behavior pool (ABAP)
 

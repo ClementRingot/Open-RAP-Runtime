@@ -7,7 +7,7 @@
 
 import { randomUUID } from "node:crypto";
 import { sql, type Kysely } from "kysely";
-import { abapName, derivedType, getAnnotation, same, type ActionModel, type DeterminationModel, type EntityModel, type FieldModel, type HandlerRef, type TableModel, type TriggerModel, type ValidationModel } from "@open-rap/model";
+import { abapName, componentRuntimeTable, derivedType, getAnnotation, same, type ActionModel, type DeterminationModel, type EntityModel, type FieldModel, type HandlerRef, type TableModel, type TriggerModel, type ValidationModel } from "@open-rap/model";
 import type { AbapBridge } from "../abap/bridge.js";
 import { appendRow, component, getAbapValue, isFlagOn, rowsOf, setAbapValue, setFlag, type AbapData } from "../abap/convert.js";
 import type { User } from "../auth/user.js";
@@ -774,9 +774,11 @@ export class Transaction {
     const user = this.user.abapName;
     for (const uuid of new Set(this.newDrafts.map((d) => d.uuid))) {
       const root = this.newDrafts.find((d) => d.uuid === uuid && d.bo.parent === undefined) ?? this.newDrafts.find((d) => d.uuid === uuid);
-      await sql`INSERT INTO "rapt_draft_admin" ("DraftUUID", "CreatedByUser", "LastChangedByUser", "InProcessByUser", "RootEntity") VALUES (${uuid}, ${user}, ${user}, ${user}, ${root?.bo.entity.name ?? ""})`.execute(this.db);
+      // D160: a draft of a business object of a component is administered by the component
+      const component = root?.bo.bdef.component;
+      await sql`INSERT INTO ${sql.table(componentRuntimeTable("rapt_draft_admin", component))} ("DraftUUID", "CreatedByUser", "LastChangedByUser", "InProcessByUser", "RootEntity") VALUES (${uuid}, ${user}, ${user}, ${user}, ${root?.bo.entity.name ?? ""})`.execute(this.db);
       if (root?.bo.bdef.collaborativeDraft === true) {
-        await sql`INSERT INTO "rapt_draft_user" ("DraftUUID", "UserID", "UserDescription", "UserAccessRole") VALUES (${uuid}, ${user}, ${user}, 'O') ON CONFLICT ("DraftUUID", "UserID") DO NOTHING`.execute(this.db);
+        await sql`INSERT INTO ${sql.table(componentRuntimeTable("rapt_draft_user", component))} ("DraftUUID", "UserID", "UserDescription", "UserAccessRole") VALUES (${uuid}, ${user}, ${user}, 'O') ON CONFLICT ("DraftUUID", "UserID") DO NOTHING`.execute(this.db);
       }
     }
     for (const { bo, row, uuid } of this.newDrafts) {

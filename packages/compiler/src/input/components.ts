@@ -41,13 +41,13 @@ export interface ComponentInfo {
 
 /**
  * The object types of a component the project may use: views, tables and types; and, for its
- * business objects behind a released BO interface (D160), their behavior definitions, classes
- * and messages. Never its services nor its UI.
+ * business objects behind a released BO interface (D160), their behavior definitions, classes,
+ * messages and authorization objects. Never its services nor its UI.
  */
-export const COMPONENT_TYPES = new Set(["DDLS", "TABL", "DTEL", "DOMA", "DRTY", "BDEF", "CLAS", "INTF", "MSAG"]);
+export const COMPONENT_TYPES = new Set(["DDLS", "TABL", "DTEL", "DOMA", "DRTY", "BDEF", "CLAS", "INTF", "MSAG", "SUSO"]);
 
-/** The object types a release (C1) applies to: CDS entities, CDS types and BO interfaces (D160). */
-const RELEASABLE_TYPES = new Set(["DDLS", "DRTY", "BDEF"]);
+/** The object types a release (C1) applies to: CDS entities, CDS types, BO interfaces and authorization objects (D160). */
+const RELEASABLE_TYPES = new Set(["DDLS", "DRTY", "BDEF", "SUSO"]);
 
 const NAME = /^[a-z][a-z0-9_]{0,29}$/;
 

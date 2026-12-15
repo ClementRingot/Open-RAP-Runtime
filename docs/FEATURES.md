@@ -183,7 +183,7 @@ dependent ETag, remote APIs.
 | Elements renamed or omitted in the projection | ✅ | |
 | `augment`, precheck and actions of the projection itself | ❌ | Planned after the MVP. |
 | BO interfaces: `interface;` BDEF over views with `provider contract transactional_interface`, `use` of the operations, actions and associations; EML on the interface runs the business object behind it, with its checks, in the LUW of the caller | 🟡 | D160 step 1; elements keep the names of the base, entities its aliases; tests `bo-interface.test.ts`. |
-| BO interfaces across components: an interface BDEF released (C1) by a component of the workspace; the consumer runs the business object behind it on the tables of the component (views on its schema, one database); `READ ENTITIES` and ABAP SQL on the interface view from the consumer; CMP001 for an interface that is not released | 🟡 | D160 step 2; writes and actions across components come with step 3; tests `bo-interface.test.ts`, `bo-interface-components.test.ts`. |
+| BO interfaces across components: an interface BDEF released (C1) by a component of the workspace; the consumer runs the business object behind it on the tables of the component (views on its schema, one database); `READ ENTITIES` and ABAP SQL on the interface view; `MODIFY ENTITIES`, actions and drafts in the LUW of the consumer, with the authorizations, locks, drafts and number ranges of the component; the grants to write checked at the start; CMP001 for an interface that is not released | 🟡 | D160 steps 2 and 3; the release fingerprint, events, mails and jobs come with step 4; tests `bo-interface.test.ts`, `bo-interface-components.test.ts`, `bo-interface-writes.test.ts`, `bo-interface-drafts.test.ts`. |
 
 ## CDS and service
 

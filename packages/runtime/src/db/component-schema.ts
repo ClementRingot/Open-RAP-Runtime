@@ -6,7 +6,10 @@
  * of the component in the database. It is `RAPT_COMPONENT_<NAME>_SCHEMA` when set, else the
  * schema named after the component, else `public` (the component alone in its database). The
  * start checks that the database user of the application can read the views of the component and
- * says which grant is missing.
+ * says which grant is missing. D160: an application that runs the business object of a component
+ * behind its released BO interface writes its tables, draft tables and runtime tables too (each one
+ * named by a line `-- D160 writes "rapt_component_<name>"."<table>"`): the start checks the grants
+ * to write them as well.
  */
 
 import { componentSchemaPlaceholder } from "@open-rap/model";
@@ -18,6 +21,19 @@ const PLACEHOLDER = /"rapt_component_([a-z][a-z0-9_]*)"\."((?:[^"]|"")+)"/g;
 /** The environment variable of the schema of a component: `RAPT_COMPONENT_CORE_SCHEMA`. */
 export function componentSchemaVariable(component: string): string {
   return `RAPT_COMPONENT_${component.toUpperCase()}_SCHEMA`;
+}
+
+const WRITES = /^-- D160 writes "rapt_component_([a-z][a-z0-9_]*)"\."((?:[^"]|"")+)"$/gm;
+
+/** D160: the relations of each component the script writes, by component. */
+export function componentWrites(script: string): Map<string, Set<string>> {
+  const writes = new Map<string, Set<string>>();
+  for (const match of script.matchAll(WRITES)) {
+    const relations = writes.get(match[1] as string) ?? new Set<string>();
+    relations.add((match[2] as string).replace(/""/g, '"'));
+    writes.set(match[1] as string, relations);
+  }
+  return writes;
 }
 
 /** The relations of each component the script reads (its placeholder schema), by component. */
@@ -42,6 +58,8 @@ export function componentReads(script: string): Map<string, Set<string>> {
 export async function resolveComponentSchemas<DB>(db: Kysely<DB>, script: string, env: NodeJS.ProcessEnv = process.env): Promise<Map<string, string>> {
   const schemas = new Map<string, string>();
   const reads = componentReads(script);
+  const writes = componentWrites(script);
+  let writing = false;
   if (reads.size === 0) {
     return schemas;
   }
@@ -86,18 +104,27 @@ export async function resolveComponentSchemas<DB>(db: Kysely<DB>, script: string
         problems.push(`the database has no schema ${component} (nor the view ${relation} in public): start the component ${component} first, in its schema ${component} of this database, or set ${variable}`);
         break;
       }
+      const written = writes.get(component)?.has(relation) === true;
       if (found === undefined) {
-        problems.push(`the view ${schema}.${relation} of the component ${component} does not exist: start the component ${component} first, on this database (${variable})`);
+        problems.push(`the ${written ? "table" : "view"} ${schema}.${relation} of the component ${component} does not exist: start the component ${component} first, on this database (${variable})`);
         continue;
       }
-      const select = (await sql<{ ok: boolean }>`SELECT has_table_privilege(${found}::oid, 'SELECT') AS ok`.execute(db)).rows[0]?.ok === true;
-      if (!select) {
-        grants.push(`GRANT SELECT ON ${quote(schema)}.${quote(relation)} TO ${quote(user)};`);
+      // D160: the tables of a business object of the component the application runs, written too
+      const privileges = written ? ["SELECT", "INSERT", "UPDATE", "DELETE"] : ["SELECT"];
+      const missing: string[] = [];
+      for (const privilege of privileges) {
+        if ((await sql<{ ok: boolean }>`SELECT has_table_privilege(${found}::oid, ${privilege}) AS ok`.execute(db)).rows[0]?.ok !== true) {
+          missing.push(privilege);
+        }
+      }
+      if (missing.length > 0) {
+        writing ||= written;
+        grants.push(`GRANT ${privileges.join(", ")} ON ${quote(schema)}.${quote(relation)} TO ${quote(user)};`);
       }
     }
   }
   if (grants.length > 0) {
-    problems.push(`the database user ${user} cannot read the components: run as their owner\n  ${grants.join("\n  ")}`);
+    problems.push(`the database user ${user} cannot ${writing ? "read and write" : "read"} the components: run as their owner\n  ${grants.join("\n  ")}`);
   }
   if (problems.length > 0) {
     throw new Error(`components of the workspace (D159): ${problems.join("; ")}`);
