@@ -481,6 +481,7 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
   const boComponents = new Set(behaviors.flatMap((b) => (b.component === undefined ? [] : [b.component])));
   let componentNumberRanges: Record<string, string> | undefined;
   let componentReleases: Record<string, string> | undefined;
+  let componentChangeDocuments: Record<string, string> | undefined;
   for (const component of project.components ?? []) {
     if (!boComponents.has(component.name)) {
       continue;
@@ -493,6 +494,9 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
     authorizations = mergeAuthorizations(authorizations, loadAuthorizations(own, quiet));
     for (const interval of loadNumberRanges(own, quiet) ?? []) {
       (componentNumberRanges ??= {})[interval.object] = component.name;
+    }
+    for (const file of own.files.filter((f) => f.type === "CHDO" && f.extension === "xml")) {
+      (componentChangeDocuments ??= {})[file.name.toUpperCase()] = component.name;
     }
   }
   let services = usedServices(project, boComponents);
@@ -632,6 +636,7 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
     ...(numberRanges === undefined ? {} : { numberRanges }),
     ...(componentNumberRanges === undefined ? {} : { componentNumberRanges }),
     ...(componentReleases === undefined ? {} : { componentReleases }),
+    ...(componentChangeDocuments === undefined ? {} : { componentChangeDocuments }),
     // D160, step 4: an application that defines BO interfaces writes the fingerprint of its release
     ...(behaviors.some((b) => b.component === undefined && b.implementationType === "interface") ? { release: releaseFingerprint(project.root, project.files) } : {}),
     ...(services === undefined ? {} : { services }),

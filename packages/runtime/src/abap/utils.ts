@@ -23,6 +23,8 @@ export interface UtilityServices {
   enhanced?: boolean;
   /** D160: the table of the intervals of a number range object (of the application, or of a component). */
   numberRangeTable?: (object: string) => string;
+  /** D160: the change document tables of a change document object: those of its component, for one of a component. */
+  changeDocumentTables?: (object: string) => { header: string; items: string };
 }
 
 // ------------------------------------------------------------------------------ data objects
@@ -996,6 +998,8 @@ export function installUtilities(kernel: AbapData, services: UtilityServices): v
     const untilTime = input?.["time_until"] === undefined || /^0*$/.test(String(deref(input["time_until"])?.get?.() ?? "")) ? "235959" : time("time_until");
     // the headers only: the items are not read
     const onlyHeaders = flag(input?.["only_headers"]);
+    // D160: the change documents of a change document object of a component are in its tables
+    const tables = services.changeDocumentTables?.(abapString(input?.["objectclass"]).toUpperCase()) ?? { header: "rapt_change_document", items: "rapt_change_document_item" };
     // the period of the documents, date and time of change, as the index of the table orders them (D119)
     const day = (d: string): string => `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`;
     const clock = (c: string): string => `${c.slice(0, 2)}:${c.slice(2, 4)}:${c.slice(4, 6)}`;
@@ -1025,7 +1029,7 @@ export function installUtilities(kernel: AbapData, services: UtilityServices): v
       value_new: string | null;
     }>`SELECT h.objectclas, h.objectid, h.changenr, h.username, to_char(h.udate, 'YYYYMMDD') AS udate, to_char(h.utime, 'HH24MISS') AS utime, h.tcode, h.change_ind,
              i.tabname, i.tabkey, i.fname, i.ftext, i.chngind, i.value_old, i.value_new
-      FROM rapt_change_document h LEFT JOIN rapt_change_document_item i
+      FROM ${sql.table(tables.header)} h LEFT JOIN ${sql.table(tables.items)} i
         ON i.objectclas = h.objectclas AND i.objectid = h.objectid AND i.changenr = h.changenr AND ${!onlyHeaders}
       WHERE h.objectclas = ${abapString(input?.["objectclass"]).toUpperCase()}
         AND ${period}

@@ -160,6 +160,11 @@ export interface Model {
    */
   componentNumberRanges?: Record<string, string>;
   /**
+   * D160: the change document objects of the components whose business objects the application
+   * runs (object → component): their change documents are in the tables of the component.
+   */
+  componentChangeDocuments?: Record<string, string>;
+  /**
    * D160, step 4: the fingerprint of the release of the application, when it defines BO interfaces:
    * written in its table rapt_release, checked by the applications built on its sources.
    */
