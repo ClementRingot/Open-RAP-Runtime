@@ -29,6 +29,7 @@ here (AGENTS.md, rule 4).
 | A BO interface (`interface;` BDEF over `ZRT_I_Travel_TP`, provider contract `transactional_interface`): does it activate as written by D160? The message of EML on it for an operation it does not use (`DELETE` without `use delete`), for a field it does not expose, and for `IN LOCAL MODE`; may an interface view rename an element (`Description as Purpose`)? | activates; ABP006 `… has no use delete`, `… has no field …`, `IN LOCAL MODE is not allowed on the BO interface …`; a renamed element is BDEF026 (D160) | step 8, `results/bo-interface.md` |
 | The release of a BO interface for other software components: the abapGit file of the API state C1 of the BDEF `ZRT_I_Travel_TP` (and of its views); the message of EML from another software component on an interface that is not released | the same `.apis.xml` as for a view, for the BDEF and for each view; CMP001 `… is not released for use in other software components` (D160 step 2) | step 8, `results/bo-interface.md` |
 | `MODIFY ENTITIES` from another software component on the released interface (`EXECUTE deductDiscount`, then an `UPDATE` of `EndDate` before `BeginDate`, then a `CREATE` with `%is_draft` on an interface with `use draft`): does the behavior of the component run its AUTHORITY-CHECK with the roles of the user, and does its failed validation reject the `COMMIT ENTITIES` of the caller? | the action runs with the checks of the component; the validation fails the commit of both (`failed`, the message of the component in `reported`); the draft is the component's (D160 step 3) | step 8, `results/bo-interface.md` |
+| What the business object of a component does when another software component saves it through the released interface (an `UPDATE` of `Description` and `EXECUTE acceptTravel` with the variants `changedocs`, `jobs` and `events`): whose change document is it (the change document object of the component, its change number), does the job of `acceptTravel` run in the component, is the event `DescriptionChanged` raised and consumed after the `COMMIT ENTITIES` of the caller? | the change document and the change number of the component; the job scheduled and run by the component; the event raised in the LUW of the caller, consumed after its commit (D160 step 4) | step 8, `results/bo-interface.md` |
 
 Not on the trial, and why: notifications (D137, SAP Build Work Zone), print forms (D145, the
 Forms service by Adobe), intent-based navigation (D132, a launchpad), business catalogs and IAM
@@ -99,7 +100,11 @@ and not those of round 2: they all live on the same trial.
    the message of the check before it. Then, in a class run with F9 (`if_oo_adt_classrun`) of
    that software component, run the three `MODIFY ENTITIES` of the question with a `COMMIT
    ENTITIES` each, as a user with a role without `ZAO_TRAVL` and then with one: copy `failed`,
-   `reported` and the state of the travel after each.
+   `reported` and the state of the travel after each. With the variants `changedocs`, `jobs` and
+   `events` in the repository of step 1, run in the same class an `UPDATE` of `Description` and
+   an `EXECUTE acceptTravel` with a `COMMIT ENTITIES`: copy the change document of the travel
+   (object, change number, items) from *Change Documents* or `cl_chdo_read_tools`, the job of
+   *Application Jobs* (who runs it) and the state of the event in *Event Monitor*.
 9. **Bring back** the `results/` folders to `conformance/btp/<release>/round-3/` (exact texts, no
    user name, key or host).
 

@@ -361,8 +361,13 @@ of its schema on the schema of the component, on the one database of `rapt launc
 `MODIFY ENTITIES` and actions on the interface run in the LUW of the consumer, as on SAP: the
 authorizations (the roles of the component and the user's), locks, drafts (with `use draft`),
 number ranges, determinations and validations of the component apply, and one commit saves both
-business objects, or neither. The database user of the consumer needs `SELECT, INSERT, UPDATE,
-DELETE` on those tables of the component: the start says which grant is missing.
+business objects, or neither. The change documents of the component are written in its tables,
+its jobs scheduled in its table (its scheduler runs them), its events and e-mails sent after the
+commit of the consumer. The database user of the consumer needs `SELECT, INSERT, UPDATE,
+DELETE` on those tables of the component: the start says which grant is missing. The consumer
+runs on the release of the component it is built on: a component started from other sources
+(its classes, behaviors, views, authorizations…) is refused at the start of the consumer and at
+its next EML on the component, until the consumer is built again.
 
 ### Behavior pool (ABAP)
 

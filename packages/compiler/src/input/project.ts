@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { parseTableSource, tableSourceToXml } from "../ddic/table-source.js";
 import { standardObjectsFor } from "../standard/index.js";
-import { componentFiles, componentFolder, declaredComponents, type ComponentInfo } from "./components.js";
+import { componentFiles, componentFolder, declaredComponents, releaseFingerprint, type ComponentInfo } from "./components.js";
 
 export interface SourceFile {
   /** Path relative to the project root, with forward slashes (used in diagnostics). */
@@ -132,6 +132,7 @@ export function loadProject(dir: string, options: { components?: boolean } = {})
   const read = components.flatMap((component) => {
     const loaded = loadProject(component.root, { components: false });
     issues.push(...loaded.issues.map((issue) => ({ ...issue, file: `${componentFolder(component.name)}/${issue.file}` })));
+    component.fingerprint = releaseFingerprint(component.root, loaded.files);
     return componentFiles(component, loaded.files, own, issues);
   });
   return { root, sourceRoot, files: [...own, ...read], issues, ...(components.length === 0 ? {} : { components }) };

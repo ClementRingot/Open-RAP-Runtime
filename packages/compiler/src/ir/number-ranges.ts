@@ -64,19 +64,19 @@ export function loadNumberRanges(project: Project, diagnostics: Diagnostics): Nu
 /** The services with tables of their own the ABAP of the project uses (D40, D41). */
 export function usedServices(project: Project, components: ReadonlySet<string> = new Set()): { numberRanges?: boolean; applicationLog?: boolean; background?: boolean; mail?: boolean; changeDocuments?: boolean; events?: boolean; jobs?: boolean; notifications?: boolean } | undefined {
   // D160: the classes of a component, when the application runs its business object
-  const code = project.files
-    .filter((f) => (f.type === "CLAS" || f.type === "INTF") && f.extension.endsWith("abap") && (f.component === undefined || components.has(f.component)))
-    .map((f) => f.content.toLowerCase())
-    .join("\n");
+  const sources = project.files.filter((f) => (f.type === "CLAS" || f.type === "INTF") && f.extension.endsWith("abap") && (f.component === undefined || components.has(f.component)));
+  const code = sources.map((f) => f.content.toLowerCase()).join("\n");
+  // step 4: the change documents and the jobs of a component are in its tables, not in those of the application
+  const own = sources.filter((f) => f.component === undefined).map((f) => f.content.toLowerCase()).join("\n");
   const services = {
     numberRanges: code.includes("cl_numberrange_runtime"),
     applicationLog: /\bcl_bali_/.test(code),
     background: code.includes("cl_bgmc_process_factory"),
     mail: code.includes("cl_bcs_mail_message"),
     // D119: the change documents read by cl_chdo_read_tools
-    changeDocuments: code.includes("cl_chdo_read_tools"),
+    changeDocuments: own.includes("cl_chdo_read_tools"),
     // D135: the application jobs scheduled by cl_apj_rt_api
-    jobs: code.includes("cl_apj_rt_api"),
+    jobs: own.includes("cl_apj_rt_api"),
     // D137: the notification service of SAP Build Work Zone, called through its destination
     notifications: /['`|]sap_notifications['`|]/.test(code),
   };

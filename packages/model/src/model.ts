@@ -159,6 +159,13 @@ export interface Model {
    * (object → component): their intervals are those of the component, in its schema.
    */
   componentNumberRanges?: Record<string, string>;
+  /**
+   * D160, step 4: the fingerprint of the release of the application, when it defines BO interfaces:
+   * written in its table rapt_release, checked by the applications built on its sources.
+   */
+  release?: string;
+  /** D160, step 4: the fingerprint of the release of each component whose business objects the application runs (component → fingerprint). */
+  componentReleases?: Record<string, string>;
   /** Services of the clean-room framework the behavior pools use, with tables of their own (D40). */
   services?: { numberRanges?: boolean; applicationLog?: boolean; background?: boolean; mail?: boolean; changeDocuments?: boolean; events?: boolean; jobs?: boolean; notifications?: boolean };
   /** D136: the e-mail templates (SMTG) of the project. */
@@ -948,6 +955,8 @@ export interface JobCatalogModel {
   text?: string;
   parameters: JobParameterModel[];
   src?: SourceRef;
+  /** D160: the job catalog entry of a component whose business objects the application runs (its class runs in the component). */
+  component?: string;
 }
 
 /** A value range of a job parameter, as in a selection table. */
@@ -965,6 +974,8 @@ export interface JobTemplateModel {
   text?: string;
   parameters: Array<{ name: string; ranges: JobValueRangeModel[] }>;
   src?: SourceRef;
+  /** D160: the job template of a component: its jobs are scheduled in the table of the component, which runs them. */
+  component?: string;
 }
 
 // ---------------------------------------------------------------------------------------------
