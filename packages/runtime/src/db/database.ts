@@ -6,6 +6,8 @@
 
 import { Kysely, PostgresDialect, sql, type Dialect } from "kysely";
 import pg from "pg";
+import { resolveAbapSqlSchema, withAbapSqlSchema } from "./abap-schema.js";
+import { resolveComponentSchemas, withComponentSchemas } from "./component-schema.js";
 import { applyMigration, planMigration, type SchemaMigration } from "./migration.js";
 
 export type Database = Kysely<Record<string, Record<string, unknown>>>;
@@ -29,13 +31,35 @@ export const PGLITE_PARSERS: Record<number, (value: string) => unknown> = {
   [INT8]: asString,
 };
 
-export function createPostgresDatabase(connectionString: string, options: { max?: number; ca?: string } = {}): Database {
+/**
+ * The connection string and the options of the session: UTC, with the options of the URL (its
+ * `search_path`, D157). pg reads the options of the URL instead of those of the pool: they are
+ * taken out of the URL and given with UTC.
+ */
+export function sessionOptions(connectionString: string): { connectionString: string; options: string } {
+  const utc = "-c TimeZone=UTC";
+  let url: URL;
+  try {
+    url = new URL(connectionString);
+  } catch {
+    return { connectionString, options: utc };
+  }
+  const fromUrl = url.searchParams.get("options");
+  if (fromUrl === null || fromUrl.trim() === "") {
+    return { connectionString, options: utc };
+  }
+  url.searchParams.delete("options");
+  return { connectionString: url.toString(), options: `${fromUrl.trim()} ${utc}` };
+}
+
+export function createPostgresDatabase(url: string, options: { max?: number; ca?: string } = {}): Database {
+  const session = sessionOptions(url);
   const pool = new pg.Pool({
-    connectionString,
+    connectionString: session.connectionString,
     // the certificate of the database server (DATABASE_CA, a bound service on Cloud Foundry, D50)
     ...(options.ca === undefined || options.ca === "" ? {} : { ssl: { ca: options.ca, rejectUnauthorized: true } }),
     max: options.max ?? 10,
-    options: "-c TimeZone=UTC",
+    options: session.options,
     types: {
       getTypeParser: ((oid: number, format?: "text" | "binary") => {
         if (oid === DATE || oid === TIME || oid === TIMESTAMP || oid === TIMESTAMPTZ || oid === NUMERIC || oid === INT8) {
@@ -46,6 +70,27 @@ export function createPostgresDatabase(connectionString: string, options: { max?
     },
   });
   return new Kysely({ dialect: new PostgresDialect({ pool }) });
+}
+
+/**
+ * D159: in development (`rapt launchpad dev`, `DEV_CREATE_SCHEMA=on`), the first schema of the
+ * search_path is created when the database has none of them; a deployment creates its schemas
+ * itself (D157).
+ */
+export async function createSearchPathSchema(db: Database): Promise<string | undefined> {
+  const session = (await sql<{ schema: string | null; path: string }>`SELECT current_schema() AS schema, current_setting('search_path') AS path`.execute(db)).rows[0];
+  if (session === undefined || session.schema !== null) {
+    return undefined;
+  }
+  const first = session.path
+    .split(",")
+    .map((s) => s.trim().replace(/^"(.*)"$/, "$1"))
+    .find((s) => s !== "" && s !== "$user");
+  if (first === undefined) {
+    return undefined;
+  }
+  await sql`CREATE SCHEMA IF NOT EXISTS ${sql.id(first)}`.execute(db);
+  return first;
 }
 
 export function createDatabase(dialect: Dialect): Database {
@@ -128,9 +173,12 @@ export function splitStatements(script: string): string[] {
  * that exist are adjusted first (D140): new columns, changed types, removed columns, keys; a change
  * that may lose data needs `convert`.
  */
-export async function applySchema(db: Database, schema: string, options: { convert?: boolean; log?: (line: string) => void } = {}): Promise<SchemaMigration> {
+export async function applySchema(db: Database, script: string, options: { convert?: boolean; log?: (line: string) => void } = {}): Promise<SchemaMigration> {
   return db.transaction().execute(async (trx) => {
     await sql.raw("SET LOCAL TIME ZONE 'UTC'").execute(trx);
+    // D157: the ABAP SQL schema is named after the schema of the application (search_path)
+    // D159: the views of the components the application reads are in the schemas of the components
+    const schema = withComponentSchemas(withAbapSqlSchema(script, await resolveAbapSqlSchema(trx)), await resolveComponentSchemas(trx, script));
     const migration = await planMigration(trx, schema);
     await applyMigration(trx, migration, options.convert === undefined ? {} : { convert: options.convert });
     for (const change of migration.changes) {

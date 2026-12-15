@@ -101,6 +101,25 @@ export function sqlName(name: string): string {
  */
 export const ABAP_SQL_SCHEMA = "rapt_abap";
 
+/**
+ * Placeholder schema of the released views of a component of the workspace (decision D159) in
+ * the generated script: `rapt_component_<name>`, renamed at the start by the runtime as the
+ * schema of the component in the database (`RAPT_COMPONENT_<NAME>_SCHEMA`, else `<name>`, else
+ * `public`).
+ */
+export function componentSchemaPlaceholder(component: string): string {
+  return `rapt_component_${component}`;
+}
+
+/**
+ * D160: the name, in an application, of a runtime table of a component whose business object it
+ * runs (its draft administration, its number ranges): `rapt_draft_admin@core`, a view on the table
+ * of the component; the table of the application itself without a component.
+ */
+export function componentRuntimeTable(table: string, component: string | undefined): string {
+  return component === undefined ? table : `${table}@${component}`;
+}
+
 /** Default service path, the one of an OData V4 RAP service binding. */
 export function defaultServicePath(binding: string, serviceDefinition: string, version: string): string {
   return `/sap/opu/odata4/sap/${binding.toLowerCase()}/srvd/sap/${serviceDefinition.toLowerCase()}/${version}/`;

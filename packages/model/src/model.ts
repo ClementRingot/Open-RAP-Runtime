@@ -154,6 +154,23 @@ export interface Model {
   accessControls?: AccessControlModel[];
   /** Intervals of the number ranges (D40): `rapt/number-ranges.json` next to the sources. */
   numberRanges?: NumberRangeIntervalModel[];
+  /**
+   * D160: the number range objects of the components whose business objects the application runs
+   * (object → component): their intervals are those of the component, in its schema.
+   */
+  componentNumberRanges?: Record<string, string>;
+  /**
+   * D160: the change document objects of the components whose business objects the application
+   * runs (object → component): their change documents are in the tables of the component.
+   */
+  componentChangeDocuments?: Record<string, string>;
+  /**
+   * D160, step 4: the fingerprint of the release of the application, when it defines BO interfaces:
+   * written in its table rapt_release, checked by the applications built on its sources.
+   */
+  release?: string;
+  /** D160, step 4: the fingerprint of the release of each component whose business objects the application runs (component → fingerprint). */
+  componentReleases?: Record<string, string>;
   /** Services of the clean-room framework the behavior pools use, with tables of their own (D40). */
   services?: { numberRanges?: boolean; applicationLog?: boolean; background?: boolean; mail?: boolean; changeDocuments?: boolean; events?: boolean; jobs?: boolean; notifications?: boolean };
   /** D136: the e-mail templates (SMTG) of the project. */
@@ -295,8 +312,21 @@ export interface ServiceModel {
   path: string;
   /** OData V4 - Web API binding (D60): no UI annotations, value helps, side effects nor feature control in the service; no draft. */
   webApi?: true;
+  /**
+   * D158: the Web API bindings of the service served beside its UI binding, as SAP publishes both;
+   * each one is built in `apis/<binding in lower case>/` (model.json, metadata.xml).
+   */
+  webApis?: WebApiBindingModel[];
   entitySets: EntitySetModel[];
   annotations: Annotations;
+}
+
+/** A Web API binding served beside the UI binding of the service (D158). */
+export interface WebApiBindingModel {
+  /** Service binding name, upper case: ZRT_API_TRAVEL_O4. */
+  binding: string;
+  /** Path of its service root, with a trailing slash. */
+  path: string;
 }
 
 export interface EntitySetModel {
@@ -323,6 +353,11 @@ export interface TableModel {
   standard?: true;
   description?: string;
   columns: ColumnModel[];
+  /**
+   * D160: a table of a component, written by its business object behind a released BO interface:
+   * a view of the application on the table, in the schema of the component.
+   */
+  component?: string;
   src?: SourceRef;
 }
 
@@ -536,6 +571,12 @@ export interface EntityModel {
    */
   tableEntity?: true;
   /**
+   * D159: an entity of a component of the workspace (its name), released for use in other
+   * software components (C1). Its SQL view is a view of the application on the view of the
+   * component, in the schema of the component; it is never written by the application.
+   */
+  component?: string;
+  /**
    * Draft (D54). On an exposed entity of a draft BO: the SQL view of its active instances and drafts
    * (`IsActiveEntity`), the draft table, the base entity. `admin`: the synthetic entity
    * DraftAdministrativeData.
@@ -550,7 +591,7 @@ export interface EntityModel {
 // ---------------------------------------------------------------------------------------------
 // Behavior
 
-export type ImplementationType = "managed" | "projection";
+export type ImplementationType = "managed" | "projection" | "interface";
 
 export interface BehaviorModel {
   /** BDEF name, upper case: ZR_TRAVEL. */
@@ -566,6 +607,13 @@ export interface BehaviorModel {
   draft?: boolean;
   /** `with collaborative draft` (D59): several users edit a draft, invited by the action Share. */
   collaborativeDraft?: true;
+  /**
+   * D160: a BO interface (`interface;`): the managed BDEF it is defined on, upper case. EML on the
+   * interface runs the operations of that business object, restricted to what the interface uses.
+   */
+  base?: string;
+  /** D160: the behavior of a component, run by the application through a released BO interface. */
+  component?: string;
   /** `use side effects;` of a projection BDEF: without it, SAP exposes no side effect of the base (D86). */
   useSideEffects?: true;
   /** The saver class of the behavior pool (`lsc_…`), for additional and unmanaged save. */
@@ -914,6 +962,8 @@ export interface JobCatalogModel {
   text?: string;
   parameters: JobParameterModel[];
   src?: SourceRef;
+  /** D160: the job catalog entry of a component whose business objects the application runs (its class runs in the component). */
+  component?: string;
 }
 
 /** A value range of a job parameter, as in a selection table. */
@@ -931,6 +981,8 @@ export interface JobTemplateModel {
   text?: string;
   parameters: Array<{ name: string; ranges: JobValueRangeModel[] }>;
   src?: SourceRef;
+  /** D160: the job template of a component: its jobs are scheduled in the table of the component, which runs them. */
+  component?: string;
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -110,7 +110,7 @@ export function loadJobCatalogs(project: Project, registry: abaplint.Registry, d
       });
     }
     const description = text(object(json["header"])["description"]);
-    catalogs.push({ name: file.name.toUpperCase(), className: className.toUpperCase(), kind: kind.kind, ...(description === "" ? {} : { text: description }), parameters, src: at });
+    catalogs.push({ name: file.name.toUpperCase(), className: className.toUpperCase(), kind: kind.kind, ...(description === "" ? {} : { text: description }), parameters, src: at, ...(file.component === undefined ? {} : { component: file.component }) });
   }
   return catalogs;
 }
@@ -175,7 +175,7 @@ export function loadJobTemplates(project: Project, catalogs: readonly JobCatalog
       add(name, ranges);
     }
     const description = text(object(json["header"])["description"]);
-    templates.push({ name: file.name.toUpperCase(), catalog: catalog.name, ...(description === "" ? {} : { text: description }), parameters, src: at });
+    templates.push({ name: file.name.toUpperCase(), catalog: catalog.name, ...(description === "" ? {} : { text: description }), parameters, src: at, ...(file.component === undefined ? {} : { component: file.component }) });
   }
   return templates;
 }

@@ -12,7 +12,7 @@
  */
 
 import { sql, type Kysely } from "kysely";
-import { ABAP_SQL_SCHEMA } from "@open-rap/model";
+import { quotedAbapSqlSchema } from "../db/abap-schema.js";
 import { withSavepoint } from "../db/database.js";
 
 export type AbapSqlValue = number | string | null;
@@ -74,7 +74,6 @@ function tokenize(text: string): Token[] {
 
 const COMPARISONS: Record<string, string> = { EQ: "=", NE: "<>", LT: "<", LE: "<=", GT: ">", GE: ">=" };
 const ORDER: Record<string, string> = { ASCENDING: "ASC", DESCENDING: "DESC" };
-const SCHEMA = `"${ABAP_SQL_SCHEMA}"`;
 
 /**
  * Translates the SQL of the transpiler to PostgreSQL: `UP TO n ROWS` → `LIMIT n` (none for 0),
@@ -135,7 +134,7 @@ export function translateSelect(text: string, primaryKey: string[] = []): string
     if (upper === "FROM" || upper === "JOIN") {
       const source = significant(i + 1);
       const dot = tokens[source + 1];
-      if (tokens[source]?.text !== SCHEMA || dot?.text !== ".") {
+      if (tokens[source]?.text !== quotedAbapSqlSchema() || dot?.text !== ".") {
         const name = tokens.slice(source, source + 3).map((x) => x.text).join("");
         throw new AbapSqlError(`ABAP SQL: ${name} is not a table or a CDS entity of the application`);
       }
@@ -166,7 +165,7 @@ export function translateFragment(text: string): string {
 
 /** The view of a table in the ABAP SQL schema, as `abap.buildDbTableName` gives it. */
 function viewOf(table: string): string {
-  const prefix = `${SCHEMA}.`;
+  const prefix = `${quotedAbapSqlSchema()}.`;
   if (!table.toLowerCase().startsWith(prefix)) {
     throw new AbapSqlError(`ABAP SQL: ${table} is not a table of the application`);
   }

@@ -54,7 +54,8 @@ const isValue = (v: unknown): v is AuthorizationValue =>
  */
 export function loadAuthorizations(project: Project, diagnostics: Diagnostics, options: { services?: string[] } = {}): AuthorizationsModel | undefined {
   const objects = new Map<string, AuthorizationObjectModel>();
-  for (const file of filesOfType(project, "SUSO").filter((f) => f.extension === "xml")) {
+  // D160: the authorization objects of the components come with their authorizations (mergeAuthorizations)
+  for (const file of filesOfType(project, "SUSO").filter((f) => f.extension === "xml" && f.component === undefined)) {
     const object = readSusoXml(file.content);
     if (object === undefined) {
       diagnostics.error("AUTH001", "unreadable authorization object", { file: file.path, line: 1 });
@@ -202,6 +203,33 @@ export function loadAuthorizations(project: Project, diagnostics: Diagnostics, o
 }
 
 /**
+ * D160: the authorizations of a component whose business object the application runs: its
+ * authorization objects, and the authorizations of its roles added to the roles of the same name
+ * (a business role is one for the whole system, as on SAP), or as roles of their own. Its IAM
+ * apps and catalogs stay those of the component.
+ */
+export function mergeAuthorizations(own: AuthorizationsModel | undefined, other: AuthorizationsModel | undefined): AuthorizationsModel | undefined {
+  if (other === undefined) {
+    return own;
+  }
+  const result: AuthorizationsModel = own === undefined ? { objects: [], roles: [] } : { ...own, objects: [...own.objects], roles: own.roles.map((r) => ({ ...r, authorizations: [...r.authorizations] })) };
+  for (const object of other.objects) {
+    if (!result.objects.some((o) => o.name === object.name)) {
+      result.objects.push(object);
+    }
+  }
+  for (const role of other.roles) {
+    const same = result.roles.find((r) => r.name === role.name);
+    if (same !== undefined) {
+      same.authorizations.push(...role.authorizations);
+    } else {
+      result.roles.push({ name: role.name, ...(role.description === undefined ? {} : { description: role.description }), authorizations: [...role.authorizations] });
+    }
+  }
+  return result;
+}
+
+/**
  * The AUTHORITY-CHECK statements of the ABAP code: an authorization object of the sources must
  * have the fields the statement checks (ABP010), and an unknown object is reported (ABP011).
  */
@@ -213,8 +241,8 @@ export function checkAuthorityChecks(registry: abaplint.IRegistry, project: Proj
     }
     for (const file of object.getABAPFiles()) {
       const source = project.files.find((f) => f.fileName === file.getFilename());
-      if (source === undefined) {
-        continue;
+      if (source === undefined || source.component !== undefined) {
+        continue; // D160: a class of a component is checked with the component
       }
       for (const statement of file.getStatements()) {
         if (!(statement.get() instanceof abaplint.Statements.AuthorityCheck)) {

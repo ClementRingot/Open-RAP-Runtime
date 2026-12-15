@@ -4493,6 +4493,370 @@ _The issues moved to the repository itself once public: see D74._
   anything on GitHub Pages, and a fork has no workflow to disable.
 - **Tests**: none (no code).
 
+## D157 — Several applications on one database, one schema each
+
+- **Context**: the launchpad of a workspace deploys one PostgreSQL per application (D75). An
+  operator who runs several applications (a business of its own with its reservations, its
+  stocks, its purchases) wants one server, and one backup to plan, with each application in a
+  schema of its own (`search_path` of `DATABASE_URL`). The tables already followed the current
+  schema (the adjustment of D140 and the backup of D141 read `current_schema()`), but the views
+  of the ABAP SQL of the behavior pools (D26) were written in the fixed schema `rapt_abap`, which
+  the script drops and creates again at each start: on one database, the start of an application
+  dropped the views of the others, and their ABAP SQL failed. The scratch schema of the
+  adjustment (`rapt_schema_next`) was also shared by applications that start together.
+- **Decision**:
+  - the schema of the ABAP SQL of an application is named after its schema:
+    `rapt_abap` in `public` (as before), `<schema>_rapt_abap` in any other one
+    (`runtime/src/db/abap-schema.ts`). The compiler still writes `"rapt_abap"` in
+    `db/schema.sql`; `applySchema` reads `current_schema()` in its transaction and renames the
+    quoted identifier in the script before running it; the transpiled code
+    (`abap.dbo.schemaPrefix`), the translation of the ABAP SQL (D26), the print forms (D145) and
+    the e-mail templates (D136) read the resolved name. With `SCHEMA=skip` the start still resolves it;
+  - the scratch schema of the adjustment is `<schema>_rapt_schema_next` outside `public`;
+  - a `search_path` without an existing schema stops the start with a message that asks to
+    create it: the runtime never creates the schema of the application;
+  - the options of the URL (`?options=-c search_path=…`) are given to the session with
+    `-c TimeZone=UTC`: pg reads the options of the URL instead of those of the pool, and the
+    session would take the time zone of the database.
+- **Why**: rule 1 of AGENTS.md has no SAP counterpart here (one system, one database), so the
+  closest behavior is that each application keeps its own objects whatever shares the server.
+  Naming the schema after the schema of the application needs no new variable and leaves every
+  existing deployment in `public` unchanged. Renaming in the runtime rather than in the compiler
+  keeps one build for every schema (the same image runs in `core` or in `stocks`). CDS views
+  that read the tables of another application are not part of this decision: the compiler only
+  knows the sources of the application (KNOWN_GAPS.md).
+- **Tests**: `runtime/test/shared-database.test.ts` (the names, the fixture applied in two
+  schemas of one database then again in the first one: two ABAP SQL schemas with the same views,
+  no scratch schema left, the ABAP SQL reads its own schema only; on PostgreSQL, the schema of
+  the URL in UTC on a database set to another time zone); checked by hand on PostgreSQL
+  16 with the travel and table entity fixtures started together on one database, one restarted
+  without touching the other, and a backup that lists the tables of its schema only.
+
+## D158 — A UI and Web API bindings served together
+
+- **Context**: on SAP, a service definition often has two bindings, *OData V4 - UI* for the
+  Fiori application and *OData V4 - Web API* for other systems, and both are published. Since
+  D76 the application served one of them only (the UI one, or the one of `--binding`): a web
+  site that reads and writes the business objects through a backend for frontend needed a second
+  deployment of the same sources, on the same database, whose RAP locks and drafts the first one
+  did not see. A test of the shared case also showed that the exclusive lock of a draft was only
+  checked by the OData layer of the UI (D54): a write that did not come through it changed an
+  active instance while a user was editing it in a draft.
+- **Decision**:
+  - **Compiler**: without `--binding` nor `--binding-type`, a service whose bindings are one UI
+    binding and Web API ones records them in `service.webApis` (binding name, path of the
+    binding). `rapt build` builds the model of each one as `--binding` does (no UI annotations,
+    value helps, side effects, feature control, no draft: D60) and writes it in
+    `apis/<binding in lower case>/` (`model.json`, `metadata.xml`); the errors of that build only
+    are added (its other diagnostics repeat those of the UI). SRVD002 stays an info and says that
+    both are served. `--binding <name>` still builds one binding alone.
+  - **Runtime**: `createApp` takes `apis` (the model and `$metadata` of each Web API); the server
+    reads them from `apis/`. Each Web API has its own `ServiceRuntime`, reads (with the access
+    controls) and write handler, on the RAP runtime and database of the application: one LUW
+    model, one set of locks, one transpiled behavior pool. Its routes serve the OData of the
+    service only (no `$permissions`, `$variants`, `$admin`, `$export`…, which belong to the UI);
+    the authentication, the CSRF tokens and the business catalogs (D139, by the name of the Web
+    API binding or of the service definition) are those of the application.
+  - **Durable lock**: the lock of the lock master in the RAP transaction also fails (`locked`, an
+    OData `409`) when the instance has a draft, for a request that is neither IN LOCAL MODE, nor
+    in the LUW of the drafts, nor the activation of the draft (`keepKeys`). The OData layer of
+    the UI keeps its own check and its messages (D54).
+- **Why**: rule 1 of AGENTS.md: SAP publishes both bindings, and the exclusive lock of a draft is
+  a lock of the BO (its durable lock), whatever the way in. One process for both bindings keeps
+  one RAP runtime, whose kernel is global to the process (the transpiled code), and the locks of
+  the drafts in one place. EML IN LOCAL MODE is left out of the new check: the determinations of
+  an activation change the active instance in its own LUW, and SAP does not lock its own
+  behavior pool out of the instance it is activating.
+- **Tests**: `runtime/test/web-api-beside-ui.test.ts` (the Travel fixture with draft and the
+  variant `webapi`: both `$metadata`, the reads, a write through the Web API read by the UI, a
+  validation, the `409` while a draft is open and the write after its discard, no UI endpoints on
+  the Web API); `compiler/test/web-api-app.test.ts` (`webApis`, SRVD002); `scripts/lib/
+  roundtrip.test.mjs` (the variant in round 3). Checked by hand: `rapt build` of the fixture with
+  the binding, started on PostgreSQL 16, a travel created through the Web API with a client
+  credentials token and read through the UI. The lock of the Web API by a draft of the UI is the
+  question of round 3 (`conformance/btp/round-3.md`, step 3f).
+
+## D159 — Software components of a workspace (release check, SQL on one database, launchpad, API state)
+
+- **Context**: on SAP, the applications of a business share one system: a CDS view of one
+  software component reads the views another one releases for use in the system (contract C1),
+  and the system refuses the objects that are not released. Here each application compiles its
+  own sources (D157): a view of the stocks could not read the reservations of the core
+  application, not even on one database. The design is in [ROADMAP.md](ROADMAP.md), in four
+  steps: the check in the compiler, the SQL of the reads on one database, the restarts and the
+  launchpad, then the API state of abapGit and the copy for the trial.
+- **Decision**:
+  - **Declaration**: `components` of `rapt/config.json` (`[{ "name": "core", "source":
+    "../core" }]`), a name in lower case and the folder of another project of the workspace;
+    a malformed declaration is CMP002. The components of a component are not loaded.
+  - **Loading** (`input/components.ts`, `loadProject`): the views, tables, data elements,
+    domains and CDS types of the component (DDLS, TABL, DTEL, DOMA, DRTY), not its behavior,
+    classes, services, bindings nor metadata extensions, with `component` set and their path in
+    `<component:core>/` for the diagnostics. An object the project defines too is CMP003, and the
+    one of the project is kept. They are resolved by the CDS of the project like its own
+    objects, but never added to its tables of their own accord (the other transparent tables and
+    the table entities of the project), never written by `rapt abapgit` nor renamed for the
+    trial.
+  - **Release**: the API state *Use System-Internally (C1)* the component sets in ADT, as abapGit
+    writes it (step 4, `input/api-state.ts`): an object APIS per released object, a file
+    `<name>.apis.xml` whose element `APIS` holds the rows `API_STATES`, each with its
+    `COMPATIBILITY_CONTRACT` and `RELEASE_STATE`. A row C1 `RELEASED` releases the object; C1
+    `DEPRECATED` too, with a warning at each use (CMP006); any other state, or a C2 release
+    only, does not. The object is the first name of the header that is a view or a type of the
+    component, else the name of the file (a leading object type skipped). A file this reading
+    does not understand is CMP005, a warning, and releases nothing. For an object without an
+    API state, `released` of `rapt/config.json` of the component lists the CDS entities and CDS
+    types it releases (sources written outside ADT); a table is never released. Every source of the project (CDS, metadata
+    extension, access control, behavior definition, service definition, ABAP class or interface)
+    that names an object of a component outside comments is checked: an object that is not
+    released is CMP001 at the position of the name.
+  - **What the application reads** (step 2, `ir/builder.ts`): the released entities its sources
+    name, and those its service exposes, enter its model with `component` set, as they are
+    (`root` false, their plain associations only: the compositions and the parent belong to the
+    business object of the component). Their sources, tables and behaviors are not followed.
+    An entity the database of the component does not hold for another application is CMP004 at
+    the position of its name: a custom entity (its query class runs in the component), a CDS
+    hierarchy, an entity with parameters, one the project cannot resolve. An abstract entity is
+    a type and stays usable (an action parameter).
+  - **SQL** (`gen/sql.ts`): for each such entity, a view of the application with the name of
+    its SQL view and the released elements as columns, on `"rapt_component_core"."<view>"`;
+    for a table entity, the same on its table, then its view as the component writes it. The
+    views of the application, its ABAP SQL views (D26) included, read these views as their own:
+    nothing else of the generator changes, and the placeholder appears once per entity.
+  - **Start** (`runtime/db/component-schema.ts`, in `applySchema`): the placeholder schema of
+    each component in the script is renamed as `RAPT_COMPONENT_<NAME>_SCHEMA`, else the schema
+    named after the component, else `public`. The start refuses, with every problem in one
+    message: a configured schema that does not exist; no schema of the component and no view in
+    `public`; a view of the component that does not exist (the component starts first); the
+    schema of the application itself, or a schema in its `search_path` (the application drops
+    and creates its views by their bare name: it would drop those of the component); and the
+    grants the database user lacks, written out (`GRANT USAGE ON SCHEMA …`, `GRANT SELECT ON …`),
+    read from the catalog, which needs no grant.
+  - **Restarts** (step 3, `viewRecovery`, `ReadEngine`): each start of the component drops and
+    creates its views (`DROP VIEW … CASCADE` of its script; and D140 drops the views on a changed
+    table), the views of the application on them too. A read of the application that fails with
+    `42P01` (relation does not exist), outside a transaction, applies its schema again, once for
+    all the requests that fail together, and runs again, once; the log says so. A failure inside
+    a transaction (a save, an action) is the error it was: the next read recreates the views.
+  - **Launchpad** (step 3, `launchpad/components.ts`): `rapt launchpad` links the applications of
+    `launchpad.json` by the `components` of their `rapt/config.json` (the folder of the component
+    is the `source` of an application). The linked applications share one PostgreSQL
+    (`db-workspace`), each in its schema named after its id (`-` as `_`, in the `search_path` of
+    its `DATABASE_URL`), created by a one-shot service (`db-workspace-schemas`); a consumer
+    `depends_on` its components (`service_healthy`) and gets their `RAPT_COMPONENT_<NAME>_SCHEMA`.
+    The other applications keep their own PostgreSQL. A component that is no application of the
+    launchpad with sources, or a cycle, is LPD016.
+  - **Copy for the trial** (step 4, `authoring/rename.ts`): `rapt abapgit --suffix` of a
+    consumer renames its references to the objects of its components as it renames its own,
+    and writes none of them: the component copied with the same suffix gets the same names, its
+    API state included (its file and the names it holds).
+  - **Development** (step 3, `rapt launchpad dev`): the linked applications run on the
+    `DATABASE_URL` of the session, a schema each in its `search_path`, created by the runtime at
+    the start (`DEV_CREATE_SCHEMA=on`, set by `rapt launchpad dev` only); without `DATABASE_URL` they are LPD016
+    (PGlite is one database per process). The components start first; each rebuild of a
+    component rebuilds its consumers once it is ready.
+- **Why**: rule 1 of AGENTS.md, as far as it goes: the error comes where SAP gives it, on the use
+  of an object that is not released, and nothing of the component is copied into the project. A
+  list in `rapt/config.json` stands for the API state of ADT until its abapGit format is settled
+  on the trial (round 3, step 7): it is the only assumption of step 1. Step 4 reads the format
+  abapGit gives the API state in its sources (`ZCL_ABAPGIT_OBJECT_APIS`, the structure
+  `ARS_S_API_ABAPGIT` of SAP, the columns of `ARS_W_API_STATE`): the element names other than
+  `APIS`, `API_STATES`, `COMPATIBILITY_CONTRACT` and `RELEASE_STATE`, and the name of the file,
+  are not documented, hence a reading by those four and a warning rather than a guess; the list
+  of `rapt/config.json` stays for the sources written outside ADT. A deprecated API stays
+  usable, as on SAP, where the ATC warns of it.
+  A view of the application per released entity, rather than the schema in every reference,
+  keeps the views, the OData reads, the paths and the ABAP SQL of the application unchanged, and
+  pins the columns to the release: a column the component adds is not seen until the release
+  of the consumer is built again, as a C1 contract is stable. The schema follows a convention
+  rather than a setting because the launchpad of step 3 creates one schema per application,
+  named after it; the variable is for the other deployments. Reading the grants from the catalog
+  gives every missing grant at once, rather than the first `permission denied`. The scan
+  of the names, rather than the references of each parser, covers every kind of source at once,
+  ABAP included; a name of a component in a string literal is the price of it, rare with the
+  names of ABAP objects. Recreating the views on `42P01`, rather than a notification from the
+  component, needs no link between the processes and covers a component started by hand; a
+  read only, as a write would replay its side effects. One database for the linked
+  applications only keeps the others as isolated as before.
+- **Not covered**: the access controls (DCLS) of the component are not loaded: a view of the
+  application reads all the rows of the released view, as the views of the application on its
+  own views do; an access control of the application protects what it exposes
+  ([KNOWN_GAPS.md](../KNOWN_GAPS.md)).
+- **Tests**: `compiler/test/components.test.ts` (the files loaded and left out, a view resolved
+  on a released view, CMP001 on a view and on a table, CMP002, CMP003, the SQL of `rapt build`
+  without the tables, abstract entities and behaviors of the component, CMP004 for a custom
+  entity, nothing written by `rapt abapgit`); `runtime/test/workspace-components.test.ts` (a
+  consumer and a component on one PGlite database, each in its schema: the messages of the
+  start, a join of a released view and a released table entity read over OData and by the ABAP
+  SQL schema, two starts of the consumer, its views recreated after a new start of the
+  component; on PostgreSQL, a database user without grants, then with USAGE, then with SELECT);
+  `components.test.ts` also covers the `docker-compose.yml` of linked applications, LPD016 (a
+  component outside the launchpad, a cycle, `rapt launchpad dev` without `DATABASE_URL`) and the
+  order. Checked by hand: `rapt check` and `rapt build` of a workspace with the Travel fixture as
+  component `core`; `rapt launchpad dev` of a core and a stock application on PostgreSQL (the
+  schemas created, the stock reading the core, a change of the core rebuilding both); the
+  `docker-compose.yml` of `rapt launchpad` checked by `docker compose config`. Step 4:
+  `components.test.ts` (an API state C1 released, deprecated with CMP006, C2 only and C1 not to
+  be released over a `released` list, the object named by the file only; CMP005; the copies of
+  a component and of its consumer with one suffix).
+
+## D160 — Business object interfaces, and EML across components in one LUW (steps 1 to 4: BO interfaces, reads and writes across components, release and save of the component)
+
+- **Context**: on SAP, a business object is used by others through its BO interface: a BDEF
+  `interface;` over projection views with `provider contract transactional_interface`, which
+  `use` the operations, actions and associations of the business object. EML on the interface
+  runs the business object behind it, with all its checks; released (C1), it is the way another
+  software component writes it, in the LUW of the caller. The design, in four steps, is in
+  [ROADMAP.md](ROADMAP.md); this decision covers the first three: BO interfaces within one
+  application, the release of an interface by a component with `READ ENTITIES` on it from
+  another application of the workspace, and `MODIFY ENTITIES`, actions and drafts on it in the
+  LUW of that application.
+- **Decision**:
+  - **Interface BDEF** (`ir/behaviors.ts`, `ir/builder.ts`): `interface;` is read as a
+    projection BDEF (`use create`, `use update`, `use delete`, `use action`, `use association`),
+    with `implementationType` `interface` and `base`, the managed BDEF of the projected
+    entities. Its root view has the provider contract `transactional_interface`, its child views
+    none, as on SAP; one business object per interface; otherwise BDEF026. Its views enter the
+    model with their business object, never exposed by a service.
+  - **Names**: an element of an interface view keeps the name of the element it projects, and an
+    interface entity the alias of its base entity: EML on the interface reads and writes the
+    base under those names (BDEF026 otherwise).
+  - **EML** (`gen/abap/rewrite.ts`, `interfaceBehavior`): the derived types of the interface come
+    from its views (the fields it exposes) and from the behavior of the base restricted to what it
+    uses; the statements run the base business object (`bdef` and `entity` of the base, the base
+    association behind a redirected one). An operation, action, association or field the
+    interface does not have is ABP006 at its position, and so is `IN LOCAL MODE` on an interface.
+    The runtime is unchanged: the checks of the base (authorization, feature control, `precheck`,
+    locks, `ETag`, determinations, validations, numbering) apply, and the changes join the
+    transactional buffer of the caller: one LUW (D23).
+  - **Release of an interface (step 2)** (`input/components.ts`): a BDEF is released like a view
+    (API state C1 of its `.apis.xml`, else `released` of the `rapt/config.json` of the
+    component); an object whose name is released for one of its types (the interface BDEF and its
+    root view share it) is released. A component now also gives its behavior definitions, classes,
+    interfaces and message classes to the projects that use it (never its services, UI, access
+    controls nor authorization objects); EML on an interface that is not released is CMP001 at
+    its position, as for a view.
+  - **The business object of the component runs in the consumer (step 2)** (`ir/builder.ts`,
+    `componentBusinessObjects`): when the sources name a released interface BDEF of a
+    component, the consumer loads the interface and its base BDEF, and their entities become
+    entities of its own model (not read-only, `component` left out), with their behavior pools
+    and the classes they use. Their behaviors carry `component`; the other BDEFs of the component
+    are never read, and a consumer of released views only (D159) is unchanged.
+  - **Tables of the component (step 2)** (`gen/sql.ts`, `componentBoTables`): the persistent and
+    draft tables of that business object are views of the consumer on the tables of the
+    component in its placeholder schema (`CREATE VIEW "zrt_travel" AS SELECT … FROM
+    "rapt_component_core"."zrt_travel"`, renamed at the start, D159): simple views, which
+    PostgreSQL reads, writes and locks (`FOR UPDATE`) as the table. The views of the business
+    object (its CDS entities and those of the interface) are built on them like those of the
+    consumer. The consumer never creates those tables, nor their foreign keys (those of the
+    component), and its seed (D42) neither waits for them to be empty nor fills them; the start
+    checks the schema of the component and the grants on the tables as for the reads of D159.
+    `READ ENTITIES` and ABAP SQL on the interface view read the data of the component, in the
+    transaction of the consumer.
+  - **Writes in the LUW of the consumer (step 3)**: `MODIFY ENTITIES` and actions on the
+    interface of a component run its behavior in the transactional buffer of the consumer, as
+    within one application (step 1): its authorization and feature control, `precheck`,
+    determinations, `ETag`, then its validations and its savers in the save sequence of the
+    consumer, in one PostgreSQL transaction (D23). A validation of the component that fails
+    rejects the save of the consumer: neither business object is saved.
+  - **Authorizations of the component (step 3)** (`ir/authorizations.ts`, `mergeAuthorizations`):
+    its authorization objects (SUSO, now given by a component and releasable) and the
+    authorizations of the roles of its `rapt/authorizations.json` join those of the consumer, a
+    role of the same name getting both: a business role is one for the whole system, as on SAP,
+    and the user behind the launchpad is the same. The AUTHORITY-CHECK of the behavior of the
+    component then sees the roles of the user. Its IAM apps and catalogs stay its own.
+  - **Locks and drafts of the component (step 3)**: the lock of an instance is the
+    `SELECT … FOR UPDATE NOWAIT` of the consumer on the view of the table of the component, a
+    lock of the row of the component; an instance the component holds in a draft (its draft
+    table) is locked for the consumer. A draft the consumer creates with `%is_draft` on an
+    interface that has `use draft` is written in the draft tables and the draft administration
+    of the component (`rapt_draft_admin@core`, `rapt_draft_user@core`, `rapt_draft_message@core`:
+    views of the consumer on the tables of the component, `componentRuntimeTable`).
+  - **Number ranges of the component (step 3)**: the number range objects of the
+    `rapt/number-ranges.json` of the component are its own (`componentNumberRanges` of the model,
+    object → component): `cl_numberrange_runtime` reads and moves their intervals in the schema of
+    the component (`rapt_number_range@core`), never in the one of the consumer.
+  - **Grants to write (step 3)** (`db/component-schema.ts`, `componentWrites`): each view on a
+    table the consumer writes follows a line `-- D160 writes "rapt_component_core"."<table>"`;
+    the start checks `SELECT, INSERT, UPDATE, DELETE` on it and writes the missing grants
+    (`cannot read and write the components: run as their owner …`).
+  - **Release of the component (step 4)** (`input/components.ts`, `releaseFingerprint`): the
+    fingerprint of a release is the SHA-256 of what a consumer reads of a project: its objects of
+    the types of the components and of their saves, their API states (APIS), and its
+    `rapt/config.json`, `rapt/authorizations.json` and `rapt/number-ranges.json`. An application
+    that defines a BO interface writes it at each start in its table `rapt_release`
+    (`BO_INTERFACES`); a consumer built on its sources keeps it (`componentReleases` of the model)
+    and reads it through `rapt_release@core`: at its start (`-- D160 release …`, checked by
+    `resolveComponentSchemas`), and at its first EML of a LUW on a business object of the
+    component (`kernel.begin`), since a component started again from other sources leaves the
+    views of the consumer in place. A component that runs another release refuses both: `the
+    component core runs another release (…) than the one the application is built on: build the
+    application again on the sources of the component, or start the component from the sources
+    the application is built on`. On SAP the consumer and the component are in one system, where
+    the activation of the component checks its consumers; two applications deployed apart need
+    this check instead.
+  - **What the component saves with (step 4)**: the objects of a component its business
+    objects save with (`COMPONENT_SAVE_TYPES`: change document objects, event bindings,
+    application job catalog entries and templates, e-mail templates) are read with the component,
+    and used only for the components whose business objects the application runs:
+    - its **change documents** are written in the tables of the component
+      (`rapt_change_document@core`, `rapt_change_document_item@core`), with the change numbers of
+      its sequence (the function `"rapt_change_number@core"()`, a view cannot give a sequence; the
+      start checks the `USAGE` of the sequence), so that its change history stays whole;
+      `cl_chdo_read_tools` reads the change documents of a change document object (CHDO) of the
+      component in those tables too, whoever runs the code that reads them (the model maps each
+      object to its component: `componentChangeDocuments`);
+    - its **application jobs** are scheduled in its table (`rapt_application_job@core`) and run by
+      the scheduler of the component, at its next poll; `cl_apj_rt_api` finds and cancels them
+      there too; the administration of the consumer lists its own jobs only;
+    - its **RAP business events** are raised in the LUW of the consumer (`rapt_event` of the
+      consumer): its local consumers run after the commit, as within one application, and its
+      event bindings publish them through the event destination of the consumer;
+    - its **e-mails** are rendered with its templates and sent after the commit of the consumer,
+      through the mail server of the consumer.
+    The consumer creates no table of jobs nor of change documents for those of the component.
+- **Why**: rule 1 of AGENTS.md: the BO interface is the stable contract of SAP for using a business
+  object from outside its implementation, and the base of the cross-component EML of the next
+  steps. Running the base rather than a copy of its behavior keeps one implementation of each
+  check. Keeping the names is the price of a runtime that knows only the base: SAP allows a
+  renamed element, which would need a mapping of every row, control structure and message.
+- **Not covered**: renamed and calculated elements in an interface view, an alias other than the
+  one of the base, `use event`, `augment` and the precheck of the interface itself
+  ([KNOWN_GAPS.md](../KNOWN_GAPS.md)). Across components: the application log the behavior
+  of the component writes goes to the tables of the consumer (Open RAP has no application log
+  object, APLO, that would say whose log it is); its events and e-mails go through the destinations
+  of the consumer, and its jobs wait for the next poll of the component.
+- **Tests**: `runtime/test/bo-interface.test.ts` (the interface in the model; an action of the
+  fixture written with `READ` and `MODIFY ENTITIES` on the interface, the determination of the
+  base recalculating the total); `compiler/test/bo-interface.test.ts` (reads, reads by
+  association and updates on the interface; ABP006 for an operation, a field and an action the
+  interface does not have, and for the local mode; BDEF026 for a view that is not a
+  transactional interface, a renamed element and another alias; across components: the business
+  object of the component in the model of the consumer, its tables and draft tables as views on
+  the schema of the component, CMP001 for an interface that is not released);
+  `runtime/test/bo-interface-components.test.ts` (core releases the interface of the Travel
+  fixture; a determination of the agency reads a travel of core with ABAP SQL on the interface
+  view and `READ ENTITIES`, on one database, a schema each); `compiler/test/components.test.ts`
+  (a consumer of released views runs no behavior of its component, nor gets its
+  authorizations); step 3: `runtime/test/bo-interface-writes.test.ts` (an action of core from
+  a determination of the agency, its determinations and its number range in the schema of core,
+  saved with the note; a viewer of the travels refused by the AUTHORITY-CHECK of core; a
+  validation of core that rejects the note too; on PostgreSQL, the grants to write asked at the
+  start and a travel locked by a transaction of core), `runtime/test/bo-interface-drafts.test.ts`
+  (a travel in a draft of core locked for the agency; a draft created through the interface in
+  the draft tables and administration of core), `compiler/test/bo-interface.test.ts` (the roles
+  and objects of core, its number range objects, the views on its draft administration); step 4:
+  `runtime/test/bo-interface-components.test.ts` (the release of core written and kept; a core
+  started from other sources refused at the first EML of a LUW, and at the start of the agency),
+  `runtime/test/bo-interface-effects.test.ts` (core with the variants `events`, `jobs`, `mail` and
+  `changedocs`: an update and two actions of core from the agency write its change document in
+  its tables with its change number, schedule its jobs in its table, raise its event and queue
+  its e-mail after the commit of the agency; a second LUW reads the history the first wrote with
+  the function `changeDocs` of core, `cl_chdo_read_tools` in the tables of core),
+  `compiler/test/components.test.ts` (the objects a
+  component saves with, read for its business objects only; the fingerprint follows what the
+  consumers read, not the service nor the UI of the component).
+
 ## D161 — `readonly : create` and `mandatory : update`
 
 - **Context**: ABAP 9.19 (SAP BAIP 2605) adds two field characteristics to the BDEF,
@@ -4519,7 +4883,7 @@ _The issues moved to the repository itself once public: see D74._
   - Where SAP is silent (the `$metadata`, the answer to a value in a `POST`, a runtime check of
     `mandatory : update`), the behavior is an assumption: round 3 on the trial checks it, with the
     variant `fieldaccess` of `fixtures/variants.json` (`readonly : create` on BookingFee,
-    `mandatory : update` on Description), step 3f.
+    `mandatory : update` on Description), step 3g.
 - **Why**: a source written for SAP BAIP 2605 or later behaves as its BDEF says rather than with a
   warning; the runtime follows the closest documented characteristics (`readonly : update`,
   `mandatory`) until the trial settles the rest.

@@ -5,8 +5,10 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { same, type ActionModel } from "@open-rap/model";
+import { componentRuntimeTable, same, type ActionModel } from "@open-rap/model";
+import { sql } from "kysely";
 import { setSubrc } from "../abap/bridge.js";
+import { releaseMismatch } from "../db/component-schema.js";
 import { installHttp } from "../abap/http.js";
 import { installODataClient } from "../abap/odata-client.js";
 import { installRefreshTokenStore } from "../abap/oauth-store.js";
@@ -93,8 +95,21 @@ export function installKernel(runtime: RapRuntime): void {
   };
 
   kernel.begin = async (input: Input): Promise<void> => {
-    runtime.context().statements.push({
-      bdef: abapString(input?.["bdef"]),
+    const bdef = abapString(input?.["bdef"]);
+    // D160, step 4: the first EML of a LUW on a business object of a component checks that the
+    // component runs the release the application is built on (started again from other sources)
+    const owner = model.model.behaviors.find((b) => same(b.name, bdef))?.component;
+    const expected = owner === undefined ? undefined : model.model.componentReleases?.[owner];
+    const context = runtime.context();
+    if (owner !== undefined && expected !== undefined && context.releases?.has(owner) !== true) {
+      const { rows } = await sql<{ fingerprint: string }>`SELECT fingerprint FROM ${sql.table(componentRuntimeTable("rapt_release", owner))} WHERE release_key = 'BO_INTERFACES'`.execute(context.tx.db);
+      if (rows[0]?.fingerprint !== expected) {
+        throw new RapRuntimeError(`EML on ${bdef.toUpperCase()}: ${releaseMismatch(owner, expected, rows[0]?.fingerprint)}`);
+      }
+      (context.releases ??= new Set()).add(owner);
+    }
+    context.statements.push({
+      bdef,
       mode: { local: isTrue(input?.["local"]), privileged: isTrue(input?.["privileged"]), external: false },
       responses: new Responses(),
     });
@@ -290,7 +305,17 @@ export function installKernel(runtime: RapRuntime): void {
   // the refresh tokens a provider replaced, kept in the database of the application (D123)
   installRefreshTokenStore(runtime);
   // utilities of ABAP Cloud: JSON, encodings, number ranges, application log, RTTS… (D40)
-  installUtilities(kernel, { db: () => runtime.context().tx.db, user: () => runtime.context().user.abapName, enhanced: runtime.model.mode === "enhanced" });
+  installUtilities(kernel, {
+    db: () => runtime.context().tx.db,
+    user: () => runtime.context().user.abapName,
+    enhanced: runtime.model.mode === "enhanced",
+    // D160: the number range objects of a component whose business object the application runs
+    numberRangeTable: (object) => componentRuntimeTable("rapt_number_range", runtime.model.componentNumberRanges?.[object]),
+    changeDocumentTables: (object) => {
+      const component = runtime.model.componentChangeDocuments?.[object];
+      return { header: componentRuntimeTable("rapt_change_document", component), items: componentRuntimeTable("rapt_change_document_item", component) };
+    },
+  });
   // background processing (bgPF) and e-mails, after the commit of the LUW (D41)
   installBackground(kernel, runtime);
   installMail(kernel, runtime);

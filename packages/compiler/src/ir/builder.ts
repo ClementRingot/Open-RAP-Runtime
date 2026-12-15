@@ -32,7 +32,7 @@ import { buildBehavior } from "./behaviors.js";
 import { Dictionary } from "./dictionary.js";
 import { EntityResolver } from "./entities.js";
 import { loadAccessControls } from "./access-controls.js";
-import { checkAuthorityChecks, loadAuthorizations } from "./authorizations.js";
+import { checkAuthorityChecks, loadAuthorizations, mergeAuthorizations } from "./authorizations.js";
 import { loadNumberRanges, usedServices } from "./number-ranges.js";
 import { abaplintRegistry, attachHandlers, syntaxCheck } from "./handlers.js";
 import { loadJobCatalogs, loadJobTemplates } from "./jobs.js";
@@ -43,6 +43,50 @@ import { loadConfig } from "./config.js";
 import { loadWebapps } from "./webapps.js";
 import { loadFormDataProviders, loadForms } from "./forms.js";
 import { checkChangeHistory, checkExtensions } from "./ui-extensions.js";
+import { COMPONENT_SAVE_TYPES, componentUses, isComponentPath, releaseFingerprint, type ComponentUse } from "../input/components.js";
+
+/**
+ * D159: an entity of a component as the application reads it: its plain associations only (its
+ * compositions and its parent belong to the business object of the component).
+ */
+function readOnlyComponentEntity(entity: EntityModel): EntityModel {
+  return { ...entity, root: false, associations: entity.associations.filter((a) => a.kind === "association") };
+}
+
+/**
+ * D160: the business objects of the components behind the released BO interfaces the sources
+ * name: the interface BDEF and its base BDEF (upper case), and the entities of both. The
+ * application runs them itself, on the tables of the component (proxy views of its schema).
+ */
+interface ComponentBusinessObjects {
+  bdefs: Map<string, string>;
+  entities: Set<string>;
+}
+
+function componentBusinessObjects(project: Project, uses: ComponentUse[], entities: EntityResolver): ComponentBusinessObjects {
+  const result: ComponentBusinessObjects = { bdefs: new Map(), entities: new Set() };
+  const bdefFiles = filesOfType(project, "BDEF").filter((f) => f.component !== undefined && f.extension === "asbdef");
+  const behaviorsOf = (file: SourceFile): string[] => [...withoutBdefComments(file.content).matchAll(/define\s+behavior\s+for\s+([A-Za-z0-9_/]+)/gi)].map((m) => (m[1] ?? "").toUpperCase());
+  for (const use of uses) {
+    const iface = bdefFiles.find((f) => f.name === use.name && f.released === true && /^\s*interface\s*;/.test(withoutBdefComments(f.content)));
+    if (iface === undefined || result.bdefs.has(iface.name)) {
+      continue;
+    }
+    const names = behaviorsOf(iface);
+    const root = names[0] === undefined ? undefined : entities.resolve(names[0]);
+    const baseRoot = root?.source?.toUpperCase();
+    const base = baseRoot === undefined ? undefined : bdefFiles.find((f) => f.component === iface.component && f.name !== iface.name && behaviorsOf(f).includes(baseRoot));
+    if (base === undefined) {
+      continue; // the interface is not on a BO of the component: BDEF errors of the interface tell why
+    }
+    result.bdefs.set(iface.name, iface.component as string);
+    result.bdefs.set(base.name, base.component as string);
+    for (const name of [...names, ...behaviorsOf(base)]) {
+      result.entities.add(name);
+    }
+  }
+  return result;
+}
 
 export interface BuildOptions extends ServiceOptions {
   /** Mode of the project, overriding rapt/config.json (D45): standard or enhanced. */
@@ -164,6 +208,15 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
     diagnostics.add(issue.severity, issue.code, issue.message, { file: issue.file, line: issue.line, column: issue.column });
   }
   const config = loadConfig(project, diagnostics, options.mode);
+  // D159: the objects of the components the sources use must be released (C1)
+  const uses = componentUses(project.files);
+  for (const use of uses) {
+    if (!use.released) {
+      diagnostics.error("CMP001", `${use.name} of the component ${use.component} is not released for use in other software components (release it in the component: API state Use System-Internally (C1) in ADT, or "released" in its rapt/config.json)`, { file: use.file, line: use.line, column: use.column });
+    } else if (use.deprecated) {
+      diagnostics.warning("CMP006", `${use.name} of the component ${use.component} is deprecated (API state C1): use its successor`, { file: use.file, line: use.line, column: use.column });
+    }
+  }
   const dictionary = new Dictionary(project, diagnostics);
   const entities = new EntityResolver(project, dictionary, diagnostics);
 
@@ -199,14 +252,32 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
     set.entity = entity.name;
     queue.push(entity.name);
   }
+  // D160: the business objects of the components behind their released BO interfaces, run by the
+  // application: their entities are its own, on the tables of the component
+  const componentBos = componentBusinessObjects(project, uses, entities);
+  queue.push(...componentBos.entities);
+  // step 4: the objects these business objects save with (event bindings, application jobs,
+  // e-mail templates), read for those components only
+  const savingComponents = new Set(componentBos.bdefs.values());
+  const saving: Project = { ...project, files: project.files.filter((f) => f.component === undefined || !COMPONENT_SAVE_TYPES.has(f.type) || savingComponents.has(f.component)) };
   while (queue.length > 0) {
     const name = queue.shift() as string;
     if (required.has(name.toUpperCase())) {
       continue;
     }
-    const entity = entities.resolve(name);
-    if (entity === undefined) {
+    const resolved = entities.resolve(name);
+    if (resolved === undefined) {
       continue;
+    }
+    let entity = resolved;
+    if (resolved.component !== undefined) {
+      if (!componentBos.entities.has(resolved.name.toUpperCase())) {
+        // D159: an entity of a component is read as it is, its sources and its business object are its own
+        required.set(name.toUpperCase(), readOnlyComponentEntity(resolved));
+        continue;
+      }
+      entity = { ...resolved };
+      delete entity.component;
     }
     required.set(name.toUpperCase(), entity);
     if (entity.kind === "projection" && entity.source !== undefined) {
@@ -227,7 +298,58 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
       }
     }
   }
+  // D160: the BO interfaces of the business objects of the model, for the EML of the behavior
+  // pools: their views, never exposed
+  for (const file of filesOfType(project, "BDEF").filter((f) => f.extension === "asbdef" && (f.component === undefined || componentBos.bdefs.has(f.name)) && /^\s*interface\s*;/.test(withoutBdefComments(f.content)))) {
+    for (const match of file.content.matchAll(/define\s+behavior\s+for\s+([A-Za-z0-9_/]+)/gi)) {
+      const entity = entities.resolve(match[1] ?? "");
+      if (entity !== undefined && entity.kind === "projection" && entity.source !== undefined && required.has(entity.source.toUpperCase()) && !required.has(entity.name.toUpperCase())) {
+        required.set(entity.name.toUpperCase(), entity);
+      }
+    }
+  }
+  // D159: the released entities of the components the sources name (views, joins, associations,
+  // ABAP SQL), each read through a view of the application on the view of its component
+  for (const use of uses) {
+    if (!use.released || required.has(use.name)) {
+      continue;
+    }
+    const quiet = new Diagnostics();
+    const entity = entities.resolveInto(use.name, quiet);
+    if (entity === undefined || entity.kind === "abstract") {
+      continue; // a simple type, or an abstract entity: a type, no data
+    }
+    const problem = quiet.items.find((d) => d.severity === "error");
+    if (problem !== undefined) {
+      diagnostics.error("CMP004", `${entity.name} of the component ${use.component} cannot be read by another application: ${problem.message}`, { file: use.file, line: use.line, column: use.column });
+      continue;
+    }
+    required.set(use.name, readOnlyComponentEntity(entity));
+  }
+  // D159: what the application cannot read in the database of the component
+  for (const [key, entity] of required) {
+    const reason =
+      entity.component === undefined
+        ? undefined
+        : entity.kind === "custom"
+          ? "a custom entity is read by its query class, in the component"
+          : entity.hierarchy !== undefined
+            ? "a CDS hierarchy is computed by the component"
+            : (entity.parameters ?? []).length > 0
+              ? "an entity with parameters is read with the parameters of the component"
+              : entity.sqlView === undefined && entity.kind !== "abstract"
+                ? "it has no view in the database"
+                : undefined;
+    if (reason !== undefined) {
+      const use = uses.find((u) => u.name === key);
+      diagnostics.error("CMP004", `${entity.name} of the component ${entity.component ?? ""} cannot be read by another application: ${reason}`, use === undefined ? entity.src : { file: use.file, line: use.line, column: use.column });
+      required.delete(key);
+    }
+  }
   for (const entity of required.values()) {
+    if (entity.component !== undefined) {
+      continue;
+    }
     for (const association of entity.associations) {
       if (association.kind === "association" && !exposed.has(association.target.toUpperCase()) && association.src?.file.startsWith(STANDARD_FOLDER) !== true) {
         diagnostics.info("SRVD006", `${entity.name}.${association.name}: target ${association.target} is not exposed, the navigation is omitted`, association.src);
@@ -237,8 +359,8 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
 
   // D136: the e-mail templates and their CDS views, read by cl_smtg_email_templ_renderer
   let mailTemplates: MailTemplateModel[] | undefined;
-  if (project.files.some((f) => f.type === "SMTG" && f.extension === "xml")) {
-    mailTemplates = loadMailTemplates(project, (name) => entities.resolve(name), diagnostics);
+  if (saving.files.some((f) => f.type === "SMTG" && f.extension === "xml")) {
+    mailTemplates = loadMailTemplates(saving, (name) => entities.resolve(name), diagnostics);
     for (const template of mailTemplates) {
       let name: string | undefined = template.cdsView;
       while (name !== undefined && !required.has(name.toUpperCase())) {
@@ -270,7 +392,8 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
 
   // ------------------------------------------------------------------------------ behaviors
   const bdefs = new Map<string, { ast: BdefAst; file: SourceFile }>();
-  for (const file of filesOfType(project, "BDEF").filter((f) => f.extension === "asbdef")) {
+  // D160: of the components, the BDEFs of the business objects behind the released interfaces
+  for (const file of filesOfType(project, "BDEF").filter((f) => f.extension === "asbdef" && (f.component === undefined || componentBos.bdefs.has(f.name)))) {
     const parsed = parseBdef(file.content);
     if (parsed.ast === undefined) {
       for (const e of parsed.errors) {
@@ -296,6 +419,9 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
     }
     const behavior = buildBehavior(name, ast, file, { diagnostics, dictionary, entity: resolveForBehavior, mode: config.mode });
     if (behavior !== undefined) {
+      if (file.component !== undefined) {
+        behavior.component = file.component;
+      }
       behaviors.push(behavior);
     }
   }
@@ -348,11 +474,35 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
 
   // ------------------------------------------------------- authorization objects and roles (D34)
   // D139: the IAM apps name the service bindings (or definitions) of the project
-  const authorizations = loadAuthorizations(project, diagnostics, { services: [...new Set([...filesOfType(project, "SRVB"), ...filesOfType(project, "SRVD")].map((f) => f.name))] });
+  let authorizations = loadAuthorizations(project, diagnostics, { services: [...new Set([...filesOfType(project, "SRVB"), ...filesOfType(project, "SRVD")].map((f) => f.name))] });
   const numberRanges = loadNumberRanges(project, diagnostics);
-  let services = usedServices(project);
+  // D160: the authorizations and the number range objects of the components whose business
+  // objects the application runs (their own diagnostics are those of the component)
+  const boComponents = new Set(behaviors.flatMap((b) => (b.component === undefined ? [] : [b.component])));
+  let componentNumberRanges: Record<string, string> | undefined;
+  let componentReleases: Record<string, string> | undefined;
+  let componentChangeDocuments: Record<string, string> | undefined;
+  for (const component of project.components ?? []) {
+    if (!boComponents.has(component.name)) {
+      continue;
+    }
+    if (component.fingerprint !== undefined) {
+      (componentReleases ??= {})[component.name] = component.fingerprint;
+    }
+    const own: Project = { root: component.root, sourceRoot: component.root, files: project.files.filter((f) => f.component === component.name).map(({ component: _, ...f }) => f), issues: [] };
+    const quiet = new Diagnostics();
+    authorizations = mergeAuthorizations(authorizations, loadAuthorizations(own, quiet));
+    for (const interval of loadNumberRanges(own, quiet) ?? []) {
+      (componentNumberRanges ??= {})[interval.object] = component.name;
+    }
+    for (const file of own.files.filter((f) => f.type === "CHDO" && f.extension === "xml")) {
+      (componentChangeDocuments ??= {})[file.name.toUpperCase()] = component.name;
+    }
+  }
+  let services = usedServices(project, boComponents);
   // D119: the tables of the change documents, written by the managed runtime
-  if (behaviors.some((b) => b.implementationType === "managed" && b.entities.some((e) => e.changeDocuments !== undefined))) {
+  // (D160: those of the business objects of a component are in its tables)
+  if (behaviors.some((b) => b.component === undefined && b.implementationType === "managed" && b.entities.some((e) => e.changeDocuments !== undefined))) {
     services = { ...services, changeDocuments: true };
   }
 
@@ -370,7 +520,7 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
   let events: Model["events"];
   if (behaviors.some((b) => b.entities.some((e) => (e.events ?? []).length > 0))) {
     const handlers = findEventHandlers(abaplintRegistry(project), project, behaviors, diagnostics);
-    const bindings = loadEventBindings(project, behaviors, diagnostics);
+    const bindings = loadEventBindings(saving, behaviors, diagnostics);
     events = { handlers, bindings };
     services = { ...services, events: true };
     if (handlers.length > 0) {
@@ -379,13 +529,17 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
   }
   // D135: the application job catalog entries and templates
   let jobs: Model["jobs"];
-  if (project.files.some((f) => (f.type === "SAJC" || f.type === "SAJT") && f.extension === "json")) {
+  if (saving.files.some((f) => (f.type === "SAJC" || f.type === "SAJT") && f.extension === "json")) {
     const registry = abaplintRegistry(project);
-    const catalogs = loadJobCatalogs(project, registry, diagnostics);
-    jobs = { catalogs, templates: loadJobTemplates(project, catalogs, diagnostics) };
-    services = { ...services, jobs: true };
-    if (catalogs.length > 0) {
-      syntaxCheck(project, registry, [...new Set(catalogs.map((c) => c.className))], diagnostics);
+    const catalogs = loadJobCatalogs(saving, registry, diagnostics);
+    jobs = { catalogs, templates: loadJobTemplates(saving, catalogs, diagnostics) };
+    // D160: the jobs of a component are scheduled in its table, and run by the component
+    const own = catalogs.filter((c) => c.component === undefined);
+    if (own.length > 0 || jobs.templates.some((t) => t.component === undefined)) {
+      services = { ...services, jobs: true };
+    }
+    if (own.length > 0) {
+      syntaxCheck(project, registry, [...new Set(own.map((c) => c.className))], diagnostics);
     }
   }
   // query classes of the custom entities (D43)
@@ -401,23 +555,31 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
 
   // --------------------------------------------------------------------------- tables, texts
   const tables = new Map<string, TableModel>();
-  const addTable = (name: string | undefined): void => {
+  const addTable = (name: string | undefined, componentBo = false): void => {
     if (name === undefined || tables.has(name)) {
       return;
     }
     const table = dictionary.table(name);
-    if (table !== undefined) {
-      tables.set(name, table);
+    if (table === undefined) {
+      return;
     }
+    if (!isComponentPath(table.src?.file)) {
+      tables.set(name, table);
+    } else if (componentBo) {
+      // D160: a table of a business object of a component, run by the application: a view of
+      // the application on the table, in the schema of the component
+      tables.set(name, { ...table, component: /^<component:([^>]+)>/.exec(table.src?.file ?? "")?.[1] ?? "" });
+    }
+    // D159: the other tables of a component are its own, read through its released views
   };
   for (const entity of required.values()) {
-    if (entity.kind === "view" && entity.source !== undefined && dictionary.hasTable(entity.source)) {
-      addTable(entity.source);
+    if (entity.component === undefined && entity.kind === "view" && entity.source !== undefined && dictionary.hasTable(entity.source)) {
+      addTable(entity.source, componentBos.entities.has(entity.name.toUpperCase()));
     }
   }
   for (const behavior of behaviors) {
     for (const entity of behavior.entities) {
-      addTable(entity.persistentTable ?? entity.mapping?.table);
+      addTable(entity.persistentTable ?? entity.mapping?.table, behavior.component !== undefined);
     }
   }
   // the table entities of the project (D55): their tables, for the ABAP SQL of the behavior pools
@@ -472,6 +634,11 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
     messageClasses,
     ...(authorizations === undefined ? {} : { authorizations }),
     ...(numberRanges === undefined ? {} : { numberRanges }),
+    ...(componentNumberRanges === undefined ? {} : { componentNumberRanges }),
+    ...(componentReleases === undefined ? {} : { componentReleases }),
+    ...(componentChangeDocuments === undefined ? {} : { componentChangeDocuments }),
+    // D160, step 4: an application that defines BO interfaces writes the fingerprint of its release
+    ...(behaviors.some((b) => b.component === undefined && b.implementationType === "interface") ? { release: releaseFingerprint(project.root, project.files) } : {}),
     ...(services === undefined ? {} : { services }),
     ...(events === undefined ? {} : { events }),
     ...(jobs === undefined ? {} : { jobs }),
@@ -757,17 +924,40 @@ function checkBusinessObjects(entities: EntityModel[], behaviors: BehaviorModel[
       }
     }
   }
-  for (const behavior of behaviors.filter((b) => b.implementationType === "projection")) {
+  for (const behavior of behaviors.filter((b) => b.implementationType === "projection" || b.implementationType === "interface")) {
+    const isInterface = behavior.implementationType === "interface";
     for (const projected of behavior.entities) {
       const entity = entities.find((e) => same(e.name, projected.entity));
       if (entity === undefined || entity.kind !== "projection" || entity.source === undefined) {
-        diagnostics.error("BDEF026", `${projected.entity}: a projection BDEF must be defined on a projection view`, projected.src);
+        diagnostics.error("BDEF026", `${projected.entity}: a ${isInterface ? "BO interface" : "projection BDEF"} must be defined on a projection view`, projected.src);
+        continue;
+      }
+      // D160: a BO interface is defined on views with provider contract transactional_interface
+      // (written on the root view; its child views have none, as on SAP)
+      if (isInterface && (entity.root ? entity.providerContract !== "transactional_interface" : entity.providerContract !== undefined && entity.providerContract !== "transactional_interface")) {
+        diagnostics.error("BDEF026", `${projected.entity}: a BO interface must be defined on a projection view with provider contract transactional_interface`, projected.src);
         continue;
       }
       const base = findEntityBehavior(model, entity.source);
       if (base === undefined || base.behavior.implementationType !== "managed") {
         diagnostics.error("BDEF026", `${projected.entity}: the projected entity ${entity.source} has no managed behavior`, projected.src);
         continue;
+      }
+      if (isInterface) {
+        if (behavior.base !== undefined && behavior.base !== base.behavior.name) {
+          diagnostics.error("BDEF026", `${projected.entity}: a BO interface is defined on one business object (${behavior.base}, not ${base.behavior.name})`, projected.src);
+          continue;
+        }
+        behavior.base = base.behavior.name;
+        // EML on the interface reads and writes the elements of the base by their names
+        for (const field of entity.fields.filter((f) => f.draft !== true)) {
+          if (field.expression !== undefined || (field.baseField !== undefined && !same(field.baseField, field.name))) {
+            diagnostics.error("BDEF026", `${entity.name}.${field.name}: an element of a BO interface keeps the name of the element of ${entity.source} it projects (renamed and calculated elements are not supported, D160)`, field.src ?? projected.src);
+          }
+        }
+        if (projected.alias !== projected.entity && !same(projected.alias, base.entity.alias)) {
+          diagnostics.error("BDEF026", `${projected.entity}: the alias ${projected.alias} of a BO interface is the alias of its base entity (${base.entity.alias}, D160)`, projected.src);
+        }
       }
       for (const operation of projected.operations) {
         const baseOperation = base.entity.operations.find((o) => o.kind === operation.kind);
@@ -791,4 +981,9 @@ function checkBusinessObjects(entities: EntityModel[], behaviors: BehaviorModel[
       }
     }
   }
+}
+
+/** A BDEF source without its comments (D160: its header). */
+function withoutBdefComments(source: string): string {
+  return source.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, "");
 }

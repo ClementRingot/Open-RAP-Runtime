@@ -280,6 +280,11 @@
   "add": "fixtures/variants/checks",
   "files": {}
  },
+ "webapi": {
+  "description": "Round 3 (D158): a Web API binding ZRT_API_TRAVEL_O4 of the service, beside its UI binding: both published, the Web API on the active instances, which a draft of the UI locks.",
+  "add": "fixtures/variants/webapi",
+  "files": {}
+ },
  "fieldaccess": {
   "description": "Round 3 (D161): the field characteristics of ABAP 9.19 (SAP BAIP 2605), readonly : create on BookingFee and mandatory : update on Description: their $metadata, the Fiori elements preview on create and on edit, and what an update that empties Description gives.",
   "files": {

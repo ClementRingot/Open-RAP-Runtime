@@ -7,7 +7,7 @@
 
 import { randomUUID } from "node:crypto";
 import { sql, type Kysely } from "kysely";
-import { abapName, derivedType, getAnnotation, same, type ActionModel, type DeterminationModel, type EntityModel, type FieldModel, type HandlerRef, type TableModel, type TriggerModel, type ValidationModel } from "@open-rap/model";
+import { abapName, componentRuntimeTable, derivedType, getAnnotation, same, type ActionModel, type DeterminationModel, type EntityModel, type FieldModel, type HandlerRef, type TableModel, type TriggerModel, type ValidationModel } from "@open-rap/model";
 import type { AbapBridge } from "../abap/bridge.js";
 import { appendRow, component, getAbapValue, isFlagOn, rowsOf, setAbapValue, setFlag, type AbapData } from "../abap/convert.js";
 import type { User } from "../auth/user.js";
@@ -365,8 +365,12 @@ export class Transaction {
     responses.failed.push(entry);
   }
 
-  /** Locks the lock master of an existing instance (`SELECT … FOR UPDATE NOWAIT`). */
-  private async lock(bo: BoEntity, key: Row): Promise<boolean> {
+  /**
+   * Locks the lock master of an existing instance (`SELECT … FOR UPDATE NOWAIT`). D158: an active
+   * instance with a draft is locked by the draft (the durable lock of SAP), for a Web API and the
+   * EML that is not IN LOCAL MODE; the activation of the draft and the LUW of the drafts pass.
+   */
+  private async lock(bo: BoEntity, key: Row, mode?: AccessMode): Promise<boolean> {
     let master = bo;
     let masterKey = key;
     for (let depth = 0; depth < 20 && this.bo.lockMaster(master) !== master; depth++) {
@@ -407,6 +411,9 @@ export class Transaction {
         return false;
       }
       throw error;
+    }
+    if (!this.draft && mode !== undefined && !mode.local && mode.keepKeys !== true && master.behavior.draftTable !== undefined && (await this.draftRow(master, masterKey)) !== undefined) {
+      return false;
     }
     this.locked.add(id);
     return true;
@@ -771,9 +778,11 @@ export class Transaction {
     const user = this.user.abapName;
     for (const uuid of new Set(this.newDrafts.map((d) => d.uuid))) {
       const root = this.newDrafts.find((d) => d.uuid === uuid && d.bo.parent === undefined) ?? this.newDrafts.find((d) => d.uuid === uuid);
-      await sql`INSERT INTO "rapt_draft_admin" ("DraftUUID", "CreatedByUser", "LastChangedByUser", "InProcessByUser", "RootEntity") VALUES (${uuid}, ${user}, ${user}, ${user}, ${root?.bo.entity.name ?? ""})`.execute(this.db);
+      // D160: a draft of a business object of a component is administered by the component
+      const component = root?.bo.bdef.component;
+      await sql`INSERT INTO ${sql.table(componentRuntimeTable("rapt_draft_admin", component))} ("DraftUUID", "CreatedByUser", "LastChangedByUser", "InProcessByUser", "RootEntity") VALUES (${uuid}, ${user}, ${user}, ${user}, ${root?.bo.entity.name ?? ""})`.execute(this.db);
       if (root?.bo.bdef.collaborativeDraft === true) {
-        await sql`INSERT INTO "rapt_draft_user" ("DraftUUID", "UserID", "UserDescription", "UserAccessRole") VALUES (${uuid}, ${user}, ${user}, 'O') ON CONFLICT ("DraftUUID", "UserID") DO NOTHING`.execute(this.db);
+        await sql`INSERT INTO ${sql.table(componentRuntimeTable("rapt_draft_user", component))} ("DraftUUID", "UserID", "UserDescription", "UserAccessRole") VALUES (${uuid}, ${user}, ${user}, 'O') ON CONFLICT ("DraftUUID", "UserID") DO NOTHING`.execute(this.db);
       }
     }
     for (const { bo, row, uuid } of this.newDrafts) {
@@ -1033,7 +1042,7 @@ export class Transaction {
         responses.reported.push({ entity: bo.entity.name, key, message: { severity: "E", text: `${blocked} is read-only` }, elements: [blocked], global: false });
         continue;
       }
-      if (!(await this.lock(bo, key))) {
+      if (!(await this.lock(bo, key, mode))) {
         this.failure(responses, bo, { cause: "locked", key }, operation);
         continue;
       }
@@ -1092,7 +1101,7 @@ export class Transaction {
         this.failure(responses, bo, { cause, key }, operation);
         continue;
       }
-      if (!(await this.lock(bo, key))) {
+      if (!(await this.lock(bo, key, mode))) {
         this.failure(responses, bo, { cause: "locked", key }, operation);
         continue;
       }
@@ -1172,7 +1181,7 @@ export class Transaction {
         continue;
       }
       const cause: FailCause | undefined = denied.size > 0 || deniedInstances.has(k) ? "unauthorized" : features.disabled.has(`${k}|${operationId(operation)}`) ? "disabled" : undefined;
-      const locked = cause === undefined ? await this.lock(bo, target.key) : true;
+      const locked = cause === undefined ? await this.lock(bo, target.key, mode) : true;
       if (cause !== undefined || !locked) {
         this.failure(responses, bo, { cause: cause ?? "locked", key: target.key }, operation);
         for (const child of target.request.targets) {
@@ -1287,7 +1296,7 @@ export class Transaction {
         this.failure(responses, bo, { cause, ...(item.key === undefined ? {} : { key: item.key }), ...(item.request.cid === undefined ? {} : { cid: item.request.cid }) }, operation);
         continue;
       }
-      if (action.kind === "action" && item.key !== undefined && !(await this.lock(bo, item.key))) {
+      if (action.kind === "action" && item.key !== undefined && !(await this.lock(bo, item.key, mode))) {
         this.failure(responses, bo, { cause: "locked", key: item.key }, operation);
         continue;
       }
@@ -1739,7 +1748,8 @@ export class Transaction {
       }
       const objectId = keyText(master.bo, master.key);
       const id = `${object}|${objectId}`;
-      const document = documents.get(id) ?? { object, objectId, indicator: "U", utc: master.bo.behavior.changeDocuments?.utc === true, items: [] };
+      const component = master.bo.bdef.component;
+      const document = documents.get(id) ?? { object, objectId, indicator: "U", utc: master.bo.behavior.changeDocuments?.utc === true, items: [], ...(component === undefined ? {} : { component }) };
       documents.set(id, document);
       document.items.push(...items);
       if (master.bo === bo) {

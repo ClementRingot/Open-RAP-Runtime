@@ -331,6 +331,46 @@ COMMIT ENTITIES END.
 `FROM TEMPORARY VALUE #( %pid = … %tmp = … )` converts a `%pre`; the saver methods of another BO
 use `CONVERT KEY` without the `COMMIT ENTITIES` block.
 
+**BO interfaces** ([D160](DECISIONS.md)). Another business object, or a job, uses a business
+object through its BO interface, as on SAP: projection views with `provider contract
+transactional_interface` on its root (its child views have none), and a BDEF `interface;` that
+uses what it offers:
+
+```
+interface;
+
+define behavior for ZRT_I_Travel_TP alias Travel
+{
+  use update;
+  use action deductDiscount;
+  use association _Booking;
+}
+```
+
+`READ ENTITIES OF zrt_i_travel_tp` and `MODIFY ENTITIES OF zrt_i_travel_tp` run the business
+object behind it, with all its checks, in the LUW of the caller; an operation, an action or a
+field the interface does not have is an error (ABP006), and so is `IN LOCAL MODE`. Keep the names
+of the elements and the aliases of the entities of the base (BDEF026).
+
+Another application of the workspace reads the business object through its interface once the
+component releases it ([D159](DECISIONS.md) components): the API state C1 of the BDEF and of its
+views in ADT (`.apis.xml`), or `"released": ["ZRT_I_TRAVEL_TP", "ZRT_I_BOOKING_TP"]` in the
+`rapt/config.json` of the component. Its sources then use `READ ENTITIES OF zrt_i_travel_tp` and
+ABAP SQL on `zrt_i_travel_tp` as on SAP (CMP001 for an interface that is not released). The
+consumer runs the business object of the component itself, on the tables of the component: views
+of its schema on the schema of the component, on the one database of `rapt launchpad`.
+`MODIFY ENTITIES` and actions on the interface run in the LUW of the consumer, as on SAP: the
+authorizations (the roles of the component and the user's), locks, drafts (with `use draft`),
+number ranges, determinations and validations of the component apply, and one commit saves both
+business objects, or neither. The change documents of the component are written in its tables
+(and `cl_chdo_read_tools` reads those of its change document objects there),
+its jobs scheduled in its table (its scheduler runs them), its events and e-mails sent after the
+commit of the consumer. The database user of the consumer needs `SELECT, INSERT, UPDATE,
+DELETE` on those tables of the component: the start says which grant is missing. The consumer
+runs on the release of the component it is built on: a component started from other sources
+(its classes, behaviors, views, authorizations…) is refused at the start of the consumer and at
+its next EML on the component, until the consumer is built again.
+
 ### Behavior pool (ABAP)
 
 The ABAP Cloud code of the handlers and of the saver is transpiled as is: complete EML
@@ -479,12 +519,42 @@ daylight saving time of New York). The generated UI shows the dates and times
 
 | File | Content | Decision |
 |---|---|---|
-| `config.json` | `{ "mode": "standard" \| "enhanced", "ui": { "floorplans": …, "overview": …, "extensions": …, "changeHistory": false } }` | [D45](DECISIONS.md), [D53](DECISIONS.md), [D146](DECISIONS.md) |
+| `config.json` | `{ "mode": "standard" \| "enhanced", "ui": { "floorplans": …, "overview": …, "extensions": …, "changeHistory": false }, "components": [{ "name": "core", "source": "../core" }], "released": ["ZBOB_I_RESERVATION"] }` | [D45](DECISIONS.md), [D53](DECISIONS.md), [D146](DECISIONS.md), [D159](DECISIONS.md) |
 | `seed.json` | `{ "table": [ { "field": "value" } ] }`: data loaded on the first start of `rapt dev` (`SEED=auto`); random UUID keys | [D42](DECISIONS.md) |
 | `seed.sql` | data in SQL | [D42](DECISIONS.md) |
 | `authorizations.json` | roles of the IdP → authorization objects and values (`{claim:agency}`: value read from the token); IAM apps, business catalogs and the catalogs of the roles | [D34](DECISIONS.md), [D139](DECISIONS.md) |
 | `number-ranges.json` | intervals of `cl_numberrange_runtime` (required in `standard` mode: `cx_nr_object_not_found` otherwise, D97) | [D40](DECISIONS.md) |
 | `mcp.json` | MCP tools and their descriptions | [D47](DECISIONS.md) |
+
+**Components of the workspace** ([D159](DECISIONS.md)). A project can read the
+views of another project of the workspace, as a software component reads on SAP the views
+another one releases for use in the system (contract C1). The project names it in its
+`config.json` (`"components": [{ "name": "core", "source": "../core" }]`), and the component
+releases its CDS view entities, table entities and CDS types as on SAP: in ADT, *Properties*,
+*API State*, *Use System-Internally (Contract C1)*, which abapGit writes as `<name>.apis.xml`
+(a C1 state that cannot be read is a CMP005 warning; a deprecated one, a CMP006 warning at each
+use). For sources written outside ADT, the component lists them in its own `config.json`
+(`"released": ["ZBOB_I_RESERVATION"]`); an API state, when there is one, takes precedence.
+The views, tables and types of the component are loaded
+read-only, in the folder `<component:core>` of the diagnostics: the CDS views of the project
+are resolved against them, `rapt abapgit` never writes them, and an object the component does
+not release is an error at its position (CMP001). The project reads them (`select from`, joins,
+associations, its service, the ABAP SQL of its behavior pools) but never writes them: a Web API
+of the component ([D158](DECISIONS.md)) stays the way in for its writes. A custom entity, a
+hierarchy or an entity with parameters of a component cannot be read (CMP004). When the
+component starts again, the views of the project on it are recreated at its next read. In a
+launchpad, the project and its components share one PostgreSQL, a schema each, and the
+components start first (LPD016 when a component is not an application of the launchpad).
+`rapt abapgit --suffix` of the project renames its references to its components as it renames
+its own objects: copy the component with the same suffix.
+
+The two applications share one database, each in its schema ([D157](DECISIONS.md)): the
+component starts first, in the schema named after it (`core`), or the one of
+`RAPT_COMPONENT_CORE_SCHEMA`; the database user of the project needs `USAGE` on that schema and
+`SELECT` on the views it reads, and the start says which grant is missing. Keep the schema of
+the component out of the `search_path` of the project. A start of the component drops the views
+of the project on its views: start the project again after it (the next step recreates them
+on its own, [ROADMAP](ROADMAP.md)).
 
 **Business catalogs** ([D139](DECISIONS.md)). As in the ABAP environment, `authorizations.json`
 can split the authorizations into IAM apps (a service binding and the authorizations it needs),
@@ -950,7 +1020,10 @@ starts `rapt dev` for each application with sources (`source`), each on the port
 the launchpad, starts the added applications and stops the removed ones. The applications with
 `build` are not started (LPD010 warning); two applications on the same port, or an application
 without a local port, are errors (LPD010). `--json` writes one event per line, with the `app`
-of the application.
+of the application. Applications linked by components ([D159](DECISIONS.md)) need
+`DATABASE_URL` (a PostgreSQL database, LPD016 otherwise): each runs in its schema of it, named
+after its id and created at its start; the components start first, and a rebuild of a component
+rebuilds its consumers.
 
 ## 10. Shipping
 
@@ -1045,7 +1118,9 @@ and `rapt floorplan`: `--launchpad <file>` (another launchpad) and `--no-launchp
 |---|---|---|
 | `PORT`, `HOST` | 8080, 0.0.0.0 | listening |
 | `PUBLIC_URL` | `http://localhost:<PORT>/` | public address (OIDC); Cloud Foundry route |
-| `DATABASE_URL`, `DATABASE_CA` | — | PostgreSQL and certificate; bound Cloud Foundry service |
+| `DATABASE_URL`, `DATABASE_CA` | — | PostgreSQL and certificate; bound Cloud Foundry service; the `search_path` of the URL (`?options=-c%20search_path%3Dcore`) puts the application in a schema of its own, to share a database with other applications ([D157](DECISIONS.md)) |
+| `RAPT_COMPONENT_<NAME>_SCHEMA` | the schema `<name>`, else `public` | Schema of a component of the workspace the application reads (`RAPT_COMPONENT_CORE_SCHEMA`), on the database of the application ([D159](DECISIONS.md)) |
+| `DEV_CREATE_SCHEMA` | off | `on`: creates the first schema of the `search_path` of `DATABASE_URL` when it does not exist (set by `rapt launchpad dev` for the applications linked by components, [D159](DECISIONS.md)) |
 | `PGLITE_DIR` | — | embedded database (development) |
 | `SCHEMA` | `apply` | `apply`: creates the tables and adjusts those that exist, refusing a loss of data; `convert`: also with a loss of data (a dropped column, a narrowed type); `skip`: schema managed separately (D140) |
 | `SEED` | — | `auto`: initial data on the first start |
@@ -1096,8 +1171,12 @@ picks) asks its type, UI or Web API, and proposes the name SAP would give (`ZRT_
 `ZRT_API_TRAVEL_O4`); on the command line, `rapt generate . binding ZRT_API_TRAVEL_O4 --for
 ZRT_UI_TRAVEL --binding-type webapi`.
 
-A service can have both bindings, as on SAP: `rapt dev` and the launchpad serve the UI one
-(SRVD002 info), `rapt dev . --binding ZPA_API_PARTNER_O4` the Web API. To turn an application
+A service can have both bindings, and the application serves both, as SAP publishes both
+([D158](DECISIONS.md), SRVD002 info): the UI binding at its path, each Web API binding at its own
+(`/sap/opu/odata4/sap/zpa_api_partner_o4/srvd/sap/zpa_ui_partner/0001/`), with its own
+`$metadata` (`apis/<binding>/` of the build), on the same RAP runtime and database. A draft
+opened in the UI locks the active instance for the Web API (`409`), as the durable lock of SAP
+does. `rapt dev . --binding ZPA_API_PARTNER_O4` serves the Web API alone. To turn an application
 into a Web API, set `BIND_TYPE_CATEGORY` of its binding to `1` (or add a Web API binding
 with *New RAP object… > Service binding*).
 

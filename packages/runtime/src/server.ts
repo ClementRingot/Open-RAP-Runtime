@@ -25,7 +25,9 @@ import { createApp } from "./app.js";
 import type { DevOAuthClient } from "./auth/dev-oauth.js";
 import { authFromEnvironment } from "./auth/environment.js";
 import { Authorizations, authorizationsFromJson } from "./auth/authorizations.js";
-import { applySchema, createDatabase, createPostgresDatabase, PGLITE_PARSERS, type Database } from "./db/database.js";
+import { resolveAbapSqlSchema } from "./db/abap-schema.js";
+import { componentReads, viewRecovery } from "./db/component-schema.js";
+import { applySchema, createDatabase, createSearchPathSchema, createPostgresDatabase, PGLITE_PARSERS, type Database } from "./db/database.js";
 import { applySeed } from "./db/seed.js";
 import { identityEnvironment, identityFromEnvironment } from "./identity/environment.js";
 import { RapRuntime } from "./rap/runtime.js";
@@ -76,6 +78,11 @@ export async function start(options: StartOptions): Promise<RunningServer> {
   const env = identityEnvironment(platform, publicUrl, port);
   const model = JSON.parse(readFileSync(path.join(dir, "model", "model.json"), "utf8")) as Model;
   const metadata = readFileSync(path.join(dir, "odata", "metadata.xml"), "utf8");
+  // D158: the Web API bindings served beside the UI binding
+  const apis = (model.service.webApis ?? []).map((api) => {
+    const folder = path.join(dir, "apis", api.binding.toLowerCase());
+    return { model: JSON.parse(readFileSync(path.join(folder, "model.json"), "utf8")) as Model, metadata: readFileSync(path.join(folder, "metadata.xml"), "utf8") };
+  });
   // the roles of rapt/authorizations.json, or of the file AUTHORIZATIONS_FILE (D34)
   const file = env["AUTHORIZATIONS_FILE"];
   const authorizations =
@@ -87,11 +94,28 @@ export async function start(options: StartOptions): Promise<RunningServer> {
   // SCHEMA: apply (adjusts the tables, refuses a loss of data), convert (also with a loss of data,
   // as a table conversion on SAP), skip (the schema is managed separately) (D140)
   const schemaMode = env["SCHEMA"] ?? "apply";
+  // D159: rapt launchpad dev runs the applications linked by components in schemas of one database
+  if (env["DEV_CREATE_SCHEMA"] === "on") {
+    const created = await createSearchPathSchema(db);
+    if (created !== undefined) {
+      process.stderr.write(`schema ${created} created (development)\n`);
+    }
+  }
+  let recoverViews: (() => Promise<void>) | undefined;
   if (schemaMode !== "skip") {
     if (schemaMode !== "apply" && schemaMode !== "convert") {
       throw new Error(`SCHEMA=${schemaMode}: apply, convert or skip`);
     }
-    await applySchema(db, readFileSync(path.join(dir, "db", "schema.sql"), "utf8"), { convert: schemaMode === "convert", log: (line) => process.stderr.write(`${line}\n`) });
+    const script = readFileSync(path.join(dir, "db", "schema.sql"), "utf8");
+    const log = (line: string): void => void process.stderr.write(`${line}\n`);
+    await applySchema(db, script, { convert: schemaMode === "convert", log });
+    // D159: the views on the components, dropped by a start of a component, are created again
+    if (componentReads(script).size > 0) {
+      recoverViews = viewRecovery(() => applySchema(db, script, { convert: schemaMode === "convert", log }), log);
+    }
+  } else {
+    // D157: the schema is managed separately, but the ABAP SQL schema still follows the search_path
+    await resolveAbapSqlSchema(db);
   }
   if (env["SEED"] === "auto") {
     const rows = await applySeed(db, model, dir);
@@ -118,6 +142,8 @@ export async function start(options: StartOptions): Promise<RunningServer> {
   const app = await createApp({
     model,
     metadata,
+    ...(recoverViews === undefined ? {} : { recoverViews }),
+    ...(apis.length === 0 ? {} : { apis }),
     db,
     auth,
     ...(devOAuth === undefined ? {} : { devOAuth }),

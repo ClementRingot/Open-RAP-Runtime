@@ -8,9 +8,10 @@
  */
 
 import { sql } from "kysely";
-import { ABAP_SQL_SCHEMA, findEntity, isUuid, same, type AbapType, type FieldModel, type MailTemplateModel } from "@open-rap/model";
+import { findEntity, isUuid, same, type AbapType, type FieldModel, type MailTemplateModel } from "@open-rap/model";
 import type { RapRuntime } from "../rap/runtime.js";
 import { abapString, component, rowsOf, type AbapData } from "./convert.js";
+import { abapSqlSchema } from "../db/abap-schema.js";
 
 type Input = Record<string, AbapData> | undefined;
 
@@ -114,7 +115,7 @@ export function installMailTemplates(kernel: AbapData, runtime: RapRuntime): voi
       fail(`the keys of the data of the e-mail template ${template.name} are missing (it_data_key)`);
       return;
     }
-    const { rows } = await sql<Record<string, unknown>>`SELECT * FROM ${sql.id(ABAP_SQL_SCHEMA, entity.name.toLowerCase())} WHERE ${sql.join(conditions, sql` AND `)} LIMIT 1`.execute(runtime.context().tx.db);
+    const { rows } = await sql<Record<string, unknown>>`SELECT * FROM ${sql.id(abapSqlSchema(), entity.name.toLowerCase())} WHERE ${sql.join(conditions, sql` AND `)} LIMIT 1`.execute(runtime.context().tx.db);
     const data = rows[0];
     if (data === undefined) {
       fail(`the CDS view ${entity.name} has no data for the keys of the e-mail template ${template.name}`);

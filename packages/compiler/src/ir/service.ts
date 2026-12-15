@@ -72,7 +72,7 @@ export function selectService(project: Project, options: ServiceOptions, diagnos
   if (bindings.length > 1 && options.binding === undefined && binding !== undefined) {
     const others = bindings.filter((b) => b !== binding).map(bindingLabel);
     if (ui.length === 1) {
-      diagnostics.info("SRVD002", `several service bindings for ${name}: the UI binding ${bindingLabel(binding)} is served (the Web API ${others.join(", ")}: rapt dev --binding ${others[0] ?? ""})`, { file: binding.file.path, line: 1 });
+      diagnostics.info("SRVD002", `several service bindings for ${name}: the UI binding ${bindingLabel(binding)} and the Web API ${others.join(", ")} are served together (one of them alone: --binding)`, { file: binding.file.path, line: 1 });
     } else {
       diagnostics.warning("SRVD002", `several service bindings for ${name}, using ${binding.file.name} (choose one with --binding: ${bindings.map(bindingLabel).join(", ")})`, { file: binding.file.path, line: 1 });
     }
@@ -91,6 +91,18 @@ export function selectService(project: Project, options: ServiceOptions, diagnos
     entitySets: chosen.ast.exposes.map((e) => ({ name: e.alias ?? e.entity, entity: e.entity })),
     annotations: chosen.ast.annotations,
   };
+  // D158: without --binding, the Web API bindings are served beside the UI binding, as on SAP
+  if (options.binding === undefined && options.bindingType === undefined && ui.length === 1 && binding === ui[0]) {
+    const webApis = bindings
+      .filter((b) => b.xml.bindingCategory === "1")
+      .map((b) => {
+        const apiName = bindingLabel(b);
+        return { binding: apiName, path: normalizePath(defaultServicePath(apiName, name, b.xml.version ?? "0001")) };
+      });
+    if (webApis.length > 0) {
+      service.webApis = webApis;
+    }
+  }
   // OData V4 - Web API (D60): no UI information in the service
   const bindingType = options.bindingType?.toLowerCase();
   if (bindingType !== undefined && bindingType !== "ui" && bindingType !== "webapi") {
