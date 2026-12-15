@@ -301,6 +301,7 @@ dependent ETag, remote APIs.
 | Docker: launchpad, applications and their databases, Keycloak (`oidc` profile) | ✅ | Generated `docker-compose.yml`. |
 | Spaces and pages (`spaces` → `pages` → `sections`), assigned to roles | ✅ | Space tabs, list of the pages, last space remembered (D48). |
 | Development launchpad (`rapt dev`): application, documentation, `$metadata`, MCP | ✅ | D49. |
+| One MCP server for the applications of the launchpad (`/mcp`): the tools of each application named after it (`travel_Travel_list`), each call run by its application with the token of the request; `MCP=off` | ✅ | D163; also in `rapt launchpad dev`. Tests `launchpad-mcp.test.ts`. |
 | Launchpad of the workspace in development (`rapt launchpad dev`, *RAP: Start the launchpad*): every application rebuilt on save, behind the launchpad | ✅ | D75; LPD010. |
 | Web APIs never in the launchpad: not added, their tiles left out | ✅ | D76; LPD011. |
 | Tiles of freestyle applications (`"app"` and `"webapp"`), same origin and session | ✅ | D125; LPD012; added by `rapt freestyle`; their intents from `sap.app.crossNavigation.inbounds` (D132, WAPP005). |

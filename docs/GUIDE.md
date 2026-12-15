@@ -904,13 +904,15 @@ A HAR recorded by hand (DevTools → *Save all as HAR*) is turned into cases by
 the service (list, read, create, update, delete, actions), run with the checks of the BO. In
 production (`AUTH_MODE=oidc`), `/mcp` is an OAuth 2.0 protected resource: Claude or another MCP
 client signs the user in at the identity provider and acts with their authorizations (D113).
-Guide: [MCP.md](MCP.md).
+Behind a launchpad, `/mcp` of the launchpad serves the tools of every application in one MCP
+server: an agent is configured once (D163). Guide: [MCP.md](MCP.md).
 
 ## 9. Launchpad
 
 `rapt launchpad launchpad.json --out out/launchpad` builds an OpenUI5 launchpad in front of
 several applications: a single origin, a single OIDC sign-in, tiles by role, counters, intent
-navigation ([D37](DECISIONS.md)).
+navigation ([D37](DECISIONS.md)), and one MCP server for AI agents at `/mcp` with the tools of
+every application ([D163](DECISIONS.md), [MCP.md](MCP.md#5-one-mcp-server-for-the-launchpad-d163)).
 
 **One launchpad per workspace** ([D69](DECISIONS.md)): `launchpad.json`, titled "Launchpad", is
 created next to the projects with the first application, then each application is added to it
@@ -1147,7 +1149,7 @@ and `rapt floorplan`: `--launchpad <file>` (another launchpad) and `--no-launchp
 | `MAIL_SMTP_URL`, `MAIL_FROM` | — | e-mails |
 | `EVENTS_URL`, `EVENTS_SOURCE`, `EVENTS_AUTHORIZATION` | —, `/default/open-rap-runtime` | RAP business events with an event binding: the URL the CloudEvents are POSTed to, their `source`, the Authorization header sent (D134) |
 | `JOBS`, `JOBS_POLL_SECONDS` | —, `30` | application jobs: `off` runs no job in this instance; the seconds between two looks for the jobs whose start has come (D135) |
-| `MCP` | — | `off`: no MCP server |
+| `MCP` | — | `off`: no MCP server (of the application, or of the launchpad: D163) |
 | `UI` | — | `off`: no UI |
 | `UI_BUNDLE` | — | `off`: the OpenUI5 modules one by one, without the preload bundles (D129) |
 | `LOG_LEVEL` | `info` | log |

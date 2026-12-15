@@ -7,11 +7,13 @@
  * - `/go/<SemanticObject>-<action>`: navigation by intent to the application of a tile;
  * - `/apps/<id>/…`: the UI of an application, forwarded to it; its services keep their paths;
  * - `/auth/…`: the login (OIDC, authorization code with PKCE) whose session the applications read
- *   (same `SESSION_SECRET`): a single sign-on, as the session of the front-end server of SAP.
+ *   (same `SESSION_SECRET`): a single sign-on, as the session of the front-end server of SAP;
+ * - `/mcp`: one MCP server with the tools of every application (D163), `MCP=off` to leave it out.
  *
  * Configuration by the environment, as an application (server.ts): `PORT` (8090), `HOST`,
  * `PUBLIC_URL`, `LOG_LEVEL`, `AUTH_MODE`, `DEV_USER`, `DEV_ROLES`, `OIDC_*`, `SESSION_SECRET`, and
- * `APP_<ID>_URL` for the internal URL of each application, `ADMIN_ROLE` for the administrators (D138).
+ * `APP_<ID>_URL` for the internal URL of each application, `ADMIN_ROLE` for the administrators (D138),
+ * `MCP=off` without MCP server (D163), `OIDC_MCP_SCOPES` (D113).
  */
 
 import { platformEnvironment } from "../platform.js";
@@ -24,7 +26,9 @@ import { authFromEnvironment } from "../auth/environment.js";
 import { OidcSessions } from "../auth/session.js";
 import { initials, type User } from "../auth/user.js";
 import { registerUi, type UiOptions } from "../ui/plugin.js";
+import { registerLaunchpadMcp } from "./mcp.js";
 import { forward, targetUrl } from "./proxy.js";
+import { MCP_PATH } from "../mcp/server.js";
 import { databaseFromEnvironment } from "../server.js";
 import { identityEnvironment, identityFromEnvironment } from "../identity/environment.js";
 import { IDENTITY_PATH, type IdentityProvider } from "../identity/provider.js";
@@ -43,6 +47,8 @@ export interface LaunchpadOptions {
   adminRole?: string;
   /** D142: the built-in identity provider, under /identity. */
   identity?: IdentityProvider;
+  /** D163: the MCP server of the applications at /mcp (default: served). */
+  mcp?: boolean;
 }
 
 /** The tiles of the launchpad for a user, as `/launchpad/config` answers them. */
@@ -166,7 +172,9 @@ export async function createLaunchpad(options: LaunchpadOptions): Promise<Fastif
   app.addHook("onRequest", async (request, reply) => {
     const pathname = request.url.split("?")[0] ?? "/";
     // D142: the identity provider checks its own requests (the login, the tokens, its administration)
-    if (pathname === "/health" || pathname === "/auth" || pathname.startsWith("/auth/") || pathname.startsWith("/resources/") || pathname.startsWith(`${IDENTITY_PATH}/`)) {
+    // D163: the MCP server authenticates its requests itself (a bearer token, never the session)
+    const mcp = options.mcp !== false && (pathname === MCP_PATH || pathname.startsWith("/.well-known/oauth-protected-resource"));
+    if (mcp || pathname === "/health" || pathname === "/auth" || pathname.startsWith("/auth/") || pathname.startsWith("/resources/") || pathname.startsWith(`${IDENTITY_PATH}/`)) {
       return;
     }
     const service = servicePathOf(pathname, services) !== undefined;
@@ -248,6 +256,11 @@ export async function createLaunchpad(options: LaunchpadOptions): Promise<Fastif
     app.route({ method: methods, url: `${root}/*`, handler });
   }
 
+  // D163: one MCP server for the applications of the launchpad
+  if (options.mcp !== false) {
+    registerLaunchpadMcp(app, { config, urls, authenticator, timeout, log: app.log });
+  }
+
   app.get("/health", async () => ({ status: "ok" }));
   sessions?.register(app);
   if (options.ui !== undefined) {
@@ -296,6 +309,7 @@ export async function startLaunchpad(options: StartLaunchpadOptions): Promise<Ru
     ui: { dir: path.join(dir, "ui"), resourcesFrom: dir, bundle: env["UI_BUNDLE"] !== "off" },
     ...(env["ADMIN_ROLE"] === undefined || env["ADMIN_ROLE"] === "" ? {} : { adminRole: env["ADMIN_ROLE"] }),
     ...(identity === undefined ? {} : { identity }),
+    mcp: env["MCP"] !== "off",
   });
   let url = publicUrl;
   if (options.listen !== false) {

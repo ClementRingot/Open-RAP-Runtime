@@ -159,9 +159,75 @@ export function mcpResourceMetadata(auth: AuthOptions, serverName: string): Reco
   };
 }
 
+/** Who calls a tool: the user of the MCP request and the header that authenticated it. */
+export interface McpContext {
+  user: User;
+  /** The `Authorization` header of the request (a gateway forwards it, D163). */
+  authorization: string | undefined;
+}
+
+/** A tool as `tools/list` gives it. */
+export interface McpToolListing {
+  name: string;
+  title?: string;
+  description?: string;
+  inputSchema: unknown;
+  annotations?: Record<string, unknown>;
+}
+
+/** What an MCP server serves: the application's own tools (D47), or those of the applications of a launchpad (D163). */
+export interface McpBackend {
+  /** The server, for `initialize`. */
+  info(context: McpContext): Promise<{ name: string; version: string; instructions?: string }>;
+  tools(context: McpContext): Promise<McpToolListing[]>;
+  /** The result of `tools/call`; an unknown tool throws a {@link JsonRpcError}. */
+  call(context: McpContext, name: string, args: Record<string, unknown>): Promise<unknown>;
+}
+
+export interface McpServerOptions {
+  /** The name of the protected resource (D113). */
+  name: string;
+  backend: McpBackend;
+  authenticator: Authenticator;
+  /** The user with their unique ABAP name (D114); default: the user as authenticated. */
+  resolveUser?: (user: User) => Promise<User>;
+}
+
 export function registerMcp(app: FastifyInstance, options: McpOptions): void {
   const tools = new Map(options.tools.tools.map((t) => [t.name, t]));
-  const metadata = mcpResourceMetadata(options.authenticator.options, options.tools.server.name);
+  const backend: McpBackend = {
+    info: async () => ({ name: options.tools.server.name, version: options.tools.server.version, ...(options.tools.server.instructions === undefined ? {} : { instructions: options.tools.server.instructions }) }),
+    tools: async () => options.tools.tools.map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, annotations: { title: t.title, ...t.annotations } })),
+    call: async ({ user: who }, name, args) => {
+      const tool = tools.get(name);
+      if (tool === undefined) {
+        throw new JsonRpcError(-32602, `unknown tool ${name}`);
+      }
+      let request: ODataRequest;
+      try {
+        request = odataRequest(tool, args);
+      } catch (error) {
+        if (error instanceof ToolInputError) {
+          return { content: [{ type: "text", text: error.message }], isError: true };
+        }
+        throw error;
+      }
+      const response = await withReader(who, () => options.handler.handle(request, { user: who, ieee754: false, language: "en" }));
+      const result = resultText(response.status, Buffer.isBuffer(response.body) ? `(${response.body.length} bytes of ${response.headers["Content-Type"] ?? "content"})` : response.body);
+      return {
+        content: [{ type: "text", text: result.text }],
+        ...(result.structured !== undefined && typeof result.structured === "object" && !Array.isArray(result.structured) ? { structuredContent: result.structured } : {}),
+        isError: result.error,
+      };
+    },
+  };
+  registerMcpServer(app, { name: options.tools.server.name, backend, authenticator: options.authenticator, ...(options.resolveUser === undefined ? {} : { resolveUser: options.resolveUser }) });
+}
+
+/** The MCP endpoint at `/mcp`: the protocol, the authentication (bearer token only) and the metadata of D113. */
+export function registerMcpServer(app: FastifyInstance, options: McpServerOptions): void {
+  const { backend } = options;
+  const metadata = mcpResourceMetadata(options.authenticator.options, options.name);
   // RFC 9728: the well-known prefix goes between the host and the path of the resource
   const resourceUrl = metadata === undefined ? undefined : new URL(String(metadata["resource"]));
   const metadataUrl = resourceUrl === undefined ? undefined : `${resourceUrl.origin}/.well-known/oauth-protected-resource${resourceUrl.pathname}`;
@@ -199,43 +265,19 @@ export function registerMcp(app: FastifyInstance, options: McpOptions): void {
     return found;
   };
 
-  const call = async (who: User, params: Record<string, unknown>): Promise<unknown> => {
-    const name = String(params["name"] ?? "");
-    const tool = tools.get(name);
-    if (tool === undefined) {
-      throw new JsonRpcError(-32602, `unknown tool ${name}`);
-    }
-    const args = (typeof params["arguments"] === "object" && params["arguments"] !== null ? params["arguments"] : {}) as Record<string, unknown>;
-    let request: ODataRequest;
-    try {
-      request = odataRequest(tool, args);
-    } catch (error) {
-      if (error instanceof ToolInputError) {
-        return { content: [{ type: "text", text: error.message }], isError: true };
-      }
-      throw error;
-    }
-    const response = await withReader(who, () => options.handler.handle(request, { user: who, ieee754: false, language: "en" }));
-    const result = resultText(response.status, Buffer.isBuffer(response.body) ? `(${response.body.length} bytes of ${response.headers["Content-Type"] ?? "content"})` : response.body);
-    return {
-      content: [{ type: "text", text: result.text }],
-      ...(result.structured !== undefined && typeof result.structured === "object" && !Array.isArray(result.structured) ? { structuredContent: result.structured } : {}),
-      isError: result.error,
-    };
-  };
-
-  const dispatch = async (who: User, message: JsonRpcRequest): Promise<JsonRpcResponse | undefined> => {
+  const dispatch = async (context: McpContext, message: JsonRpcRequest): Promise<JsonRpcResponse | undefined> => {
     const id = message.id ?? null;
     try {
       let result: unknown;
       switch (message.method) {
         case "initialize": {
           const asked = typeof message.params?.["protocolVersion"] === "string" ? message.params["protocolVersion"] : undefined;
+          const info = await backend.info(context);
           result = {
             protocolVersion: asked !== undefined && PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
             capabilities: { tools: { listChanged: false } },
-            serverInfo: { name: options.tools.server.name, version: options.tools.server.version },
-            ...(options.tools.server.instructions === undefined ? {} : { instructions: options.tools.server.instructions }),
+            serverInfo: { name: info.name, version: info.version },
+            ...(info.instructions === undefined ? {} : { instructions: info.instructions }),
           };
           break;
         }
@@ -243,13 +285,14 @@ export function registerMcp(app: FastifyInstance, options: McpOptions): void {
           result = {};
           break;
         case "tools/list":
-          result = {
-            tools: options.tools.tools.map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, annotations: { title: t.title, ...t.annotations } })),
-          };
+          result = { tools: await backend.tools(context) };
           break;
-        case "tools/call":
-          result = await call(who, message.params ?? {});
+        case "tools/call": {
+          const params = message.params ?? {};
+          const args = (typeof params["arguments"] === "object" && params["arguments"] !== null ? params["arguments"] : {}) as Record<string, unknown>;
+          result = await backend.call(context, String(params["name"] ?? ""), args);
           break;
+        }
         default:
           if (message.method.startsWith("notifications/")) {
             return undefined;
@@ -277,7 +320,8 @@ export function registerMcp(app: FastifyInstance, options: McpOptions): void {
     }
     let payload: unknown;
     try {
-      payload = typeof request.body === "string" ? JSON.parse(request.body) : request.body;
+      const body = Buffer.isBuffer(request.body) ? request.body.toString("utf8") : request.body;
+      payload = typeof body === "string" ? JSON.parse(body) : body;
     } catch {
       return reply.status(400).send({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } });
     }
@@ -285,7 +329,8 @@ export function registerMcp(app: FastifyInstance, options: McpOptions): void {
     if (messages.some((m) => typeof m !== "object" || m === null || typeof m.method !== "string")) {
       return reply.status(400).send({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "invalid request" } });
     }
-    const responses = (await Promise.all(messages.map((m) => dispatch(who, m)))).filter((r): r is JsonRpcResponse => r !== undefined);
+    const context: McpContext = { user: who, authorization: request.headers.authorization };
+    const responses = (await Promise.all(messages.map((m) => dispatch(context, m)))).filter((r): r is JsonRpcResponse => r !== undefined);
     if (responses.length === 0) {
       return reply.status(202).send();
     }
@@ -297,7 +342,8 @@ export function registerMcp(app: FastifyInstance, options: McpOptions): void {
   app.delete(MCP_PATH, async (_request, reply) => reply.status(405).header("Allow", "POST").send());
 }
 
-class JsonRpcError extends Error {
+/** An error of the JSON-RPC protocol, answered with its code. */
+export class JsonRpcError extends Error {
   public constructor(
     public readonly code: number,
     message: string,
