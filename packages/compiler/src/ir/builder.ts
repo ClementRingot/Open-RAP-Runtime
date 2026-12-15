@@ -30,6 +30,7 @@ import { filesOfType, STANDARD_FOLDER, type Project, type SourceFile } from "../
 import { COMPILER_VERSION } from "../version.js";
 import { buildBehavior } from "./behaviors.js";
 import { Dictionary } from "./dictionary.js";
+import { checkDraftTables, draftTableNames } from "./draft-tables.js";
 import { EntityResolver } from "./entities.js";
 import { loadAccessControls } from "./access-controls.js";
 import { checkAuthorityChecks, loadAuthorizations, mergeAuthorizations } from "./authorizations.js";
@@ -628,9 +629,15 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
   }
   // the other transparent tables of the project, for the ABAP SQL of the behavior pools (D26):
   // one that cannot be built is left out, the BO does not need it
+  const draftTables = draftTableNames({ behaviors });
   for (const name of dictionary.transparentTableNames()) {
     const lower = sqlName(name);
     if (tables.has(lower)) {
+      continue;
+    }
+    if (draftTables.has(name.toUpperCase())) {
+      // D164: a draft table is for SAP, checked against its entity; Open RAP Runtime keeps its own (D54)
+      diagnostics.info("DDIC005", `${name}: not created in the database: a draft table of the BDEF, for SAP; Open RAP Runtime keeps its own draft tables`, { file: dictionary.tableFile(name)?.path ?? "", line: 1 });
       continue;
     }
     const quiet = new Diagnostics();
@@ -680,6 +687,8 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
     model.enumTypes = enumTypes.sort((a, b) => a.name.localeCompare(b.name));
   }
   checkExposedTypes(model, diagnostics);
+  // D164: the draft tables SAP needs, checked before the draft fields are added to the entities
+  checkDraftTables(model, dictionary, entities, config.mode, diagnostics);
   if (model.service.webApi !== true) {
     applyDraft(model, diagnostics); // a Web API exposes the active instances only (D60)
   }

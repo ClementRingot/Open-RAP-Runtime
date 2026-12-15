@@ -10,9 +10,6 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { generateAbapGitFiles, srvbXml } from "./abapgit.js";
-import { loadProject } from "../input/project.js";
-import { buildModel } from "../ir/builder.js";
-import { draftTableFiles } from "./draft-tables.js";
 import { MANAGEMENT_DEFAULT_PREFIX, managementTemplate, templatePrefixError } from "./templates/management.js";
 
 export interface NewBoOptions {
@@ -491,17 +488,5 @@ export function newFromTemplate(dir: string, template: string, options: NewTempl
   }
   const abapGit = generateAbapGitFiles(root, { packageDescription: "Sales management" });
   written.push(...abapGit.written.filter((f) => !written.includes(f)));
-  // the draft tables SAP needs (D99): the project imports into SAP as it is
-  const loaded = loadProject(root);
-  const model = buildModel(loaded).model;
-  if (model !== undefined) {
-    for (const table of draftTableFiles(model, new Set(loaded.files.filter((f) => f.type === "TABL").map((f) => f.name)))) {
-      const file = path.join(src, table.fileName);
-      if (table.errors.length === 0 && !existsSync(file)) {
-        writeFileSync(file, table.content);
-        written.push(path.relative(root, file).split(path.sep).join("/"));
-      }
-    }
-  }
   return { written };
 }

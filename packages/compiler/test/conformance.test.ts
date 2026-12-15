@@ -3,7 +3,7 @@
  * (D90): `rapt conformance compare`, and the reference of the round trip to the trial 2611.
  */
 
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -17,15 +17,21 @@ const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 const TRIAL = path.join(ROOT, "conformance", "btp", "2611");
 
 /** The changes of variants of fixtures/variants.json, for fixtureVariant. */
-function variants(names: string[]): Record<string, (content: string) => string> {
-  const definitions = JSON.parse(readFileSync(path.join(ROOT, "fixtures", "variants.json"), "utf8")) as Record<string, { files: Record<string, Array<[string, string]> | null> }>;
+function variants(names: string[]): Record<string, string | ((content: string) => string)> {
+  const definitions = JSON.parse(readFileSync(path.join(ROOT, "fixtures", "variants.json"), "utf8")) as Record<string, { add?: string; files: Record<string, Array<[string, string]> | null> }>;
   const changes: Record<string, Array<[string, string]>> = {};
+  // the files of the folder a variant adds (D111), such as the draft tables of the draft variant
+  const added: Record<string, string> = {};
   for (const name of names) {
+    const folder = definitions[name]?.add;
+    for (const file of folder === undefined ? [] : readdirSync(path.join(ROOT, folder))) {
+      added[file] = readFileSync(path.join(ROOT, folder ?? "", file), "utf8");
+    }
     for (const [file, replacements] of Object.entries(definitions[name]?.files ?? {})) {
       if (replacements !== null) changes[file] = [...(changes[file] ?? []), ...replacements];
     }
   }
-  return Object.fromEntries(
+  const changed = Object.fromEntries(
     Object.entries(changes).map(([file, replacements]) => [
       file,
       (content: string) =>
@@ -35,6 +41,7 @@ function variants(names: string[]): Record<string, (content: string) => string> 
         }, content.replace(/\r\n/g, "\n")),
     ]),
   );
+  return { ...added, ...changed };
 }
 
 const edmx = (references: string, schema: string): string =>

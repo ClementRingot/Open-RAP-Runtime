@@ -2,6 +2,7 @@
  "$comment": "Variants of fixtures/travel (D99), shared by the tests (packages/runtime/test/helpers.ts) and scripts/btp-roundtrip.mjs. Each file: exact replacements [from, to], applied in order, once each; null removes the file. `add` (D111): a folder of the repository whose files are added first.",
  "draft": {
   "description": "The Travel fixture as a draft BO (D54): with draft, draft tables, draft actions.",
+  "add": "fixtures/variants/draft",
   "files": {
    "zrt_r_travel.bdef.asbdef": [
     [

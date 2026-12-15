@@ -38,6 +38,7 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | CDS021 | error | Element of a CDS enumerated type in an exposed entity: SAP does not expose enumerated types in RAP OData services. In `enhanced` mode, OData enumeration type (D55) |
 | CDS022 | error | Invalid calculated element: type that cannot be derived (`NULL` alone, calculation on a string: add a `CAST`), unknown type in a `CAST`, number of arguments of a function, circular or unknown `$projection` reference, calculated element that is a key or has no alias (D67); a CDS hierarchy that SAP refuses: source not a view entity, hierarchy association not a self association, START WHERE missing for a non-numeric parent, SIBLINGS ORDER BY missing, DEPTH without ORPHANS IGNORE, CYCLES BREAKUP without MULTIPLE PARENTS ALLOWED; an OData recursive hierarchy without node element or parent association (D108) |
 | CDS023 | warning | Intent-based navigation (`#FOR_INTENT_BASED_NAVIGATION`, `#WITH_INTENT_BASED_NAVIGATION` in `@UI.lineItem`, `@UI.identification`, `@UI.fieldGroup`) without `semanticObject` nor `@Consumption.semanticObject` on the element: left out (D132) |
+| CDS025 | error | Include in a table entity other than `include SYCH_BDL_DRAFT_ADMIN_INC.* signature only;` (the draft admin data of a draft table, D164) |
 | CDS024 | error | `@Semantics.largeObject` on an element that is not a RAWSTRING (the element keeps its type), or its `mimeType` or `fileName` not an element of the entity (D133) |
 | TYPE001 | error | Unreadable CDS type source (`.drty.acds`), or name different from the one of the file (D55) |
 | TYPE002 | error | CDS type based on an unknown type (D55) |
@@ -46,7 +47,7 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | DDIC002 | error | Unsupported data type |
 | DDIC003 | error | Unsupported included structure |
 | DDIC004 | warning | Table class other than transparent |
-| DDIC005 | info | Table of the project left out of the database (it cannot be built and no entity uses it) |
+| DDIC005 | info | Table of the project left out of the database (it cannot be built and no entity uses it, or it is a draft table of a BDEF, for SAP: D164) |
 | DDIC010 | error | Unreadable table definition |
 | DDIC011 | error | Unreadable change document object (`.chdo.xml` without `CHDO`) (D119) |
 | DDIC012 | warning | Conversion exit of a domain that is not applied: an exit other than ALPHA, or ALPHA on a type other than CHAR (D150) |
@@ -89,6 +90,7 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | BDEF035 | error | Change documents refused by SAP (D119): without strict mode or persistent table, `changedocuments` twice, more than one change documents master, a dependent without master, not below it or whose parent is not enabled, `by` an association that does not lead to the master, `for persistent tables` (not in ABAP Cloud) or an unknown addition |
 | BDEF036 | error | Logging options of change documents refused by SAP (D119): without `changedocuments master` or `dependent`, empty, an operation twice, an unknown operation or option, `update : key` |
 | BDEF037 | error | Unknown change document object in `changedocuments master ( … )`: its abapGit file `<name>.chdo.xml` is missing (D119) |
+| BDEF039 | error | Draft table SAP refuses (D164): not defined in the sources (as a table or a table entity), no field for an element, a field that is not an element, another type, length or key, no client field first (table), no admin include `SYCH_BDL_DRAFT_ADMIN_INC`, no key `DRAFTUUID` RAW 16 with late numbering, annotations or associations in a draft table entity. A warning in `enhanced` mode |
 | BDEF038 | error | Event refused (D134): its name is the one of another event or an action of the entity, or its parameter is not a CDS abstract entity |
 | ABP001 | error | Behavior pool not found |
 | ABP002 | error | Missing handler method, or missing saver class (with `save_modified`) for additional or unmanaged save, or without `adjust_numbers` for late numbering (D109) |
