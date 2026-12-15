@@ -12,6 +12,7 @@ import { buildMcpTools, loadMcpConfig } from "./gen/mcp.js";
 import { generateUi } from "./gen/ui/index.js";
 import { usersAppFiles } from "./gen/launchpad/users.js";
 import { i18nFiles, textsModule } from "./gen/ui/texts.js";
+import { componentUses } from "./input/components.js";
 import type { Project } from "./input/project.js";
 import { buildModel, type BuildOptions } from "./ir/builder.js";
 import { loadSeed } from "./ir/seed.js";
@@ -46,6 +47,18 @@ export async function generateApplication(project: Project, options: GenerateOpt
   const { model, diagnostics } = buildModel(project, options);
   if (model === undefined || diagnostics.hasErrors()) {
     return model === undefined ? { diagnostics, files: [] } : { diagnostics, model, files: [] };
+  }
+  // D159, step 1: the objects of the components are resolved and checked, their SQL is not generated yet
+  const reads = componentUses(project.files).filter((use) => use.released);
+  if (reads.length > 0) {
+    const first = reads[0] as (typeof reads)[number];
+    const message = `${first.name} of the component ${first.component}: the application cannot read a component in the database yet (D159, step 2)${reads.length > 1 ? `; ${reads.length - 1} other use(s)` : ""}`;
+    if (options.scaffold === false) {
+      diagnostics.warning("CMP004", message, { file: first.file, line: first.line, column: first.column });
+    } else {
+      diagnostics.error("CMP004", message, { file: first.file, line: first.line, column: first.column });
+      return { diagnostics, model, files: [] };
+    }
   }
   const seed = loadSeed(project, model, diagnostics);
   if (diagnostics.hasErrors()) {

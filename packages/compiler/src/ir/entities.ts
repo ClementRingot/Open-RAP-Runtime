@@ -98,7 +98,7 @@ export class EntityResolver {
 
   /** Names of the table entities of the project (D55). */
   public tableEntityNames(): string[] {
-    return [...this.parsed.values()].filter((p) => p.ast.kind === "table").map((p) => p.ast.name);
+    return [...this.parsed.values()].filter((p) => p.ast.kind === "table" && p.file.component === undefined).map((p) => p.ast.name);
   }
 
   /** Resolves an entity with its diagnostics in `sink` (an entity the BO may not need). */

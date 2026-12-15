@@ -31,7 +31,7 @@ export function renameProject(project: Project, suffix: string): RenameResult {
   // the objects of the project, by name (a table and a message class may share a name)
   const types = new Map<string, Set<string>>();
   for (const file of project.files) {
-    if (file.standard !== true && /^[ZY]/i.test(file.name) && !file.name.startsWith("/")) {
+    if (file.standard !== true && file.component === undefined && /^[ZY]/i.test(file.name) && !file.name.startsWith("/")) {
       const set = types.get(file.name) ?? new Set<string>();
       set.add(file.type);
       types.set(file.name, set);
@@ -63,8 +63,8 @@ export function renameProject(project: Project, suffix: string): RenameResult {
   const replace = (text: string): string => text.replace(pattern, (match: string) => withCaseOf(match, byName.get(match.toUpperCase()) ?? match));
   const files: RenameResult["files"] = [];
   for (const file of project.files) {
-    if (file.standard === true) {
-      continue; // a standard object of SAP (D44), not a file of the project
+    if (file.standard === true || file.component !== undefined) {
+      continue; // a standard object of SAP (D44) or an object of a component (D159), not a file of the project
     }
     files.push({ path: `src/${renameFileName(file, byName)}`, content: replace(file.content) });
   }

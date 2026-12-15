@@ -478,12 +478,24 @@ daylight saving time of New York). The generated UI shows the dates and times
 
 | File | Content | Decision |
 |---|---|---|
-| `config.json` | `{ "mode": "standard" \| "enhanced", "ui": { "floorplans": …, "overview": …, "extensions": …, "changeHistory": false } }` | [D45](DECISIONS.md), [D53](DECISIONS.md), [D146](DECISIONS.md) |
+| `config.json` | `{ "mode": "standard" \| "enhanced", "ui": { "floorplans": …, "overview": …, "extensions": …, "changeHistory": false }, "components": [{ "name": "core", "source": "../core" }], "released": ["ZBOB_I_RESERVATION"] }` | [D45](DECISIONS.md), [D53](DECISIONS.md), [D146](DECISIONS.md), [D159](DECISIONS.md) |
 | `seed.json` | `{ "table": [ { "field": "value" } ] }`: data loaded on the first start of `rapt dev` (`SEED=auto`); random UUID keys | [D42](DECISIONS.md) |
 | `seed.sql` | data in SQL | [D42](DECISIONS.md) |
 | `authorizations.json` | roles of the IdP → authorization objects and values (`{claim:agency}`: value read from the token); IAM apps, business catalogs and the catalogs of the roles | [D34](DECISIONS.md), [D139](DECISIONS.md) |
 | `number-ranges.json` | intervals of `cl_numberrange_runtime` (required in `standard` mode: `cx_nr_object_not_found` otherwise, D97) | [D40](DECISIONS.md) |
 | `mcp.json` | MCP tools and their descriptions | [D47](DECISIONS.md) |
+
+**Components of the workspace** ([D159](DECISIONS.md), first step). A project can read the
+views of another project of the workspace, as a software component reads on SAP the views
+another one releases for use in the system (contract C1). The project names it in its
+`config.json` (`"components": [{ "name": "core", "source": "../core" }]`), and the component
+lists what it releases in its own (`"released": ["ZBOB_I_RESERVATION"]`): CDS view entities and
+CDS types. The views, tables and types of the component are loaded read-only, in the folder
+`<component:core>` of the diagnostics: the CDS views of the project are resolved against them,
+`rapt abapgit` never writes them, and an object the component does not release is an error at
+its position (CMP001). `rapt check` checks such a project; `rapt build` does not build it yet
+(CMP004): the SQL that reads the schema of the component comes with the next step
+([ROADMAP](ROADMAP.md)).
 
 **Business catalogs** ([D139](DECISIONS.md)). As in the ABAP environment, `authorizations.json`
 can split the authorizations into IAM apps (a service binding and the authorizations it needs),
