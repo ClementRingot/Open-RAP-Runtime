@@ -1,5 +1,15 @@
 # @open-rap/model
 
+## 0.6.0
+
+### Minor Changes
+
+- 3e73647: D160: `cl_chdo_read_tools` reads the change documents of a change document object of a component in the tables of the component, also when the consumer runs the code that reads them.
+- b1bcbb3: BO interfaces across components: a component of the workspace releases a BO interface (API state C1 of its BDEF, or `released` in its `rapt/config.json`); an application that uses it runs the business object behind it on the tables of the component, views of its schema on the schema of the component, and reads it with `READ ENTITIES` and ABAP SQL on the interface view (CMP001 for an interface that is not released, D160 step 2). `newBusinessObject` is exported by the compiler.
+- 5f667f8: BO interfaces across components: `MODIFY ENTITIES`, actions and drafts on the released BO interface of a component run in the LUW of the consumer, with the authorizations (the roles and authorization objects of the component), locks, drafts (its draft administration), number ranges, determinations and validations of the component; one commit saves both business objects or neither, and the start checks the grants to write the tables of the component (D160 step 3).
+- f766e35: What the business object of a component saves with stays the component's when another application saves it through its released BO interface (D160 step 4): its change documents are written in its tables with its change numbers, its application jobs are scheduled in its table and run by its scheduler, its RAP business events (with its event bindings) and its e-mails (with its templates) go out after the commit of the application. An application that defines BO interfaces writes the fingerprint of its release (`rapt_release`); an application built on it refuses, at its start and at its first EML of a LUW on it, a component started from other sources.
+- 4bebe4b: BO interfaces: a BDEF `interface;` over projection views with `provider contract transactional_interface` uses the operations, actions and associations of a business object; `READ ENTITIES` and `MODIFY ENTITIES` on it run that business object with all its checks, in the LUW of the caller, and refuse what the interface does not use and `IN LOCAL MODE` (ABP006, BDEF026, D160 step 1).
+
 ## 0.5.0
 
 No changes in this release.
