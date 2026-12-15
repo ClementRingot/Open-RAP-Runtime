@@ -82,8 +82,21 @@ export function releaseFingerprint(root: string, files: readonly SourceFile[]): 
   return hash.digest("hex");
 }
 
-/** The object types a release (C1) applies to: CDS entities, CDS types, BO interfaces and authorization objects (D160). */
-const RELEASABLE_TYPES = new Set(["DDLS", "DRTY", "BDEF", "SUSO"]);
+/**
+ * The object types a release (C1) applies to: CDS entities, CDS types, BO interfaces and
+ * authorization objects (D160); data elements, domains, structures, classes, interfaces and
+ * message classes (D162), as ADT releases them. A database table is never released (D159): it is
+ * read through a released view.
+ */
+export const RELEASABLE_TYPES = new Set(["DDLS", "DRTY", "BDEF", "SUSO", "DTEL", "DOMA", "TABL", "CLAS", "INTF", "MSAG"]);
+
+/** Whether an object of a component may be released (C1): a type of RELEASABLE_TYPES, a table only when a structure. */
+export function isReleasable(file: SourceFile): boolean {
+  if (!RELEASABLE_TYPES.has(file.type)) {
+    return false;
+  }
+  return file.type !== "TABL" || !(/<TABCLASS>\s*TRANSP\s*<\/TABCLASS>/i.test(file.content) || /^\s*define\s+table\b/im.test(file.content));
+}
 
 const NAME = /^[a-z][a-z0-9_]{0,29}$/;
 
@@ -180,7 +193,7 @@ export function declaredComponents(root: string, issues: ProjectIssue[]): Compon
  */
 export function componentFiles(component: ComponentInfo, files: SourceFile[], own: SourceFile[], issues: ProjectIssue[]): SourceFile[] {
   // step 4: the API states of its abapGit files; the list of its rapt/config.json for the others
-  const states = apiStates(files, new Set(files.filter((f) => RELEASABLE_TYPES.has(f.type)).map((f) => f.name)), issues, componentFolder(component.name));
+  const states = apiStates(files, new Set(files.filter(isReleasable).map((f) => f.name)), issues, componentFolder(component.name));
   component.released = new Set([...[...component.released].filter((name) => !states.stated.has(name)), ...states.released]);
   component.deprecated = states.deprecated;
   const defined = new Map(own.map((f) => [`${f.type}:${f.name}`, f]));
@@ -202,72 +215,11 @@ export function componentFiles(component: ComponentInfo, files: SourceFile[], ow
       ...file,
       path: `${componentFolder(component.name)}/${file.path}`,
       component: component.name,
-      ...(RELEASABLE_TYPES.has(file.type) && component.released.has(file.name) ? { released: true as const } : {}),
-      ...(RELEASABLE_TYPES.has(file.type) && component.deprecated?.has(file.name) === true ? { deprecated: true as const } : {}),
+      ...(isReleasable(file) && component.released.has(file.name) ? { released: true as const } : {}),
+      ...(isReleasable(file) && component.deprecated?.has(file.name) === true ? { deprecated: true as const } : {}),
     });
   }
   return result;
 }
 
-/** A use of an object of a component in a source of the project. */
-export interface ComponentUse {
-  /** The object, upper case. */
-  name: string;
-  component: string;
-  released: boolean;
-  /** Released, but deprecated (C1, DEPRECATED). */
-  deprecated: boolean;
-  file: string;
-  line: number;
-  column: number;
-}
-
-/** The object types of the project whose sources may name an object of a component. */
-const USING_TYPES = new Set(["DDLS", "DDLX", "DCLS", "BDEF", "SRVD", "CLAS", "INTF"]);
-
-/** The source with its comments blanked out, positions kept: the CDS line and block comments, the ABAP star lines and double quotes. */
-function withoutComments(file: SourceFile): string {
-  const blank = (text: string): string => text.replace(/[^\n]/g, " ");
-  if (file.type === "CLAS" || file.type === "INTF") {
-    return file.content.replace(/^\*[^\n]*/gm, blank).replace(/"[^\n]*/g, blank);
-  }
-  return file.content.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, blank);
-}
-
-/**
- * The objects of the components the sources of the project name (an identifier equal to the name
- * of one of their objects, outside comments), with their position.
- */
-export function componentUses(files: SourceFile[]): ComponentUse[] {
-  const objects = new Map<string, SourceFile>();
-  for (const file of files) {
-    if (file.component !== undefined && (!objects.has(file.name) || (file.released === true && objects.get(file.name)?.released !== true))) {
-      objects.set(file.name, file);
-    }
-  }
-  if (objects.size === 0) {
-    return [];
-  }
-  const uses: ComponentUse[] = [];
-  for (const file of files) {
-    if (file.component !== undefined || file.standard === true || !USING_TYPES.has(file.type) || file.extension === "xml") {
-      continue;
-    }
-    const text = withoutComments(file);
-    const starts = [0];
-    for (let i = 0; i < text.length; i++) {
-      if (text[i] === "\n") starts.push(i + 1);
-    }
-    for (const match of text.matchAll(/[A-Za-z_/][A-Za-z0-9_/]*/g)) {
-      const object = objects.get(match[0].toUpperCase());
-      if (object === undefined) {
-        continue;
-      }
-      const offset = match.index ?? 0;
-      let line = 0;
-      while (line + 1 < starts.length && (starts[line + 1] as number) <= offset) line++;
-      uses.push({ name: object.name, component: object.component as string, released: object.released === true, deprecated: object.deprecated === true, file: file.path, line: line + 1, column: offset - (starts[line] as number) + 1 });
-    }
-  }
-  return uses;
-}
+export { componentUses, type ComponentUse } from "./component-uses.js";

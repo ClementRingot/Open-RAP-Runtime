@@ -254,13 +254,47 @@ describe("software components of a workspace (D159)", () => {
     expect(codes(buildModel(loadProject(stocks)).diagnostics.items)).toEqual([]);
   });
 
+  it("releases data elements and classes too, as ADT does (D162)", async () => {
+    const { core, stocks } = workspace(["ZRT_R_TRAVEL"]);
+    for (const name of ["zrt_agency_id.dtel.xml", "zrt_agency.doma.xml"]) {
+      cpSync(path.join(TRAVEL, "..", "variants", "alpha", name), path.join(core, "src", name));
+    }
+    writeFileSync(path.join(core, "src", "zcl_rt_format.clas.abap"), "CLASS zcl_rt_format DEFINITION PUBLIC FINAL CREATE PUBLIC.\n  PUBLIC SECTION.\n    CLASS-METHODS label RETURNING VALUE(result) TYPE string.\nENDCLASS.\n\nCLASS zcl_rt_format IMPLEMENTATION.\n  METHOD label.\n    result = `formatted`.\n  ENDMETHOD.\nENDCLASS.\n");
+    writeFileSync(path.join(core, "src", "zcl_rt_format.clas.xml"), readFileSync(path.join(core, "src", "zbp_rt_r_travel.clas.xml"), "utf8").replace(/ZBP_RT_R_TRAVEL/g, "ZCL_RT_FORMAT"));
+    // a data element in a cast of the view, a class in the behavior pool
+    writeFileSync(path.join(stocks, "src", "zst_i_travelstock.ddls.asddls"), VIEW.replace("      TravelID,", "      TravelID,\n      cast( AgencyID as zrt_agency_id preserving type ) as Agency,"));
+    const pool = path.join(stocks, "src", "zbp_st_r_stock.clas.locals_imp.abap");
+    const source = readFileSync(pool, "utf8");
+    const end = source.indexOf("  ENDMETHOD.", source.indexOf("  METHOD setStatus."));
+    writeFileSync(pool, `${source.slice(0, end)}    DATA(label) = zcl_rt_format=>label( ).\n${source.slice(end)}`);
+    // not released: CMP001 at each name, which ADT can release
+    const refused = buildModel(loadProject(stocks)).diagnostics.items.filter((d) => d.code === "CMP001");
+    expect(refused.map((d) => [d.file, d.line, d.message.split(" ")[0]])).toEqual([
+      ["src/zbp_st_r_stock.clas.locals_imp.abap", expect.any(Number), "ZCL_RT_FORMAT"],
+      ["src/zst_i_travelstock.ddls.asddls", 8, "ZRT_AGENCY_ID"],
+    ]);
+    // released by their API states (the object type in the header), or by the list of config.json
+    writeFileSync(path.join(core, "src", "zrt_agency_id.apis.xml"), apiState("    <OBJECT_TYPE>DTEL</OBJECT_TYPE>\n    <OBJECT_KEY>ZRT_AGENCY_ID</OBJECT_KEY>", [["C1", "RELEASED"]]));
+    writeFileSync(path.join(core, "rapt", "config.json"), JSON.stringify({ released: ["ZRT_R_TRAVEL", "ZCL_RT_FORMAT"] }));
+    const built = await generateApplication(loadProject(stocks));
+    expect(codes(built.diagnostics.items)).toEqual([]);
+    expect(built.diagnostics.errors()).toEqual([]);
+    expect(built.model?.entities.find((e) => e.name.toUpperCase() === "ZST_I_TRAVELSTOCK")?.fields.find((f) => f.name === "Agency")?.type).toMatchObject({ dataElement: "ZRT_AGENCY_ID" });
+    // the released class runs in the application: transpiled with its behavior pool
+    expect(built.files.some((f) => f.path === "abap/src/zcl_rt_format.clas.abap")).toBe(true);
+    // a database table is never released, even when listed
+    writeFileSync(path.join(core, "rapt", "config.json"), JSON.stringify({ released: ["ZRT_R_TRAVEL", "ZCL_RT_FORMAT", "ZRT_TRAVEL"] }));
+    writeFileSync(pool, `${source.slice(0, end)}    SELECT SINGLE * FROM zrt_travel INTO @DATA(row).\n${source.slice(end)}`);
+    expect(codes(buildModel(loadProject(stocks)).diagnostics.items)).toEqual(["error CMP001"]);
+  });
+
   it("warns of an API state it does not understand, and takes nothing as released (CMP005)", () => {
     const { core, stocks } = workspace(undefined);
     writeFileSync(path.join(core, "src", "zrt_r_travel.apis.xml"), apiState("    <OBJECT_KEY>ZRT_R_TRAVEL</OBJECT_KEY>", []).replace("<API_STATES>", "<STATES>").replace("</API_STATES>", "</STATES>"));
     writeFileSync(path.join(core, "src", "zrt_nothing.apis.xml"), apiState("", [["C1", "RELEASED"]]));
     const items = buildModel(loadProject(stocks)).diagnostics.items;
     expect(items.filter((d) => d.code === "CMP005")).toEqual([
-      expect.objectContaining({ severity: "warning", file: "<component:core>/src/zrt_nothing.apis.xml", message: "the API state zrt_nothing.apis.xml names no view nor type of the component: the object is not taken as released" }),
+      expect.objectContaining({ severity: "warning", file: "<component:core>/src/zrt_nothing.apis.xml", message: "the API state zrt_nothing.apis.xml names no object of the component that can be released: the object is not taken as released" }),
       expect.objectContaining({ severity: "warning", file: "<component:core>/src/zrt_r_travel.apis.xml", message: "the API state zrt_r_travel.apis.xml of ZRT_R_TRAVEL has no COMPATIBILITY_CONTRACT with a RELEASE_STATE: the object is not taken as released" }),
     ]);
     expect(codes(items)).toContain("error CMP001");

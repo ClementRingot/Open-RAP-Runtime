@@ -57,14 +57,14 @@ function stateRows(apis: string): Array<{ contract: string; state: string }> {
 
 /**
  * The object of the component an API state is about: the first name of its header, then the name
- * of its file, that is a view or a type of the component (a leading `R3TR` and object type, as in
+ * of its file, that is an object of the component it may release (a leading `R3TR` and object type, as in
  * the key of a transport, are skipped).
  */
 function stateObject(file: SourceFile, apis: string, objects: Set<string>): string | undefined {
   const candidates = [...NAME_ELEMENTS.map((name) => element(apis, name)), file.name];
   for (const candidate of candidates) {
     for (const token of (candidate ?? "").toUpperCase().match(/[A-Z0-9_/]+/g) ?? []) {
-      for (const name of [token, token.replace(/^(?:R3TR)?(?:DDLS|DRTY)/, "")]) {
+      for (const name of [token, token.replace(/^(?:R3TR)?(?:DDLS|DRTY|BDEF|SUSO|DTEL|DOMA|TABL|CLAS|INTF|MSAG)/, "")]) {
         if (objects.has(name)) {
           return name;
         }
@@ -75,8 +75,8 @@ function stateObject(file: SourceFile, apis: string, objects: Set<string>): stri
 }
 
 /**
- * The API states of the files of a component (`.apis.xml`): the views and types it releases (C1).
- * `objects` are the names of its CDS entities and types.
+ * The API states of the files of a component (`.apis.xml`): the objects it releases (C1).
+ * `objects` are the names of its objects that may be released (isReleasable, D162).
  */
 export function apiStates(files: SourceFile[], objects: Set<string>, issues: ProjectIssue[], folder: string): ApiStates {
   const result: ApiStates = { released: new Set(), deprecated: new Set(), stated: new Set() };
@@ -94,7 +94,7 @@ export function apiStates(files: SourceFile[], objects: Set<string>, issues: Pro
     }
     const object = stateObject(file, apis, objects);
     if (object === undefined) {
-      warn(`the API state ${file.fileName} names no view nor type of the component`);
+      warn(`the API state ${file.fileName} names no object of the component that can be released`);
       continue;
     }
     const rows = stateRows(apis);

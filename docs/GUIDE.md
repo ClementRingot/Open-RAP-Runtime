@@ -530,7 +530,8 @@ daylight saving time of New York). The generated UI shows the dates and times
 views of another project of the workspace, as a software component reads on SAP the views
 another one releases for use in the system (contract C1). The project names it in its
 `config.json` (`"components": [{ "name": "core", "source": "../core" }]`), and the component
-releases its CDS view entities, table entities and CDS types as on SAP: in ADT, *Properties*,
+releases its CDS view entities, table entities and CDS types, and its data elements, domains,
+structures, classes, interfaces and message classes ([D162](DECISIONS.md)), as on SAP: in ADT, *Properties*,
 *API State*, *Use System-Internally (Contract C1)*, which abapGit writes as `<name>.apis.xml`
 (a C1 state that cannot be read is a CMP005 warning; a deprecated one, a CMP006 warning at each
 use). For sources written outside ADT, the component lists them in its own `config.json`
@@ -538,7 +539,9 @@ use). For sources written outside ADT, the component lists them in its own `conf
 The views, tables and types of the component are loaded
 read-only, in the folder `<component:core>` of the diagnostics: the CDS views of the project
 are resolved against them, `rapt abapgit` never writes them, and an object the component does
-not release is an error at its position (CMP001). The project reads them (`select from`, joins,
+not release is an error at its position (CMP001; a name the source declares itself, a data
+object or an alias, and a member such as `ls_row-field` are not uses of the component). A
+released class of the component runs in the project, in its LUW. The project reads them (`select from`, joins,
 associations, its service, the ABAP SQL of its behavior pools) but never writes them: a Web API
 of the component ([D158](DECISIONS.md)) stays the way in for its writes. A custom entity, a
 hierarchy or an entity with parameters of a component cannot be read (CMP004). When the
