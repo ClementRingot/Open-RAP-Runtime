@@ -38,6 +38,8 @@ export interface SourceFile {
   component?: string;
   /** D159: the component releases the object for use in other software components (C1). */
   released?: true;
+  /** D159: released, but deprecated (API state C1, DEPRECATED). */
+  deprecated?: true;
 }
 
 /** Folder of the standard objects in the paths of the diagnostics. */

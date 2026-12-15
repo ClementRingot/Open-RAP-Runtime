@@ -25,7 +25,7 @@ here (AGENTS.md, rule 4).
 | ALPHA: AgencyID in a read (`70001` or `070001`), in a key or `$filter` given without the zeros, a value written as `42` (stored `000042`?) and a value that is not a number (`AB12`) | output without the zeros, input right-aligned with zeros, `AB12` as it is (D150) | step 5, `results/alpha/*.json` |
 | Does the application of `rapt new --template management` activate as is? | yes (D148) | step 6, `results/activation-management.md` |
 | A UI and a Web API binding of one service (variant `webapi`): both published? A PATCH through the Web API of a travel another user edits in a draft of the UI: status and message | both served by the application (D158); `409`, the instance is locked by the draft (durable lock) | step 3f, `results/webapi-lock.json` |
-| The release of a view for other software components: the abapGit file of the API state *Use System-Internally (C1)* of `ZRT_R_Travel`; the message when a view of another software component that is not released is read | listed in `released` of `rapt/config.json` of the component; CMP001 `… is not released for use in other software components` (D159) | step 7, `results/release-c1.md` |
+| The release of a view for other software components: the abapGit file of the API state *Use System-Internally (C1)* of `ZRT_R_Travel`; the message when a view of another software component that is not released is read | `<name>.apis.xml`, element `APIS`, rows `API_STATES` with `COMPATIBILITY_CONTRACT` C1 and `RELEASE_STATE` RELEASED, the object named in the header or the file name (read from the sources of abapGit; CMP005 when not understood); else `released` of `rapt/config.json`; CMP001 `… is not released for use in other software components` (D159) | step 7, `results/release-c1.md` |
 
 Not on the trial, and why: notifications (D137, SAP Build Work Zone), print forms (D145, the
 Forms service by Adobe), intent-based navigation (D132, a launchpad), business catalogs and IAM
@@ -78,7 +78,10 @@ and not those of round 2: they all live on the same trial.
    repository in abapGit and copy into `results/release-c1.md` the files it changes or adds
    (names and content). If the trial lets you create a second software component, read the view
    from a view entity of that component before and after the release, and note the messages of
-   the activation (exact texts).
+   the activation (exact texts). Then check the reading: copy `<name>.apis.xml` into
+   `fixtures/travel/src/` of a workspace where a consumer declares `fixtures/travel` as its
+   component `core` (no `released` list) and run `rapt check` on the consumer: a CMP005 warning
+   means the format differs from the one of D159; note it with the file.
 8. **Bring back** the `results/` folders to `conformance/btp/<release>/round-3/` (exact texts, no
    user name, key or host).
 

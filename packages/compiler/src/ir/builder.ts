@@ -177,7 +177,9 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
   const uses = componentUses(project.files);
   for (const use of uses) {
     if (!use.released) {
-      diagnostics.error("CMP001", `${use.name} of the component ${use.component} is not released for use in other software components (add it to "released" in the rapt/config.json of the component)`, { file: use.file, line: use.line, column: use.column });
+      diagnostics.error("CMP001", `${use.name} of the component ${use.component} is not released for use in other software components (release it in the component: API state Use System-Internally (C1) in ADT, or "released" in its rapt/config.json)`, { file: use.file, line: use.line, column: use.column });
+    } else if (use.deprecated) {
+      diagnostics.warning("CMP006", `${use.name} of the component ${use.component} is deprecated (API state C1): use its successor`, { file: use.file, line: use.line, column: use.column });
     }
   }
   const dictionary = new Dictionary(project, diagnostics);
