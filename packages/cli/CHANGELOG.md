@@ -1,5 +1,32 @@
 # open-rap-runtime
 
+## 0.6.0
+
+### Minor Changes
+
+- 68f40ae: The BDEF field characteristics `readonly : create` and `mandatory : update` of SAP BAIP 2605 (D161): a value on create is not taken, `mandatory : update` is a hint (checked on save in enhanced mode).
+
+### Patch Changes
+
+- b3af9a3: Known gaps: the ABAP syntax of SAP BAIP 2602 to 2611 that abaplint does not parse yet, with the classic forms to use.
+- 7588d31: SAP product names: SAP BTP is now SAP BAIP (SAP Business AI Platform) and SAP S/4HANA Cloud Public Edition is SAP Cloud ERP Public, in the help of rapt, the generated deployment files and the documentation.
+- 5b65ca8: The website moves to https://open-rap-runtime.abaper.app/ (D155): the links of `rapt --help`, the diagnostics, the VS Code extension (feedback form) and the generated applications point to it.
+- ba71131: Update dependencies: abaplint (core 2.120.145, transpiler and runtime 2.15.2), fastify 5.12.9 (security fixes), jose 6.3.1, nodemailer 10.6.7, chevrotain 13.3.0, PGlite 0.6.3.
+- Updated dependencies [3e73647]
+- Updated dependencies [b1bcbb3]
+- Updated dependencies [5f667f8]
+- Updated dependencies [f766e35]
+- Updated dependencies [4bebe4b]
+- Updated dependencies [c77560b]
+- Updated dependencies [ec12215]
+- Updated dependencies [9235a4b]
+- Updated dependencies [0459d8e]
+- Updated dependencies [934ba39]
+- Updated dependencies [f7cbc5f]
+- Updated dependencies [02c87f7]
+  - @open-rap/compiler@0.6.0
+  - @open-rap/runtime@0.6.0
+
 ## 0.5.0
 
 ### Minor Changes

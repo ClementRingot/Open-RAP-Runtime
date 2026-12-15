@@ -1,5 +1,26 @@
 # @open-rap/runtime
 
+## 0.6.0
+
+### Minor Changes
+
+- 3e73647: D160: `cl_chdo_read_tools` reads the change documents of a change document object of a component in the tables of the component, also when the consumer runs the code that reads them.
+- 5f667f8: BO interfaces across components: `MODIFY ENTITIES`, actions and drafts on the released BO interface of a component run in the LUW of the consumer, with the authorizations (the roles and authorization objects of the component), locks, drafts (its draft administration), number ranges, determinations and validations of the component; one commit saves both business objects or neither, and the start checks the grants to write the tables of the component (D160 step 3).
+- f766e35: What the business object of a component saves with stays the component's when another application saves it through its released BO interface (D160 step 4): its change documents are written in its tables with its change numbers, its application jobs are scheduled in its table and run by its scheduler, its RAP business events (with its event bindings) and its e-mails (with its templates) go out after the commit of the application. An application that defines BO interfaces writes the fingerprint of its release (`rapt_release`); an application built on it refuses, at its start and at its first EML of a LUW on it, a component started from other sources.
+- 934ba39: An application reads the released views of the components of its workspace on one database: its views read them in the schema of the component (`RAPT_COMPONENT_<NAME>_SCHEMA`, else the schema named after it), and the start checks that schema and says which grant the database user lacks; a custom entity, a hierarchy or an entity with parameters of a component is refused (CMP004, D159 step 2).
+- f7cbc5f: The views of an application on its components are recreated when a component starts again (a read failing with `42P01` applies the schema again and runs once more), and the launchpad orders them: `rapt launchpad` puts the applications linked by components on one PostgreSQL, a schema each, the components started first; `rapt launchpad dev` runs them on `DATABASE_URL`, a schema each, and rebuilds the consumers of a rebuilt component (LPD016, D159 step 3).
+
+### Patch Changes
+
+- b1bcbb3: BO interfaces across components: a component of the workspace releases a BO interface (API state C1 of its BDEF, or `released` in its `rapt/config.json`); an application that uses it runs the business object behind it on the tables of the component, views of its schema on the schema of the component, and reads it with `READ ENTITIES` and ABAP SQL on the interface view (CMP001 for an interface that is not released, D160 step 2). `newBusinessObject` is exported by the compiler.
+- ec12215: Several applications can share one PostgreSQL database, each in the schema of the `search_path` of its `DATABASE_URL`: the views of the ABAP SQL go to `<schema>_rapt_abap`, so the start of one application no longer drops the views of another (D157). The session stays in UTC with the options of the URL.
+- Updated dependencies [3e73647]
+- Updated dependencies [b1bcbb3]
+- Updated dependencies [5f667f8]
+- Updated dependencies [f766e35]
+- Updated dependencies [4bebe4b]
+  - @open-rap/model@0.6.0
+
 ## 0.5.0
 
 ### Patch Changes
