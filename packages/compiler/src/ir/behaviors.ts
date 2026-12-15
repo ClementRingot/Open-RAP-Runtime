@@ -52,11 +52,11 @@ export function buildBehavior(name: string, ast: BdefAst, file: SourceFile, ctx:
   const { diagnostics } = ctx;
   const implementation = ast.headers.find((h) => h.kind === "implementation");
   if (implementation === undefined || implementation.kind !== "implementation") {
-    diagnostics.error("BDEF010", "missing implementation type (managed or projection)", { file: file.path, line: 1, column: 1 });
+    diagnostics.error("BDEF010", "missing implementation type (managed, projection or interface)", { file: file.path, line: 1, column: 1 });
     return undefined;
   }
-  if (implementation.type !== "managed" && implementation.type !== "projection") {
-    diagnostics.error("BDEF002", `implementation type ${implementation.type} is not supported (managed and projection only)`, at(implementation.loc));
+  if (implementation.type !== "managed" && implementation.type !== "projection" && implementation.type !== "interface") {
+    diagnostics.error("BDEF002", `implementation type ${implementation.type} is not supported (managed, projection and interface only)`, at(implementation.loc));
     return undefined;
   }
   const behavior: BehaviorModel = {
@@ -142,7 +142,8 @@ function buildEntityBehavior(
     diagnostics.error("BDEF004", `unknown CDS entity ${ast.entity.text}`, at(ast.entity.loc));
     return undefined;
   }
-  const isProjection = behavior.implementationType === "projection";
+  // a projection or a BO interface (D160): both reuse the behavior of their base with use
+  const isProjection = behavior.implementationType !== "managed";
   const model: EntityBehaviorModel = {
     entity: entity.name,
     alias: ast.alias?.text ?? entity.name,
@@ -478,7 +479,8 @@ function buildItem(
   checkAssociation: (name: string, loc: Loc, what: string) => string | undefined,
 ): void {
   const { diagnostics } = ctx;
-  const isProjection = behavior.implementationType === "projection";
+  // a projection or a BO interface (D160): both reuse the behavior of their base with use
+  const isProjection = behavior.implementationType !== "managed";
   const triggers = (t: TriggerAst, what: string): TriggerModel => ({
     create: t.create,
     update: t.update,

@@ -100,7 +100,7 @@ The sections below use the provisional numbers, unless they say "final".
 | D101 | — | ATC-like quality checks and clean-up | 6 |
 | D102 | D80 | abaplint gaps fixed in our layers, without upstream issue | 0 |
 | D159 | D159 (steps 1 to 4) | Software components of a workspace: the released views of an application read by the others, on one database (after D157, D158) | 5 |
-| D160 | — | Released business object interfaces of a component: `READ ENTITIES` and `MODIFY ENTITIES` of one application on the business object of another, in one LUW (after D159) | 5 |
+| D160 | D160 (step 1) | Released business object interfaces of a component: `READ ENTITIES` and `MODIFY ENTITIES` of one application on the business object of another, in one LUW (after D159) | 5 |
 
 ## Phase 0: measure
 
@@ -322,9 +322,9 @@ The sections below use the provisional numbers, unless they say "final".
     the schema of the component; the start checks them and writes the missing grants, as D159
     does for the reads. On separate databases (no launchpad), EML on a component is an error:
     there is no LUW across two databases.
-  - **Steps.** 1: BO interfaces within one application (`interface;` BDEF, transactional
-    interface views, `use` of the operations, EML delegated to the base business object), as on
-    SAP; 2: the release (C1) of an interface by a component and `READ ENTITIES` on it from a
+  - **Steps.** 1 (done, final D160): BO interfaces within one application (`interface;` BDEF,
+    transactional interface views, `use` of the operations, EML delegated to the base business
+    object), as on SAP; 2: the release (C1) of an interface by a component and `READ ENTITIES` on it from a
     consumer; 3: `MODIFY ENTITIES`, actions and drafts on it in the LUW of the consumer (checks,
     locks, numbering, save sequence), with the grants; 4: the fingerprint of the release, and
     the events, mails and jobs after the commit.
