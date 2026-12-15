@@ -4975,3 +4975,34 @@ _The issues moved to the repository itself once public: see D74._
   mode the metadata of the launchpad, a `401` pointing to them, the token forwarded and the
   access control of the application applied to its user), `runtime/test/mcp.test.ts` and
   `mcp-oauth.test.ts` unchanged on the shared endpoint.
+
+## D164 — `rapt abapgit` writes the draft tables, and the seed takes `'X'` for an ABAP_BOOLEAN
+
+- **Context**: Open RAP Runtime creates the draft tables itself (D54), so a project names them in
+  its BDEF without defining them; SAP needs them as DDIC tables. `rapt new` wrote them (D148) and
+  `rapt abapgit --suffix --out` added them to its copy (D84), but a project written by hand, or
+  whose BDEF gets `with draft` later, had none, and `rapt abapgit` did not report them: the pull
+  into SAP failed on activation of the BDEF. And `rapt/seed.json` took an `abap_boolean` only as a
+  JSON boolean: `"X"`, as ABAP writes it, failed on the first start of `rapt dev`.
+- **Decision**:
+  - `rapt abapgit` (and `--check`) treats a draft table the BDEFs name and the project does not
+    define as a missing abapGit file: it writes `<name>.tabl.xml` beside the sources, as `rapt
+    abapgit --suffix` writes it (D84: the client, a field per element of the CDS entity, the
+    currency and unit references, the admin include `SYCH_BDL_DRAFT_ADMIN_INC`, group `%ADMIN`).
+    Once written it is the project's: never rewritten, like a table the project defines; after a
+    change of the entity, delete it and run `rapt abapgit` again. A project that does not build
+    gets no draft table (`rapt check` tells why); the draft tables of a component are the
+    component's (D160). `rapt new` writes them through `rapt abapgit`.
+  - Open RAP Runtime still creates its own draft tables (D54); a draft table in the sources only
+    gets the info DDIC005 of a table with an include structure.
+  - In `rapt/seed.json`, a field of type `abap_boolean` takes `"X"` (or `"x"`) as `true` and `""`
+    or blanks as `false`, as well as a JSON boolean. Other strings go to the database unchanged.
+- **Why**: the draft tables are part of what SAP needs to import the project, which is what `rapt
+  abapgit` writes; writing them only once keeps a table the developer changed (a field, a data
+  element) as it is, as for the other abapGit files. `'X'` and `' '` are the values of
+  `abap_true` and `abap_false`: seed data copied from SAP (SE16, a test double) keeps them. SAP
+  has nothing to confirm: the draft tables are those D84 already writes for the trial.
+- **Tests**: `compiler/test/abapgit-draft-tables.test.ts` (the draft tables reported by `--check`,
+  written as `rapt new` writes them, then up to date; a draft table of the project left as it
+  is), `new-template.test.ts` unchanged; `runtime/test/seed.test.ts` (`"X"`, `""`, `" "`, `true`
+  and `false` for an `abap_boolean` column).

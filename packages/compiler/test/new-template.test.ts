@@ -45,7 +45,7 @@ describe("rapt new --template management (D148)", () => {
         "src/zmg_customer.tabl.xml",
         "src/zbp_mg_r_salesorder.clas.xml",
         "src/zmg_ui_sales.srvd.xml",
-        // the draft tables SAP needs (D99)
+        // the draft tables SAP needs (D84, D164)
         "src/zmg_d_sorder.tabl.xml",
         "src/zmg_d_sorder_it.tabl.xml",
       ]),

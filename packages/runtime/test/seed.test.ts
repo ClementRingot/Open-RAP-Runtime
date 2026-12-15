@@ -34,4 +34,36 @@ describe("seed data", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 120_000);
+
+  it("takes an ABAP_BOOLEAN as ABAP writes it, 'X' or '' (D164)", async () => {
+    const { model, schema } = compiledFixture();
+    const travel = model.tables.find((t) => t.name === "zrt_travel");
+    travel?.columns.push({ name: "is_open", type: { kind: "bool", dataElement: "ABAP_BOOLEAN" }, key: false, notNull: false, client: false });
+    const dir = mkdtempSync(path.join(tmpdir(), "rapt-seed-"));
+    mkdirSync(path.join(dir, "db"));
+    writeFileSync(
+      path.join(dir, "db", "seed.json"),
+      JSON.stringify({
+        zrt_travel: [
+          { travel_id: "1", description: "X", is_open: "X" },
+          { travel_id: "2", description: "empty", is_open: "" },
+          { travel_id: "3", description: "space", is_open: " " },
+          { travel_id: "4", description: "true", is_open: true },
+          { travel_id: "5", description: "false", is_open: false },
+        ],
+      }),
+    );
+    const pglite = await PGlite.create({ parsers: PGLITE_PARSERS });
+    const db = createDatabase(new PGliteDialect({ pglite }));
+    try {
+      await applySchema(db, schema);
+      await sql.raw("ALTER TABLE zrt_travel ADD COLUMN is_open boolean").execute(db);
+      expect(await applySeed(db, model, dir)).toBe(5);
+      const rows = await sql<Record<string, unknown>>`SELECT travel_id, is_open FROM zrt_travel ORDER BY travel_id`.execute(db);
+      expect(rows.rows.map((r) => r["is_open"])).toEqual([true, false, false, true, false]);
+    } finally {
+      await db.destroy();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 120_000);
 });

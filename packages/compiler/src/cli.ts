@@ -51,7 +51,8 @@ Usage:
   rapt new   <src> --template management         a sales management application: customers, products, sales
                                                  orders with items (draft), numbering, status, print, export
                                                  (--prefix ZMG by default, at most 4 characters)
-  rapt abapgit <src> [--check]                   write the abapGit XML files the sources lack;
+  rapt abapgit <src> [--check]                   write the abapGit XML files the sources lack, the draft
+                                                 tables SAP needs included;
                                                  --suffix XYZ --out <dir>: a copy whose objects all end with
                                                  XYZ, for a shared SAP system such as the SAP BAIP trial (D83)
   rapt mcp   <src>                               write rapt/mcp.json: the MCP tools of the service, to describe;
@@ -362,9 +363,11 @@ function renamedCopyCommand(source: string, suffix: string, out: unknown, json: 
     process.stderr.write(`${(error as Error).message}\n`);
     return 2;
   }
-  // the draft tables SAP needs and Open RAP Runtime creates itself (D99)
+  // the draft tables SAP needs and Open RAP Runtime creates itself (D84)
   const built = buildModel(project);
   const drafts = built.model === undefined ? [] : draftTableFiles(built.model, new Set(project.files.filter((f) => f.type === "TABL").map((f) => f.name)));
+  // D164: rapt abapgit writes them in the project too; the copy adds those still missing
+  missing = missing.filter((file) => !drafts.some((t) => file === `${path.relative(project.root, path.join(project.sourceRoot, t.fileName)).split(path.sep).join("/")}`));
   for (const table of drafts) {
     project.files.push({ path: `src/${table.fileName}`, absolute: path.join(project.sourceRoot, table.fileName), name: table.name, type: "TABL", extension: "xml", fileName: table.fileName, content: table.content });
   }
