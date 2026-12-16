@@ -4760,6 +4760,14 @@ _The issues moved to the repository itself once public: see D74._
     determinations, `ETag`, then its validations and its savers in the save sequence of the
     consumer, in one PostgreSQL transaction (D23). A validation of the component that fails
     rejects the save of the consumer: neither business object is saved.
+  - **Views the component reads (0.8.1)** (`input/component-uses.ts`, `componentInternalReads`):
+    the classes of the component the consumer runs (its behavior pools and the classes they use)
+    read its CDS views with ABAP SQL, released or not, as on SAP, where that code runs in the
+    component: a value help it validates against, a view of its own data. The consumer builds
+    those views too (read-only, D159, on the views of its schema on the component), whatever the
+    component releases; before, only the views the consumer itself names were built, and the
+    check of the pool of the component failed (ABP004 `Database table or view … not found`).
+    The code of the consumer still reads only what the component releases (CMP001).
   - **Authorizations of the component (step 3)** (`ir/authorizations.ts`, `mergeAuthorizations`):
     its authorization objects (SUSO, now given by a component and releasable) and the
     authorizations of the roles of its `rapt/authorizations.json` join those of the consumer, a

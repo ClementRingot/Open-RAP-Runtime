@@ -234,4 +234,4 @@ export function ownReleasedObjects(project: Project): Set<string> {
   return new Set([...[...listed].filter((name) => !states.stated.has(name)), ...states.released]);
 }
 
-export { componentUses, type ComponentUse } from "./component-uses.js";
+export { componentInternalReads, componentUses, type ComponentUse } from "./component-uses.js";

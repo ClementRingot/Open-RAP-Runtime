@@ -44,7 +44,7 @@ import { loadConfig } from "./config.js";
 import { loadWebapps } from "./webapps.js";
 import { loadFormDataProviders, loadForms } from "./forms.js";
 import { checkChangeHistory, checkExtensions } from "./ui-extensions.js";
-import { COMPONENT_SAVE_TYPES, componentUses, isComponentPath, ownReleasedObjects, releaseFingerprint, type ComponentUse } from "../input/components.js";
+import { COMPONENT_SAVE_TYPES, componentInternalReads, componentUses, isComponentPath, ownReleasedObjects, releaseFingerprint, type ComponentUse } from "../input/components.js";
 
 /**
  * D159: an entity of a component as the application reads it: its plain associations only (its
@@ -330,6 +330,20 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
     const problem = quiet.items.find((d) => d.severity === "error");
     if (problem !== undefined) {
       diagnostics.error("CMP004", `${entity.name} of the component ${use.component} cannot be read by another application: ${problem.message}`, { file: use.file, line: use.line, column: use.column });
+      continue;
+    }
+    required.set(use.name, readOnlyComponentEntity(entity));
+  }
+  // D160: the views of a component the classes of its business objects read with ABAP SQL (their
+  // behavior pools and the classes they use), released or not: as on SAP, the code of the
+  // component reads its own views; through views of the application on those of the component
+  for (const use of componentInternalReads(project.files, savingComponents)) {
+    if (required.has(use.name)) {
+      continue;
+    }
+    const quiet = new Diagnostics();
+    const entity = entities.resolveInto(use.name, quiet);
+    if (entity === undefined || entity.kind === "abstract" || quiet.items.some((d) => d.severity === "error")) {
       continue;
     }
     required.set(use.name, readOnlyComponentEntity(entity));
