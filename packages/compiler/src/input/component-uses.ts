@@ -238,27 +238,52 @@ export function componentUses(files: SourceFile[]): ComponentUse[] {
     if (file.component !== undefined || file.standard === true || !USING_TYPES.has(file.type) || file.extension === "xml") {
       continue;
     }
-    const abap = file.type === "CLAS" || file.type === "INTF";
-    const context = new SourceContext(file.content, tokenize(file.content, abap), abap);
-    const starts = [0];
-    for (let i = 0; i < file.content.length; i++) {
-      if (file.content[i] === "\n") starts.push(i + 1);
+    scan(file, objects, uses);
+  }
+  return uses;
+}
+
+/** The names of `objects` a source uses, added to `uses`. */
+function scan(file: SourceFile, objects: Map<string, SourceFile[]>, uses: ComponentUse[]): void {
+  const abap = file.type === "CLAS" || file.type === "INTF";
+  const context = new SourceContext(file.content, tokenize(file.content, abap), abap);
+  const starts = [0];
+  for (let i = 0; i < file.content.length; i++) {
+    if (file.content[i] === "\n") starts.push(i + 1);
+  }
+  context.tokens.forEach((token, i) => {
+    if (token.kind === "sym") return;
+    const name = token.kind === "str" ? token.text.trim().toUpperCase() : token.text.toUpperCase();
+    const named = objects.get(name);
+    if (named === undefined || (token.kind === "id" && !context.candidate(i))) return;
+    const message = context.messageClass(i);
+    const fitting = named.filter((f) => (f.type === "MSAG") === message);
+    if (fitting.length === 0) return;
+    const object = fitting.find((f) => f.released === true) ?? (fitting[0] as SourceFile);
+    // the position of the name: inside the quotes of a literal
+    const offset = token.kind === "str" ? token.start + 1 + (token.text.length - token.text.trimStart().length) : token.start;
+    let line = 0;
+    while (line + 1 < starts.length && (starts[line + 1] as number) <= offset) line++;
+    uses.push({ name: object.name, component: object.component as string, released: object.released === true, deprecated: object.deprecated === true, file: file.path, line: line + 1, column: offset - (starts[line] as number) + 1 });
+  });
+}
+
+/**
+ * D160: the CDS entities of a component that its own classes name (the behavior pools of the
+ * business objects the application runs, and the classes they use): the ABAP SQL of the component
+ * reads its own views, released or not, as on SAP, where it runs in the component.
+ */
+export function componentInternalReads(files: SourceFile[], components: ReadonlySet<string>): ComponentUse[] {
+  const uses: ComponentUse[] = [];
+  for (const component of components) {
+    const own = files.filter((f) => f.component === component);
+    const objects = new Map<string, SourceFile[]>();
+    for (const file of own.filter((f) => f.type === "DDLS")) {
+      objects.set(file.name, [...(objects.get(file.name) ?? []), file]);
     }
-    context.tokens.forEach((token, i) => {
-      if (token.kind === "sym") return;
-      const name = token.kind === "str" ? token.text.trim().toUpperCase() : token.text.toUpperCase();
-      const named = objects.get(name);
-      if (named === undefined || (token.kind === "id" && !context.candidate(i))) return;
-      const message = context.messageClass(i);
-      const fitting = named.filter((f) => (f.type === "MSAG") === message);
-      if (fitting.length === 0) return;
-      const object = fitting.find((f) => f.released === true) ?? (fitting[0] as SourceFile);
-      // the position of the name: inside the quotes of a literal
-      const offset = token.kind === "str" ? token.start + 1 + (token.text.length - token.text.trimStart().length) : token.start;
-      let line = 0;
-      while (line + 1 < starts.length && (starts[line + 1] as number) <= offset) line++;
-      uses.push({ name: object.name, component: object.component as string, released: object.released === true, deprecated: object.deprecated === true, file: file.path, line: line + 1, column: offset - (starts[line] as number) + 1 });
-    });
+    for (const file of own.filter((f) => (f.type === "CLAS" || f.type === "INTF") && f.extension !== "xml")) {
+      scan(file, objects, uses);
+    }
   }
   return uses;
 }

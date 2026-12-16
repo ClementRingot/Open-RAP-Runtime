@@ -121,13 +121,19 @@ describe("business object interfaces (D160, step 1): checks", () => {
  * A workspace (D160, step 2): core, the Travel fixture with its BO interface (released with
  * `released`); agency, a BO whose determination runs `abap` on the interface of core.
  */
-async function buildAgency(abap: string, released: string[], draft = false, numberRanges?: unknown): Promise<Awaited<ReturnType<typeof generateApplication>>> {
+async function buildAgency(abap: string, released: string[], draft = false, numberRanges?: unknown, core_: { files?: Record<string, string>; deductDiscount?: string } = {}): Promise<Awaited<ReturnType<typeof generateApplication>>> {
   const root = mkdtempSync(path.join(tmpdir(), "rapt-interface-components-"));
   dirs.push(root);
   const core = path.join(root, "core");
   cpSync(TRAVEL, core, { recursive: true });
-  for (const [file, content] of Object.entries({ "zrt_i_travel_tp.ddls.asddls": TRAVEL_TP, "zrt_i_booking_tp.ddls.asddls": BOOKING_TP, "zrt_i_travel_tp.bdef.asbdef": BDEF })) {
+  for (const [file, content] of Object.entries({ "zrt_i_travel_tp.ddls.asddls": TRAVEL_TP, "zrt_i_booking_tp.ddls.asddls": BOOKING_TP, "zrt_i_travel_tp.bdef.asbdef": BDEF, ...core_.files })) {
     writeFileSync(path.join(core, "src", file), content);
+  }
+  if (core_.deductDiscount !== undefined) {
+    const corePool = path.join(core, "src", "zbp_rt_r_travel.clas.locals_imp.abap");
+    const coreSource = readFileSync(corePool, "utf8");
+    const coreEnd = coreSource.indexOf("  ENDMETHOD.", coreSource.indexOf("  METHOD deductDiscount."));
+    writeFileSync(corePool, `${coreSource.slice(0, coreEnd)}${core_.deductDiscount}\n${coreSource.slice(coreEnd)}`);
   }
   writeFileSync(path.join(core, "rapt", "config.json"), JSON.stringify({ released }));
   if (numberRanges !== undefined) {
@@ -189,6 +195,27 @@ describe("business object interfaces across components (D160, step 2)", () => {
     const schema = result.files.find((f) => f.path === "db/schema.sql")?.content ?? "";
     expect(schema).toContain(`CREATE VIEW "rapt_number_range@core" AS SELECT`);
     expect(schema).toContain(`FROM "rapt_component_core"."rapt_number_range";`);
+  });
+
+  it("builds the views the behavior pool of the component reads, released or not", async () => {
+    // a view of the component, not released: its own code reads it, as on SAP
+    const fee = `@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'Booking fee of a travel'
+define view entity ZRT_I_TravelFee
+  as select from zrt_travel
+{
+  key travel_uuid as TravelUUID,
+      booking_fee as BookingFee
+}
+`;
+    const select = `    SELECT SINGLE BookingFee FROM zrt_i_travelfee WHERE TravelUUID = @( CONV sysuuid_x16( '00000000000000000000000000000001' ) ) INTO @DATA(fee).`;
+    const result = await buildAgency(READ_TRAVEL, ["ZRT_I_TRAVEL_TP", "ZRT_I_BOOKING_TP"], false, undefined, { files: { "zrt_i_travelfee.ddls.asddls": fee }, deductDiscount: select });
+    expect(result.diagnostics.errors()).toEqual([]);
+    const schema = result.files.find((f) => f.path === "db/schema.sql")?.content ?? "";
+    expect(schema).toContain(`CREATE VIEW "zrt_i_travelfee" AS SELECT`);
+    // the application itself still reads only what the component releases
+    const own = await buildAgency(`${READ_TRAVEL}\n${select}`, ["ZRT_I_TRAVEL_TP", "ZRT_I_BOOKING_TP"], false, undefined, { files: { "zrt_i_travelfee.ddls.asddls": fee } });
+    expect(own.diagnostics.errors().map((d) => d.code)).toEqual(["CMP001"]);
   });
 
   it("refuses an interface the component does not release (CMP001)", async () => {
