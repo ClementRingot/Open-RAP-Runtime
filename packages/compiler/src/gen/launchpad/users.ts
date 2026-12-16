@@ -150,9 +150,9 @@ export const USERS_VIEW = `<mvc:View controllerName="rapt.users.controller.Users
           <Column><Text text="{i18n>user}"/></Column>
           <Column minScreenWidth="Tablet" demandPopin="true"><Text text="{i18n>email}"/></Column>
           <Column minScreenWidth="Tablet" demandPopin="true"><Text text="{i18n>roles}"/></Column>
-          <Column width="10rem"><Text text="{i18n>status}"/></Column>
+          <Column width="10rem" minScreenWidth="Tablet" demandPopin="true"><Text text="{i18n>status}"/></Column>
           <Column width="11rem" minScreenWidth="Desktop" demandPopin="true"><Text text="{i18n>lastLogin}"/></Column>
-          <Column width="12rem" hAlign="End"><Text text=""/></Column>
+          <Column width="10rem" hAlign="End"><Text text=""/></Column>
         </columns>
         <items>
           <ColumnListItem>

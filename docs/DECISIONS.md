@@ -3974,7 +3974,9 @@ _The issues moved to the repository itself once public: see D74._
     password, delete it. Its tile is in the Administration space of the launchpad (D138); the
     API needs the business catalog `RAPT_BC_BUSINESS_USERS` (D139), which `ADMIN_ROLE` has, takes
     JSON only (no form of another site can call it), and an administrator cannot lock or delete
-    themself;
+    themself. On a phone, its table keeps the user and the actions in columns, the e-mail, roles,
+    status and last login in the row (pop-in): the fixed widths of the status and the actions
+    left the user a few pixels, a letter a line (0.8.2);
   - the same in the `standard` and `enhanced` modes: the platform, not the sources.
 - **Why**: an OpenID Connect provider rather than a sign-in of its own keeps one way of signing in
   for every installation: the applications, the single sign-on of the launchpad (D37), the bearer
