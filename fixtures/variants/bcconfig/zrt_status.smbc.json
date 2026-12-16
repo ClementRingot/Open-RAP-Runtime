@@ -1,0 +1,16 @@
+{
+  "formatVersion": "1",
+  "header": {
+    "description": "Travel status codes",
+    "originalLanguage": "en"
+  },
+  "serviceConfiguration": {
+    "serviceBinding": "ZRT_UI_TRAVEL_O4",
+    "serviceName": "ZRT_UI_TRAVEL",
+    "serviceVersion": "0001",
+    "rootEntitySet": "StatusAll",
+    "name": "Travel Status Codes",
+    "configurationGroup": "ZRT_TRAVEL",
+    "skipRootEntity": true
+  }
+}

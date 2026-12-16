@@ -185,6 +185,33 @@ export interface Model {
   events?: { handlers: EventHandlerModel[]; bindings: EventBindingModel[] };
   /** Freestyle OpenUI5 applications of the project (D125): `webapps/<name>/`, served at `/ui/webapps/<name>/`. */
   webapps?: WebappModel[];
+  /** D168: the business configuration maintenance objects (SMBC) of the service, for *Custom Business Configurations*. */
+  businessConfigurations?: BusinessConfigurationModel[];
+}
+
+/**
+ * D168: a business configuration maintenance object (`<name>.smbc.json` of abap-file-formats):
+ * declares the service binding as relevant for business configuration; the launchpad lists it in
+ * the app *Custom Business Configurations*, which opens its root entity set.
+ */
+export interface BusinessConfigurationModel {
+  /** Object name, upper case: ZRT_STATUS. */
+  name: string;
+  /** `serviceConfiguration.name`: the name in the list. */
+  title: string;
+  /** `header.description`. */
+  description?: string;
+  /** `serviceConfiguration.rootEntitySet`. */
+  entitySet: string;
+  /**
+   * `serviceConfiguration.skipRootEntity`: the key of the one instance of the root entity set
+   * whose object page opens instead of its list (`SingletonID=1,IsActiveEntity=true`), when its
+   * keys are literals.
+   */
+  skipTo?: string;
+  /** `serviceConfiguration.configurationGroup`. */
+  group?: string;
+  src?: SourceRef;
 }
 
 /**

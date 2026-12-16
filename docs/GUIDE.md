@@ -308,8 +308,9 @@ LastChangedAtMax`, no table, `with unmanaged save`), the codes as its draft chil
 action ( features : instance ) Edit` and `%action-Edit` in `get_global_authorizations`. Expose the
 projections (`ZC_…_S`, `ZC_…`) in the service, as the wizard does. The list report shows the one
 instance; *Edit* opens a draft of all the codes, *Create* in their table asks the key of the new
-code, *Save* activates them together. The variant `bcconfig` of `fixtures/variants.json` is an
-example.
+code, *Save* activates them together. A maintenance object `<name>.smbc.json` lists it in
+*Custom Business Configurations* of the launchpad (see section 9). The variant `bcconfig` of
+`fixtures/variants.json` is an example.
 
 **Collaborative draft** ([D59](DECISIONS.md)): `with collaborative draft;` and `draft action
 Share;`; several users edit the same draft (*Invite* button, or *Edit* on an instance already in
@@ -1056,6 +1057,14 @@ their passwords. The applications behind the launchpad sign in with it as with a
 launchpad>/identity`, `OIDC_CLIENT_ID=rapt-app`; `docker compose --env-file identity.env --profile
 identity up --build` starts it all. Technical clients (client credentials) are listed in
 `IDENTITY_CLIENTS`.
+
+**Custom Business Configurations** ([D168](DECISIONS.md)): an application with a business
+configuration maintenance object (`<name>.smbc.json`, the format of abap-file-formats that ADT
+writes: its service binding, service, version and root entity set) gets it listed in the app
+*Custom Business Configurations* of the Administration space (catalog
+`RAPT_BC_BUSINESS_CONFIGURATIONS`, which `ADMIN_ROLE` has). The app lists the configurations whose
+service the user may call; a row opens the application on the root entity set, or, with
+`skipRootEntity`, on the object page of its singleton.
 
 **The launchpad in development** ([D75](DECISIONS.md)): `rapt launchpad dev launchpad.json`
 starts `rapt dev` for each application with sources (`source`), each on the port of its `url`

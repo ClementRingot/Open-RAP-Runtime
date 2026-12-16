@@ -77,7 +77,7 @@ describe("texts of the generated UI (D127)", () => {
     const files = generateLaunchpadUi({ title: "Launchpad", groups: [], tiles: [], spaces: [] } as never);
     const en = properties(files.find((f) => f.path === "i18n/i18n.properties")?.content ?? "");
     expect([...en.keys()].sort()).toEqual(Object.keys(LAUNCHPAD_TEXTS).sort());
-    for (const key of usedKeys(files.filter((f) => !f.path.startsWith("admin/") && !f.path.startsWith("users/")))) expect(en.has(key), key).toBe(true);
+    for (const key of usedKeys(files.filter((f) => !f.path.startsWith("admin/") && !f.path.startsWith("users/") && !f.path.startsWith("configurations/")))) expect(en.has(key), key).toBe(true);
     // D138: the administration app, with its own texts
     const admin = properties(files.find((f) => f.path === "admin/i18n/i18n.properties")?.content ?? "");
     for (const key of usedKeys(files.filter((f) => f.path.startsWith("admin/")))) expect(admin.has(key), key).toBe(true);
@@ -85,6 +85,9 @@ describe("texts of the generated UI (D127)", () => {
     const users = properties(files.find((f) => f.path === "users/i18n/i18n.properties")?.content ?? "");
     for (const key of usedKeys(files.filter((f) => f.path.startsWith("users/")))) expect(users.has(key), key).toBe(true);
     expect(files.find((f) => f.path === "users/i18n/i18n_fr.properties")?.content).toContain("adminUsers=G\\u00E9rer les utilisateurs m\\u00E9tier");
+    // D168: Custom Business Configurations, with its own texts
+    const configurations = properties(files.find((f) => f.path === "configurations/i18n/i18n.properties")?.content ?? "");
+    for (const key of usedKeys(files.filter((f) => f.path.startsWith("configurations/")))) expect(configurations.has(key), key).toBe(true);
     expect(files.find((f) => f.path === "controller/texts.js")?.content).toContain(`bundleName: "rapt.launchpad.i18n.i18n"`);
     expect(files.find((f) => f.path === "view/Launchpad.view.xml")?.content).toContain(`placeholder="{i18n>searchApps}"`);
   });

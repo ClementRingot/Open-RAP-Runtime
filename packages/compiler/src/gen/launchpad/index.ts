@@ -20,6 +20,7 @@ import { packageDir, vendorPackage, type PackageJson } from "../vendor.js";
 import { notificationsModule } from "../ui/notifications.js";
 import { i18nFiles, LAUNCHPAD_TEXTS, textsModule } from "../ui/texts.js";
 import { usersAppFiles } from "./users.js";
+import { configurationsAppFiles } from "./configurations.js";
 import { ADMIN_COMPONENT, ADMIN_CONTROLLER, ADMIN_CSS, ADMIN_INDEX_HTML, ADMIN_MANIFEST, ADMIN_TEXTS, ADMIN_VIEW } from "./admin.js";
 import { LAUNCHPAD_COMPONENT, LAUNCHPAD_CONTROLLER, LAUNCHPAD_CSS, LAUNCHPAD_LOGO, LAUNCHPAD_VIEW, launchpadIndexHtml, launchpadManifest } from "./ui.js";
 
@@ -378,6 +379,8 @@ export function generateLaunchpadUi(model: LaunchpadModel): Array<{ path: string
     { path: "admin/css/style.css", content: ADMIN_CSS },
     // D142: Maintain Business Users, the users of the built-in identity provider (IDENTITY=on)
     ...usersAppFiles(textsModule, i18nFiles),
+    // D168: Custom Business Configurations, the business configurations of the applications
+    ...configurationsAppFiles(textsModule, i18nFiles),
   ];
 }
 

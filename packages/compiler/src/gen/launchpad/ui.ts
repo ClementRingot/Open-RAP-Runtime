@@ -178,7 +178,7 @@ export const LAUNCHPAD_CONTROLLER = `sap.ui.define([
           oModel.setProperty("/groups", oConfig.groups);
           oModel.setProperty("/spaces", oConfig.spaces || [{ id: "home", title: oConfig.title, pages: [{ id: "home", title: oConfig.title, groups: oConfig.groups }] }]);
           // D138: the administration apps, for an administrator: a space of their own (D142: and the users)
-          that._addAdministration(oConfig.admin, oConfig.users);
+          that._addAdministration(oConfig.admin, oConfig.users, oConfig.configurations);
           that._selectSpace(that._rememberedSpace());
           document.title = oConfig.title;
           // #SemanticObject-action: straight to the application of the intent
@@ -217,11 +217,12 @@ export const LAUNCHPAD_CONTROLLER = `sap.ui.define([
 
     /**
      * D138: one tile per area the applications have (jobs, logs, mails, notifications, events);
-     * D142: Maintain Business Users when the launchpad is the identity provider.
+     * D142: Maintain Business Users when the launchpad is the identity provider;
+     * D168: Custom Business Configurations when the applications have configurations for the user.
      */
-    _addAdministration: function (oAdmin, sUsers) {
+    _addAdministration: function (oAdmin, sUsers, oConfigurations) {
       var aApps = (oAdmin && oAdmin.apps) || [];
-      if (aApps.length === 0 && !sUsers) {
+      if (aApps.length === 0 && !sUsers && !oConfigurations) {
         return;
       }
       var oModel = this._model();
@@ -233,6 +234,9 @@ export const LAUNCHPAD_CONTROLLER = `sap.ui.define([
       });
       if (sUsers) {
         aTiles.push({ id: "admin-users", title: texts("adminUsers"), subtitle: texts("adminUsersSubtitle"), icon: "sap-icon://group", target: sUsers, external: false });
+      }
+      if (oConfigurations) {
+        aTiles.push({ id: "admin-configurations", title: texts("adminConfigurations"), subtitle: texts("adminConfigurationsSubtitle"), icon: "sap-icon://action-settings", target: oConfigurations.ui, external: false });
       }
       var oGroup = { title: texts("administration"), tiles: aTiles };
       oModel.setProperty("/groups", oModel.getProperty("/groups").concat([oGroup]));

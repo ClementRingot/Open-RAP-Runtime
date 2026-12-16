@@ -5,14 +5,18 @@
  */
 
 import { findEntity, findEntityBehavior, type Model } from "@open-rap/model";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import { formatDiagnostic } from "../src/diagnostics.js";
 import { generateDerivedTypes } from "../src/gen/abap/derived-types.js";
 import { generateSql } from "../src/gen/sql.js";
+import { generateLaunchpadUi } from "../src/gen/launchpad/index.js";
 import { buildUiLayout } from "../src/gen/ui/index.js";
+import { resolveLaunchpad } from "../src/launchpad/config.js";
+import { Diagnostics } from "../src/diagnostics.js";
 import { loadProject } from "../src/input/project.js";
 import { buildModel } from "../src/ir/builder.js";
 import { fixtureVariant, lf } from "./helpers.js";
@@ -92,5 +96,58 @@ describe("business configuration: singleton root (D168)", () => {
     const page = buildUiLayout(model).pages.find((p) => p.set === "StatusAll");
     const section = page?.sections.find((s) => s.kind === "table");
     expect(section?.kind === "table" ? section.table.createKeys?.map((k) => k.property) : undefined).toEqual(["StatusCode"]);
+  });
+});
+
+describe("business configuration maintenance object (D168, step 2)", () => {
+  const smbc = (change: (json: Record<string, Record<string, unknown>>) => void) => (content: string): string => {
+    const json = JSON.parse(content) as Record<string, Record<string, unknown>>;
+    change(json);
+    return JSON.stringify(json, null, 2);
+  };
+
+  it("reads the object: its name, description, group, and the one instance it opens", () => {
+    expect(model.businessConfigurations).toEqual([
+      { name: "ZRT_STATUS", title: "Travel Status Codes", description: "Travel status codes", entitySet: "StatusAll", skipTo: "SingletonID=1,IsActiveEntity=true", group: "ZRT_TRAVEL", src: { file: "src/zrt_status.smbc.json", line: 1, column: 1 } },
+    ]);
+    // without skipRootEntity, the list of the root entity set
+    const list = build({ "zrt_status.smbc.json": smbc((j) => delete j["serviceConfiguration"]!["skipRootEntity"]) });
+    expect(list.model?.businessConfigurations?.[0]).not.toHaveProperty("skipTo");
+  });
+
+  it("checks the object against the service of the application", () => {
+    const errors = (change: (json: Record<string, Record<string, unknown>>) => void): string[] => build({ "zrt_status.smbc.json": smbc(change) }).errors.map((e) => e.replace(/^.*?: (error|warning) /, "$1 "));
+    expect(errors((j) => delete j["serviceConfiguration"]!["rootEntitySet"])).toEqual(["error SMBC001 ZRT_STATUS: the object needs formatVersion, header and serviceConfiguration with rootEntitySet (format smbc-v1)"]);
+    expect(errors((j) => (j["serviceConfiguration"]!["serviceBinding"] = "ZRT_OTHER_O4"))).toEqual(["error SMBC002 ZRT_STATUS: the service binding ZRT_OTHER_O4 is not the binding of the application (ZRT_UI_TRAVEL_O4)"]);
+    expect(errors((j) => (j["serviceConfiguration"]!["serviceVersion"] = "0002"))).toEqual(["error SMBC002 ZRT_STATUS: the binding ZRT_UI_TRAVEL_O4 has no version 0002 of the service (0001)"]);
+    expect(errors((j) => (j["serviceConfiguration"]!["rootEntitySet"] = "Status"))).toEqual(["error SMBC003 ZRT_STATUS: Status is not a root entity set of the service ZRT_UI_TRAVEL"]);
+    expect(errors((j) => (j["serviceConfiguration"]!["rootEntitySet"] = "Travel"))).toEqual(["warning SMBC004 ZRT_STATUS: skipRootEntity opens the one instance of Travel, but its keys are not literals (a singleton root): the list is opened"]);
+  });
+});
+
+describe("Custom Business Configurations in the launchpad (D168, step 2)", () => {
+  it("gives the launchpad the configurations of an application, with the route that opens each", () => {
+    const work = mkdtempSync(path.join(tmpdir(), "rapt-smbc-"));
+    try {
+      mkdirSync(path.join(work, "build", "travel", "model"), { recursive: true });
+      writeFileSync(path.join(work, "build", "travel", "model", "model.json"), JSON.stringify(model));
+      const file = path.join(work, "launchpad.json");
+      writeFileSync(file, JSON.stringify({ title: "Travel Agency", apps: [{ id: "travel", build: "build/travel", url: "http://localhost:8080" }], groups: [] }));
+      const diagnostics = new Diagnostics();
+      const resolved = resolveLaunchpad(file, diagnostics);
+      expect(diagnostics.items.filter((d) => d.severity === "error")).toEqual([]);
+      expect(resolved?.model.apps[0]?.configurations).toEqual([
+        { name: "ZRT_STATUS", title: "Travel Status Codes", description: "Travel status codes", group: "ZRT_TRAVEL", route: "StatusAll(SingletonID=1,IsActiveEntity=true)" },
+      ]);
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  });
+
+  it("writes the app and its tile in the Administration space", () => {
+    const files = generateLaunchpadUi({ title: "Travel Agency", apps: [], groups: [], claims: [], roles: [] });
+    expect(files.map((f) => f.path)).toEqual(expect.arrayContaining(["configurations/index.html", "configurations/Component.js", "configurations/view/Configurations.view.xml", "configurations/controller/Configurations.controller.js", "configurations/i18n/i18n_fr.properties"]));
+    const controller = files.find((f) => f.path === "controller/Launchpad.controller.js")?.content ?? "";
+    expect(controller).toContain('id: "admin-configurations"');
   });
 });
