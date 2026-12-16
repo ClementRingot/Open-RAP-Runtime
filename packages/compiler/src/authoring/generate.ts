@@ -18,6 +18,7 @@ import { filesOfType, loadProject, type Project } from "../input/project.js";
 import { Dictionary } from "../ir/dictionary.js";
 import { EntityResolver } from "../ir/entities.js";
 import { generateAbapGitFiles, srvbXml } from "./abapgit.js";
+import { bcObjectFiles, declareTableAuthorizationObject } from "./bcobject.js";
 
 export const OBJECT_KINDS = {
   table: "database table (.tabl.astabl)",
@@ -38,6 +39,7 @@ export const OBJECT_KINDS = {
   interface: "ABAP interface (.intf.abap)",
   service: "service definition, exposing --expose A,B (.srvd.srvdsrv)",
   binding: "OData V4 UI service binding of a service definition --for (.srvb.xml)",
+  bcobject: "business configuration of a table of codes (delivery class C): the BO, service and maintenance object of the SAP wizard, No Transport (.smbc.json)",
 } as const;
 
 export type ObjectKind = keyof typeof OBJECT_KINDS;
@@ -543,7 +545,7 @@ export function generateObject(dir: string, kind: string, name: string, options:
   if (!NAME.test(name)) {
     return { written: [], error: `${name}: an object name is made of letters, digits and _, starting with a letter` };
   }
-  const limit = kind === "table" ? 16 : kind === "tableentity" ? 25 : 30;
+  const limit = kind === "table" || kind === "bcobject" ? 16 : kind === "tableentity" ? 25 : 30;
   if (name.length > limit) {
     return { written: [], error: `${name}: at most ${limit} characters` };
   }
@@ -657,6 +659,19 @@ export function generateObject(dir: string, kind: string, name: string, options:
       files.push(kind === "domain" ? [`${lower}.doma.xml`, domainXml(name, description, builtIn)] : [`${lower}.dtel.xml`, dataElementXml(name, description, { type: builtIn })]);
       break;
     }
+    case "bcobject": {
+      // D168: the wizard of ADT on a table: the name is the table
+      const context = ctx();
+      const table = context.dictionary.table(lower, new Diagnostics());
+      const file = context.project.files.find((f) => f.type === "TABL" && f.name.toLowerCase() === lower);
+      if (table === undefined || file === undefined) {
+        return { written: [], error: `${name}: no table of that name in the sources` };
+      }
+      const generated = bcObjectFiles(table, file, options.description);
+      if ("error" in generated) return { written: [], error: generated.error };
+      files.push(...generated);
+      break;
+    }
     case "binding": {
       const service = options.for ?? options.from;
       if (service === undefined) {
@@ -678,6 +693,10 @@ export function generateObject(dir: string, kind: string, name: string, options:
     mkdirSync(path.dirname(file), { recursive: true });
     writeFileSync(file, content);
     written.push(path.relative(root, file).split(path.sep).join("/"));
+  }
+  // D168: S_TABU_NAM, the authorization object of the generated business configurations
+  if (kind === "bcobject" && declareTableAuthorizationObject(root)) {
+    written.push("rapt/authorizations.json");
   }
   const abapGit = generateAbapGitFiles(root);
   written.push(...abapGit.written.filter((f) => !written.includes(f)));

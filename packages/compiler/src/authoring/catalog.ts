@@ -122,6 +122,16 @@ export const OBJECT_CATALOG: CatalogEntry[] = [
       BINDING_TYPE,
     ],
   },
+  {
+    kind: "bcobject",
+    category: "Business Services",
+    label: "Business configuration maintenance object",
+    description: "Generate ABAP Repository Objects → Maintenance Object (No Transport): from a table of codes of delivery class C, its singleton BO, service and maintenance object for Custom Business Configurations (D168). The name is the table.",
+    files: ".smbc.json, .ddls.asddls, .bdef.asbdef, .clas.abap, .srvd.srvdsrv, .srvb.xml",
+    maxLength: 16,
+    namePattern: "ZBC_STATUS",
+    inputs: [],
+  },
   { kind: "class", category: "Source Code Library", label: "ABAP class", description: "ABAP Cloud global class.", files: ".clas.abap, .clas.xml", maxLength: 30, namePattern: "ZCL_ORDER_UTIL", inputs: [] },
   { kind: "interface", category: "Source Code Library", label: "ABAP interface", description: "ABAP Cloud global interface.", files: ".intf.abap, .intf.xml", maxLength: 30, namePattern: "ZIF_ORDER", inputs: [] },
 ];
