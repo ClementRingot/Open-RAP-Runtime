@@ -262,6 +262,11 @@ describe("the generated launchpad", () => {
     expect(compose).toContain("  travel:\n    build: ../../build/travel\n");
     expect(compose).toContain("APP_TRAVEL_URL: http://travel:8080/");
     expect(compose).toContain("OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-rapt-launchpad}");
+    // D166: OpenUI5 from its CDN, for the launchpad and each application
+    expect(compose).toContain("x-login: &login\n");
+    expect(compose).toContain("  UI5_CDN: ${UI5_CDN:-}\n");
+    expect(content("Dockerfile")).toContain(`prepareUi5(".")'\n`);
+    expect(content("Dockerfile")).toContain("COPY --from=dependencies /app/ui5-build ./ui5-build\n");
     // D142: the launchpad as the identity provider (identity.env, profile identity)
     expect(compose).toContain("IDENTITY: ${IDENTITY:-off}");
     expect(compose).toContain('  db-launchpad:\n    image: postgres:16-alpine\n    profiles: ["identity"]');

@@ -36,6 +36,11 @@ docker compose up --build          # http://localhost:8090/: the launchpad, the 
 All the variables are in the generated `.env.example`. Secrets never go into `manifest.yml` nor
 into the repository.
 
+The browsers load OpenUI5 from its CDN (`https://sdk.openui5.org/`), which they must reach. On
+a network that does not, set `UI5_CDN=off` on the launchpad and on each application: OpenUI5 is
+then served from the image, where its bundles and themes are prepared when it is built
+([D166](DECISIONS.md)).
+
 ## Docker (VM, Kubernetes, Azure Container Apps, Google Cloud Run…)
 
 ```sh

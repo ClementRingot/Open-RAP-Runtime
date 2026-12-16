@@ -106,11 +106,14 @@ WORKDIR /app
 COPY package.json .npmrc ./
 COPY vendor ./vendor
 RUN npm install --omit=dev --omit=optional --no-audit --no-fund
+# OpenUI5 comes from its CDN; for UI5_CDN=off, its bundles and themes prepared once (D166)
+RUN node --input-type=module -e 'await (await import("@open-rap/runtime")).prepareUi5(".")'
 
 FROM node:22-alpine
 ENV NODE_ENV=production PORT=8080
 WORKDIR /app
 COPY --from=dependencies /app/node_modules ./node_modules
+COPY --from=dependencies /app/ui5-build ./ui5-build
 COPY . .
 USER node
 EXPOSE 8080
@@ -121,6 +124,7 @@ CMD ["node", "server.mjs"]
 const DOCKERIGNORE = `node_modules
 data
 .env
+ui5-build
 `;
 
 function compose(name: string): string {

@@ -318,7 +318,8 @@ correspond to points 1 to 13 of §11 of PLAN.md. The milestones M1 to M6 are tho
 - **Why**: the OpenUI5 CDN is not always reachable (it is not from the development environment
   of this project) and a standalone application must not depend on it; npm is enough, without
   UI5 tooling on startup. The first load requested about 400 modules one by one, until the
-  preload bundles of D129.
+  preload bundles of D129. Since D166, OpenUI5 comes from its CDN by default; the packages,
+  prepared at build time, with `UI5_CDN=off`.
 
 ## D28 — OIDC sessions without an additional dependency
 
@@ -5058,3 +5059,69 @@ _The issues moved to the repository itself once public: see D74._
   consumer; an error in it reported by the component; not built once no longer released; an
   exposed view on a view joined with an aggregating view, neither exposed: both built, the join
   on their views).
+
+## D166 — OpenUI5 from its CDN by default; prepared at build time otherwise (`UI5_CDN`)
+
+- **Context**: D27 serves OpenUI5 from its npm packages: each process compiles the themes with
+  `less-openui5` and computes the preload bundles (D129) on their first request, then keeps them
+  in memory. On a small instance this is what the users wait for: on 0.15 CPU and 512 MB (a free
+  web service of Render), the first start of a launchpad took 64 seconds, its first application
+  99 (a theme 15 to 56 seconds, a message bundle 44), and the three processes of a launchpad with
+  two applications ran out of memory. A UI deployed on SAP BTP, or bootstrapped as the SAP
+  documentation shows, loads OpenUI5 from a CDN (`https://sdk.openui5.org/<version>/`, or
+  `https://ui5.sap.com/` for SAPUI5), where the libraries, themes and bundles are built.
+- **Decision**: OpenUI5 comes from its CDN by default; `UI5_CDN` of an application or of a
+  launchpad says from where:
+  - not set (or empty), or `openui5`: the OpenUI5 CDN at the version of the packages of the
+    runtime (`https://sdk.openui5.org/1.154.0/`), so that the CDN and the code of the runtime
+    stay in step when the runtime is upgraded; the http(s) URL of another CDN: a folder holding
+    `resources/` of that version (a URL ending with `/resources/` is read as its folder). Another
+    value stops the start (`UI5_CDN: "…" is neither openui5 nor an http(s) URL`).
+  - With a CDN, the server rewrites, in the pages it serves (`.html` of `/ui/`), the `src` of
+    `<script id="sap-ui-bootstrap">` when it is relative and ends with `resources/sap-ui-….js`:
+    the generated UI (`../resources/`), the launchpad and its spaces (`../../resources/`), the
+    freestyle applications (`resources/`, as the SAP Fiori tools write it) and the
+    documentation. The files on disk do not change; a bootstrap from an absolute address is left
+    as it is. The resource roots of the page (`data-sap-ui-resource-roots`, `./`) stay relative
+    to the page, so the application loads its own files from the server. `Component-preload.js`,
+    computed for an application without one of its own (D129), holds the files of the
+    application only: the OpenUI5 modules come from the CDN, in its `library-preload.js`, and are
+    never mixed with modules of the packages. `/resources/…` (and `/ui/webapps/<app>/resources/…`)
+    redirect (302) to the same resource on the CDN. The CDN must let other origins read its
+    resources (`Access-Control-Allow-Origin`), as the OpenUI5 and SAPUI5 CDNs do: the fonts of
+    the themes and the message bundles are read with CORS.
+  - `UI5_CDN=off`: OpenUI5 from the packages, as D27, for a network that does not reach the
+    CDN. What a UI5 build writes is prepared once, at build time: the generated Dockerfiles (of
+    an application and of a launchpad) run `prepareUi5(".")` of `@open-rap/runtime` after `npm
+    install` and copy `ui5-build/` into the image: `sap-ui-core.js`, the `library-preload.js` of
+    each library, the themes of the theme library (`sap_horizon`, `sap_horizon_dark`,
+    `sap_horizon_hcb`, `sap_horizon_hcw`: CSS, RTL CSS and parameters), the modules of each
+    bundle (`modules.json`, with the version of the packages) and the `Component-preload.js` of
+    the applications of `ui/` (in `preloads/`, the compressed copy kept in memory). The server
+    sends them as they are; what is not prepared (another theme, `rapt dev`, prepared files of
+    another version) is computed on its first request, as before. `UI_BUNDLE=off` serves the
+    sources, prepared or not.
+- **Why**: on a small instance the CPU of the server is the cost of the first start, and the
+  CDN has the built resources (minified, with their themes compiled) at the same version, as on
+  SAP. D27 still answers the case of a network that cannot reach the CDN (the development
+  environment of this project, whose tests run with `UI5_CDN=off`): there the work is done when
+  the image is built rather than when the first user waits. The option is per process: the
+  `docker-compose.yml` of `rapt launchpad` passes `UI5_CDN` to the launchpad and to all its
+  applications. OpenUI5 is Apache-2.0 on the CDN as on npm. `openui5` rather than a version
+  written by hand: the generated code is checked with the version of the packages (D121),
+  another version on the CDN could break it.
+- **Measured**: the launchpad of two RAP applications on 0.15 CPU and 512 MB. From the packages
+  as before: first start of the launchpad 64 s, of its first application 99 s, out of memory.
+  From a CDN (on another origin): 2.4 s and 3.6 s, 150 MB for the three processes. `UI5_CDN=off`
+  with the prepared resources: 4.6 s and 11 s, then 1.2 s and 6 s, 200 MB (about 11 s and 29 MB
+  more for the build of an image).
+- **Tests**: `compiler/test/launchpad.test.ts` (`UI5_CDN` in the shared environment of the
+  `docker-compose.yml`, the preparation in the Dockerfile), `app-scaffold.test.ts` (the
+  preparation in the Dockerfile of an application, `ui5-build` left out of its context);
+  `runtime/test/ui-cdn.test.ts` (the CDN by default, `off`, a URL, a value refused; the bootstrap
+  of each kind of page rewritten, an absolute one or another script not; a page, the preload of
+  an application with its files only, the resources redirected; the preparation of the bundles,
+  the themes and the preload of an application, then served as they are, not with
+  `UI_BUNDLE=off`, computed again for another version; in Chromium, an application of `rapt
+  freestyle` started from a CDN on another origin, the theme and the core read from it, no
+  request of `/resources/` to the server).

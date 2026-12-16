@@ -25,7 +25,7 @@ import { AuthenticationError, Authenticator, type AuthOptions } from "../auth/au
 import { authFromEnvironment } from "../auth/environment.js";
 import { OidcSessions } from "../auth/session.js";
 import { initials, type User } from "../auth/user.js";
-import { registerUi, type UiOptions } from "../ui/plugin.js";
+import { cdnFromEnvironment, registerUi, type UiOptions } from "../ui/plugin.js";
 import { registerLaunchpadMcp } from "./mcp.js";
 import { forward, targetUrl } from "./proxy.js";
 import { MCP_PATH } from "../mcp/server.js";
@@ -301,12 +301,14 @@ export async function startLaunchpad(options: StartLaunchpadOptions): Promise<Ru
       appUrls[a.id] = url;
     }
   }
+  // D166: OpenUI5 from its CDN, unless UI5_CDN=off
+  const cdn = cdnFromEnvironment(env);
   const app = await createLaunchpad({
     config,
     auth: authFromEnvironment(env, publicUrl, config.claims),
     appUrls,
     logger: { level: env["LOG_LEVEL"] ?? "info" },
-    ui: { dir: path.join(dir, "ui"), resourcesFrom: dir, bundle: env["UI_BUNDLE"] !== "off" },
+    ui: { dir: path.join(dir, "ui"), resourcesFrom: dir, bundle: env["UI_BUNDLE"] !== "off", ...(cdn === undefined ? {} : { cdn }) },
     ...(env["ADMIN_ROLE"] === undefined || env["ADMIN_ROLE"] === "" ? {} : { adminRole: env["ADMIN_ROLE"] }),
     ...(identity === undefined ? {} : { identity }),
     mcp: env["MCP"] !== "off",

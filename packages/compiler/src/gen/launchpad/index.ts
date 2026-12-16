@@ -61,11 +61,14 @@ WORKDIR /app
 COPY package.json .npmrc ./
 COPY vendor ./vendor
 RUN npm install --omit=dev --omit=optional --no-audit --no-fund
+# OpenUI5 comes from its CDN; for UI5_CDN=off, its bundles and themes prepared once (D166)
+RUN node --input-type=module -e 'await (await import("@open-rap/runtime")).prepareUi5(".")'
 
 FROM node:22-alpine
 ENV NODE_ENV=production PORT=8090
 WORKDIR /app
 COPY --from=dependencies /app/node_modules ./node_modules
+COPY --from=dependencies /app/ui5-build ./ui5-build
 COPY . .
 USER node
 EXPOSE 8090
@@ -75,6 +78,7 @@ CMD ["node", "server.mjs"]
 
 const DOCKERIGNORE = `node_modules
 .env
+ui5-build
 `;
 
 const posix = (p: string): string => p.split(path.sep).join("/");
@@ -100,6 +104,8 @@ function compose(name: string, model: LaunchpadModel, apps: ResolvedApp[], outDi
     "  OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET-rapt-launchpad-secret}",
     "  SESSION_SECRET: ${SESSION_SECRET:-change-me-change-me-change-me-change-me}",
     "  PUBLIC_URL: http://localhost:8090/",
+    "  # OpenUI5 from its CDN; UI5_CDN=off: from the servers, prepared in their images (D166)",
+    "  UI5_CDN: ${UI5_CDN:-}",
     "",
     "services:",
     "  launchpad:",
