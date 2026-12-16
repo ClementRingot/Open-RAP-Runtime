@@ -614,9 +614,9 @@ function changeHistorySection(): string {
     </uxap:ObjectPageSection>`;
 }
 
-/** Breadcrumbs of an object page: the list report, then the parent object (back). */
+/** Breadcrumbs of an object page: its list report (D167), then the parent object (back). */
 function breadcrumbs(page: UiPage, layout: UiLayout): string {
-  const start = layout.pages.find((p) => p.set === layout.start);
+  const start = layout.pages.find((p) => p.set === (page.home ?? layout.start));
   const parent = layout.pages.find((p) => p.set !== page.set && p.sections.some((s) => tablesOf(s).some((t) => t.set === page.set)));
   const links = [];
   if (start?.list !== undefined) {

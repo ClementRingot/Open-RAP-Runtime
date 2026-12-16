@@ -225,7 +225,10 @@ export async function createLaunchpad(options: LaunchpadOptions): Promise<Fastif
     }
     const question = request.url.indexOf("?");
     const query = question < 0 ? "" : request.url.slice(question + 1);
-    const target = query === "" ? tile.target : `${tile.target}${tile.target.includes("?") ? "&" : "?"}${query}`;
+    // (D167: the parameters before the route of the list report, #Closure)
+    const hash = tile.target.indexOf("#");
+    const base = hash < 0 ? tile.target : tile.target.slice(0, hash);
+    const target = (query === "" ? base : `${base}${base.includes("?") ? "&" : "?"}${query}`) + (hash < 0 ? "" : tile.target.slice(hash));
     return reply.redirect(target);
   });
 

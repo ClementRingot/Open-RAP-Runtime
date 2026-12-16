@@ -217,6 +217,8 @@ export interface UiPage {
   semanticKey?: string[];
   title?: string;
   description?: string;
+  /** D167: the entity set of the list report the page belongs to (its own, or the one of its root). */
+  home?: string;
   /** List report of a root entity set. */
   list?: {
     table: UiTable;
@@ -345,6 +347,20 @@ class LayoutBuilder {
     const pages = this.service.entitySets.filter((s) => s.draftAdministrativeData !== true).filter((s) => s.valueHelp !== true || this.model.ui?.overview?.cards.some((c) => c.entitySet === s.name) === true).map((set) => this.page(set.name)).filter((p): p is UiPage => p !== undefined);
     const start = pages.find((p) => p.list !== undefined)?.set ?? pages[0]?.set ?? "";
     const root = pages.find((p) => p.set === start);
+    // D167: the list report of each page: its own, else the one of its parent (the page with a
+    // table of it), up to its root; with several root entity sets, a page is not on the start one
+    for (const page of pages) {
+      const seen = new Set<string>();
+      let current: UiPage | undefined = page;
+      while (current !== undefined && current.list === undefined && !seen.has(current.set)) {
+        seen.add(current.set);
+        const set: string = current.set;
+        current = pages.find((p) => p.set !== set && p.sections.some((s) => tablesIn(s).some((t) => t.set === set)));
+      }
+      if (current?.list !== undefined) {
+        page.home = current.set;
+      }
+    }
     const layout: UiLayout = {
       title: root?.typeNamePlural ?? this.model.service.name,
       servicePath: this.model.service.path,
@@ -835,4 +851,9 @@ function pageExtension(ext: UiPageExtensions): UiPageExtension {
 
 export function buildUiLayout(model: Model): UiLayout {
   return new LayoutBuilder(model).build();
+}
+
+/** The tables of a section, those of its subsections included. */
+function tablesIn(section: UiSection): UiTable[] {
+  return section.kind === "table" ? [section.table] : section.kind === "collection" ? section.sections.flatMap(tablesIn) : [];
 }
