@@ -1,5 +1,15 @@
 # open-rap-runtime
 
+## 0.7.0
+
+### Patch Changes
+
+- Updated dependencies [cc70eef]
+- Updated dependencies [472c733]
+- Updated dependencies [cc2f8fa]
+  - @open-rap/compiler@0.7.0
+  - @open-rap/runtime@0.7.0
+
 ## 0.6.0
 
 ### Minor Changes

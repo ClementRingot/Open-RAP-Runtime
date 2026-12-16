@@ -1,5 +1,16 @@
 # @open-rap/runtime
 
+## 0.7.0
+
+### Minor Changes
+
+- cc2f8fa: A launchpad serves one MCP server at `/mcp` with the tools of every application behind it, named after their application (`travel_Travel_list`); each call is run by its application with the token of the request, so an agent is configured once (D163).
+
+### Patch Changes
+
+- cc70eef: `rapt abapgit` writes the draft tables SAP needs when the project does not define them (`--check` reports them), `rapt check` checks the draft tables as SAP does (BDEF039: defined as a table or a table entity, a field per element of the same type, the admin include, the client, `DRAFTUUID` with late numbering), table entities read `include SYCH_BDL_DRAFT_ADMIN_INC.* signature only` and `not null`, and `rapt/seed.json` takes `"X"` and `""` for an `abap_boolean` field (D164).
+- @open-rap/model@0.7.0
+
 ## 0.6.0
 
 ### Minor Changes
