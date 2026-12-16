@@ -730,6 +730,22 @@ export const SUPPORT = `sap.ui.define([
       });
     },
 
+    /**
+     * D168: the keys the user gives to a new draft instance (not computed), asked as SAP Fiori
+     * elements does; resolves {} when there are none, null when cancelled.
+     */
+    askKeys: function (oView, aKeys) {
+      if (!aKeys || aKeys.length === 0) {
+        return Promise.resolve({});
+      }
+      return support.askParameters(oView, {
+        label: texts("create"),
+        parameters: aKeys.map(function (oField) {
+          return { name: oField.property, label: oField.label, kind: oField.kind, options: oField.options, valueHelp: oField.valueHelp };
+        })
+      });
+    },
+
     /** Calls an action (or a function); resolves its return value context, or null when cancelled. */
     invoke: function (oView, oPage, oAction, oContext) {
       return support.askParameters(oView, oAction).then(function (oValues) {
@@ -2748,13 +2764,19 @@ export const LIST_CONTROLLER = `sap.ui.define([
       var oModel = this.getView().getModel();
       var that = this;
       if (this._page().draft) {
-        // draft (D54): a new draft at once, then its object page in edit mode
-        var oDraft = oModel.bindList("/" + this._sSet, undefined, undefined, undefined, { $$updateGroupId: "$auto" }).create({});
-        oDraft.created().then(function () {
-          that.getOwnerComponent().markStale();
-          that.getOwnerComponent().getRouter().navTo(that._sSet + "Object", { key: support.keyOf(oDraft.getPath()) });
-        }, function (oError) {
-          MessageBox.error(support.errorText(oError));
+        // draft (D54): a new draft at once, then its object page in edit mode; D168: the keys
+        // the user gives are asked first
+        support.askKeys(this.getView(), this._page().list.table.createKeys).then(function (oKeys) {
+          if (oKeys === null) {
+            return;
+          }
+          var oDraft = oModel.bindList("/" + that._sSet, undefined, undefined, undefined, { $$updateGroupId: "$auto" }).create(oKeys);
+          oDraft.created().then(function () {
+            that.getOwnerComponent().markStale();
+            that.getOwnerComponent().getRouter().navTo(that._sSet + "Object", { key: support.keyOf(oDraft.getPath()) });
+          }, function (oError) {
+            MessageBox.error(support.errorText(oError));
+          });
         });
         return;
       }
@@ -3704,8 +3726,30 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
     },
 
     onCreateChild: function (oEvent) {
-      var oTable = this.byId(oEvent.getSource().data("table"));
-      oTable.getBinding("items").create({}, true);
+      var oButton = oEvent.getSource();
+      var oTable = this.byId(oButton.data("table"));
+      var oSection = this._section(oButton.data("section"));
+      // D168: the keys the user gives are asked first (a code of a business configuration)
+      support.askKeys(this.getView(), oSection && oSection.table.createKeys).then(function (oKeys) {
+        if (oKeys !== null) {
+          oTable.getBinding("items").create(oKeys, true);
+        }
+      });
+    },
+
+    /** The table section of the object page with this id. */
+    _section: function (sSection) {
+      var find = function (aSections) {
+        for (var i = 0; i < aSections.length; i++) {
+          var oSection = aSections[i];
+          var oFound = oSection.id === sSection && oSection.kind === "table" ? oSection : oSection.sections ? find(oSection.sections) : undefined;
+          if (oFound) {
+            return oFound;
+          }
+        }
+        return undefined;
+      };
+      return find(this._page().sections || []);
     },
 
     onDeleteChild: function (oEvent) {
@@ -3727,19 +3771,8 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
     },
 
     _exportChild: function (oButton, bAs) {
-      var sSection = oButton.data("section");
       var oTable = this.byId(oButton.data("table"));
-      var find = function (aSections) {
-        for (var i = 0; i < aSections.length; i++) {
-          var oSection = aSections[i];
-          var oFound = oSection.id === sSection && oSection.kind === "table" ? oSection : oSection.sections ? find(oSection.sections) : undefined;
-          if (oFound) {
-            return oFound;
-          }
-        }
-        return undefined;
-      };
-      var oSection = find(this._page().sections || []);
+      var oSection = this._section(oButton.data("section"));
       if (!oSection) {
         return;
       }

@@ -138,3 +138,21 @@ export function isCalculatedField(model: Pick<Model, "entities">, entity: Entity
 export function savingOf(behavior: Pick<BehaviorModel, "saving">, entity: Pick<EntityBehaviorModel, "saving">): "managed" | "additional" | "unmanaged" {
   return (entity.saving ?? behavior.saving)?.kind ?? "managed";
 }
+
+/**
+ * Whether a field of an entity of a draft BO has a column in its draft table: an element of the
+ * data source, and (D168) a key, a literal and an aggregate expression, as the `SingletonID` and
+ * `LastChangedAtMax` of a singleton root entity: a draft cannot compute an aggregate from its own
+ * values, it keeps those of its active instance, and its compositions are read by the literal.
+ * Other calculated elements (D67) are computed from the values of the draft.
+ */
+export function storedInDraft(field: FieldModel): boolean {
+  const e = field.expression;
+  return field.draft !== true && (e === undefined || field.key || e.kind === "literal" || (e.kind === "cast" && e.operand.kind === "literal") || hasAggregate(e));
+}
+
+function hasAggregate(e: unknown): boolean {
+  if (typeof e !== "object" || e === null) return false;
+  if ((e as { kind?: string }).kind === "aggregate") return true;
+  return Object.values(e).some((v) => (Array.isArray(v) ? v.some(hasAggregate) : hasAggregate(v)));
+}

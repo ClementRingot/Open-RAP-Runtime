@@ -316,8 +316,9 @@ export class EntityResolver {
         throw new ExpressionIssue("CDS022", "a calculated element needs a name (AS alias)");
       }
       const expression = resolveExpression(element.expr, scope);
-      // D104: a column of a joined data source may be a key element
-      if (element.key && !(expression.kind === "column" && expression.source !== undefined)) {
+      // D104: a column of a joined data source may be a key element; D168: a literal too (the
+      // key of a singleton root entity, `key 1 as SingletonID`)
+      if (element.key && !(expression.kind === "column" && expression.source !== undefined) && expression.kind !== "literal") {
         throw new ExpressionIssue("CDS022", "a calculated element cannot be a key element");
       }
       const field = this.fieldFromElement(parsed, element, expression.type, undefined);
@@ -567,7 +568,10 @@ export class EntityResolver {
       this.diagnostics.error("CDS002", `${ast.name}: HAVING: ${ast.havingError} is not supported yet`, where);
     }
     if (ast.groupBy === undefined) {
-      if (aggregated) this.diagnostics.error("CDS022", `${ast.name}: aggregate expressions need a GROUP BY clause listing the other elements`, where);
+      // D168: as on SAP, the elements that read no column (literals, as the key of a singleton
+      // root entity) need no GROUP BY
+      const reading = fields.filter((f) => f.draft !== true && (f.expression === undefined || columnsOf(f.expression, true).length > 0));
+      if (aggregated && reading.length > 0) this.diagnostics.error("CDS022", `${ast.name}: aggregate expressions need a GROUP BY clause listing the other elements`, where);
       if (ast.having !== undefined) this.diagnostics.error("CDS022", `${ast.name}: HAVING needs a GROUP BY clause`, where);
       return {};
     }

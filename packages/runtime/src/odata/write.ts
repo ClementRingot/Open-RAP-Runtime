@@ -916,7 +916,10 @@ export class RapWriteHandler implements WriteHandler {
       }),
     ];
     const fields = type.fieldControl.map((p) => set.toBase.get(p) ?? p);
-    const features = await this.rap.transaction(this.db, ctx.user, ctx.language, (tx) => tx.features(set.bo, keys, operations, fields));
+    // D168: Edit also needs its own authorization and feature control (%action-Edit)
+    const editAction = set.bo.behavior.draftEdit !== undefined && type.operationControl.some((name) => this.service.odata.operations.find((o) => o.boundType === type.name && o.name === name)?.draft === true);
+    const checked = editAction ? [...operations, { kind: "action" as const, name: "Edit" }] : operations;
+    const features = await this.rap.transaction(this.db, ctx.user, ctx.language, (tx) => tx.features(set.bo, keys, checked, fields));
     rows.forEach((row, i) => {
       const k = JSON.stringify(set.bo.keys.map((f) => keys[i]?.[f.name] ?? null));
       const enabled = (op: (typeof operations)[number]): boolean => !features.global.has(operationId(op)) && !features.disabled.has(`${k}|${operationId(op)}`);
@@ -930,7 +933,9 @@ export class RapWriteHandler implements WriteHandler {
       if (wantOperations) {
         const control: Record<string, boolean> = {};
         type.operationControl.forEach((name, j) => {
-          control[name] = enabled(operations[first + j] as (typeof operations)[number]);
+          const operation = operations[first + j] as (typeof operations)[number];
+          const edit = editAction && operation.kind === "update";
+          control[name] = enabled(operation) && (!edit || enabled({ kind: "action", name: "Edit" }));
         });
         row[OPERATION_CONTROL] = control;
       }

@@ -158,6 +158,11 @@ export interface UiTable {
   navigable: boolean;
   /** Entities of a draft BO (D54): changes are sent at once (draft). */
   draft?: boolean;
+  /**
+   * D168: the keys the user gives on the creation of a draft (not computed, not set by the
+   * parent), asked in a dialog before the instance is created, as SAP Fiori elements does.
+   */
+  createKeys?: UiField[];
 }
 
 export type UiSection =
@@ -599,6 +604,13 @@ class LayoutBuilder {
     if (navigation !== undefined) {
       table.navigation = navigation;
     }
+    if (table.draft === true) {
+      const keys = type.keys
+        .filter((k) => k !== "IsActiveEntity")
+        .map((k) => this.field(type, entity, k))
+        .filter((f): f is UiField => f !== undefined && !f.computed);
+      if (keys.length > 0) table.createKeys = keys;
+    }
     const order = this.orderby(entity);
     if (order !== undefined) {
       table.orderby = order;
@@ -808,6 +820,10 @@ class LayoutBuilder {
             return undefined;
           }
           table.insertable = navigation.insertable;
+          // D168: the keys the parent sets (the ON condition of the composition) are not asked
+          const keys = table.createKeys?.filter((k) => !navigation.on.some((p) => same(p.target, k.property)));
+          if (keys !== undefined && keys.length > 0) table.createKeys = keys;
+          else delete table.createKeys;
           return { id, label, kind: "table", table };
         }
         default:

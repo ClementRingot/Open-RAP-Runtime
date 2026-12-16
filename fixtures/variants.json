@@ -296,5 +296,17 @@
     ]
    ]
   }
+ },
+ "bcconfig": {
+  "description": "D168: a business configuration in the singleton pattern of the SAP generator (Maintenance Object): the status codes ZRT_STATUS (delivery class C) under the root ZRT_I_Status_S, one instance over I_Language, with draft and an unmanaged save; exposed by the Travel service as StatusAll and Status.",
+  "add": "fixtures/variants/bcconfig",
+  "files": {
+   "zrt_ui_travel.srvd.srvdsrv": [
+    [
+     "  expose ZRT_C_Booking as Booking;",
+     "  expose ZRT_C_Booking as Booking;\n  expose ZRT_C_Status_S as StatusAll;\n  expose ZRT_C_Status   as Status;"
+    ]
+   ]
+  }
  }
 }

@@ -80,7 +80,7 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | BDEF025 | error | Child entity without an association to parent |
 | BDEF026 | error | Projection BDEF on something other than a projection of a managed BO; BO interface (D160) on a view without provider contract transactional_interface, on two business objects, renaming an element, or with another alias than its base |
 | BDEF027 | error or info | Managed BO with unmanaged save on a custom entity: an extension of Open RAP Runtime, not activatable on SAP (D43). Error in `standard` mode, info in `enhanced` mode (D45) |
-| BDEF028 | error | Draft BO (`with draft`) with an entity without a `draft table` (D54) |
+| BDEF028 | error | Draft BO (`with draft`) with an entity without a `draft table` (D54), or without a persistent table when it is not under `with unmanaged save` (D168) |
 | BDEF029 | error | `with collaborative draft` without `draft action Share` (D59) |
 | BDEF030 | error | `draft determine action Prepare` names a validation or a determination the entity does not define (D81) |
 | BDEF031 | error | `total etag` anywhere but right after `lock master` (`lock master total etag Field`), refused by SAP (D85) |

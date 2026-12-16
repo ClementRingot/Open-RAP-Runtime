@@ -7,7 +7,7 @@
 
 import { randomUUID } from "node:crypto";
 import { sql, type Kysely } from "kysely";
-import { abapName, componentRuntimeTable, derivedType, getAnnotation, same, type ActionModel, type DeterminationModel, type EntityModel, type FieldModel, type HandlerRef, type TableModel, type TriggerModel, type ValidationModel } from "@open-rap/model";
+import { abapName, componentRuntimeTable, derivedType, getAnnotation, same, storedInDraft, type ActionModel, type DeterminationModel, type EntityModel, type FieldModel, type HandlerRef, type TableModel, type TriggerModel, type ValidationModel } from "@open-rap/model";
 import type { AbapBridge } from "../abap/bridge.js";
 import { appendRow, component, getAbapValue, isFlagOn, rowsOf, setAbapValue, setFlag, type AbapData } from "../abap/convert.js";
 import type { User } from "../auth/user.js";
@@ -256,7 +256,7 @@ export class Transaction {
             target,
             (
               await sql<Record<string, unknown>>`SELECT * FROM ${sql.id(target.table.name)} WHERE ${sql.join(
-                conditions.map(({ field, value }) => sql`${sql.id(target.columns.get(field.name) ?? abapName(field.name))} = ${toSql(field.type, value)}`),
+                conditions.map(({ field, value }) => this.columnCondition(target, field, value)),
                 sql` AND `,
               )}`.execute(this.db)
             ).rows.map((record) => this.fromRecord(target, record)),
@@ -282,6 +282,21 @@ export class Transaction {
       }
     }
     return [...rows.values()];
+  }
+
+  /**
+   * A condition on a field of the instances of `bo` in its table; D168: a calculated element (the
+   * `SingletonID` of the child of a singleton root entity) has no column there, the CDS view
+   * computes it.
+   */
+  private columnCondition(bo: BoEntity, field: FieldModel, value: unknown): ReturnType<typeof sql> {
+    const column = bo.columns.get(field.name);
+    const view = bo.entity.sqlView;
+    if (column === undefined && field.expression !== undefined && view !== undefined && !same(view, bo.table.name)) {
+      const keys = bo.keys.map((k) => sql.id(bo.columns.get(k.name) ?? abapName(k.name)));
+      return sql`(${sql.join(keys)}) IN (SELECT ${sql.join(bo.keys.map((k) => sql.id(k.name)))} FROM ${sql.id(view)} WHERE ${sql.id(field.name)} = ${toSql(field.type, value as CanonicalValue)})`;
+    }
+    return sql`${sql.id(column ?? abapName(field.name))} = ${toSql(field.type, value as CanonicalValue)}`;
   }
 
   // -------------------------------------------------------------------------------------------
@@ -407,10 +422,19 @@ export class Transaction {
     try {
       await withSavepoint(this.db, () => sql`SELECT 1 FROM ${sql.id(master.table.name)} WHERE ${sql.join(conditions, sql` AND `)} FOR UPDATE NOWAIT`.execute(this.db));
     } catch (error) {
-      if ((error as { code?: string }).code === "55P03") {
+      const code = (error as { code?: string }).code;
+      if (code === "55P03") {
         return false;
       }
-      throw error;
+      if (code !== "0A000") {
+        throw error;
+      }
+      // D168: a CDS view whose rows cannot be locked (an aggregate, as the singleton root entity of
+      // a business configuration, read through its view): a lock of the transaction on its key
+      const { rows } = await sql<{ locked: boolean }>`SELECT pg_try_advisory_xact_lock(hashtext(${`rapt:${id}`})) AS "locked"`.execute(this.db);
+      if (rows[0]?.locked !== true) {
+        return false;
+      }
     }
     if (!this.draft && mode !== undefined && !mode.local && mode.keepKeys !== true && master.behavior.draftTable !== undefined && (await this.draftRow(master, masterKey)) !== undefined) {
       return false;
@@ -770,7 +794,7 @@ export class Transaction {
     const { rows } = await sql<Record<string, unknown>>`SELECT * FROM ${sql.table(table)} WHERE ${where}`.execute(this.db);
     const raw = rows[0];
     if (raw === undefined) return undefined;
-    return Object.fromEntries(bo.fields.map((f) => [f.name, f.expression !== undefined ? initialValue(f.type) : fromSql(f.type, raw[f.name])])) as Row;
+    return Object.fromEntries(bo.fields.map((f) => [f.name, !storedInDraft(f) ? initialValue(f.type) : fromSql(f.type, raw[f.name])])) as Row;
   }
 
   /** D110: the drafts created by EML in this transaction: their administrative data and their rows. */
@@ -786,7 +810,7 @@ export class Transaction {
       }
     }
     for (const { bo, row, uuid } of this.newDrafts) {
-      const stored = bo.fields.filter((f) => f.expression === undefined);
+      const stored = bo.fields.filter(storedInDraft);
       const columns = [...stored.map((f) => sql.id(f.name)), sql.id("DraftUUID"), sql.id("HasActiveEntity")];
       const values = [...stored.map((f) => sql`${toSql(f.type, row[f.name] ?? initialValue(f.type))}`), sql`${uuid}`, sql`${false}`];
       await sql`INSERT INTO ${sql.table(bo.behavior.draftTable ?? "")} (${sql.join(columns)}) VALUES (${sql.join(values)})`.execute(this.db);

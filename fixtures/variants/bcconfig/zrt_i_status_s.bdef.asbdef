@@ -1,0 +1,52 @@
+managed with additional save implementation in class ZBP_RT_I_STATUS_S unique;
+strict;
+with draft;
+
+define behavior for ZRT_I_Status_S alias StatusAll
+draft table zrt_d_status_s
+with unmanaged save
+lock master total etag LastChangedAtMax
+authorization master ( global )
+{
+  field ( readonly ) SingletonID;
+  field ( notrigger ) SingletonID, LastChangedAtMax;
+
+  update;
+  internal create;
+  internal delete;
+
+  draft action ( features : instance ) Edit;
+  draft action Activate optimized;
+  draft action Discard;
+  draft action Resume;
+  draft determine action Prepare;
+
+  association _Status { create ( features : instance ); with draft; }
+}
+
+define behavior for ZRT_I_Status alias Status
+persistent table zrt_status
+draft table zrt_d_status
+etag master LocalLastChangedAt
+lock dependent by _StatusAll
+authorization dependent by _StatusAll
+{
+  field ( mandatory : create ) StatusCode;
+  field ( readonly ) SingletonID, LastChangedAt, LocalLastChangedAt;
+  field ( readonly : update ) StatusCode;
+  field ( notrigger ) SingletonID, LastChangedAt, LocalLastChangedAt;
+
+  update ( features : global );
+  delete ( features : global );
+
+  mapping for zrt_status
+  {
+    StatusCode = status_code;
+    Description = description;
+    Criticality = criticality;
+    LastChangedAt = last_changed_at;
+    LocalLastChangedAt = local_last_changed_at;
+  }
+
+  association _StatusAll { with draft; }
+}

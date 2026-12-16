@@ -86,9 +86,10 @@ export function bdefAssociations(model: Model, behavior: BehaviorModel, entity: 
 }
 
 /** Actions and associations (`create`) of an entity under feature control of the given level. */
-function featureControlled<A extends { name: string }>(entity: EntityBehaviorModel, associations: A[], level: FeatureControl): { actions: ActionModel[]; associations: A[] } {
+function featureControlled<A extends { name: string }>(entity: EntityBehaviorModel, associations: A[], level: FeatureControl): { actions: Array<Pick<ActionModel, "name">>; associations: A[] } {
   return {
-    actions: entity.actions.filter((a) => a.features === level),
+    // D168: the draft action Edit declared with features
+    actions: [...entity.actions.filter((a) => a.features === level), ...(entity.draftEdit?.features === level ? [{ name: "Edit" }] : [])],
     associations: associations.filter((a) => entity.associations.some((b) => same(b.name, a.name) && b.create && b.createFeatures === level)),
   };
 }
@@ -203,8 +204,10 @@ export function generateDerivedTypes(model: Model, behavior: BehaviorModel): Der
         .filter(([, characteristics]) => characteristics.includes("featuresInstance"))
         .map(([field]) => field.toUpperCase()),
     );
-    if (actions.length > 0) {
-      w.structure(`ts_e${e}_act`, actions.map((a) => component(a.name, "flag")));
+    // D168: the draft action Edit is authorized as an action of the entity (%action-Edit)
+    const authorized = [...actions.map((a) => a.name), ...(entity.draftEdit !== undefined ? ["Edit"] : [])];
+    if (authorized.length > 0) {
+      w.structure(`ts_e${e}_act`, authorized.map((name) => component(name, "flag")));
     }
     if (associations.length > 0) {
       w.structure(`ts_e${e}_asc`, associations.map((a) => component(a.name, "flag")));
@@ -258,7 +261,7 @@ export function generateDerivedTypes(model: Model, behavior: BehaviorModel): Der
     }
     const actions = entity.actions;
     const associations = bdefAssociations(model, behavior, entity);
-    const actionPart = actions.length > 0 ? [{ component: "%action", type: `ts_e${e}_act` }] : [];
+    const actionPart = actions.length > 0 || entity.draftEdit !== undefined ? [{ component: "%action", type: `ts_e${e}_act` }] : [];
     const assocPart = associations.length > 0 ? [{ component: "%assoc", type: `ts_e${e}_asc` }] : [];
     w.line();
     w.line(`" ---- ${entity.alias}: actions, associations, authorizations, features, responses`);
