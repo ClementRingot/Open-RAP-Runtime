@@ -3,8 +3,8 @@
  * OpenUI5 resources at `/resources/` (npm packages of OpenUI5, see resources.ts). The preload
  * bundles (D129): `Component-preload.js` of each application, computed from its folder unless
  * the folder holds one; the text resources compressed with gzip when the browser accepts it.
- * With an OpenUI5 CDN (`UI5_CDN`, D166), the pages bootstrap from the CDN instead: the server
- * neither compiles a theme nor computes a bundle of OpenUI5.
+ * With an OpenUI5 CDN (`UI5_CDN`, by default, D166), the pages bootstrap from the CDN instead:
+ * the server neither compiles a theme nor computes a bundle of OpenUI5.
  */
 
 import { readFile } from "node:fs/promises";
@@ -27,6 +27,15 @@ export interface UiOptions {
    * version of the packages, or the URL of a folder holding `resources/` of that version.
    */
   cdn?: string;
+}
+
+/**
+ * The CDN of the UI from the environment (D166): `UI5_CDN`, `openui5` when it is not set, none
+ * (OpenUI5 from the packages, prepared at build time) with `UI5_CDN=off`.
+ */
+export function cdnFromEnvironment(env: Record<string, string | undefined>): string | undefined {
+  const value = env["UI5_CDN"];
+  return value === "off" ? undefined : value === undefined || value === "" ? "openui5" : value;
 }
 
 /** The CDN of OpenUI5 with the version of the packages (D166). */
@@ -143,6 +152,12 @@ class UiServer {
     } catch {
       // the preload of an application without its own (D129): its files and the modules they need
       if (path.basename(file) === "Component-preload.js") {
+        // prepared at build time (D166): it does not change, its compression is kept
+        const prepared = this.cdn === undefined ? this.resources.preparedPreload(path.dirname(file)) : undefined;
+        if (prepared !== undefined) {
+          reply.header("Cache-Control", "no-cache");
+          return this.send(request, reply, TYPES[".js"] as string, prepared, `preload:${file}`);
+        }
         const preload = this.resources.componentPreload(path.dirname(file), this.cdn !== undefined);
         if (preload !== undefined) {
           reply.header("Cache-Control", "no-cache");

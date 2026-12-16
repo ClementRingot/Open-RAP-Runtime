@@ -31,6 +31,7 @@ import { applySchema, createDatabase, createSearchPathSchema, createPostgresData
 import { applySeed } from "./db/seed.js";
 import { identityEnvironment, identityFromEnvironment } from "./identity/environment.js";
 import { RapRuntime } from "./rap/runtime.js";
+import { cdnFromEnvironment } from "./ui/plugin.js";
 
 export interface StartOptions {
   /** The generated application folder (model/, db/, odata/, abap/, ui/). */
@@ -129,6 +130,8 @@ export async function start(options: StartOptions): Promise<RunningServer> {
     rap.authorizations = authorizations;
   }
   const uiDir = path.join(dir, "ui");
+  // D166: OpenUI5 from its CDN, unless UI5_CDN=off
+  const cdn = cdnFromEnvironment(env);
   // the MCP server (D47): mcp/tools.json, written when the sources have rapt/mcp.json
   // the development launchpad of rapt dev (D49): home/launchpad.json of the development build
   const devFile = path.join(dir, "home", "launchpad.json");
@@ -153,7 +156,7 @@ export async function start(options: StartOptions): Promise<RunningServer> {
     authorizations,
     ...(env["ADMIN_ROLE"] === undefined || env["ADMIN_ROLE"] === "" ? {} : { adminRole: env["ADMIN_ROLE"] }),
     ...(env["SESSION_SECRET"] === undefined ? {} : { csrfSecret: env["SESSION_SECRET"] }),
-    ...(existsSync(uiDir) && env["UI"] !== "off" ? { ui: { dir: uiDir, resourcesFrom: dir, bundle: env["UI_BUNDLE"] !== "off", ...(home === undefined ? {} : { home }), ...(env["UI5_CDN"] ? { cdn: env["UI5_CDN"] } : {}) } } : {}),
+    ...(existsSync(uiDir) && env["UI"] !== "off" ? { ui: { dir: uiDir, resourcesFrom: dir, bundle: env["UI_BUNDLE"] !== "off", ...(home === undefined ? {} : { home }), ...(cdn === undefined ? {} : { cdn }) } } : {}),
     ...(devLaunchpad === undefined ? {} : { extend: (instance, services) => registerDevLaunchpad(instance, { dir, config: devLaunchpad, authenticator: services.authenticator, ...(model.services?.notifications === true ? { notifications: `${model.service.path}$notifications` } : {}), application: { title: model.service.name, servicePath: model.service.path, areas: adminAreas(model.services), catalogs: authorizations.catalogsByRole() }, ...(env["ADMIN_ROLE"] === undefined || env["ADMIN_ROLE"] === "" ? {} : { adminRole: env["ADMIN_ROLE"] }) }) }),
     ...(mcp === undefined ? {} : { mcp }),
   });

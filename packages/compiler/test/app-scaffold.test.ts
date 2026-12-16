@@ -56,6 +56,10 @@ describe("destinations of the generated application", () => {
     // deployment (D50): Cloud Foundry manifest with its PostgreSQL service, and the README section
     expect(files.find((f) => f.path === "manifest.yml")?.content).toContain("health-check-http-endpoint: /health");
     expect(files.find((f) => f.path === "README.md")?.content).toContain("## Deploy");
+    // D166: the OpenUI5 resources of UI5_CDN=off prepared in the image, not taken from the folder
+    expect(files.find((f) => f.path === "Dockerfile")?.content).toContain(`RUN node --input-type=module -e 'await (await import("@open-rap/runtime")).prepareUi5(".")'\n`);
+    expect(files.find((f) => f.path === "Dockerfile")?.content).toContain("COPY --from=dependencies /app/ui5-build ./ui5-build\n");
+    expect(files.find((f) => f.path === ".dockerignore")?.content).toContain("ui5-build\n");
     // backup and restore (D141): the commands of server.mjs, npm scripts, the README section
     expect(files.find((f) => f.path === "server.mjs")?.content).toContain("process.exitCode = await runCommand(process.argv.slice(2), { dir });");
     expect(JSON.parse(files.find((f) => f.path === "package.json")?.content ?? "{}").scripts).toEqual({ start: "node server.mjs", backup: "node server.mjs backup", restore: "node server.mjs restore", import: "node server.mjs import" });

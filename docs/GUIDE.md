@@ -843,21 +843,23 @@ documentation, the template of `rapt freestyle`) gives no finding.
 
 ### Loading of the UI
 
-The UIs start from the bundles of a UI5 build ([D129](DECISIONS.md)), computed by the runtime from
-the OpenUI5 packages: `resources/sap-ui-core.js` (the core), the `library-preload.js` of the
+The UIs start from the bundles of a UI5 build ([D129](DECISIONS.md)), those of the OpenUI5 CDN or,
+with `UI5_CDN=off`, computed from the OpenUI5 packages (see below): `resources/sap-ui-core.js`
+(the core), the `library-preload.js` of the
 libraries and the `Component-preload.js` of each application (its files and the controls it
 uses), about 40 requests instead of several hundred. Nothing to build: a freestyle application
 gets its `Component-preload.js` as it is saved (a `Component-preload.js` of its own wins). To
 debug with the sources one by one, add `sap-ui-debug=true` to the address, as on SAP; the
 environment variable `UI_BUNDLE=off` turns the bundles off.
 
-The first request of a theme or of a bundle costs the server its CPU (a few seconds; up to a
-minute on a fraction of a CPU, as a free cloud instance has). Where the users can reach the
-OpenUI5 CDN, `UI5_CDN=openui5` loads OpenUI5 from `https://sdk.openui5.org/<version>/`, at the
-version of the packages ([D166](DECISIONS.md)): the pages bootstrap from it, the
-`Component-preload.js` of an application holds its own files, the server compiles nothing. Set
-it on the launchpad and on each of its applications. Another CDN: `UI5_CDN=<URL of the folder
-holding resources/>`, readable from other origins (CORS).
+OpenUI5 itself comes from its CDN, `https://sdk.openui5.org/<version>/`, at the version of the
+packages ([D166](DECISIONS.md)), as on SAP: the pages bootstrap from it, the
+`Component-preload.js` of an application holds its own files, the server compiles nothing.
+Another CDN: `UI5_CDN=<URL of the folder holding resources/>`, readable from other origins
+(CORS). Where the browsers cannot reach a CDN, `UI5_CDN=off` serves OpenUI5 from the npm
+packages, as described above: the generated Dockerfiles prepare its bundles and themes when the
+image is built (`ui5-build/`); elsewhere (`rapt dev`) the first request of a theme or a bundle
+computes it. Set the variable on the launchpad and on each of its applications.
 
 ## 7. Developing: `rapt dev`
 
@@ -1169,7 +1171,7 @@ and `rapt floorplan`: `--launchpad <file>` (another launchpad) and `--no-launchp
 | `MCP` | — | `off`: no MCP server (of the application, or of the launchpad: D163) |
 | `UI` | — | `off`: no UI |
 | `UI_BUNDLE` | — | `off`: the OpenUI5 modules one by one, without the preload bundles (D129) |
-| `UI5_CDN` | — | `openui5`: OpenUI5 from `https://sdk.openui5.org/<version of the packages>/`; or the URL of a CDN of that version: the pages bootstrap from it, the server compiles no theme (D166) |
+| `UI5_CDN` | `openui5` | where OpenUI5 comes from: `openui5`, `https://sdk.openui5.org/<version of the packages>/`; the URL of another CDN of that version; `off`: the npm packages, prepared in the image (D166) |
 | `LOG_LEVEL` | `info` | log |
 
 ## 12b. Web APIs and OAuth 2.0

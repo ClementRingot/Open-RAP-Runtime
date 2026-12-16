@@ -1,19 +1,20 @@
 /**
- * OpenUI5 from a CDN (D166, `UI5_CDN`): the address of the CDN, the bootstrap of the pages
- * rewritten, the `Component-preload.js` of an application with its own files only, the
+ * OpenUI5 from a CDN (D166, `UI5_CDN`, by default): the address of the CDN, the bootstrap of the
+ * pages rewritten, the `Component-preload.js` of an application with its own files only, the
  * resources sent to the CDN; in Chromium, an application of `rapt freestyle` started from a CDN on
- * another origin, without a request of OpenUI5 to the server.
+ * another origin, without a request of OpenUI5 to the server. With `UI5_CDN=off`, the bundles,
+ * themes and preloads prepared at build time (`prepareUi5`), served as they are.
  */
 
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { newFreestyleApp } from "@open-rap/compiler";
 import Fastify from "fastify";
 import { afterAll, describe, expect, it } from "vitest";
-import { cdnBase, cdnBootstrap, registerUi } from "../src/ui/plugin.js";
-import { Ui5Resources } from "../src/ui/resources.js";
+import { cdnBase, cdnBootstrap, cdnFromEnvironment, registerUi } from "../src/ui/plugin.js";
+import { prepareUi5, Ui5Resources } from "../src/ui/resources.js";
 import { chromium } from "./browser.js";
 import { FIXTURE_DIR } from "./helpers.js";
 
@@ -36,7 +37,11 @@ const MANIFEST = {
 };
 
 describe("OpenUI5 from a CDN (D166)", () => {
-  it("reads UI5_CDN: openui5 at the version of the packages, or a URL", () => {
+  it("reads UI5_CDN: openui5 at the version of the packages by default, a URL, or off", () => {
+    expect(cdnFromEnvironment({})).toBe("openui5");
+    expect(cdnFromEnvironment({ UI5_CDN: "" })).toBe("openui5");
+    expect(cdnFromEnvironment({ UI5_CDN: "off" })).toBeUndefined();
+    expect(cdnFromEnvironment({ UI5_CDN: "https://cdn.example.com/1.154.0/" })).toBe("https://cdn.example.com/1.154.0/");
     expect(VERSION).toMatch(/^1\.\d+\.\d+$/);
     expect(cdnBase("openui5", VERSION)).toBe(`https://sdk.openui5.org/${VERSION}/`);
     expect(cdnBase("https://cdn.example.com/ui5/1.154.0", VERSION)).toBe("https://cdn.example.com/ui5/1.154.0/");
@@ -103,6 +108,51 @@ describe("OpenUI5 from a CDN (D166)", () => {
     await local.close();
     await expect(registerUi(Fastify(), { dir: ui, resourcesFrom: RUNTIME_DIR, cdn: "nope" })).rejects.toThrow(/UI5_CDN/);
   }, 60_000);
+
+  it("serves the bundles, the themes and the preloads prepared at build time with UI5_CDN=off", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "rapt-prepared-"));
+    folders.push(dir);
+    // as an image: the packages in node_modules, the application in ui/
+    symlinkSync(path.join(RUNTIME_DIR, "node_modules"), path.join(dir, "node_modules"), "dir");
+    writeFileSync(path.join(dir, "package.json"), "{}");
+    const ui = path.join(dir, "ui");
+    mkdirSync(path.join(ui, "view"), { recursive: true });
+    writeFileSync(path.join(ui, "manifest.json"), JSON.stringify(MANIFEST));
+    writeFileSync(path.join(ui, "Component.js"), `sap.ui.define(["sap/ui/core/UIComponent", "sap/ui/core/format/FileSizeFormat"], function (UIComponent) { return UIComponent.extend("z.cafe.atelier.Component", {}); });`);
+    writeFileSync(path.join(ui, "view", "Main.view.xml"), `<mvc:View xmlns:mvc="sap.ui.core.mvc" xmlns="sap.m"><Button text="Go"/></mvc:View>`);
+    const files = await prepareUi5(dir);
+    for (const file of ["sap-ui-core.js", "sap/m/library-preload.js", "sap/ui/core/themes/sap_horizon/library.css", "sap/m/themes/sap_horizon_dark/library-RTL.css", "sap/m/themes/sap_horizon_hcw/library-parameters.json", "../preloads/ui/Component-preload.js"]) {
+      expect(files, file).toContain(file);
+    }
+    const prepared = (name: string): string => path.join(dir, "ui5-build", "resources", name);
+    expect(preloaded(readFileSync(prepared("../preloads/ui/Component-preload.js"), "utf8"))).toContain("sap/ui/core/format/FileSizeFormat.js");
+    // what the server sends is what was prepared: nothing computed
+    writeFileSync(prepared("sap-ui-core.js"), "// prepared core");
+    writeFileSync(prepared("sap/m/library-preload.js"), "// prepared library");
+    writeFileSync(prepared("sap/m/themes/sap_horizon/library.css"), "/* prepared theme */");
+    writeFileSync(prepared("../preloads/ui/Component-preload.js"), "// prepared application");
+    const app = Fastify();
+    await registerUi(app, { dir: ui, resourcesFrom: dir });
+    expect((await app.inject({ url: "/resources/sap-ui-core.js" })).body).toBe("// prepared core");
+    expect((await app.inject({ url: "/resources/sap/m/library-preload.js" })).body).toBe("// prepared library");
+    expect((await app.inject({ url: "/resources/sap/m/themes/sap_horizon/library.css" })).body).toBe("/* prepared theme */");
+    expect((await app.inject({ url: "/ui/Component-preload.js" })).body).toBe("// prepared application");
+    await app.close();
+    // the sources one by one (UI_BUNDLE=off): no prepared bundle
+    const sources = Fastify();
+    await registerUi(sources, { dir: ui, resourcesFrom: dir, bundle: false });
+    expect((await sources.inject({ url: "/resources/sap-ui-core.js" })).body).toContain(`"raw:ui5loader.js"`);
+    expect((await sources.inject({ url: "/ui/Component-preload.js" })).statusCode).toBe(404);
+    await sources.close();
+    // prepared for another version of the packages: computed again
+    const modules = path.join(dir, "ui5-build", "modules.json");
+    writeFileSync(modules, JSON.stringify({ ...(JSON.parse(readFileSync(modules, "utf8")) as object), version: "1.0.0" }));
+    const other = Fastify();
+    await registerUi(other, { dir: ui, resourcesFrom: dir });
+    expect((await other.inject({ url: "/resources/sap-ui-core.js" })).body.startsWith("//@ui5-bundle sap-ui-core.js")).toBe(true);
+    expect((await other.inject({ url: "/ui/Component-preload.js" })).body).toContain(`"z/cafe/atelier/Component.js":`);
+    await other.close();
+  }, 120_000);
 
   it.skipIf(chromium() === undefined)("starts an application of rapt freestyle from a CDN on another origin, without OpenUI5 from the server", async () => {
     const project = mkdtempSync(path.join(tmpdir(), "rapt-cdn-freestyle-"));

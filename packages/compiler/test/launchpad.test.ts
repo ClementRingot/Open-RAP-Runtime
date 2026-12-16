@@ -265,6 +265,8 @@ describe("the generated launchpad", () => {
     // D166: OpenUI5 from its CDN, for the launchpad and each application
     expect(compose).toContain("x-login: &login\n");
     expect(compose).toContain("  UI5_CDN: ${UI5_CDN:-}\n");
+    expect(content("Dockerfile")).toContain(`prepareUi5(".")'\n`);
+    expect(content("Dockerfile")).toContain("COPY --from=dependencies /app/ui5-build ./ui5-build\n");
     // D142: the launchpad as the identity provider (identity.env, profile identity)
     expect(compose).toContain("IDENTITY: ${IDENTITY:-off}");
     expect(compose).toContain('  db-launchpad:\n    image: postgres:16-alpine\n    profiles: ["identity"]');

@@ -3,11 +3,13 @@
  * (`@openui5/*`, Apache-2.0) without a UI5 build: the sources of the libraries, the theme CSS
  * compiled on first request with less-openui5 (Apache-2.0), then cached, and the preload bundles
  * of a UI5 build (`sap-ui-core.js`, `library-preload.js`, D129), computed on first request.
- * With an OpenUI5 CDN (`UI5_CDN`, D166), the pages load OpenUI5 from the CDN and the
- * `Component-preload.js` of an application holds its own files only.
+ * OpenUI5 comes from its CDN by default (`UI5_CDN`, D166): the pages load OpenUI5 from the CDN
+ * and the `Component-preload.js` of an application holds its own files only. With
+ * `UI5_CDN=off`, the bundles and the themes prepared at build time (`ui5-build/`, `prepareUi5`)
+ * are served as they are; what is not prepared is computed on its first request.
  */
 
-import { readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -42,6 +44,19 @@ const TYPES: Record<string, string> = {
   ".jpg": "image/jpeg",
 };
 
+/** The folder, next to node_modules, of the OpenUI5 resources prepared at build time (D166). */
+export const PREPARED_DIR = "ui5-build";
+
+/** The themes prepared at build time: those of the theme library of the packages. */
+export const PREPARED_THEMES = ["sap_horizon", "sap_horizon_dark", "sap_horizon_hcb", "sap_horizon_hcw"];
+
+/** `ui5-build/modules.json`: the version prepared, and the modules each bundle holds. */
+interface PreparedModules {
+  version: string;
+  bootstrap: string[];
+  libraries: Record<string, string[]>;
+}
+
 export interface Resource {
   body: Buffer | string;
   type: string;
@@ -72,6 +87,9 @@ export class Ui5Resources {
   private readonly themes = new Map<string, Promise<ThemeBuild>>();
   private builder: LessBuilder | undefined;
   private readonly require: NodeJS.Require;
+  private readonly from: string;
+  private readonly preparedDir: string;
+  private readonly prepared: PreparedModules | undefined;
 
   /** `from`: a directory whose node_modules hold the OpenUI5 packages (the application). */
   public constructor(from: string, libraries = OPENUI5_LIBRARIES, options: Ui5ResourcesOptions = {}) {
@@ -83,6 +101,29 @@ export class Ui5Resources {
       const json = this.require(manifest) as { name: string; version: string };
       return { name: json.name.replace(/^@openui5\//, ""), version: json.version };
     });
+    this.from = path.resolve(from);
+    this.preparedDir = path.join(this.from, PREPARED_DIR);
+    this.prepared = this.readPrepared();
+  }
+
+  /** The resources prepared at build time, if they are those of the version of the packages. */
+  private readPrepared(): PreparedModules | undefined {
+    try {
+      const prepared = JSON.parse(readFileSync(path.join(this.preparedDir, "modules.json"), "utf8")) as PreparedModules;
+      return prepared.version === this.version ? prepared : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** A file prepared at build time (below `resources/`), or undefined. */
+  private preparedFile(name: string): string | undefined {
+    if (this.prepared === undefined) return undefined;
+    try {
+      return readFileSync(path.join(this.preparedDir, "resources", name), "utf8");
+    } catch {
+      return undefined;
+    }
   }
 
   /** A resource by its path below `resources/` (`sap/m/Button.js`). */
@@ -151,7 +192,8 @@ export class Ui5Resources {
   /** The bootstrap of a UI5 build and the modules it preloads. */
   private bootstrapModules(): { content: string; modules: Set<string> } | undefined {
     if (this.bootstrap === null) {
-      this.bootstrap = bootstrapBundle(this.readSource);
+      const content = this.preparedFile("sap-ui-core.js");
+      this.bootstrap = content !== undefined && this.prepared !== undefined ? { content, modules: new Set(this.prepared.bootstrap) } : bootstrapBundle(this.readSource);
     }
     return this.bootstrap;
   }
@@ -175,10 +217,21 @@ export class Ui5Resources {
     let preload = this.libraryPreloads.get(namespace);
     if (preload === undefined) {
       // the preload of a library that exists (the namespace comes from the request)
-      preload = libraryBundle(namespace, this.readSource, this.bootstrapModules()?.modules ?? new Set());
+      const modules = this.prepared !== undefined && Object.hasOwn(this.prepared.libraries, namespace) ? this.prepared.libraries[namespace] : undefined;
+      const content = modules === undefined ? undefined : this.preparedFile(`${namespace}/library-preload.js`);
+      preload = content !== undefined && modules !== undefined ? { content, modules: new Set(modules) } : libraryBundle(namespace, this.readSource, this.bootstrapModules()?.modules ?? new Set());
       if (preload !== undefined) this.libraryPreloads.set(namespace, preload);
     }
     return preload;
+  }
+
+  /** `Component-preload.js` of the application in `dir`, prepared at build time (D166), or undefined. */
+  public preparedPreload(dir: string): string | undefined {
+    const relative = path.relative(this.from, path.resolve(dir));
+    if (!this.bundle || this.prepared === undefined || relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) {
+      return undefined;
+    }
+    return this.preparedFile(`../preloads/${relative.split(path.sep).join("/")}/Component-preload.js`);
   }
 
   /** The version of OpenUI5 of the packages (of `sap.ui.core`). */
@@ -199,6 +252,8 @@ export class Ui5Resources {
     if (own) {
       return componentBundle(dir, () => undefined, new Set());
     }
+    const prepared = this.preparedPreload(dir);
+    if (prepared !== undefined) return prepared;
     const exclude = new Set(this.bootstrapModules()?.modules ?? []);
     const libraries = new Set<string>();
     const addLibrary = (namespace: string): void => {
@@ -221,23 +276,101 @@ export class Ui5Resources {
     return JSON.stringify({ name: "OpenUI5", version: this.version, libraries: this.packages });
   }
 
-  /** Compiles `<lib>/themes/<theme>/library.source.less` with all the packages as roots. */
+  /** `<lib>/themes/<theme>`: prepared at build time, else compiled once, then kept. */
   private theme(folder: string): Promise<ThemeBuild | undefined> {
     const source = `${folder}/library.source.less`;
     let build = this.themes.get(source);
     if (build === undefined) {
-      // (a variable rather than `new (x as T).Builder()`: TypeScript 7.0 drops those parentheses)
-      const less = this.require("less-openui5") as { Builder: new () => LessBuilder };
-      const builder = (this.builder ??= new less.Builder());
-      build = (async () => {
-        // the library name gives its private parameters (_sap_m_…) and the inline parameters
-        const library = folder.slice(0, folder.indexOf("/themes/")).replace(/\//g, ".");
-        const result = await builder.build({ lessInputPath: source, rootPaths: this.roots, library: { name: library } });
-        return { css: result.css, rtl: result.cssRtl, parameters: JSON.stringify(result.variables) };
-      })();
+      const css = this.preparedFile(`${folder}/library.css`);
+      const rtl = this.preparedFile(`${folder}/library-RTL.css`);
+      const parameters = this.preparedFile(`${folder}/library-parameters.json`);
+      build = css !== undefined && rtl !== undefined && parameters !== undefined ? Promise.resolve({ css, rtl, parameters }) : this.compileTheme(folder);
       build.catch(() => this.themes.delete(source));
       this.themes.set(source, build);
     }
     return build.catch(() => undefined);
   }
+
+  /** Compiles `<lib>/themes/<theme>/library.source.less` with all the packages as roots. */
+  private compileTheme(folder: string): Promise<ThemeBuild> {
+    // (a variable rather than `new (x as T).Builder()`: TypeScript 7.0 drops those parentheses)
+    const less = this.require("less-openui5") as { Builder: new () => LessBuilder };
+    const builder = (this.builder ??= new less.Builder());
+    return (async () => {
+      // the library name gives its private parameters (_sap_m_…) and the inline parameters
+      const library = folder.slice(0, folder.indexOf("/themes/")).replace(/\//g, ".");
+      const result = await builder.build({ lessInputPath: `${folder}/library.source.less`, rootPaths: this.roots, library: { name: library } });
+      return { css: result.css, rtl: result.cssRtl, parameters: JSON.stringify(result.variables) };
+    })();
+  }
+
+  /**
+   * Writes to `ui5-build/` what a UI5 build would (D166): `sap-ui-core.js`, the
+   * `library-preload.js` of each library and its themes (`PREPARED_THEMES`), with the modules of
+   * each bundle (`modules.json`, written last), and the `Component-preload.js` of the applications
+   * of `ui/` (`preloads/`). The files the server then reads instead of computing them; returns
+   * their names (below `resources/`).
+   */
+  public async prepare(): Promise<string[]> {
+    rmSync(this.preparedDir, { recursive: true, force: true });
+    const out = path.join(this.preparedDir, "resources");
+    const files: string[] = [];
+    const write = (name: string, content: string): void => {
+      mkdirSync(path.dirname(path.join(out, name)), { recursive: true });
+      writeFileSync(path.join(out, name), content);
+      files.push(name);
+    };
+    const bootstrap = bootstrapBundle(this.readSource);
+    if (bootstrap === undefined) {
+      throw new Error("OpenUI5: sap-ui-core.js is not in the packages");
+    }
+    write("sap-ui-core.js", bootstrap.content);
+    const libraries: Record<string, string[]> = {};
+    for (const { name } of this.packages.filter((p) => !p.name.startsWith("themelib_"))) {
+      const namespace = name.replace(/\./g, "/");
+      const preload = libraryBundle(namespace, this.readSource, bootstrap.modules);
+      if (preload !== undefined) {
+        write(`${namespace}/library-preload.js`, preload.content);
+        libraries[namespace] = [...preload.modules];
+      }
+      for (const theme of PREPARED_THEMES) {
+        const folder = `${namespace}/themes/${theme}`;
+        if (this.readSource(`${folder}/library.source.less`) === undefined) continue;
+        const build = await this.compileTheme(folder);
+        write(`${folder}/library.css`, build.css);
+        write(`${folder}/library-RTL.css`, build.rtl);
+        write(`${folder}/library-parameters.json`, build.parameters);
+      }
+    }
+    // the preloads of the applications of the folder: ui/, its spaces, its freestyle applications
+    for (const dir of applicationFolders(path.join(this.from, "ui"))) {
+      const preload = this.componentPreload(dir);
+      if (preload === undefined) continue;
+      write(`../preloads/${path.relative(this.from, dir).split(path.sep).join("/")}/Component-preload.js`, preload);
+    }
+    const modules: PreparedModules = { version: this.version, bootstrap: [...bootstrap.modules], libraries };
+    writeFileSync(path.join(this.preparedDir, "modules.json"), JSON.stringify(modules));
+    return files;
+  }
+}
+
+/** The folders below `ui/` holding an application (`manifest.json`) without its own preload. */
+function applicationFolders(dir: string, depth = 3): string[] {
+  if (depth < 0 || !existsSync(dir)) return [];
+  const folders = existsSync(path.join(dir, "manifest.json")) && !existsSync(path.join(dir, "Component-preload.js")) ? [dir] : [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory() && !["node_modules", "resources", "test", "localService"].includes(entry.name)) {
+      folders.push(...applicationFolders(path.join(dir, entry.name), depth - 1));
+    }
+  }
+  return folders;
+}
+
+/**
+ * Prepares the OpenUI5 resources of the application or launchpad in `dir` (whose node_modules
+ * hold the packages) at build time, in `dir/ui5-build/` (D166): the generated Dockerfiles run it
+ * after `npm install`, for `UI5_CDN=off`.
+ */
+export function prepareUi5(dir: string): Promise<string[]> {
+  return new Ui5Resources(dir).prepare();
 }
