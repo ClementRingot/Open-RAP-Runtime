@@ -1,5 +1,12 @@
 # @open-rap/compiler
 
+## 0.8.1
+
+### Patch Changes
+
+- 2264f8d: D160: a consumer builds the views the behavior pools of a component read with ABAP SQL, released or not, as on SAP (before, the check of the pool of the component failed with ABP004 on a view the consumer does not name, such as a value help of the component).
+- @open-rap/model@0.8.1
+
 ## 0.8.0
 
 ### Minor Changes
