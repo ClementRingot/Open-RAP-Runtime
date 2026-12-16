@@ -462,7 +462,11 @@ export type CdsExpression =
    * D100: an element reached through to-one associations (`_Agency.Name`): the associations of the
    * entity itself (`self`, a view entity) or of its source (`source`, a projection), then the element.
    */
-  | { kind: "path"; from: "self" | "source"; associations: string[]; element: string; type: AbapType }
+  /**
+   * D168: `textLanguage`, a `localized` path: its last association goes to a text provider view,
+   * and the text is the one whose language element (`@Semantics.language`) is the logon language.
+   */
+  | { kind: "path"; from: "self" | "source"; associations: string[]; element: string; type: AbapType; textLanguage?: string }
   /** D107: an input parameter of the entity, read from the setting of the transaction. */
   | { kind: "parameter"; name: string; setting: string; type: AbapType }
   /** D105: an aggregate expression; COUNT(*) has no operand. */

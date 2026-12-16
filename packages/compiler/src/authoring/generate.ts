@@ -18,7 +18,7 @@ import { filesOfType, loadProject, type Project } from "../input/project.js";
 import { Dictionary } from "../ir/dictionary.js";
 import { EntityResolver } from "../ir/entities.js";
 import { generateAbapGitFiles, srvbXml } from "./abapgit.js";
-import { bcObjectFiles, declareTableAuthorizationObject } from "./bcobject.js";
+import { bcObjectFiles, declareTableAuthorizationObject, textTablesOf } from "./bcobject.js";
 
 export const OBJECT_KINDS = {
   table: "database table (.tabl.astabl)",
@@ -667,7 +667,11 @@ export function generateObject(dir: string, kind: string, name: string, options:
       if (table === undefined || file === undefined) {
         return { written: [], error: `${name}: no table of that name in the sources` };
       }
-      const generated = bcObjectFiles(table, file, options.description);
+      // step 3b: the text tables of the table (foreign key #TEXT_KEY), the first one as the wizard proposes it
+      const tables = context.project.files
+        .filter((f) => f.type === "TABL" && f.extension === "xml" && f.name.toLowerCase() !== lower)
+        .map((f) => ({ file: f, table: context.dictionary.table(f.name.toLowerCase(), new Diagnostics()) }));
+      const generated = bcObjectFiles(table, file, options.description, textTablesOf(lower, tables)[0]);
       if ("error" in generated) return { written: [], error: generated.error };
       files.push(...generated);
       break;

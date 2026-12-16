@@ -40,7 +40,94 @@ export interface TableSourceField {
   include?: { name: string; suffix?: string };
   /** Currency or unit reference (`@Semantics.amount.currencyCode : 'table.field'`). */
   reference?: { table: string; field: string };
+  /** D168: `with foreign key [card] checktable where checkfield = table.field and …`. */
+  foreignKey?: TableSourceForeignKey;
   line: number;
+}
+
+/** D168: a foreign key of a field (DD08V, its fields DD05M), as abapGit writes it from the source. */
+export interface TableSourceForeignKey {
+  /** The check table, upper case. */
+  checkTable: string;
+  /** `@AbapCatalog.foreignKey.keyType`: KEY, TEXT (`#TEXT_KEY`), REF (`#NON_KEY`); none when absent. */
+  keyType?: "KEY" | "TEXT" | "REF";
+  /** `@AbapCatalog.foreignKey.screenCheck : false` (CHECKFLAG). */
+  noScreenCheck?: boolean;
+  /** `@AbapCatalog.foreignKey.label`. */
+  label?: string;
+  /** DD08V-CARDLEFT and CARD of the cardinality `[…,…]`. */
+  cardinality?: { left: string; right: string };
+  /** The fields of the check table and the fields (`table.field`) or constants (`'X'`) they get. */
+  fields: Array<{ checkField: string; table?: string; field?: string; constant?: string }>;
+}
+
+/** The cardinalities of a foreign key (DDL token → DD08V CARDLEFT, CARD), as abapGit maps them. */
+const FOREIGN_KEY_CARDINALITIES: Record<string, { left: string; right: string }> = {
+  "[1,0..1]": { left: "C", right: "1" },
+  "[0..1,1]": { left: "1", right: "C" },
+  "[1,1]": { left: "1", right: "1" },
+  "[1..*,1]": { left: "1", right: "N" },
+  "[0..*,1]": { left: "1", right: "CN" },
+  "[0..*,0..1]": { left: "C", right: "CN" },
+  "[0..1,0..1]": { left: "C", right: "C" },
+  "[1..*,]": { left: "N", right: "N" },
+  "[1..*,0..1]": { left: "C", right: "N" },
+};
+const FOREIGN_KEY_TYPES: Record<string, "KEY" | "TEXT" | "REF"> = { "#KEY": "KEY", "#TEXT_KEY": "TEXT", "#NON_KEY": "REF" };
+
+/** `with foreign key [card] checktable [where a = t.b and c = 'X' …]`, after `with`; undefined after an error. */
+function foreignKey(parser: Parser, fieldAnnotations: Map<string, string>): TableSourceForeignKey | undefined {
+  if (!parser.expect("foreign") || !parser.expect("key")) return undefined;
+  let cardinality: { left: string; right: string } | undefined;
+  if (parser.is("[")) {
+    let token = "";
+    while (!parser.done) {
+      const t = parser.next()?.text ?? "";
+      token += t;
+      if (t === "]") break;
+    }
+    cardinality = FOREIGN_KEY_CARDINALITIES[token];
+    if (cardinality === undefined) {
+      parser.error(`foreign key cardinality ${token} is not supported`);
+      return undefined;
+    }
+  }
+  const table = parser.next();
+  if (table?.kind !== "word") {
+    parser.error("check table expected", table);
+    return undefined;
+  }
+  const result: TableSourceForeignKey = { checkTable: table.text.toUpperCase(), fields: [] };
+  const keyType = fieldAnnotations.get("abapcatalog.foreignkey.keytype");
+  if (keyType !== undefined) {
+    const mapped = FOREIGN_KEY_TYPES[keyType.toUpperCase()];
+    if (mapped === undefined) parser.error(`foreign key type ${keyType} is not supported`);
+    else result.keyType = mapped;
+  }
+  if (fieldAnnotations.get("abapcatalog.foreignkey.screencheck")?.toLowerCase() === "false") result.noScreenCheck = true;
+  const label = fieldAnnotations.get("abapcatalog.foreignkey.label");
+  if (label !== undefined) result.label = label;
+  if (cardinality !== undefined) result.cardinality = cardinality;
+  if (parser.accept("where")) {
+    do {
+      const checkField = parser.next();
+      if (checkField?.kind !== "word" || !parser.expect("=")) {
+        parser.error("foreign key condition expected: check_field = table.field", checkField);
+        return undefined;
+      }
+      const value = parser.next();
+      if (value?.kind === "word" && value.text.includes(".")) {
+        const [t, f] = value.text.split(".");
+        result.fields.push({ checkField: checkField.text.toUpperCase(), table: (t ?? "").toUpperCase(), field: (f ?? "").toUpperCase() });
+      } else if (value?.kind === "string") {
+        result.fields.push({ checkField: checkField.text.toUpperCase(), constant: `'${value.text.replace(/'/g, "''")}'` });
+      } else {
+        parser.error("foreign key condition value expected: table.field or a constant", value);
+        return undefined;
+      }
+    } while (parser.accept("and"));
+  }
+  return result;
 }
 
 export interface TableSource {
@@ -434,9 +521,20 @@ export function parseTableSource(source: string): { table?: TableSource; issues:
     if (reference !== undefined) {
       field.reference = reference;
     }
-    if (parser.is("with")) {
-      parser.warning(`${field.name}: foreign keys are not transferred to the abapGit XML, define them in the ABAP Development Tools`, parser.peek());
-      parser.skipStatement();
+    if (parser.accept("with")) {
+      // D168: the foreign key (DD08V, DD05M)
+      const key = foreignKey(parser, fieldAnnotations);
+      if (key === undefined) {
+        parser.skipStatement();
+      } else {
+        field.foreignKey = key;
+        if (parser.is("with")) {
+          parser.warning(`${field.name}: a value help of a field is not transferred to the abapGit XML, define it in the ABAP Development Tools`, parser.peek());
+          parser.skipStatement();
+        } else {
+          parser.expect(";");
+        }
+      }
     } else {
       parser.expect(";");
     }
@@ -516,7 +614,7 @@ function dd03p(field: TableSourceField): string {
   if (field.dataElement !== undefined) {
     return xmlElement(
       "DD03P",
-      [["FIELDNAME", field.name], ["KEYFLAG", field.key ? "X" : undefined], ["ROLLNAME", field.dataElement], ["ADMINFIELD", "0"], ...reference, ["NOTNULL", notNull], ["COMPTYPE", "E"]],
+      [["FIELDNAME", field.name], ["KEYFLAG", field.key ? "X" : undefined], ["ROLLNAME", field.dataElement], ["CHECKTABLE", field.foreignKey?.checkTable], ["ADMINFIELD", "0"], ...reference, ["NOTNULL", notNull], ["COMPTYPE", "E"]],
       4,
     );
   }
@@ -528,6 +626,7 @@ function dd03p(field: TableSourceField): string {
     [
       ["FIELDNAME", field.name],
       ["KEYFLAG", field.key ? "X" : undefined],
+      ["CHECKTABLE", field.foreignKey?.checkTable],
       ["ADMINFIELD", "0"],
       ["INTTYPE", builtin?.inttype],
       ["INTLEN", pad6(intlen)],
@@ -578,5 +677,42 @@ export function tableSourceToXml(table: TableSource, language = "E"): string {
     );
   }
   parts.push(`   <DD03P_TABLE>\n${table.fields.map((f) => dd03p(f)).join("\n")}\n   </DD03P_TABLE>`);
+  // D168: the foreign keys, as abapGit writes them from the source (its DDL format of TABL)
+  const keyed = table.fields.filter((f): f is TableSourceField & { foreignKey: TableSourceForeignKey } => f.foreignKey !== undefined);
+  const dd05m = keyed.flatMap((f) =>
+    f.foreignKey.fields.map((k, i) =>
+      xmlElement(
+        "DD05M",
+        [
+          ["FIELDNAME", f.name],
+          ["FORTABLE", k.constant ?? k.table],
+          ["FORKEY", k.field],
+          ["CHECKTABLE", f.foreignKey.checkTable],
+          ["CHECKFIELD", k.checkField],
+          ["PRIMPOS", String(i + 1).padStart(4, "0")],
+        ],
+        4,
+      ),
+    ),
+  );
+  if (dd05m.length > 0) parts.push(`   <DD05M_TABLE>\n${dd05m.join("\n")}\n   </DD05M_TABLE>`);
+  if (keyed.length > 0) {
+    const dd08v = keyed.map((f) =>
+      xmlElement(
+        "DD08V",
+        [
+          ["FIELDNAME", f.name],
+          ["CHECKTABLE", f.foreignKey.checkTable],
+          ["FRKART", f.foreignKey.keyType],
+          ["CARD", f.foreignKey.cardinality?.right],
+          ["CHECKFLAG", f.foreignKey.noScreenCheck === true ? "X" : undefined],
+          ["DDTEXT", f.foreignKey.label],
+          ["CARDLEFT", f.foreignKey.cardinality?.left],
+        ],
+        4,
+      ),
+    );
+    parts.push(`   <DD08V_TABLE>\n${dd08v.join("\n")}\n   </DD08V_TABLE>`);
+  }
   return abapGitXml("TABL", parts.join("\n"));
 }

@@ -1,0 +1,28 @@
+@Metadata.layer: #CUSTOMER
+@UI: {
+  headerInfo: {
+    typeName: 'Travel Status Code Text',
+    typeNamePlural: 'Travel Status Code Texts',
+    title: { type: #STANDARD, value: 'Text' }
+  }
+}
+annotate entity ZRT_C_StatusText with
+{
+  @UI.facet: [ { id: 'ZRT_I_StatusText', purpose: #STANDARD, type: #IDENTIFICATION_REFERENCE, label: 'Travel Status Code Text', position: 1 } ]
+  @UI.identification: [ { position: 1, label: 'Language' } ]
+  @UI.lineItem: [ { position: 1, label: 'Language' } ]
+  Langu;
+
+  @UI.identification: [ { position: 2, label: 'Text' } ]
+  @UI.lineItem: [ { position: 2, label: 'Text' } ]
+  Text;
+
+  @UI.hidden: true
+  StatusCode;
+
+  @UI.hidden: true
+  LocalLastChangedAt;
+
+  @UI.hidden: true
+  SingletonID;
+}

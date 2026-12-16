@@ -16,7 +16,7 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | SRVD007 | info | Several service definitions: the one with a binding is built (the others, of a service consumption model for example, are not) |
 | SRVD008 | error | `--binding-type` other than `ui` or `webapi` (D60) |
 | CDS001 | error | Unreadable CDS source |
-| CDS002 | error or warning | Unsupported CDS construct; in a calculated element or a WHERE condition (D101), the message names the construct (to-many association path, session variable other than `$session.system_date`, `BETWEEN`, aggregate, unsupported SQL function) (D67, D100); in a CDS hierarchy, PERIOD and GENERATE SPANTREE, and an OData recursive hierarchy with parameters or several node elements (D108) |
+| CDS002 | error or warning | Unsupported CDS construct; in a calculated element or a WHERE condition (D101), the message names the construct (to-many association path, session variable other than `$session.system_date`, `BETWEEN`, aggregate, unsupported SQL function) (D67, D100); in a CDS hierarchy, PERIOD and GENERATE SPANTREE, and an OData recursive hierarchy with parameters or several node elements (D108); `localized` outside a projection view, or on a path whose target is not a text provider view (D168) |
 | CDS003 | error | Unknown data source or projected entity |
 | CDS004 | error | Unknown element in the source |
 | CDS005 | error | Unknown association or redirection target |
@@ -52,7 +52,7 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | DDIC011 | error | Unreadable change document object (`.chdo.xml` without `CHDO`) (D119) |
 | DDIC012 | warning | Conversion exit of a domain that is not applied: an exit other than ALPHA, or ALPHA on a type other than CHAR (D150) |
 | TABL001 | error | Error in the source of a table (`.tabl.astabl`): syntax, unknown type, name different from the one of the file, table without a key |
-| TABL002 | warning | Construct of the source of a table not carried over to the abapGit XML (foreign key) |
+| TABL002 | warning | Construct of the source of a table not carried over to the abapGit XML (the value help of a field, `with value help`); foreign keys are carried over (D168) |
 | BDEF001 | error | BDEF syntax error |
 | BDEF002 | error | Out-of-scope feature (unmanaged, late numbering in a draft BO…) |
 | BDEF003 | warning | Construct ignored |

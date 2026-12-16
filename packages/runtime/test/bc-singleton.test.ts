@@ -2,7 +2,9 @@
  * The singleton pattern of a business configuration (D168), as the SAP generator of a Maintenance
  * Object writes it (variant bcconfig): one root instance over I_Language with a literal key and the
  * max of the change times, `with unmanaged save` and draft; the codes of a table of delivery
- * class C as its draft children; Edit under instance features and the global authorization.
+ * class C as its draft children; Edit under instance features and the global authorization. Their
+ * texts (step 3b): the text table ZRT_STATUST (foreign key #TEXT_KEY) as draft children of the
+ * codes, and the text of the logon language beside each code (`localized`).
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -27,8 +29,9 @@ afterAll(async () => {
 const HEADERS = { "content-type": "application/json", accept: "application/json", "if-match": "*" };
 type Response = { status: number; body: Record<string, unknown> };
 
-async function call(method: "GET" | "POST" | "PATCH" | "DELETE", url: string, body?: unknown): Promise<Response> {
-  const response = await t.app.inject({ method, url: `${SERVICE}${url}`, headers: HEADERS, ...(body === undefined ? {} : { payload: JSON.stringify(body) }) });
+async function call(method: "GET" | "POST" | "PATCH" | "DELETE", url: string, body?: unknown, language?: string): Promise<Response> {
+  const headers = language === undefined ? HEADERS : { ...HEADERS, "accept-language": language };
+  const response = await t.app.inject({ method, url: `${SERVICE}${url}`, headers, ...(body === undefined ? {} : { payload: JSON.stringify(body) }) });
   return { status: response.statusCode, body: response.body === "" ? {} : (JSON.parse(response.body) as Record<string, unknown>) };
 }
 
@@ -109,5 +112,62 @@ describe("business configuration: singleton root (D168)", () => {
     expect((await call("DELETE", root(false))).status).toBe(204);
     expect(values(await call("GET", "StatusAll"))).toHaveLength(1);
     expect((await codes()).find((c) => c["status_code"] === "X")).toMatchObject({ description: "Cancelled" });
+  });
+});
+
+describe("business configuration: texts (D168, step 3b)", () => {
+  const texts = async (): Promise<Array<Record<string, unknown>>> =>
+    (await t.pglite.query<Record<string, unknown>>("SELECT langu, status_code, text FROM zrt_statust ORDER BY status_code, langu")).rows;
+  const text = (code: string, language: string, active: boolean): string => `StatusText(Langu='${language}',StatusCode='${code}',IsActiveEntity=${active})`;
+
+  it("maintains the texts of the codes in the draft, the text of the logon language beside each code", async () => {
+    expect(fixture.metadata).toContain('<EntityType Name="StatusTextType">');
+    expect((await call("POST", `${root(true)}/${NS}.Edit`, { PreserveChanges: true })).status).toBe(201);
+    const english = await call("POST", `${status("O", false)}/_StatusText`, { Langu: "E", Text: "Open" });
+    expect(english.status, JSON.stringify(english.body)).toBe(201);
+    // the literal SingletonID of the view, in the draft too: the lock master is found through it
+    expect(english.body).toMatchObject({ Langu: "E", StatusCode: "O", SingletonID: 1, IsActiveEntity: false });
+    expect((await call("POST", `${status("O", false)}/_StatusText`, { Langu: "F", Text: "Ouvert" })).status).toBe(201);
+    // a language twice for a code
+    expect((await call("POST", `${status("O", false)}/_StatusText`, { Langu: "F", Text: "Encore" })).status).toBe(409);
+    // the localized text of a draft is that of the draft
+    expect((await call("GET", `${status("O", false)}?$select=Text`, undefined, "fr-FR")).body).toMatchObject({ Text: "Ouvert" });
+    expect(await texts()).toEqual([]);
+
+    expect((await call("POST", `${root(false)}/${NS}.Activate`, {})).status).toBe(201);
+    expect(await texts()).toEqual([
+      { langu: "E", status_code: "O", text: "Open" },
+      { langu: "F", status_code: "O", text: "Ouvert" },
+    ]);
+    // the text of the logon language (Accept-Language), none in another language
+    const list = async (language: string): Promise<unknown[]> => values(await call("GET", "Status?$select=StatusCode,Text&$orderby=StatusCode", undefined, language)).map((c) => [c["StatusCode"], c["Text"]]);
+    expect(await list("en")).toEqual([
+      ["O", "Open"],
+      ["X", ""],
+    ]);
+    expect(await list("fr")).toEqual([
+      ["O", "Ouvert"],
+      ["X", ""],
+    ]);
+    expect(await list("de")).toEqual([
+      ["O", ""],
+      ["X", ""],
+    ]);
+    // the name of the language of a text, in the logon language (I_LanguageText)
+    expect((await call("GET", `${text("O", "F", true)}?$select=LanguageName`, undefined, "en")).body).toMatchObject({ LanguageName: "French" });
+  });
+
+  it("changes a text in a draft, and deletes the texts with their code", async () => {
+    expect((await call("POST", `${root(true)}/${NS}.Edit`, { PreserveChanges: true })).status).toBe(201);
+    expect((await call("PATCH", text("O", "F", false), { Text: "Ouvert (nouveau)" })).status).toBe(200);
+    expect((await call("GET", `${status("O", false)}?$select=Text`, undefined, "fr")).body).toMatchObject({ Text: "Ouvert (nouveau)" });
+    expect((await call("GET", `${status("O", true)}?$select=Text`, undefined, "fr")).body).toMatchObject({ Text: "Ouvert" });
+    expect((await call("POST", `${root(false)}/${NS}.Activate`, {})).status).toBe(201);
+    expect((await texts()).find((r) => r["langu"] === "F")).toMatchObject({ text: "Ouvert (nouveau)" });
+
+    expect((await call("POST", `${root(true)}/${NS}.Edit`, { PreserveChanges: true })).status).toBe(201);
+    expect((await call("DELETE", status("O", false))).status).toBe(204);
+    expect((await call("POST", `${root(false)}/${NS}.Activate`, {})).status).toBe(201);
+    expect(await texts()).toEqual([]);
   });
 });

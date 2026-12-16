@@ -53,7 +53,9 @@ export class ReadEngine {
     /** D159: creates the views of the application again, after a start of one of its components. */
     private readonly recoverViews?: () => Promise<void>,
   ) {
-    this.session = /"kind":"session","variable":"(user|system_language|user_timezone|user_date)"/.test(JSON.stringify(service.model.entities));
+    const entities = JSON.stringify(service.model.entities);
+    // D168: a localized path reads the logon language too
+    this.session = /"kind":"session","variable":"(user|system_language|user_timezone|user_date)"/.test(entities) || entities.includes('"textLanguage":');
   }
 
   /**

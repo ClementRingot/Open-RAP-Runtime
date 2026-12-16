@@ -7,7 +7,9 @@
  * the view of the table and its singleton root over I_Language, their projections and metadata
  * extensions, the behavior definitions (managed, draft, the root `with unmanaged save`), the
  * behavior pool (instance features, the global authorization of `S_TABU_NAM`), the service
- * definition and binding, and the maintenance object (`<table>.smbc.json`).
+ * definition and binding, and the maintenance object (`<table>.smbc.json`). A text table of the
+ * table (step 3b: a language key and a foreign key `#TEXT_KEY` to the table) is taken as the wizard
+ * takes it: a text entity, child of the entity of the codes, and the text in the logon language.
  */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -15,6 +17,8 @@ import path from "node:path";
 import type { ColumnModel, TableModel } from "@open-rap/model";
 import { AUTHORIZATIONS_FILE } from "../ir/authorizations.js";
 import type { SourceFile } from "../input/project.js";
+import { parseTableSource } from "../ddic/table-source.js";
+import { readTablXml } from "../ddic/xml.js";
 import { srvbXml } from "./abapgit.js";
 import { elementName } from "./generate.js";
 
@@ -92,8 +96,74 @@ function tableInfo(file: SourceFile): TableInfo {
 
 const label = (text: string): string => text.replace(/'/g, "''").slice(0, 60);
 
+/** D168: the foreign keys of a table: the field, the check table, the key type, the pairs (check field = field). */
+interface ForeignKey {
+  field: string;
+  checkTable: string;
+  keyType: string | undefined;
+  pairs: Array<{ checkField: string; field?: string }>;
+}
+
+function foreignKeys(file: SourceFile): ForeignKey[] {
+  if (file.extension === "xml") {
+    return (readTablXml(file.content)?.foreignKeys ?? []).map((k) => ({
+      field: k.fieldName.toLowerCase(),
+      checkTable: k.checkTable.toLowerCase(),
+      keyType: k.keyType,
+      pairs: k.fields.map((p) => ({ checkField: p.checkField.toLowerCase(), ...(p.field === undefined ? {} : { field: p.field.toLowerCase() }) })),
+    }));
+  }
+  return (parseTableSource(file.content).table?.fields ?? []).flatMap((f) =>
+    f.foreignKey === undefined
+      ? []
+      : [
+          {
+            field: f.name.toLowerCase(),
+            checkTable: f.foreignKey.checkTable.toLowerCase(),
+            keyType: f.foreignKey.keyType,
+            pairs: f.foreignKey.fields.map((p) => ({ checkField: p.checkField.toLowerCase(), ...(p.field === undefined ? {} : { field: p.field.toLowerCase() }) })),
+          },
+        ],
+  );
+}
+
+/** A text table of the table: its model, its file and the column of its language. */
+export interface TextTable {
+  table: TableModel;
+  file: SourceFile;
+}
+
+/**
+ * D168: the text tables of a table, among the tables of the project: a foreign key of type
+ * `#TEXT_KEY` (DD08V-FRKART TEXT) whose check table is the table, as the wizard adds them.
+ */
+export function textTablesOf(table: string, tables: Array<{ file: SourceFile; table: TableModel | undefined }>): TextTable[] {
+  return tables
+    .filter((t): t is { file: SourceFile; table: TableModel } => t.table !== undefined && t.table.name !== table.toLowerCase())
+    .filter((t) => foreignKeys(t.file).some((k) => k.keyType === "TEXT" && k.checkTable === table.toLowerCase()))
+    .sort((a, b) => a.table.name.localeCompare(b.table.name));
+}
+
+/** The requirements of the wizard on a text table; the language column, or an error. */
+function checkTextTable(base: TableModel, text: TextTable): { language: string } | { error: string } {
+  const info = tableInfo(text.file);
+  if (!text.table.columns.some((c) => c.client && c.key)) return { error: `${text.table.name}: the text table has no client key field, which the wizard needs` };
+  if ((info.deliveryClass ?? "").toUpperCase() !== "C") return { error: `${text.table.name}: the delivery class of the text table is ${info.deliveryClass ?? "not given"}, the wizard needs C (customizing)` };
+  const language = text.table.columns.find((c) => c.key && c.type.kind === "lang");
+  if (language === undefined) return { error: `${text.table.name}: the text table has no language key field of type abap.lang` };
+  // the foreign key #TEXT_KEY matches the primary key of the table
+  const key = foreignKeys(text.file).find((k) => k.keyType === "TEXT" && k.checkTable === base.name);
+  const baseKeys = base.columns.filter((c) => c.key && !c.client).map((c) => c.name);
+  const textKeys = text.table.columns.filter((c) => c.key && !c.client && c !== language).map((c) => c.name);
+  const mapped = new Map((key?.pairs ?? []).filter((p) => p.field !== undefined).map((p) => [p.checkField, p.field as string]));
+  if (baseKeys.some((k) => !textKeys.includes(mapped.get(k) ?? k)) || textKeys.length !== baseKeys.length) {
+    return { error: `${text.table.name}: the foreign key #TEXT_KEY of the text table does not match the key of ${base.name} (${baseKeys.join(", ")})` };
+  }
+  return { language: language.name };
+}
+
 /** The files of the business configuration of a table: file name → content; an error when the table does not qualify. */
-export function bcObjectFiles(table: TableModel, file: SourceFile, description: string | undefined): Array<[string, string]> | { error: string } {
+export function bcObjectFiles(table: TableModel, file: SourceFile, description: string | undefined, textTable?: TextTable): Array<[string, string]> | { error: string } {
   const names = bcObjectNames(table.name);
   if ("error" in names) return names;
   const info = tableInfo(file);
@@ -122,12 +192,16 @@ export function bcObjectFiles(table: TableModel, file: SourceFile, description: 
   const shown = columns.filter((c) => !admin.has(c.name));
   const width = Math.max(...columns.map((c) => c.name.length));
 
+  // D168 (step 3b): the text table, a child of the entity of the codes
+  const texts = textTable === undefined ? undefined : textEntity(names, table, textTable, text);
+  if (texts !== undefined && "error" in texts) return texts;
+
   const viewSource = `@EndUserText.label: '${label(text)}'
 @AccessControl.authorizationCheck: #NOT_REQUIRED
 define view entity ${names.view}
   as select from ${table.name}
   association to parent ${names.singleton} as _${all} on $projection.SingletonID = _${all}.SingletonID
-{
+${texts === undefined ? "" : `  composition [0..*] of ${texts.view} as _${texts.alias}\n`}{
 ${columns
   .map((c) => {
     const semantics = c.name === info.lastChangedAt ? "      @Semantics.systemDateTime.lastChangedAt: true\n" : c.name === info.localLastChangedAt ? "      @Semantics.systemDateTime.localInstanceLastChangedAt: true\n" : "";
@@ -135,7 +209,7 @@ ${columns
   })
   .join("\n")}
       1 as SingletonID,
-      _${all}
+      _${all}${texts === undefined ? "" : `,\n      _${texts.alias}`}
 }
 `;
 
@@ -161,8 +235,8 @@ define view entity ${names.projection}
   as projection on ${names.view}
 {
 ${columns.map((c) => `  ${c.key ? "key " : "    "}${element(c)},`).join("\n")}
-      SingletonID,
-      _${all} : redirected to parent ${names.singletonProjection}
+${texts?.localized === undefined ? "" : `      _${texts.alias}.${texts.text} : localized,\n`}      SingletonID,
+      _${all} : redirected to parent ${names.singletonProjection}${texts === undefined ? "" : `,\n      _${texts.alias} : redirected to composition child ${texts.projection}`}
 }
 `;
 
@@ -216,13 +290,15 @@ annotate entity ${names.singletonProjection} with
 }
 annotate entity ${names.projection} with
 {
-  @UI.facet: [ { id: '${names.view}', purpose: #STANDARD, type: #IDENTIFICATION_REFERENCE, label: '${label(text)}', position: 1 } ]
+  @UI.facet: [ { id: '${names.view}', purpose: #STANDARD, type: #IDENTIFICATION_REFERENCE, label: '${label(text)}', position: 1 }${
+    texts === undefined ? "" : `,\n               { id: '${texts.view}', purpose: #STANDARD, type: #LINEITEM_REFERENCE, label: 'Texts', position: 2, targetElement: '_${texts.alias}' }`
+  } ]
 ${shown
   .map((c, i) => `  @UI.identification: [ { position: ${(i + 1) * 10} } ]
   @UI.lineItem: [ { position: ${(i + 1) * 10} } ]
   ${element(c)};`)
   .join("\n\n")}
-${[...admin].map((c) => `\n  @UI.hidden: true\n  ${elementName(c)};`).join("\n")}
+${texts?.localized === undefined ? "" : `\n  @UI.lineItem: [ { position: ${(shown.length + 1) * 10} } ]\n  ${texts.text};\n`}${[...admin].map((c) => `\n  @UI.hidden: true\n  ${elementName(c)};`).join("\n")}
 }
 `;
 
@@ -271,9 +347,9 @@ authorization dependent by _${all}
 ${columns.map((c) => `    ${element(c)} = ${c.name};`).join("\n")}
   }
 
-  association _${all} { with draft; }
+  association _${all} { with draft; }${texts === undefined ? "" : `\n  association _${texts.alias} { create; with draft; }`}
 }
-`;
+${texts === undefined ? "" : `\n${texts.bdef}`}`;
 
   const projectionBdef = `projection;
 strict;
@@ -297,9 +373,9 @@ define behavior for ${names.projection} alias ${e}
   use update;
   use delete;
 
-  use association _${all} { with draft; }
+  use association _${all} { with draft; }${texts === undefined ? "" : `\n  use association _${texts.alias} { create; with draft; }`}
 }
-`;
+${texts === undefined ? "" : `\n${texts.projectionBdef}`}`;
 
   const pool = `CLASS ${names.pool.toLowerCase()} DEFINITION PUBLIC ABSTRACT FINAL FOR BEHAVIOR OF ${names.singleton.toLowerCase()}.
 ENDCLASS.
@@ -349,7 +425,7 @@ ENDCLASS.
   const service = `@EndUserText.label: '${label(`Maintain ${text}`)}'
 define service ${names.service} {
   expose ${names.singletonProjection} as ${all};
-  expose ${names.projection} as ${e};
+  expose ${names.projection} as ${e};${texts === undefined ? "" : `\n  expose ${texts.projection} as ${texts.alias};`}
 }
 `;
 
@@ -377,7 +453,159 @@ define service ${names.service} {
     [`${names.service.toLowerCase()}.srvd.srvdsrv`, service],
     [`${names.binding.toLowerCase()}.srvb.xml`, srvbXml({ name: names.binding, service: names.service, description: `${text} (OData V4, UI)`.slice(0, 60), webApi: false })],
     [`${names.object.toLowerCase()}.smbc.json`, smbc],
+    ...(texts === undefined ? [] : texts.files),
   ];
+}
+
+/** D168 (step 3b): the objects of the text entity: names, BDEF parts, files. */
+function textEntity(
+  names: BcObjectNames,
+  base: TableModel,
+  textTable: TextTable,
+  description: string,
+): { view: string; projection: string; alias: string; text: string; localized: string | undefined; bdef: string; projectionBdef: string; files: Array<[string, string]> } | { error: string } {
+  const checked = checkTextTable(base, textTable);
+  if ("error" in checked) return checked;
+  const table = textTable.table;
+  const info = tableInfo(textTable.file);
+  const prefix = names.view.slice(0, names.view.indexOf("_I_"));
+  const rest = table.name.slice(table.name.indexOf("_") + 1);
+  const alias = `${names.entity}Text`;
+  const view = `${prefix}_I_${alias}`;
+  const projection = `${prefix}_C_${alias}`;
+  const draftTable = `${prefix}_d_${rest}`.toLowerCase();
+  if (view.length > 30 || projection.length > 30) return { error: `${view}: an object name has at most 30 characters, use a shorter table name` };
+  if (draftTable.length > 16) return { error: `${draftTable}: the draft table of the texts would have more than 16 characters, use a shorter name for the text table` };
+  const all = `${names.entity}All`;
+  const element = (c: ColumnModel): string => elementName(c.name);
+  const columns = table.columns.filter((c) => !c.client);
+  const language = columns.find((c) => c.name === checked.language) as ColumnModel;
+  const parentKeys = columns.filter((c) => c.key && c !== language);
+  const local = info.localLastChangedAt;
+  const textColumn = columns.find((c) => !c.key && c.name !== local && c.name !== info.lastChangedAt && (c.type.kind === "char" || c.type.kind === "string" || c.type.kind === "sstring"));
+  if (textColumn === undefined) return { error: `${table.name}: the text table has no text field (a character field besides the keys)` };
+  const textName = element(textColumn);
+  const baseKeys = base.columns.filter((c) => c.key && !c.client);
+  const width = Math.max(...columns.map((c) => c.name.length));
+  const languageName = element(language);
+  const localName = local === undefined ? undefined : elementName(local);
+  const labelText = `${description} Text`;
+
+  const viewSource = `@EndUserText.label: '${label(labelText)}'
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@ObjectModel.dataCategory: #TEXT
+define view entity ${view}
+  as select from ${table.name}
+  association [1..1] to ${names.singleton} as _${all} on $projection.SingletonID = _${all}.SingletonID
+  association to parent ${names.view} as _${names.entity} on ${parentKeys.map((c, i) => `$projection.${element(c)} = _${names.entity}.${elementName((baseKeys[i] as ColumnModel).name)}`).join(" and ")}
+  association [0..*] to I_LanguageText as _LanguageText on $projection.${languageName} = _LanguageText.LanguageCode
+{
+${columns
+  .map((c) => {
+    const semantics =
+      c === language ? "      @Semantics.language: true\n" : c === textColumn ? "      @Semantics.text: true\n" : c.name === local ? "      @Semantics.systemDateTime.localInstanceLastChangedAt: true\n" : "";
+    return `${semantics}  ${c.key ? "key " : "    "}${c.name.padEnd(width)} as ${element(c)},`;
+  })
+  .join("\n")}
+      1 as SingletonID,
+      _${all},
+      _${names.entity},
+      _LanguageText
+}
+`;
+
+  const projectionSource = `@EndUserText.label: '${label(`Maintain ${labelText}`)}'
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@Metadata.allowExtensions: true
+define view entity ${projection}
+  as projection on ${view}
+{
+${columns
+  .map((c) =>
+    c === language
+      ? `      @ObjectModel.text.element: [ 'LanguageName' ]
+      @Consumption.valueHelpDefinition: [ { entity: { name: 'I_Language', element: 'Language' } } ]
+  key ${element(c)},`
+      : `  ${c.key ? "key " : "    "}${element(c)},`,
+  )
+  .join("\n")}
+      SingletonID,
+      _LanguageText.LanguageName : localized,
+      _${names.entity} : redirected to parent ${names.projection},
+      _${all} : redirected to ${names.singletonProjection}
+}
+`;
+
+  const shown = columns.filter((c) => !parentKeys.includes(c) && c.name !== local);
+  const metadata = `@Metadata.layer: #CUSTOMER
+@UI: {
+  headerInfo: {
+    typeName: '${label(labelText)}',
+    typeNamePlural: '${label(`${description} Texts`)}',
+    title: { type: #STANDARD, value: '${textName}' }
+  }
+}
+annotate entity ${projection} with
+{
+  @UI.facet: [ { id: '${view}', purpose: #STANDARD, type: #IDENTIFICATION_REFERENCE, label: '${label(labelText)}', position: 1 } ]
+${shown
+  .map((c, i) => `  @UI.identification: [ { position: ${(i + 1) * 10} } ]
+  @UI.lineItem: [ { position: ${(i + 1) * 10} } ]
+  ${element(c)};`)
+  .join("\n\n")}
+${parentKeys.map((c) => `\n  @UI.hidden: true\n  ${element(c)};`).join("\n")}${localName === undefined ? "" : `\n\n  @UI.hidden: true\n  ${localName};`}
+}
+`;
+
+  const readonly = [...parentKeys.map(element), "SingletonID", ...(localName === undefined ? [] : [localName])];
+  const bdef = `define behavior for ${view} alias ${alias}
+persistent table ${table.name}
+draft table ${draftTable}
+${localName === undefined ? "" : `etag master ${localName}\n`}lock dependent by _${all}
+authorization dependent by _${all}
+{
+  field ( mandatory : create, readonly : update ) ${languageName};
+  field ( readonly ) ${readonly.join(", ")};
+  field ( notrigger ) ${["SingletonID", ...(localName === undefined ? [] : [localName])].join(", ")};
+
+  update;
+  delete;
+
+  mapping for ${table.name}
+  {
+${columns.map((c) => `    ${element(c)} = ${c.name};`).join("\n")}
+  }
+
+  association _${all} { with draft; }
+  association _${names.entity} { with draft; }
+}
+`;
+
+  const projectionBdef = `define behavior for ${projection} alias ${alias}
+{
+  use update;
+  use delete;
+
+  use association _${all} { with draft; }
+  use association _${names.entity} { with draft; }
+}
+`;
+
+  return {
+    view,
+    projection,
+    alias,
+    text: textName,
+    // the text in the logon language beside the codes, unless the codes have an element of that name
+    localized: base.columns.some((c) => elementName(c.name).toUpperCase() === textName.toUpperCase()) ? undefined : textName,
+    bdef,
+    projectionBdef,
+    files: [
+      [`${view.toLowerCase()}.ddls.asddls`, viewSource],
+      [`${projection.toLowerCase()}.ddls.asddls`, projectionSource],
+      [`${projection.toLowerCase()}.ddlx.asddlxs`, metadata],
+    ],
+  };
 }
 
 /**

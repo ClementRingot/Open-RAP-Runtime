@@ -10,7 +10,8 @@ annotate entity ZRT_C_Status with
 {
   @UI.identification: [ { position: 1, label: 'Status' } ]
   @UI.lineItem: [ { position: 1, label: 'Status' } ]
-  @UI.facet: [ { id: 'ZRT_I_Status', purpose: #STANDARD, type: #IDENTIFICATION_REFERENCE, label: 'Travel Status Code', position: 1 } ]
+  @UI.facet: [ { id: 'ZRT_I_Status', purpose: #STANDARD, type: #IDENTIFICATION_REFERENCE, label: 'Travel Status Code', position: 1 },
+               { id: 'ZRT_I_StatusText', purpose: #STANDARD, type: #LINEITEM_REFERENCE, label: 'Texts', position: 2, targetElement: '_StatusText' } ]
   StatusCode;
 
   @UI.identification: [ { position: 2, label: 'Description' } ]
@@ -20,6 +21,9 @@ annotate entity ZRT_C_Status with
   @UI.identification: [ { position: 3, label: 'Criticality' } ]
   @UI.lineItem: [ { position: 3, label: 'Criticality' } ]
   Criticality;
+
+  @UI.lineItem: [ { position: 4, label: 'Text' } ]
+  Text;
 
   @UI.hidden: true
   LastChangedAt;

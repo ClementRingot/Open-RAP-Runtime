@@ -9,7 +9,8 @@ type Node = abaplint.INode;
 const E = abaplint.ExpressionsCDS;
 
 export type CdsExprAst =
-  | { kind: "path"; path: string[] }
+  /** D168: `localized`, the path ends in a text provider view, filtered by the logon language. */
+  | { kind: "path"; path: string[]; localized?: boolean }
   /** `typed`: the type of a typed literal, `abap.char'X'` → `abap.char`. */
   | { kind: "literal"; value: string | number | null; typed?: string; text: string }
   | { kind: "arithmetic"; operator: "+" | "-" | "*" | "/"; left: CdsExprAst; right: CdsExprAst }

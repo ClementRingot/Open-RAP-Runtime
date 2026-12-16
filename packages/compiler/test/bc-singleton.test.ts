@@ -99,6 +99,37 @@ describe("business configuration: singleton root (D168)", () => {
   });
 });
 
+describe("texts of a business configuration (D168, step 3b)", () => {
+  it("reads the text of the logon language through a localized path, from the draft in a draft", () => {
+    const text = findEntity(model, "ZRT_C_Status")?.fields.find((f) => f.name === "Text");
+    expect(text?.expression).toMatchObject({ kind: "path", from: "source", associations: ["_StatusText"], element: "Text", textLanguage: "Langu" });
+    const schema = generateSql(model).schema;
+    const language = `"Langu" = coalesce(nullif(current_setting('rapt.language', true), ''), 'E')`;
+    // the active view, and the draft part of the view of the drafts (the text in the draft)
+    expect(schema).toContain(`FROM "zrt_i_statustext" p0_0 WHERE p0_0."StatusCode" = "zrt_i_status"."StatusCode" AND p0_0.${language} LIMIT 1`);
+    expect(schema).toContain(`FROM "zrt_d_statust" p1_0 WHERE p1_0."StatusCode" = d."StatusCode" AND p1_0.${language} AND p1_0."DraftUUID" = d."DraftUUID" LIMIT 1`);
+  });
+
+  it("accepts localized in a projection on a text association only", () => {
+    const errors = (file: string, from: string, to: string): string[] => build({ [file]: (c) => c.replace(from, to) }).errors.map((e) => e.replace(/^.*?: error /, ""));
+    // a view entity
+    expect(errors("zrt_i_status.ddls.asddls", "      1                     as SingletonID,", "      _StatusText.Text : localized,\n      1                     as SingletonID,")).toEqual(
+      expect.arrayContaining([expect.stringContaining("CDS002")]),
+    );
+    // an association to an entity that is not a text provider view
+    // (the element is left out: the metadata extension annotates an unknown element, CDS008)
+    expect(errors("zrt_i_statustext.ddls.asddls", "@ObjectModel.dataCategory: #TEXT\n", "")).toEqual([
+      "CDS002 ZRT_C_Status.Text: _StatusText.Text: localized needs a text association: ZRT_I_StatusText is not a text provider view (@ObjectModel.dataCategory: #TEXT with a key element of @Semantics.language)",
+      "src/zrt_c_status.ddlx.asddlxs:26:3: warning CDS008 metadata extension annotates unknown element ZRT_C_Status.Text",
+    ]);
+    // a to-many path without localized
+    expect(errors("zrt_c_status.ddls.asddls", "_StatusText.Text : localized", "_StatusText.Text")).toEqual([
+      "CDS002 ZRT_C_Status.Text: _StatusText.Text: _StatusText is a to-many association: a path in the select list needs one value per instance",
+      "src/zrt_c_status.ddlx.asddlxs:26:3: warning CDS008 metadata extension annotates unknown element ZRT_C_Status.Text",
+    ]);
+  });
+});
+
 describe("business configuration maintenance object (D168, step 2)", () => {
   const smbc = (change: (json: Record<string, Record<string, unknown>>) => void) => (content: string): string => {
     const json = JSON.parse(content) as Record<string, Record<string, unknown>>;

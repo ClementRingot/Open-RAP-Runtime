@@ -468,7 +468,7 @@ export class EntityResolver {
       sourceName: table?.name ?? sourceEntity?.name ?? ast.source,
       sourcePrefixes: [ast.source, ...(ast.sourceAlias === undefined ? [] : [ast.sourceAlias])],
       associations: associationNames,
-      associationPath: (path) => this.associationPath(ast.associations.map((a) => ({ name: a.alias, target: a.target, cardinality: a.cardinality })), "self", path),
+      associationPath: (path, localized) => this.associationPath(ast.associations.map((a) => ({ name: a.alias, target: a.target, cardinality: a.cardinality })), "self", path, localized),
       joined: joinedColumn,
       parameter: (name) => {
         const p = parameters.find((x) => same(x.name, name));
@@ -921,15 +921,28 @@ export class EntityResolver {
     start: Array<{ name: string; target: string; cardinality: { min: number; max: number | "*" } }>,
     from: "self" | "source",
     path: string[],
-  ): { from: "self" | "source"; element: string; type: AbapType } {
+    localized = false,
+  ): { from: "self" | "source"; element: string; type: AbapType; textLanguage?: string } {
     let associations = start;
     let target: EntityModel | undefined;
-    for (const name of path.slice(0, -1)) {
+    let textLanguage: string | undefined;
+    if (localized && from === "self") {
+      throw new ExpressionIssue("CDS002", `${path.join(".")}: localized is available in projection views only`);
+    }
+    const hops = path.slice(0, -1);
+    for (const [index, name] of hops.entries()) {
       const association = associations.find((a) => same(a.name, name));
       if (association === undefined) {
         throw new ExpressionIssue("CDS004", `${path.join(".")}: no association ${name}`);
       }
-      if (association.cardinality.max === "*" || association.cardinality.max > 1) {
+      // D168: `localized`, the last association goes to a text provider view (a text association):
+      // one text, the one of the logon language
+      const language = localized && index === hops.length - 1 ? this.textLanguageElement(association.target) : undefined;
+      if (localized && index === hops.length - 1 && language === undefined) {
+        throw new ExpressionIssue("CDS002", `${path.join(".")}: localized needs a text association: ${association.target} is not a text provider view (@ObjectModel.dataCategory: #TEXT with a key element of @Semantics.language)`);
+      }
+      textLanguage = language;
+      if (language === undefined && (association.cardinality.max === "*" || association.cardinality.max > 1)) {
         throw new ExpressionIssue("CDS002", `${path.join(".")}: ${name} is a to-many association: a path in the select list needs one value per instance`);
       }
       target = this.resolve(association.target);
@@ -948,7 +961,17 @@ export class EntityResolver {
     }
     const label = getAnnotation(field.annotations, "EndUserText.label");
     if (typeof label === "string") this.pathLabels.set(path.join(".").toUpperCase(), label);
-    return { from, element: field.name, type: field.type };
+    return { from, element: field.name, type: field.type, ...(textLanguage === undefined ? {} : { textLanguage }) };
+  }
+
+  /**
+   * D168: the language element of a text provider view (`@ObjectModel.dataCategory: #TEXT`, a key
+   * element of `@Semantics.language: true`); undefined for another entity.
+   */
+  private textLanguageElement(name: string): string | undefined {
+    const target = this.resolve(name);
+    if (target === undefined || getAnnotation(target.annotations, "ObjectModel.dataCategory") !== "#TEXT") return undefined;
+    return target.fields.find((f) => f.key && f.draft !== true && getAnnotation(f.annotations, "Semantics.language") === true)?.name;
   }
 
   /** The associations of a view or custom entity, ON conditions resolved. */
@@ -1110,7 +1133,7 @@ export class EntityResolver {
         sourceName: base.name,
         sourcePrefixes: [base.name, ...(ast.sourceAlias === undefined ? [] : [ast.sourceAlias])],
         associations: new Set(base.associations.map((a) => a.name.toUpperCase())),
-        associationPath: (path) => this.associationPath(base.associations, "source", path),
+        associationPath: (path, localized) => this.associationPath(base.associations, "source", path, localized),
         column: (name) => {
           const baseField = base.fields.find((f) => f.name.toUpperCase() === name.toUpperCase() && f.draft !== true);
           return baseField === undefined ? undefined : { name: baseField.name, type: baseField.type };
@@ -1349,7 +1372,7 @@ function projectedName(ast: CdsEntityAst, baseName: string): string {
 /** D100: a path element (`_Agency.Name`) as a calculated element, resolved by the expressions. */
 function asPathElement(element: CdsElementAst, path: string[]): CdsElementAst {
   const { path: _path, ...rest } = element;
-  return { ...rest, expr: { kind: "path", path } };
+  return { ...rest, expr: { kind: "path", path, ...(element.localized === true ? { localized: true } : {}) } };
 }
 
 /** D105: whether an expression contains an aggregate. */

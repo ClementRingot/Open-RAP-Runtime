@@ -33,7 +33,7 @@ export interface ExpressionScope {
    * D100: a path through to-one associations (`_Agency.Name`), typed by the element it reaches;
    * throws an ExpressionIssue on an unknown name or a to-many association.
    */
-  associationPath?(path: string[]): { from: "self" | "source"; element: string; type: AbapType };
+  associationPath?(path: string[], localized?: boolean): { from: "self" | "source"; element: string; type: AbapType; textLanguage?: string };
   /** D107: `$parameters.name`: an input parameter of the entity. */
   parameter?(name: string): { name: string; setting: string; type: AbapType } | undefined;
   /** D108: `$node.attribute` in the element list of a CDS hierarchy, typed. */
@@ -101,7 +101,7 @@ class Resolver {
       case "literal":
         return this.literal(ast);
       case "path":
-        return this.path(ast.path);
+        return this.path(ast.path, ast.localized === true);
       case "negate": {
         const operand = this.expression(ast.operand);
         this.numeric(operand, "-");
@@ -187,7 +187,7 @@ class Resolver {
     return { kind: "literal", value: ast.value, type: { kind: "dec", length: Math.min(MAX_DIGITS, (digits[0]?.length ?? 1) + scale), decimals: scale } };
   }
 
-  private path(path: string[]): CdsExpression {
+  private path(path: string[], localized = false): CdsExpression {
     let rest = path;
     if (rest.length > 1 && this.scope.sourcePrefixes.some((p) => p.toUpperCase() === (rest[0] ?? "").toUpperCase())) {
       rest = rest.slice(1);
@@ -258,8 +258,18 @@ class Resolver {
       }
     }
     if (this.scope.associations.has(head) && rest.length > 1 && this.scope.associationPath !== undefined) {
-      const reached = this.scope.associationPath(rest);
-      return { kind: "path", from: reached.from, associations: rest.slice(0, -1), element: reached.element, type: { ...reached.type } };
+      const reached = this.scope.associationPath(rest, localized);
+      return {
+        kind: "path",
+        from: reached.from,
+        associations: rest.slice(0, -1),
+        element: reached.element,
+        type: { ...reached.type },
+        ...(reached.textLanguage === undefined ? {} : { textLanguage: reached.textLanguage }),
+      };
+    }
+    if (localized) {
+      throw new ExpressionIssue("CDS002", `${text}: localized needs a path through a text association`);
     }
     if (this.scope.associations.has(head) || rest.length > 1) {
       throw new ExpressionIssue("CDS002", `path expressions (${text}) are not supported here`);

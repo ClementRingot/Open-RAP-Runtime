@@ -2,6 +2,9 @@
 
 import { isCharacterLike, isNumeric, type AbapType, type CdsCondition, type CdsExpression } from "@open-rap/model";
 
+/** D103: `$session.system_language`, the one-letter language the runtime sets on each read and LUW. */
+export const SESSION_LANGUAGE_SQL = `coalesce(nullif(current_setting('rapt.language', true), ''), 'E')`;
+
 export interface SqlRefs {
   /** A column of the data source (`column` of the expression), or of a joined one (`source`, D104). */
   column(name: string, type: AbapType, source?: string): string;
@@ -57,7 +60,7 @@ export function renderExpression(e: CdsExpression, sqlType: (t: AbapType) => str
         case "user":
           return `coalesce(current_setting('rapt.user', true), '')`;
         case "system_language":
-          return `coalesce(nullif(current_setting('rapt.language', true), ''), 'E')`;
+          return SESSION_LANGUAGE_SQL;
         case "client":
           return `'100'`;
         case "user_timezone":

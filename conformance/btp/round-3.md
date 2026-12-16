@@ -136,6 +136,12 @@ and not those of round 2: they all live on the same trial.
    Object* of ADT on the table `ZRT_STATUS` with *No Transport* and copy the objects it writes
    (names, BDEFs, the pool) into `results/bcconfig-wizard/`: `rapt generate <src> bcobject
    zrt_status` writes the same objects (D168, step 3), the differences go to its tests.
+   With the text table `ZRT_STATUST` of the variant (D168, step 3b): does the table import from
+   its abapGit XML (the foreign key `#TEXT_KEY`)? Do `ZRT_I_StatusText` and `_StatusText.Text :
+   localized` activate? In the preview, add a French and an English text to a code in the draft:
+   is `SingletonID` of the text draft `1`, does the list show the draft text before *Save*, and
+   the text of the logon language after? Does the wizard propose the text table, and what does it
+   write for it (copy into `results/bcconfig-wizard/`)?
 10. **Bring back** the `results/` folders to `conformance/btp/<release>/round-3/` (exact texts, no
    user name, key or host).
 

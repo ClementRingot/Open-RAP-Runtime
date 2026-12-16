@@ -358,6 +358,8 @@ export class DraftRuntime {
     const row: Row = {};
     for (const field of set.bo.fields) {
       row[field.name] = fields.has(field.name) ? (values[field.name] ?? initialValue(field.type)) : initialValue(field.type);
+      // D168: an element of a literal value (`1 as SingletonID`) has it in the draft as in the view
+      if (field.expression?.kind === "literal" && field.expression.value !== null) row[field.name] = field.expression.value;
     }
     for (const key of set.bo.keys) {
       const characteristics = this.writes.rap.bo.characteristics(set.bo, key.name);

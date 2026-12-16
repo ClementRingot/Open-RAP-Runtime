@@ -31,6 +31,8 @@ export interface CdsElementAst {
   declaredType?: string;
   /** Table entities (D55): `name : type null`. */
   nullable?: boolean;
+  /** D168: `_Text.Name : localized`, the text in the logon language (projection views). */
+  localized?: boolean;
   /** Projections: `_X : redirected to [composition child | parent] Target`. */
   redirect?: { kind: "compositionChild" | "parent" | "plain"; target: string };
   annotations: Annotations;
@@ -626,6 +628,8 @@ class AdapterContext {
         element.expressionError = error.message;
       }
     }
+    // D168: `path : localized` (abaplint reads `localized` as a type)
+    if (node.findDirectExpression(E.CDSType)?.concatTokens().toUpperCase() === "LOCALIZED") element.localized = true;
     if (tokens.includes("REDIRECTED")) {
       const target = node.findDirectExpressions(E.CDSName).map((n) => n.concatTokens());
       const kind = tokens.includes("CHILD") ? "compositionChild" : tokens.includes("PARENT") ? "parent" : "plain";

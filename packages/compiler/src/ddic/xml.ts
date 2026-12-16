@@ -14,7 +14,7 @@ const parser = new XMLParser({
   ignoreAttributes: true,
   parseTagValue: false,
   trimValues: true,
-  isArray: (name) => ["DD03P", "item", "T100", "DD07V"].includes(name),
+  isArray: (name) => ["DD03P", "DD05M", "DD08V", "item", "T100", "DD07V"].includes(name),
 });
 
 type XmlObject = Record<string, unknown>;
@@ -52,6 +52,17 @@ export interface TablXml {
   description?: string;
   tableClass: string;
   fields: Dd03pField[];
+  /** D168: the foreign keys (DD08V) and their fields (DD05M). */
+  foreignKeys: TablForeignKey[];
+}
+
+/** D168: a foreign key of a field: DD08V-FRKART (KEY, TEXT, REF), the pairs of DD05M. */
+export interface TablForeignKey {
+  fieldName: string;
+  checkTable: string;
+  keyType?: string;
+  /** CHECKFIELD of the check table = FORTABLE-FORKEY of this table (or a constant in FORTABLE). */
+  fields: Array<{ checkField: string; table: string; field?: string }>;
 }
 
 export function readTablXml(xml: string): TablXml | undefined {
@@ -81,7 +92,28 @@ export function readTablXml(xml: string): TablXml | undefined {
     }
     return field;
   });
-  const result: TablXml = { name: str(dd02v["TABNAME"]) ?? "", tableClass: str(dd02v["TABCLASS"]) ?? "TRANSP", fields };
+  const dd05m = ((v?.["DD05M_TABLE"] as XmlObject | undefined)?.["DD05M"] as XmlObject[] | undefined) ?? [];
+  const dd08v = ((v?.["DD08V_TABLE"] as XmlObject | undefined)?.["DD08V"] as XmlObject[] | undefined) ?? [];
+  const foreignKeys: TablForeignKey[] = dd08v.map((line) => {
+    const fieldName = str(line["FIELDNAME"]) ?? "";
+    const key: TablForeignKey = {
+      fieldName,
+      checkTable: str(line["CHECKTABLE"]) ?? "",
+      fields: dd05m
+        .filter((m) => str(m["FIELDNAME"]) === fieldName)
+        .sort((a, b) => (int(a["PRIMPOS"]) ?? 0) - (int(b["PRIMPOS"]) ?? 0))
+        .map((m) => {
+          const pair: { checkField: string; table: string; field?: string } = { checkField: str(m["CHECKFIELD"]) ?? "", table: str(m["FORTABLE"]) ?? "" };
+          const field = str(m["FORKEY"]);
+          if (field !== undefined && field !== "") pair.field = field;
+          return pair;
+        }),
+    };
+    const keyType = str(line["FRKART"]);
+    if (keyType !== undefined && keyType !== "") key.keyType = keyType;
+    return key;
+  });
+  const result: TablXml = { name: str(dd02v["TABNAME"]) ?? "", tableClass: str(dd02v["TABCLASS"]) ?? "TRANSP", fields, foreignKeys };
   const description = str(dd02v["DDTEXT"]);
   if (description !== undefined) {
     result.description = description;
