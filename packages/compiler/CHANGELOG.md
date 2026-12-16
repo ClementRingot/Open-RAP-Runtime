@@ -1,5 +1,12 @@
 # @open-rap/compiler
 
+## 0.8.2
+
+### Patch Changes
+
+- 6f6d8b3: Maintain Business Users on a phone: the status moves into the row and the actions column is narrower, so the user column is no longer squeezed to a letter a line.
+- @open-rap/model@0.8.2
+
 ## 0.8.1
 
 ### Patch Changes

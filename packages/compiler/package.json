@@ -1,6 +1,6 @@
 {
   "name": "@open-rap/compiler",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "description": "Compiles SAP RAP sources (abapGit format) into a standalone Node.js OData V4 application.",
   "type": "module",
   "license": "MIT",

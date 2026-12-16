@@ -1,5 +1,13 @@
 # open-rap-runtime
 
+## 0.8.2
+
+### Patch Changes
+
+- Updated dependencies [6f6d8b3]
+  - @open-rap/compiler@0.8.2
+  - @open-rap/runtime@0.8.2
+
 ## 0.8.1
 
 ### Patch Changes
