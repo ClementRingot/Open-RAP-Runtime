@@ -1,5 +1,14 @@
 # open-rap-runtime
 
+## 0.8.3
+
+### Patch Changes
+
+- 8190c19: The tile of an intent opens the list report of its semantic object when the service has several root entity sets (`#Closure`), with its parameters and title; the breadcrumbs of an object page lead back to its own list report (D167).
+- Updated dependencies [8190c19]
+  - @open-rap/compiler@0.8.3
+  - @open-rap/runtime@0.8.3
+
 ## 0.8.2
 
 ### Patch Changes
