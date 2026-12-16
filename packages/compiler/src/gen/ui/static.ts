@@ -196,7 +196,11 @@ export const COMPONENT = `sap.ui.define([
       // once by the start page when the application opens on it (no route in the address)
       this._mStartup = {};
       var sHash = window.location.hash || "";
-      if (sHash === "" || sHash === "#" || sHash === "#/") {
+      // D167: a tile opens the list report of its entity set (#Closure) when the application has
+      // several root entity sets; its parameters go to that page
+      var aRoute = /^#[/]?([A-Za-z_][A-Za-z0-9_]*)$/.exec(sHash);
+      this._sStartupSet = aRoute ? aRoute[1] : undefined;
+      if (sHash === "" || sHash === "#" || sHash === "#/" || aRoute) {
         var mStartup = this._mStartup;
         new URLSearchParams(window.location.search).forEach(function (sValue, sName) {
           if (sName.indexOf("sap-") !== 0) {
@@ -248,6 +252,15 @@ export const COMPONENT = `sap.ui.define([
         oUi.setProperty("/intentTargets", aTargets);
         oUi.setProperty("/intents", mIntents);
         if (oLaunchpad && oLaunchpad.user) {
+          // D167: opened on the list report of another root entity set, its title
+          if (that._sStartupSet) {
+            that._ready().then(function () {
+              var oPage = (that.getModel("layout").getProperty("/pages") || []).find(function (p) { return p.set === that._sStartupSet && p.list; });
+              if (oPage) {
+                oUi.setProperty("/shell/title", oPage.typeNamePlural);
+              }
+            });
+          }
           oUi.setProperty("/shell", { title: sTitle, launchpad: oLaunchpad.title, home: oLaunchpad.home || "/", logo: oLaunchpad.logo || "", user: oLaunchpad.user, logout: oLaunchpad.logout || "", config: { notifications: oLaunchpad.notifications || [], groups: oLaunchpad.groups || [] } });
           return;
         }
@@ -338,6 +351,11 @@ export const COMPONENT = `sap.ui.define([
         this._oUserMenu.setModel(oUi, "ui");
       }
       this._oUserMenu.openBy(oOpener);
+    },
+
+    /** The entity set of the list report the application was opened on (D167): the start page by default. */
+    startupSet: function () {
+      return this._sStartupSet || this.getModel("layout").getProperty("/start");
     },
 
     /** The parameters of the intent, once (D128): { name: [values] }. */
@@ -2043,7 +2061,7 @@ export const LIST_CONTROLLER = `sap.ui.define([
      */
     _startup: function () {
       var oComponent = this.getOwnerComponent();
-      if (oComponent.getModel("layout").getProperty("/start") !== this._sSet) {
+      if (oComponent.startupSet() !== this._sSet) {
         return;
       }
       var mParams = oComponent.takeStartupParameters();
@@ -3390,7 +3408,7 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
       if (History.getInstance().getPreviousHash() !== undefined) {
         window.history.go(-1);
       } else {
-        this.getOwnerComponent().getRouter().navTo(this.getOwnerComponent().getModel("layout").getProperty("/start") + "List", {}, true);
+        this.getOwnerComponent().getRouter().navTo(this._homeSet() + "List", {}, true);
       }
     },
 
@@ -3440,9 +3458,15 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
       });
     },
 
+    /** D167: the entity set of the list report of the page (its own, or the one of its root). */
+    _homeSet: function () {
+      var oPage = support.page(this, this._sSet);
+      return (oPage && oPage.home) || this.getOwnerComponent().getModel("layout").getProperty("/start");
+    },
+
     onNavList: function () {
       var oRouter = this.getOwnerComponent().getRouter();
-      var sStart = this.getOwnerComponent().getModel("layout").getProperty("/start");
+      var sStart = this._homeSet();
       this._leave(function () {
         oRouter.navTo(sStart + "List", {}, false);
       });

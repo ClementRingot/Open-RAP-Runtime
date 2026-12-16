@@ -26,6 +26,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { ADMIN_CATALOG_NAMES, adminAreas, authorizationClaims, catalogsByRole, findEntity, KPI_AGGREGATIONS, serviceCatalogs, LAUNCHPAD_RESERVED_PATHS, webappPath, type KpiAggregation, type KpiCriticality, type LaunchpadApp, type LaunchpadKpi, type LaunchpadGroup, type LaunchpadModel, type LaunchpadPage, type LaunchpadSpace, type LaunchpadTile, type Model } from "@open-rap/model";
 import type { Diagnostics, Location } from "../diagnostics.js";
+import { buildUiLayout } from "../gen/ui/layout.js";
 
 interface AppSource {
   id?: unknown;
@@ -176,6 +177,25 @@ function resolveApp(source: AppSource, base: string, at: Location, diagnostics: 
     );
   }
   return app;
+}
+
+const layouts = new WeakMap<Model, { start: string; lists: Set<string> }>();
+
+/** D167: the route of the list report of an entity set of the UI, when it is not the start page. */
+function listRoute(app: ResolvedApp, semanticObject: string): string | undefined {
+  const model = app.model;
+  if (model === undefined) return undefined;
+  let layout = layouts.get(model);
+  if (layout === undefined) {
+    try {
+      const ui = buildUiLayout(model);
+      layout = { start: ui.start, lists: new Set(ui.pages.filter((p) => p.list !== undefined).map((p) => p.set)) };
+    } catch {
+      layout = { start: "", lists: new Set() };
+    }
+    layouts.set(model, layout);
+  }
+  return semanticObject !== layout.start && layout.lists.has(semanticObject) ? semanticObject : undefined;
 }
 
 /** `count`: an entity set of the service of the application, or `{ "entitySet": …, "filter": … }`. */
@@ -426,7 +446,10 @@ export function resolveLaunchpad(file: string, diagnostics: Diagnostics, options
       }
       const query = parameters === undefined ? "" : Object.entries(parameters as Record<string, string | number | boolean>).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`).join("&");
       const base = app === undefined ? (url as string) : `/apps/${app.id}${webapp === undefined ? "/ui/index.html" : webappPath(webapp)}`;
-      const target = query === "" ? base : `${base}${base.includes("?") ? "&" : "?"}${query}`;
+      // D167: the intent of a generated application opens the list report of its semantic object
+      // when it is another root entity set than the start page (an application per BO on SAP)
+      const route = app !== undefined && webapp === undefined && intent !== undefined ? listRoute(app, intent.split("-")[0] as string) : undefined;
+      const target = (query === "" ? base : `${base}${base.includes("?") ? "&" : "?"}${query}`) + (route === undefined ? "" : `#${route}`);
       const resolved: LaunchpadTile = { id, title: tileTitle, target, external: !target.startsWith("/"), roles: tileRoles, ...(tileCatalogs.length === 0 ? {} : { catalogs: tileCatalogs }) };
       const optional: Array<["subtitle" | "info" | "icon", unknown]> = [
         ["subtitle", tile.subtitle],

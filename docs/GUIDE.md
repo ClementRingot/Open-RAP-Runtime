@@ -1013,6 +1013,14 @@ over the default variant (`?OverallStatus=O&CustomerID=1`). A tile gives fixed o
 "parameters": { "OverallStatus": "O" } }` (LPD013 when malformed). A freestyle application
 (D125) reads them from its own address.
 
+**Several business objects in one service** ([D167](DECISIONS.md)): an application whose service
+exposes several root entity sets has a list report for each; the semantic object of the intent
+of a tile chooses which one it opens, as the target mapping of an application per business object
+would on SAP. `{ "title": "Closures", "app": "content", "intent": "Closure-manage" }` opens
+`/apps/content/ui/index.html#Closure` (with its `parameters` before the route, and its title in
+the shell bar); the intent of the start page, or of an entity set without a list report, opens the
+application itself.
+
 **Administration apps** ([D138](DECISIONS.md)): the users with the role `rapt_admin` (`ADMIN_ROLE`
 to name another one; the development user of `rapt dev` has every role), or with the business
 catalog of an administration app ([D139](DECISIONS.md)), get an *Administration* space with a tile

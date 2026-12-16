@@ -309,6 +309,7 @@ dependent ETag, remote APIs.
 | One "Launchpad" per workspace, applications added when they are created (`rapt new`, `rapt floorplan`, `rapt launchpad add`) | ✅ | D69; idempotent, `--launchpad`, `--no-launchpad`. |
 | Applications built with the launchpad from their sources (`source`); deployment of the complete launchpad or of one application alone | ✅ | D69; `out/launchpad/apps/<id>`, LPD009. |
 | Intent parameters: an instance opened by its key or `@ObjectModel.semanticKey`, otherwise the filter bar filled; `parameters` of a tile | ✅ | D128; LPD013. |
+| Several root entity sets in one service: the tile of `<EntitySet>-action` opens the list report of that entity set (`#Closure`), with its parameters and title; breadcrumbs back to the list of the page | ✅ | D167 (`intent-entity-set.test.ts`). |
 | Navigation between applications from the generated UI (intent-based navigation) | ✅ | D132. |
 | Personalization by the user, notifications, navigation services of the launchpad in a freestyle application (`sap.ushell`) | ❌ | See KNOWN_GAPS. |
 

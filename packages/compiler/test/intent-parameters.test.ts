@@ -42,7 +42,7 @@ describe("intent parameters (D128)", () => {
     const files = generateUi(model!);
     const component = files.find((f) => f.path === "Component.js")?.content ?? "";
     // only when the application opens on its start page, without the sap- parameters of UI5
-    expect(component).toContain(`if (sHash === "" || sHash === "#" || sHash === "#/") {`);
+    expect(component).toContain(`if (sHash === "" || sHash === "#" || sHash === "#/" || aRoute) {`);
     expect(component).toContain(`new URLSearchParams(window.location.search)`);
     expect(component).toContain(`if (sName.indexOf("sap-") !== 0)`);
     expect(component).toMatch(/takeStartupParameters: function \(\) \{\s+var mStartup = this\._mStartup \|\| \{\};\s+this\._mStartup = \{\};/);

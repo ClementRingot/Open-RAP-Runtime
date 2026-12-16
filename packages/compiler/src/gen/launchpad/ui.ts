@@ -311,7 +311,10 @@ export const LAUNCHPAD_CONTROLLER = `sap.ui.define([
         return false;
       }
       var sQuery = aMatch[2] || "";
-      window.location.replace(oTile.target + (sQuery && oTile.target.indexOf("?") >= 0 ? "&" + sQuery.slice(1) : sQuery));
+      // (D167: the parameters before the route of the list report, #Closure)
+      var iHash = oTile.target.indexOf("#");
+      var sBase = iHash < 0 ? oTile.target : oTile.target.slice(0, iHash);
+      window.location.replace(sBase + (sQuery && sBase.indexOf("?") >= 0 ? "&" + sQuery.slice(1) : sQuery) + (iHash < 0 ? "" : oTile.target.slice(iHash)));
       return true;
     },
 
