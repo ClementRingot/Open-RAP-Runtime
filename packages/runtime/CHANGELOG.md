@@ -1,5 +1,11 @@
 # @open-rap/runtime
 
+## 0.8.2
+
+### Patch Changes
+
+- @open-rap/model@0.8.2
+
 ## 0.8.1
 
 ### Patch Changes
