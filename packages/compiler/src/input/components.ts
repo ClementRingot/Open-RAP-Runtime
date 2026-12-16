@@ -15,7 +15,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { apiStates } from "./api-state.js";
-import type { ProjectIssue, SourceFile } from "./project.js";
+import type { Project, ProjectIssue, SourceFile } from "./project.js";
 
 export const COMPONENT_CONFIG = "rapt/config.json";
 
@@ -220,6 +220,18 @@ export function componentFiles(component: ComponentInfo, files: SourceFile[], ow
     });
   }
   return result;
+}
+
+/**
+ * D165: the objects the project itself releases (C1), upper case: its API states, else the list
+ * of its rapt/config.json. Their problems are reported to the projects that read it.
+ */
+export function ownReleasedObjects(project: Project): Set<string> {
+  const own = project.files.filter((f) => f.component === undefined && f.standard !== true);
+  const ignored: ProjectIssue[] = [];
+  const listed = releasedObjects(project.root, ignored, "the project");
+  const states = apiStates(own, new Set(own.filter(isReleasable).map((f) => f.name)), ignored, "");
+  return new Set([...[...listed].filter((name) => !states.stated.has(name)), ...states.released]);
 }
 
 export { componentUses, type ComponentUse } from "./component-uses.js";

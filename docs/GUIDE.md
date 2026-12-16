@@ -543,6 +543,8 @@ structures, classes, interfaces and message classes ([D162](DECISIONS.md)), as o
 (a C1 state that cannot be read is a CMP005 warning; a deprecated one, a CMP006 warning at each
 use). For sources written outside ADT, the component lists them in its own `config.json`
 (`"released": ["ZBOB_I_RESERVATION"]`); an API state, when there is one, takes precedence.
+The component builds the views it releases even when its own service does not expose them, and
+`rapt check` of the component reports their errors ([D165](DECISIONS.md)).
 The views, tables and types of the component are loaded
 read-only, in the folder `<component:core>` of the diagnostics: the CDS views of the project
 are resolved against them, `rapt abapgit` never writes them, and an object the component does
