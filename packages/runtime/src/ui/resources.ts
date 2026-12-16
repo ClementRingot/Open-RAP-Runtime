@@ -3,6 +3,8 @@
  * (`@openui5/*`, Apache-2.0) without a UI5 build: the sources of the libraries, the theme CSS
  * compiled on first request with less-openui5 (Apache-2.0), then cached, and the preload bundles
  * of a UI5 build (`sap-ui-core.js`, `library-preload.js`, D129), computed on first request.
+ * With an OpenUI5 CDN (`UI5_CDN`, D166), the pages load OpenUI5 from the CDN and the
+ * `Component-preload.js` of an application holds its own files only.
  */
 
 import { readFileSync } from "node:fs";
@@ -179,14 +181,23 @@ export class Ui5Resources {
     return preload;
   }
 
+  /** The version of OpenUI5 of the packages (of `sap.ui.core`). */
+  public get version(): string {
+    return this.packages.find((p) => p.name === "sap.ui.core")?.version ?? "";
+  }
+
   /**
    * `Component-preload.js` of the application in `dir` (D129): its files and the OpenUI5 modules
    * they need, but those that the bootstrap and the preloads of its libraries bring. Read from
-   * the folder on each request, as the application changes while `rapt dev` runs.
+   * the folder on each request, as the application changes while `rapt dev` runs. `own`: its
+   * files only, the OpenUI5 modules coming from a CDN (D166).
    */
-  public componentPreload(dir: string): string | undefined {
+  public componentPreload(dir: string, own = false): string | undefined {
     if (!this.bundle) {
       return undefined;
+    }
+    if (own) {
+      return componentBundle(dir, () => undefined, new Set());
     }
     const exclude = new Set(this.bootstrapModules()?.modules ?? []);
     const libraries = new Set<string>();
@@ -207,8 +218,7 @@ export class Ui5Resources {
    * OpenUI5 1.154 the theming of the core requests it on every start (D121).
    */
   private versionInfo(): string {
-    const core = this.packages.find((p) => p.name === "sap.ui.core");
-    return JSON.stringify({ name: "OpenUI5", version: core?.version ?? "", libraries: this.packages });
+    return JSON.stringify({ name: "OpenUI5", version: this.version, libraries: this.packages });
   }
 
   /** Compiles `<lib>/themes/<theme>/library.source.less` with all the packages as roots. */

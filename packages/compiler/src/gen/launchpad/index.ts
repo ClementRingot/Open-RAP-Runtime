@@ -100,6 +100,8 @@ function compose(name: string, model: LaunchpadModel, apps: ResolvedApp[], outDi
     "  OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET-rapt-launchpad-secret}",
     "  SESSION_SECRET: ${SESSION_SECRET:-change-me-change-me-change-me-change-me}",
     "  PUBLIC_URL: http://localhost:8090/",
+    "  # UI5_CDN=openui5: OpenUI5 from its CDN rather than from the servers (D166)",
+    "  UI5_CDN: ${UI5_CDN:-}",
     "",
     "services:",
     "  launchpad:",

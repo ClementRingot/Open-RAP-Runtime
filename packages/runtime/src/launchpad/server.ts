@@ -306,7 +306,7 @@ export async function startLaunchpad(options: StartLaunchpadOptions): Promise<Ru
     auth: authFromEnvironment(env, publicUrl, config.claims),
     appUrls,
     logger: { level: env["LOG_LEVEL"] ?? "info" },
-    ui: { dir: path.join(dir, "ui"), resourcesFrom: dir, bundle: env["UI_BUNDLE"] !== "off" },
+    ui: { dir: path.join(dir, "ui"), resourcesFrom: dir, bundle: env["UI_BUNDLE"] !== "off", ...(env["UI5_CDN"] ? { cdn: env["UI5_CDN"] } : {}) },
     ...(env["ADMIN_ROLE"] === undefined || env["ADMIN_ROLE"] === "" ? {} : { adminRole: env["ADMIN_ROLE"] }),
     ...(identity === undefined ? {} : { identity }),
     mcp: env["MCP"] !== "off",

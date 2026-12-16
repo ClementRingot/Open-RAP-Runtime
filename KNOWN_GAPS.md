@@ -161,7 +161,7 @@ What the project deliberately leaves out; the planned work is in
 | BO interfaces across components (D160) | The application log the behavior of the component writes is in the tables of the consumer (there is no application log object, APLO, to say whose log it is); its business events and e-mails go through the event destination and the mail server of the consumer; its jobs start at the next poll of the scheduler of the component (30 s). A consumer refuses a component that runs another release than the one it is built on (it is not built again by itself). On separate databases there is no LUW across two applications. Workaround: rebuild the consumer with its component (`rapt launchpad`). |
 | Released classes of a component (D162) | They run in the consumer: their ABAP SQL reads what the consumer reads (its own objects and the released views of the component), not the tables of the component. Workaround: read through a released view, or a released BO interface for the writes (D160). |
 | Access controls of a component | Not applied to its consumers (D159): a view of another application reads all the rows of a released view. Workaround: an access control on the view of the consumer that it exposes. |
-| OpenUI5 resources served by each application (`/apps/<id>/resources/`) | Accepted: no cache shared between the applications. |
+| OpenUI5 resources served by each application (`/apps/<id>/resources/`) | Accepted: no cache shared between the applications; each compiles the themes on their first request. `UI5_CDN` loads them from a CDN instead (D166). |
 
 ## ABAP Cloud utilities (D40)
 

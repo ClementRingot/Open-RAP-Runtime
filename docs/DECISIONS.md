@@ -318,7 +318,7 @@ correspond to points 1 to 13 of §11 of PLAN.md. The milestones M1 to M6 are tho
 - **Why**: the OpenUI5 CDN is not always reachable (it is not from the development environment
   of this project) and a standalone application must not depend on it; npm is enough, without
   UI5 tooling on startup. The first load requested about 400 modules one by one, until the
-  preload bundles of D129.
+  preload bundles of D129. `UI5_CDN` loads OpenUI5 from a CDN instead, as an option (D166).
 
 ## D28 — OIDC sessions without an additional dependency
 
@@ -5058,3 +5058,54 @@ _The issues moved to the repository itself once public: see D74._
   consumer; an error in it reported by the component; not built once no longer released; an
   exposed view on a view joined with an aggregating view, neither exposed: both built, the join
   on their views).
+
+## D166 — OpenUI5 from a CDN, as an option (`UI5_CDN`)
+
+- **Context**: D27 serves OpenUI5 from its npm packages: each process compiles the themes with
+  `less-openui5` and computes the preload bundles (D129) on their first request, then keeps them
+  in memory. On a small instance this is what the users wait for: on 0.15 CPU and 512 MB (a free
+  web service of Render), the first start of a launchpad took 64 seconds, its first application
+  99 (a theme 15 to 56 seconds, a message bundle 44), and the three processes of a launchpad with
+  two applications ran out of memory. A UI deployed on SAP BTP or bootstrapped as the SAP
+  documentation shows loads OpenUI5 from a CDN (`https://sdk.openui5.org/<version>/`, or
+  `https://ui5.sap.com/` for SAPUI5), where the libraries, themes and bundles are built.
+- **Decision**: the environment variable `UI5_CDN` of an application or of a launchpad loads
+  OpenUI5 from a CDN; without it nothing changes (D27):
+  - `UI5_CDN=openui5` is the OpenUI5 CDN at the version of the packages of the runtime
+    (`https://sdk.openui5.org/1.154.0/`), so that the CDN and the code of the runtime stay in
+    step when the runtime is upgraded; any other value is the http(s) URL of a folder holding
+    `resources/` of that version (a URL ending with `/resources/` is read as its folder). Another
+    value stops the start (`UI5_CDN: "…" is neither openui5 nor an http(s) URL`).
+  - The server rewrites, in the pages it serves (`.html` of `/ui/`), the `src` of `<script
+    id="sap-ui-bootstrap">` when it is relative and ends with `resources/sap-ui-….js`: the
+    generated UI (`../resources/`), the launchpad and its spaces (`../../resources/`), the
+    freestyle applications (`resources/`, as the SAP Fiori tools write it) and the
+    documentation. The files on disk do not change; a bootstrap from an absolute address is left
+    as it is. The resource roots of the page (`data-sap-ui-resource-roots`, `./`) stay relative
+    to the page, so the application loads its own files from the server.
+  - `Component-preload.js`, computed for an application without one of its own (D129), holds
+    the files of the application only: the OpenUI5 modules come from the CDN, in its
+    `library-preload.js`, and are never mixed with modules of the packages.
+  - `/resources/…` (and `/ui/webapps/<app>/resources/…`) redirect (302) to the same resource on
+    the CDN: the server compiles no theme and computes no bundle of OpenUI5.
+  - The CDN must let other origins read its resources (`Access-Control-Allow-Origin`), as the
+    OpenUI5 and SAPUI5 CDNs do: the fonts of the themes and the message bundles are read with
+    CORS.
+- **Why**: on a small instance the CPU of the server is the cost of the first start, and the
+  CDN has the built resources (minified, with their themes compiled) at the same version. D27
+  still holds by default: a standalone application works without the CDN, and a network that
+  cannot reach it (the development environment of this project) keeps the npm packages. The
+  option is per process: a launchpad sets it for each of its applications (the
+  `docker-compose.yml` of `rapt launchpad` passes `UI5_CDN` to all of them). OpenUI5 is Apache-2.0 on the CDN as on npm. `openui5` rather than a
+  version written by hand: the generated code is checked with the version of the packages
+  (D121), another version on the CDN could break it.
+- **Measured**: the launchpad of two RAP applications on 0.15 CPU and 512 MB, a CDN on another
+  origin: first start of the launchpad 2.4 s (64 s from the packages), of the first application
+  3.6 s (99 s), 150 MB of memory for the three processes (out of memory before).
+- **Tests**: `compiler/test/launchpad.test.ts` (`UI5_CDN` in the shared environment of the
+  `docker-compose.yml`); `runtime/test/ui-cdn.test.ts` (`openui5` at the version of the packages, a URL, a
+  value refused; the bootstrap of each kind of page rewritten, an absolute one or another script
+  not; a page, the preload of an application with its files only, the resources redirected;
+  without `UI5_CDN` as before; in Chromium, an application of `rapt freestyle` started from a CDN
+  on another origin, the theme and the core read from it, no request of `/resources/` to the
+  server).

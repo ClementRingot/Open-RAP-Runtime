@@ -36,6 +36,10 @@ docker compose up --build          # http://localhost:8090/: the launchpad, the 
 All the variables are in the generated `.env.example`. Secrets never go into `manifest.yml` nor
 into the repository.
 
+On a small instance (a fraction of a CPU, 512 MB), add `UI5_CDN=openui5` to the launchpad and to
+each application: the browsers load OpenUI5 from its CDN, the server no longer compiles the themes
+on their first request ([D166](DECISIONS.md)).
+
 ## Docker (VM, Kubernetes, Azure Container Apps, Google Cloud Run…)
 
 ```sh

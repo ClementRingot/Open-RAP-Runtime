@@ -3,6 +3,8 @@
  * OpenUI5 resources at `/resources/` (npm packages of OpenUI5, see resources.ts). The preload
  * bundles (D129): `Component-preload.js` of each application, computed from its folder unless
  * the folder holds one; the text resources compressed with gzip when the browser accepts it.
+ * With an OpenUI5 CDN (`UI5_CDN`, D166), the pages bootstrap from the CDN instead: the server
+ * neither compiles a theme nor computes a bundle of OpenUI5.
  */
 
 import { readFile } from "node:fs/promises";
@@ -20,6 +22,51 @@ export interface UiOptions {
   home?: string;
   /** Serve the preload bundles of a UI5 build (default true, D129). */
   bundle?: boolean;
+  /**
+   * OpenUI5 from a CDN (D166, `UI5_CDN`): `openui5` for `https://sdk.openui5.org/<version>/`, the
+   * version of the packages, or the URL of a folder holding `resources/` of that version.
+   */
+  cdn?: string;
+}
+
+/** The CDN of OpenUI5 with the version of the packages (D166). */
+export const OPENUI5_CDN = "https://sdk.openui5.org/";
+
+/**
+ * The URL of the folder holding `resources/` on the CDN of `UI5_CDN` (with a `/` at its end):
+ * `openui5` gives the OpenUI5 CDN at the version of the packages; else an http(s) URL.
+ */
+export function cdnBase(value: string, version: string): string {
+  if (value === "openui5") {
+    return `${OPENUI5_CDN}${version}/`;
+  }
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(`UI5_CDN: "${value}" is neither openui5 nor an http(s) URL`);
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    throw new Error(`UI5_CDN: "${value}" is neither openui5 nor an http(s) URL`);
+  }
+  const base = url.href.replace(/\/resources\/?$/, "/");
+  return base.endsWith("/") ? base : `${base}/`;
+}
+
+/**
+ * The page with its UI5 bootstrap from the CDN (D166): the `src` of `<script
+ * id="sap-ui-bootstrap">` when it is relative and ends with `resources/sap-ui-….js` (as the
+ * generated pages and the index.html of the SAP Fiori tools write it). A bootstrap from another
+ * address is left as it is.
+ */
+export function cdnBootstrap(html: string, base: string): string {
+  return html.replace(/<script\b[^>]*>/gi, (tag) => {
+    if (!/\bid\s*=\s*["']sap-ui-bootstrap["']/i.test(tag)) return tag;
+    return tag.replace(/(\ssrc\s*=\s*)(["'])([^"']*)\2/i, (attribute, name: string, quote: string, src: string) => {
+      const file = /^(?![a-z][a-z0-9+.-]*:|\/\/)(?:[^?#]*\/)?resources\/(sap-ui-[\w-]+\.js)$/i.exec(src);
+      return file === null ? attribute : `${name}${quote}${base}resources/${file[1] as string}${quote}`;
+    });
+  });
 }
 
 const COMPRESSED = /^(application\/(javascript|json|xml)|text\/)/;
@@ -44,7 +91,11 @@ class UiServer {
   // the compressed OpenUI5 resources, which do not change while the server runs
   private readonly compressed = new Map<string, Buffer>();
 
-  public constructor(public readonly resources: Ui5Resources) {}
+  /** `cdn`: the folder holding `resources/` on the CDN of OpenUI5 (D166). */
+  public constructor(
+    public readonly resources: Ui5Resources,
+    public readonly cdn?: string,
+  ) {}
 
   /** Sends a text body, compressed with gzip when the browser accepts it (and `key` caches it). */
   public send(request: FastifyRequest, reply: FastifyReply, type: string, body: Buffer | string, key?: string): FastifyReply {
@@ -63,6 +114,11 @@ class UiServer {
 
   /** An OpenUI5 resource (below `resources/`). */
   public async sendResource(name: string, request: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
+    if (this.cdn !== undefined) {
+      // a page or a module that still asks the server: the same resource on the CDN (D166)
+      const clean = path.posix.normalize(name).replace(/^(\.\.(\/|$))+/, "").replace(/^\/+/, "");
+      return reply.redirect(`${this.cdn}resources/${clean.split("/").map(encodeURIComponent).join("/")}`);
+    }
     const resource = await this.resources.get(name);
     if (resource === undefined) {
       return reply.status(404).type("text/plain").send("Not found");
@@ -80,11 +136,14 @@ class UiServer {
     try {
       const body = await readFile(file);
       reply.header("Cache-Control", "no-cache");
+      if (this.cdn !== undefined && path.extname(file) === ".html") {
+        return this.send(request, reply, TYPES[".html"] as string, cdnBootstrap(body.toString("utf8"), this.cdn));
+      }
       return this.send(request, reply, TYPES[path.extname(file)] ?? "application/octet-stream", body);
     } catch {
       // the preload of an application without its own (D129): its files and the modules they need
       if (path.basename(file) === "Component-preload.js") {
-        const preload = this.resources.componentPreload(path.dirname(file));
+        const preload = this.resources.componentPreload(path.dirname(file), this.cdn !== undefined);
         if (preload !== undefined) {
           reply.header("Cache-Control", "no-cache");
           return this.send(request, reply, TYPES[".js"] as string, preload);
@@ -106,7 +165,8 @@ const relativePath = (request: FastifyRequest): string => path.posix.normalize((
 
 export async function registerUi(app: FastifyInstance, options: UiOptions): Promise<void> {
   const root = path.resolve(options.dir);
-  const server = new UiServer(new Ui5Resources(options.resourcesFrom ?? path.dirname(root), undefined, { bundle: options.bundle ?? true }));
+  const resources = new Ui5Resources(options.resourcesFrom ?? path.dirname(root), undefined, { bundle: options.bundle ?? true });
+  const server = new UiServer(resources, options.cdn === undefined || options.cdn === "" ? undefined : cdnBase(options.cdn, resources.version));
   servers.set(app, server);
 
   app.get("/resources/*", async (request, reply) => server.sendResource((request.params as { "*": string })["*"], request, reply));

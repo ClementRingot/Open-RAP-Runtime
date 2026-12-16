@@ -851,6 +851,14 @@ gets its `Component-preload.js` as it is saved (a `Component-preload.js` of its 
 debug with the sources one by one, add `sap-ui-debug=true` to the address, as on SAP; the
 environment variable `UI_BUNDLE=off` turns the bundles off.
 
+The first request of a theme or of a bundle costs the server its CPU (a few seconds; up to a
+minute on a fraction of a CPU, as a free cloud instance has). Where the users can reach the
+OpenUI5 CDN, `UI5_CDN=openui5` loads OpenUI5 from `https://sdk.openui5.org/<version>/`, at the
+version of the packages ([D166](DECISIONS.md)): the pages bootstrap from it, the
+`Component-preload.js` of an application holds its own files, the server compiles nothing. Set
+it on the launchpad and on each of its applications. Another CDN: `UI5_CDN=<URL of the folder
+holding resources/>`, readable from other origins (CORS).
+
 ## 7. Developing: `rapt dev`
 
 ```sh
@@ -1161,6 +1169,7 @@ and `rapt floorplan`: `--launchpad <file>` (another launchpad) and `--no-launchp
 | `MCP` | — | `off`: no MCP server (of the application, or of the launchpad: D163) |
 | `UI` | — | `off`: no UI |
 | `UI_BUNDLE` | — | `off`: the OpenUI5 modules one by one, without the preload bundles (D129) |
+| `UI5_CDN` | — | `openui5`: OpenUI5 from `https://sdk.openui5.org/<version of the packages>/`; or the URL of a CDN of that version: the pages bootstrap from it, the server compiles no theme (D166) |
 | `LOG_LEVEL` | `info` | log |
 
 ## 12b. Web APIs and OAuth 2.0
