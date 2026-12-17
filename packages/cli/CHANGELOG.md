@@ -1,5 +1,16 @@
 # open-rap-runtime
 
+## 0.9.2
+
+### Patch Changes
+
+- 1e47c8f: A component whose table changes no longer fails to start with `permission denied for schema …` when a consumer, run by another database user, reads that table from its own schema: the views the database user may not drop stay (a new column leaves them valid), and a change they block names them.
+- 2978d4a: A path expression to a view the service does not expose (`_Stats.NoShows` on an aggregate view) reads that view, as on SAP: the view is built; it compiled to NULL without a diagnostic.
+- Updated dependencies [1e47c8f]
+- Updated dependencies [2978d4a]
+  - @open-rap/runtime@0.9.2
+  - @open-rap/compiler@0.9.2
+
 ## 0.9.1
 
 ### Patch Changes
