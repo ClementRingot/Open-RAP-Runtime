@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
+import { srvbXml } from "../src/authoring/abapgit.js";
 import { formatDiagnostic } from "../src/diagnostics.js";
 import { generateDerivedTypes } from "../src/gen/abap/derived-types.js";
 import { generateSql } from "../src/gen/sql.js";
@@ -153,6 +154,36 @@ describe("business configuration maintenance object (D168, step 2)", () => {
     expect(errors((j) => (j["serviceConfiguration"]!["serviceVersion"] = "0002"))).toEqual(["error SMBC002 ZRT_STATUS: the binding ZRT_UI_TRAVEL_O4 has no version 0002 of the service (0001)"]);
     expect(errors((j) => (j["serviceConfiguration"]!["rootEntitySet"] = "Status"))).toEqual(["error SMBC003 ZRT_STATUS: Status is not a root entity set of the service ZRT_UI_TRAVEL"]);
     expect(errors((j) => (j["serviceConfiguration"]!["rootEntitySet"] = "Travel"))).toEqual(["warning SMBC004 ZRT_STATUS: skipRootEntity opens the one instance of Travel, but its keys are not literals (a singleton root): the list is opened"]);
+  });
+});
+
+describe("a business configuration of a service with a Web API binding (D168, D158)", () => {
+  const API = srvbXml({ name: "ZRT_API_TRAVEL_O4", service: "ZRT_UI_TRAVEL", description: "Travel (OData V4, Web API)", webApi: true });
+  const errorsOf = (options: { binding?: string }, extra: Record<string, (content: string) => string> = {}): { model: Model | undefined; errors: string[] } => {
+    const variant = fixtureVariant({ ...changes(extra), "zrt_api_travel_o4.srvb.xml": API });
+    try {
+      const { model, diagnostics } = buildModel(loadProject(variant.dir), options);
+      return { model, errors: diagnostics.items.filter((d) => d.severity === "error").map(formatDiagnostic).map((e) => e.replace(/^.*?: error /, "")) };
+    } finally {
+      variant.cleanup();
+    }
+  };
+
+  it("keeps the object with the UI binding: the build of the Web API served beside it leaves it", () => {
+    const ui = errorsOf({});
+    expect(ui.errors).toEqual([]);
+    expect(ui.model?.service.webApis?.map((a) => a.binding)).toEqual(["ZRT_API_TRAVEL_O4"]);
+    expect(ui.model?.businessConfigurations?.map((c) => c.name)).toEqual(["ZRT_STATUS"]);
+    const api = errorsOf({ binding: "ZRT_API_TRAVEL_O4" });
+    expect(api.errors).toEqual([]);
+    expect(api.model?.businessConfigurations).toBeUndefined();
+  });
+
+  it("refuses an object on the Web API binding", () => {
+    const onApi = (content: string): string => content.replace('"ZRT_UI_TRAVEL_O4"', '"ZRT_API_TRAVEL_O4"');
+    const message = "SMBC002 ZRT_STATUS: the service binding ZRT_API_TRAVEL_O4 is a Web API binding: a business configuration needs the UI binding of the service";
+    expect(errorsOf({}, { "zrt_status.smbc.json": onApi }).errors).toEqual([message]);
+    expect(errorsOf({ binding: "ZRT_API_TRAVEL_O4" }, { "zrt_status.smbc.json": onApi }).errors).toEqual([message]);
   });
 });
 

@@ -18,7 +18,8 @@ import { filesOfType, loadProject, type Project } from "../input/project.js";
 import { Dictionary } from "../ir/dictionary.js";
 import { EntityResolver } from "../ir/entities.js";
 import { generateAbapGitFiles, srvbXml } from "./abapgit.js";
-import { bcObjectFiles, declareTableAuthorizationObject, textTablesOf } from "./bcobject.js";
+import { bcObjectFiles, declareTableAuthorizationObject, exposedEntitySets, exposeInService, textTablesOf, type ApplicationService } from "./bcobject.js";
+import { readSrvbXml } from "../ddic/xml.js";
 
 export const OBJECT_KINDS = {
   table: "database table (.tabl.astabl)",
@@ -553,6 +554,8 @@ export function generateObject(dir: string, kind: string, name: string, options:
   const description = options.description ?? label(aliasOf(name));
   const lower = name.toLowerCase();
   const files: Array<[string, string]> = [];
+  // existing files the object changes (absolute path → content): the service of the application
+  const changed: Array<[string, string]> = [];
   const ctx = (): Context => context(root);
   switch (kind as ObjectKind) {
     case "table":
@@ -671,9 +674,29 @@ export function generateObject(dir: string, kind: string, name: string, options:
       const tables = context.project.files
         .filter((f) => f.type === "TABL" && f.extension === "xml" && f.name.toLowerCase() !== lower)
         .map((f) => ({ file: f, table: context.dictionary.table(f.name.toLowerCase(), new Diagnostics()) }));
-      const generated = bcObjectFiles(table, file, options.description, textTablesOf(lower, tables)[0]);
+      // the service of the application (one per project): the service definition with a UI binding
+      const bindings = filesOfType(context.project, "SRVB")
+        .filter((f) => f.extension === "xml")
+        .map((f) => readSrvbXml(f.content))
+        .filter((b) => b.bindingCategory !== "1");
+      const services = filesOfType(context.project, "SRVD")
+        .filter((f) => f.extension === "srvdsrv")
+        .flatMap((f) => {
+          const binding = bindings.find((b) => (b.serviceDefinition ?? "").toUpperCase() === f.name.toUpperCase());
+          return binding === undefined ? [] : [{ file: f, binding }];
+        });
+      const [chosen] = services;
+      if (services.length > 1) {
+        return { written: [], error: `several services with a UI binding (${services.map((s) => s.file.name.toUpperCase()).join(", ")}): a project serves one` };
+      }
+      const application: ApplicationService | undefined =
+        chosen === undefined
+          ? undefined
+          : { service: chosen.file.name.toUpperCase(), binding: (chosen.binding.name ?? `${chosen.file.name}_O4`).toUpperCase(), version: chosen.binding.version ?? "0001", entitySets: exposedEntitySets(chosen.file.content) };
+      const generated = bcObjectFiles(table, file, options.description, textTablesOf(lower, tables)[0], application);
       if ("error" in generated) return { written: [], error: generated.error };
-      files.push(...generated);
+      files.push(...generated.files);
+      if (chosen !== undefined) changed.push([path.join(root, chosen.file.path), exposeInService(chosen.file.content, generated.exposes)]);
       break;
     }
     case "binding": {
@@ -693,6 +716,11 @@ export function generateObject(dir: string, kind: string, name: string, options:
     return { written: [], error: `already present: ${existing.join(", ")}` };
   }
   const written: string[] = [];
+  // the service of the application, which exposes the new entities
+  for (const [file, content] of changed) {
+    writeFileSync(file, content);
+    written.push(path.relative(root, file).split(path.sep).join("/"));
+  }
   for (const [file, content] of absolute) {
     mkdirSync(path.dirname(file), { recursive: true });
     writeFileSync(file, content);
