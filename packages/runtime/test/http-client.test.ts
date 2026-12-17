@@ -269,7 +269,13 @@ describe("OAuth 2.0 refresh tokens (D123)", () => {
     // another refresh token of the environment, another destination or a changed value: refused
     expect(() => openRefreshToken("rt-other", destination, initial, sealed)).toThrow();
     expect(() => openRefreshToken("rt-1", "OTHER", initial, sealed)).toThrow();
-    expect(() => openRefreshToken("rt-1", destination, initial, `${sealed.slice(0, -2)}AA`)).toThrow();
+    // flip one bit of the authentication tag: replacing its last characters can leave it as it was
+    const parts = sealed.split(".");
+    const tag = Buffer.from(parts[3] ?? "", "base64url");
+    tag[0] = (tag[0] ?? 0) ^ 1;
+    const tampered = [...parts.slice(0, 3), tag.toString("base64url")].join(".");
+    expect(tampered).not.toBe(sealed);
+    expect(() => openRefreshToken("rt-1", destination, initial, tampered)).toThrow();
     expect(() => openRefreshToken("rt-1", destination, initial, "rt-2")).toThrow("not an encrypted refresh token");
   });
 
