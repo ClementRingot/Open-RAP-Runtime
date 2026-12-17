@@ -1,5 +1,21 @@
 # @open-rap/compiler
 
+## 0.9.0
+
+### Minor Changes
+
+- e4ed73c: Business configurations, step 3 (D168): `rapt generate <src> bcobject <table>` writes the business configuration of a table of codes as the wizard *Maintenance Object* of ADT does with *No Transport*: the singleton BO with draft, its projections and metadata extensions, the behavior pool with the authorization of `S_TABU_NAM`, the draft tables, the service and binding, and the maintenance object for *Custom Business Configurations*.
+- a79d926: Business configurations, step 1 (D168): the singleton root that the SAP generator of a Maintenance Object writes is supported — a literal key, the max of the change times without GROUP BY over `I_Language`, `with draft` and `with unmanaged save` on a root without a table, `draft action ( features : instance ) Edit` with `%action-Edit` in the features and the global authorization, the codes as draft children, and the keys of a new draft asked in a dialog by the generated UI.
+- 71ab586: Business configurations, step 2 (D168): the maintenance object `<name>.smbc.json` is read and checked against the service of the application (SMBC001 to SMBC004), and the launchpad has the app *Custom Business Configurations* (Administration space, catalog `RAPT_BC_BUSINESS_CONFIGURATIONS`), which lists the configurations whose service the user may call and opens them in their application (the object page of a singleton with `skipRootEntity`).
+- 20b77ed: Business configurations, step 3b (D168): text tables. The foreign keys of a table source (`#KEY`, `#TEXT_KEY`, `#NON_KEY`) are written to the abapGit XML as abapGit writes them; `_Text.Text : localized` in a projection reads the text in the language of the request; a path from a draft reads the draft of a target of the same BO; a new draft gets its literal elements. `rapt generate bcobject` takes the text table of the configuration (a foreign key `#TEXT_KEY`): a text entity maintained in the same draft, the text in the list and a *Texts* facet.
+
+### Patch Changes
+
+- Updated dependencies [a79d926]
+- Updated dependencies [71ab586]
+- Updated dependencies [20b77ed]
+  - @open-rap/model@0.9.0
+
 ## 0.8.3
 
 ### Patch Changes
