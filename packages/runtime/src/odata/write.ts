@@ -891,11 +891,22 @@ export class RapWriteHandler implements WriteHandler {
     }
     // drafts (D54): edited by their user, actions after the activation
     const drafts = rows.filter((row) => row["IsActiveEntity"] === false);
+    const draftKey = (row: Record<string, unknown>): Row => this.baseKey(set, Object.fromEntries(type.keys.map((k) => [k, (row[k] ?? null) as CanonicalValue])));
+    // D173: the instance feature control of the fields, computed on the draft
+    const draftReadonly =
+      wantFields && drafts.length > 0 && this.drafts !== undefined && set.bo.behavior.instanceFeaturesHandler !== undefined
+        ? await this.rap.transaction(this.db, ctx.user, ctx.language, (tx) => (this.drafts as DraftRuntime).fieldFeatures(tx, set.bo, drafts.map(draftKey), type.fieldControl.map((p) => set.toBase.get(p) ?? p)))
+        : new Map<string, Set<string>>();
     for (const row of drafts) {
       if (wantEntity) row[ENTITY_CONTROL] = { Updatable: true, Deletable: true };
       if (wantOperations) row[OPERATION_CONTROL] = Object.fromEntries(type.operationControl.map((name) => [name, false]));
       if (wantCreates) row[CREATE_BY_ASSOCIATION_CONTROL] = Object.fromEntries(type.createByAssociationControl.map((name) => [name, true]));
-      if (wantFields) row[FIELD_CONTROL] = Object.fromEntries(type.fieldControl.map((p) => [p, type.properties.find((x) => x.name === p)?.mandatory === true ? 7 : 3]));
+      if (wantFields) {
+        const readonly = draftReadonly.get(keyString(set.bo, draftKey(row)));
+        row[FIELD_CONTROL] = Object.fromEntries(
+          type.fieldControl.map((p) => [p, readonly?.has(set.toBase.get(p) ?? p) === true ? 1 : type.properties.find((x) => x.name === p)?.mandatory === true ? 7 : 3]),
+        );
+      }
     }
     rows = rows.filter((row) => row["IsActiveEntity"] !== false);
     if (rows.length === 0) {

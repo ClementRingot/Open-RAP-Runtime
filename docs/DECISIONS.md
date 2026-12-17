@@ -5429,3 +5429,24 @@ _The issues moved to the repository itself once public: see D74._
 - **Tests**: `compiler/test/ui-texts.test.ts` (the module loads `sap/m/OverflowToolbar` and the
   guard, the guard waits for the popover and wraps once). Checked in Chromium on an emulated
   Pixel 7: the menu opens on a tap and on a click, three times in a row, without error.
+
+## D173 — The instance feature control of a field in a draft
+
+- **Context**: `field ( features : instance )` made a field read-only on an active instance, but a
+  draft always had the field editable (`__FieldControl` 3, D54) and took any change of it: the
+  handler of the instance features was not called for a draft. In SAP Fiori elements, the field of
+  the draft of an instance whose feature control makes it read-only is read-only, and RAP refuses
+  its change in the draft.
+- **Decision**: the `__FieldControl` of a draft is computed by the handler on the draft: a
+  transaction on the draft (its buffer holds the draft tree, D81) calls `get_instance_features`,
+  whose `READ ENTITIES … IN LOCAL MODE` reads the draft (`%is_draft`), so the control follows the
+  values of the draft (a change of a field the control depends on shows in the next read). A
+  `PATCH` of a draft that changes a field read-only by instance feature control is refused (400,
+  *is read-only*), as on an active instance; in a `PUT`, the field is left as it is. What the
+  handler does in the database is rolled back, as for the logic of a draft. The operations of a
+  draft are unchanged (D54: its actions are those of the active instance after the activation).
+- **Why**: SAP behavior first: the RAP runtime calls the instance feature control for drafts
+  with `%is_draft` on, and Fiori elements reads it from the draft.
+- **Tests**: `runtime/test/draft-field-features.test.ts` (the Travel draft: *Description*
+  read-only once the travel is accepted in the draft, still editable on the active instance; the
+  draft of an accepted travel; the refusal of the change in the draft).
