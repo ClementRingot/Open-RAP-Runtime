@@ -1,5 +1,14 @@
 # open-rap-runtime
 
+## 0.10.2
+
+### Patch Changes
+
+- 3ca5196: On a phone, the overflow button "…" of the toolbars opens its menu again: a workaround of OpenUI5 1.154, whose popover failed before it was rendered (D171).
+- Updated dependencies [3ca5196]
+  - @open-rap/compiler@0.10.2
+  - @open-rap/runtime@0.10.2
+
 ## 0.10.1
 
 ### Patch Changes
