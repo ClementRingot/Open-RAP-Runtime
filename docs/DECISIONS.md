@@ -5315,3 +5315,57 @@ _The issues moved to the repository itself once public: see D74._
     `409` on a language given twice, the text by the language of the request, a draft text,
     a code deleted with its texts), `bcobject.test.ts` (the text table taken or refused),
     `authoring.test.ts` (the foreign keys in the XML).
+
+## D169 — The built-in identity provider as the authorization server of MCP clients
+
+- **Context**: the MCP server of an application or a launchpad is an OAuth 2.0 protected
+  resource (D113, D163) whose authorization server, without an identity provider of the company,
+  is the built-in one (D142). An MCP client (Claude, Claude Code, an IDE) follows the MCP
+  authorization: it reads the metadata of the authorization server at
+  `<origin>/.well-known/oauth-authorization-server/identity` first (RFC 8414 for an issuer with a
+  path), registers itself (RFC 7591), signs the user in with PKCE and keeps the access with a
+  refresh token. The built-in provider published its discovery document at
+  `/identity/.well-known/openid-configuration` only (the launchpad answered the other paths with
+  its login page, which a client reads as broken metadata), took the public client `rapt-app`
+  only, with redirect URIs on its own origins, and gave no refresh token: an agent could not
+  connect, or lost its access after an hour. SAP has no counterpart (an MCP server is not part of
+  RAP; on SAP BAIP the identity provider is SAP Cloud Identity Services), so nothing is to be
+  confirmed on the trial.
+- **Decision**:
+  - The metadata of the authorization server (the discovery document, with
+    `registration_endpoint` and the `refresh_token` grant) are also served at
+    `/.well-known/oauth-authorization-server/identity` and
+    `/.well-known/openid-configuration/identity` (`IDENTITY_METADATA_PATHS`), without a session
+    of the launchpad.
+  - `POST /identity/register` (RFC 7591) registers a public client: `token_endpoint_auth_method`
+    `none` (PKCE), the grants `authorization_code` and `refresh_token`, the response type `code`,
+    1 to 10 redirect URIs, each on the loopback over `http` (`127.0.0.1`, `localhost`, `[::1]`:
+    a client on the computer of the user, RFC 8252) or on an allowed origin (the public URL and
+    `IDENTITY_REDIRECT_ORIGINS`, e.g. `https://claude.ai`). Its `client_id` (`dyn-…`), name and
+    redirect URIs are kept in `rapt_identity_client`; 500 clients at most (then `503`).
+  - A registered client is sent back to one of its redirect URIs only, the port aside on the
+    loopback (RFC 8252 §7.3). The login page says which client asks (its name and the host of
+    its redirect URI) to act with the authorizations of the user. The `form-action` of the pages
+    of the login names the origin of the redirect URI: browsers check the redirection that
+    follows a form against it.
+  - The `resource` of RFC 8707, when it is on the origin of the public URL, is added to the
+    audience of the access token (`aud`: the client and the resource), so that
+    `OIDC_AUDIENCE=<PUBLIC_URL>mcp` accepts the tokens; another origin is refused.
+  - A registered client gets a refresh token with its tokens: random, kept as its SHA-256 in
+    `rapt_identity_refresh` with the client, the user, the scope and the resource, valid 30 days
+    (`REFRESH_TOKEN_DAYS`). It is used once: the answer carries the next one (rotation). A new
+    password, a lock or the deletion of the user removes the refresh tokens of the user. The
+    applications and launchpads (`rapt-app`) keep their sessions and get none.
+  - The tables are created with the other tables of the runtime (`db/runtime-tables.ts`), so a
+    restore (D141, D151) creates them too.
+- **Why**: the MCP authorization asks the client to find, register and refresh by itself; a
+  client given by hand (`--client-id`) is a step for each user and each client, and an access of
+  an hour is a new login in the middle of a conversation. Redirect URIs on the loopback or an
+  allowed origin keep a registration from sending the code of a user to any site: the code still
+  needs the verifier of the client that asked for it (PKCE). The rotation of the refresh tokens
+  makes a stolen token usable once, and the use of the old one by its owner fails, visibly.
+- **Tests**: `runtime/test/identity.test.ts` (the metadata at the paths of RFC 8414, the
+  registration and its refusals, a registered client: its redirect URIs, the loopback on any
+  port, a foreign resource, the page of the login, the audience, the refresh token used once,
+  refused to another client and after a lock; no refresh token for `rapt-app`);
+  `runtime/test/launchpad-mcp.test.ts` (the launchpad serves the metadata without a session).

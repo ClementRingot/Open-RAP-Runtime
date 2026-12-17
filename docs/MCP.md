@@ -120,6 +120,28 @@ The identity provider must:
 `OIDC_MCP_SCOPES` (separated by spaces) gives the scopes the clients ask for
 (`scopes_supported`); without it, the client chooses.
 
+### With the built-in identity provider (D169)
+
+Without an identity provider of the company, the launchpad is its own (`IDENTITY=on`, D142) and
+the MCP clients connect with nothing to declare by hand:
+
+- the metadata of the provider are at `<PUBLIC_URL>.well-known/oauth-authorization-server/identity`
+  (RFC 8414), with a registration endpoint (`/identity/register`, RFC 7591): the client registers
+  itself as a public client (PKCE);
+- its redirect URIs are on the loopback (`http://127.0.0.1:<port>/…`, `http://localhost:<port>/…`:
+  Claude Code, IDEs) or on an origin of `IDENTITY_REDIRECT_ORIGINS`: `IDENTITY_REDIRECT_ORIGINS=https://claude.ai`
+  for Claude (callback `https://claude.ai/api/mcp/auth_callback`);
+- the user signs in on the login page of the provider, which names the client that asks; the
+  client then calls `/mcp` with the authorizations of that user, and renews its token with a
+  refresh token (30 days, renewed at each use). A new password, a lock or the deletion of the user
+  ends this access.
+
+```sh
+claude mcp add --transport http gestion https://launchpad.example.com/mcp   # Claude Code
+```
+
+In Claude: *Settings → Connectors → Add custom connector*, the URL of `/mcp`.
+
 ## 5. One MCP server for the launchpad (D163)
 
 A launchpad (`rapt launchpad`, `rapt launchpad dev`) serves at `/mcp` one MCP server with the

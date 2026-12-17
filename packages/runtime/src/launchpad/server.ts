@@ -31,7 +31,7 @@ import { forward, targetUrl } from "./proxy.js";
 import { MCP_PATH } from "../mcp/server.js";
 import { databaseFromEnvironment } from "../server.js";
 import { identityEnvironment, identityFromEnvironment } from "../identity/environment.js";
-import { IDENTITY_PATH, type IdentityProvider } from "../identity/provider.js";
+import { isIdentityPath, type IdentityProvider } from "../identity/provider.js";
 
 export interface LaunchpadOptions {
   config: LaunchpadModel;
@@ -196,7 +196,7 @@ export async function createLaunchpad(options: LaunchpadOptions): Promise<Fastif
     // D142: the identity provider checks its own requests (the login, the tokens, its administration)
     // D163: the MCP server authenticates its requests itself (a bearer token, never the session)
     const mcp = options.mcp !== false && (pathname === MCP_PATH || pathname.startsWith("/.well-known/oauth-protected-resource"));
-    if (mcp || pathname === "/health" || pathname === "/auth" || pathname.startsWith("/auth/") || pathname.startsWith("/resources/") || pathname.startsWith(`${IDENTITY_PATH}/`)) {
+    if (mcp || pathname === "/health" || pathname === "/auth" || pathname.startsWith("/auth/") || pathname.startsWith("/resources/") || isIdentityPath(pathname)) {
       return;
     }
     const service = servicePathOf(pathname, services) !== undefined;
