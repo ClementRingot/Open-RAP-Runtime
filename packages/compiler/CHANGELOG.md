@@ -1,5 +1,12 @@
 # @open-rap/compiler
 
+## 0.9.2
+
+### Patch Changes
+
+- 2978d4a: A path expression to a view the service does not expose (`_Stats.NoShows` on an aggregate view) reads that view, as on SAP: the view is built; it compiled to NULL without a diagnostic.
+- @open-rap/model@0.9.2
+
 ## 0.9.1
 
 ### Patch Changes
