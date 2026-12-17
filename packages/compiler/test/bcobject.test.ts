@@ -4,7 +4,7 @@
  * (step 3b).
  */
 
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -115,6 +115,40 @@ describe("rapt generate bcobject (D168)", () => {
     expect(built.model?.businessConfigurations).toMatchObject([{ name: "ZBX_STATUS", title: "Status codes", entitySet: "StatusAll", skipTo: "SingletonID=1,IsActiveEntity=true" }]);
     // a second time: nothing is overwritten
     expect(generateObject(dir, "bcobject", "zbx_status").error).toContain("already present");
+  });
+
+  it("exposes a second configuration in the service of the application, which a project serves alone", async () => {
+    const dir = project();
+    expect(generateObject(dir, "bcobject", "zbx_status").error).toBeUndefined();
+    writeFileSync(path.join(dir, "src", "zbx_kind.tabl.astabl"), TABLE.replace("Status codes", "Kinds").replace("zbx_status", "zbx_kind").replace("status_code", "kind_code"));
+    const result = generateObject(dir, "bcobject", "zbx_kind");
+    expect(result.error).toBeUndefined();
+    expect(result.written).toContain("src/zbx_ui_status.srvd.srvdsrv");
+    expect(result.written).not.toContain("src/zbx_ui_kind.srvd.srvdsrv");
+    const read = (file: string): string => readFileSync(path.join(dir, file), "utf8");
+    expect(read("src/zbx_ui_status.srvd.srvdsrv")).toBe(
+      "@EndUserText.label: 'Maintain Status codes'\ndefine service ZBX_UI_STATUS {\n  expose ZBX_C_Status_S as StatusAll;\n  expose ZBX_C_Status as Status;\n  expose ZBX_C_Kind_S as KindAll;\n  expose ZBX_C_Kind as Kind;\n}\n",
+    );
+    expect(JSON.parse(read("src/zbx_kind.smbc.json")).serviceConfiguration).toMatchObject({ serviceBinding: "ZBX_UI_STATUS_O4", serviceName: "ZBX_UI_STATUS", serviceVersion: "0001", rootEntitySet: "KindAll" });
+
+    const built = await generateApplication(loadProject(dir), { scaffold: false });
+    expect(built.diagnostics.items.filter((d) => d.severity !== "info").map(formatDiagnostic)).toEqual([]);
+    expect(built.model?.businessConfigurations?.map((c) => [c.name, c.entitySet])).toEqual([
+      ["ZBX_KIND", "KindAll"],
+      ["ZBX_STATUS", "StatusAll"],
+    ]);
+  });
+
+  it("keeps the entity sets of the service of the application", () => {
+    const dir = project();
+    expect(generateObject(dir, "bcobject", "zbx_status").error).toBeUndefined();
+    const service = path.join(dir, "src", "zbx_ui_status.srvd.srvdsrv");
+    writeFileSync(service, readFileSync(service, "utf8").replace("as Status;", "as Status;\n  expose ZBX_I_Status as Kind;"));
+    writeFileSync(path.join(dir, "src", "zbx_kind.tabl.astabl"), TABLE.replace("zbx_status", "zbx_kind").replace("status_code", "kind_code"));
+    expect(generateObject(dir, "bcobject", "zbx_kind").error).toBe(
+      "ZBX_UI_STATUS already exposes an entity set Kind: rename it in the service definition (expose … as KindVH), the configuration exposes KindAll and Kind",
+    );
+    expect(existsSync(path.join(dir, "src", "zbx_i_kind.ddls.asddls"))).toBe(false);
   });
 
   it("takes the text table of the table as a text entity, the text in the logon language beside each code (step 3b)", async () => {

@@ -66,6 +66,14 @@ export function loadBusinessConfigurations(project: Project, model: Model, diagn
       continue;
     }
     const binding = text(service["serviceBinding"]).toUpperCase();
+    // the app Custom Business Configurations opens the generated UI of an OData V4 UI binding: a
+    // Web API binding served beside it (D158) has none, and its build leaves the object to the UI one
+    const webApis = (model.service.webApis ?? []).map((api) => api.binding);
+    if (model.service.webApi === true ? binding === model.service.binding : webApis.includes(binding)) {
+      diagnostics.error("SMBC002", `${file.name}: the service binding ${binding} is a Web API binding: a business configuration needs the UI binding of the service`, at("serviceBinding"));
+      continue;
+    }
+    if (model.service.webApi === true) continue;
     if (binding !== model.service.binding) {
       diagnostics.error("SMBC002", `${file.name}: the service binding ${binding} is not the binding of the application (${model.service.binding})`, at("serviceBinding"));
       continue;

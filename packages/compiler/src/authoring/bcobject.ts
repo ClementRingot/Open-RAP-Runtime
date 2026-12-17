@@ -10,6 +10,9 @@
  * definition and binding, and the maintenance object (`<table>.smbc.json`). A text table of the
  * table (step 3b: a language key and a foreign key `#TEXT_KEY` to the table) is taken as the wizard
  * takes it: a text entity, child of the entity of the codes, and the text in the logon language.
+ * A project of Open RAP Runtime serves one service: when the project already has one with a UI
+ * binding, the entities are exposed in it and the maintenance object names its binding, instead of
+ * a service and binding of their own.
  */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -162,8 +165,36 @@ function checkTextTable(base: TableModel, text: TextTable): { language: string }
   return { language: language.name };
 }
 
-/** The files of the business configuration of a table: file name → content; an error when the table does not qualify. */
-export function bcObjectFiles(table: TableModel, file: SourceFile, description: string | undefined, textTable?: TextTable): Array<[string, string]> | { error: string } {
+/** The service of the application, with a UI binding, in which the configuration is exposed. */
+export interface ApplicationService {
+  service: string;
+  binding: string;
+  version: string;
+  /** The entity sets it exposes already, and their entities. */
+  entitySets: Array<{ set: string; entity: string }>;
+}
+
+/** The entity sets of a service definition: the aliases of its `expose` statements, else the entities. */
+export function exposedEntitySets(source: string): Array<{ set: string; entity: string }> {
+  return [...source.replace(/\/\/.*$/gm, "").matchAll(/\bexpose\s+([\w/]+)(?:\s+as\s+([\w/]+))?\s*;/gi)].map((m) => ({ set: m[2] ?? m[1] ?? "", entity: m[1] ?? "" }));
+}
+
+/** The source of a service definition with more `expose` statements, before its closing brace. */
+export function exposeInService(source: string, exposes: string[]): string {
+  const end = source.lastIndexOf("}");
+  if (end < 0) return source;
+  const before = source.slice(0, end).replace(/\s*$/, "");
+  return `${before}\n${exposes.map((e) => `  ${e}`).join("\n")}\n${source.slice(end)}`;
+}
+
+/** The business configuration of a table: the new files (file name → content) and the `expose` statements of its service; an error when the table does not qualify. */
+export function bcObjectFiles(
+  table: TableModel,
+  file: SourceFile,
+  description: string | undefined,
+  textTable?: TextTable,
+  application?: ApplicationService,
+): { files: Array<[string, string]>; exposes: string[] } | { error: string } {
   const names = bcObjectNames(table.name);
   if ("error" in names) return names;
   const info = tableInfo(file);
@@ -422,24 +453,37 @@ CLASS lsc_${names.singleton.toLowerCase()} IMPLEMENTATION.
 ENDCLASS.
 `;
 
+  const exposes = [`expose ${names.singletonProjection} as ${all};`, `expose ${names.projection} as ${e};`, ...(texts === undefined ? [] : [`expose ${texts.projection} as ${texts.alias};`])];
+  // the service of the application: its entity sets keep their names
+  const ours = [
+    [all, names.singletonProjection],
+    [e, names.projection],
+    ...(texts === undefined ? [] : [[texts.alias, texts.projection]]),
+  ];
+  const clash = ours
+    .filter(([set, entity]) => (application?.entitySets ?? []).some((s) => s.set.toUpperCase() === set?.toUpperCase() && s.entity.toUpperCase() !== entity?.toUpperCase()))
+    .map(([set]) => set);
+  if (application !== undefined && clash.length > 0) {
+    return { error: `${application.service} already exposes an entity set ${clash.join(", ")}: rename it in the service definition (expose … as ${clash[0]}VH), the configuration exposes ${all} and ${e}` };
+  }
   const service = `@EndUserText.label: '${label(`Maintain ${text}`)}'
 define service ${names.service} {
-  expose ${names.singletonProjection} as ${all};
-  expose ${names.projection} as ${e};${texts === undefined ? "" : `\n  expose ${texts.projection} as ${texts.alias};`}
+${exposes.map((x) => `  ${x}`).join("\n")}
 }
 `;
+  const target = application ?? { service: names.service, binding: names.binding, version: "0001" };
 
   const smbc = `${JSON.stringify(
     {
       formatVersion: "1",
       header: { description: text.slice(0, 50), originalLanguage: "en" },
-      serviceConfiguration: { serviceBinding: names.binding, serviceName: names.service, serviceVersion: "0001", rootEntitySet: all, name: text.slice(0, 50), skipRootEntity: true },
+      serviceConfiguration: { serviceBinding: target.binding, serviceName: target.service, serviceVersion: target.version, rootEntitySet: all, name: text.slice(0, 50), skipRootEntity: true },
     },
     null,
     2,
   )}\n`;
 
-  return [
+  const files: Array<[string, string]> = [
     [`${names.view.toLowerCase()}.ddls.asddls`, viewSource],
     [`${names.singleton.toLowerCase()}.ddls.asddls`, singletonSource],
     [`${names.projection.toLowerCase()}.ddls.asddls`, projectionSource],
@@ -450,11 +494,16 @@ define service ${names.service} {
     [`${names.singletonProjection.toLowerCase()}.bdef.asbdef`, projectionBdef],
     [`${names.pool.toLowerCase()}.clas.abap`, pool],
     [`${names.pool.toLowerCase()}.clas.locals_imp.abap`, locals],
-    [`${names.service.toLowerCase()}.srvd.srvdsrv`, service],
-    [`${names.binding.toLowerCase()}.srvb.xml`, srvbXml({ name: names.binding, service: names.service, description: `${text} (OData V4, UI)`.slice(0, 60), webApi: false })],
+    ...(application !== undefined
+      ? []
+      : ([
+          [`${names.service.toLowerCase()}.srvd.srvdsrv`, service],
+          [`${names.binding.toLowerCase()}.srvb.xml`, srvbXml({ name: names.binding, service: names.service, description: `${text} (OData V4, UI)`.slice(0, 60), webApi: false })],
+        ] as Array<[string, string]>)),
     [`${names.object.toLowerCase()}.smbc.json`, smbc],
     ...(texts === undefined ? [] : texts.files),
   ];
+  return { files, exposes: application === undefined ? [] : exposes };
 }
 
 /** D168 (step 3b): the objects of the text entity: names, BDEF parts, files. */

@@ -5258,6 +5258,15 @@ _The issues moved to the repository itself once public: see D74._
     (foreign keys `#KEY` and `#TEXT_KEY`).
   - **Tests**: `bcobject.test.ts` (the names, the files, the application they build with its
     maintenance object, the roles kept, the tables refused).
+  - **In an existing application**: a project of Open RAP Runtime serves one service (PRJ001), so
+    when the project already has a service definition with a UI binding, the wizard exposes the
+    configuration in it (`<P>_C_<Name>_S as <Name>All`, `<P>_C_<Name> as <Name>`) and the
+    maintenance object names its binding, instead of writing a service and binding of their own
+    as SAP does (several services serve one system there). An entity set of that name exposed by
+    another entity is refused before anything is written, the message proposes to rename it.
+    With a UI binding and a Web API binding of the service served together (D158), the object
+    names the UI binding: the build of the Web API leaves it (SMBC002 when it names the Web API).
+    Tests: `bcobject.test.ts`, `bc-singleton.test.ts`.
 - **Step 3b, the text tables** (SAP Help, *Generating a Business Configuration Maintenance
   Object…*: a text table has a key field of the type `ABAP.LANG` and a foreign key `#TEXT_KEY`
   whose fields match the key of the base table; ABAP CDS, *localized*):

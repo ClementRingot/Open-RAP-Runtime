@@ -182,7 +182,9 @@ of `ABP_LOCINST_LASTCHANGE_TSTMPL` adds the ETag of the entries). It writes the 
 and its singleton root (`<P>_I_<Name>`, `<P>_I_<Name>_S`), their projections and metadata
 extensions (`<P>_C_…`), the behavior definitions and pool (`ZBP_…_S`: Edit, the authorization of
 `S_TABU_NAM` on the view), the draft tables, the service and binding (`<P>_UI_<NAME>_O4`) and the
-maintenance object (`<table>.smbc.json`, listed by *Custom Business Configurations*). The
+maintenance object (`<table>.smbc.json`, listed by *Custom Business Configurations*). In a
+project that already has a service with a UI binding, the configuration is exposed in that service
+(a project serves one) and the maintenance object names its binding. The
 authorization object `S_TABU_NAM` is declared in `rapt/authorizations.json`; give it to the roles
 that maintain the configuration: `{ "object": "S_TABU_NAM", "fields": { "ACTVT": ["02"], "TABLE":
 ["<P>_I_<NAME>"] } }`.
