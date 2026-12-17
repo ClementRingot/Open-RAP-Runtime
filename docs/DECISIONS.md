@@ -5235,3 +5235,26 @@ _The issues moved to the repository itself once public: see D74._
   - **Tests**: `bc-singleton.test.ts` (compiler: the object, its diagnostics, the launchpad model,
     the app and its tile); `business-configurations.test.ts` (runtime: the configurations of a
     user, by its catalogs).
+- **Step 3, `rapt generate <src> bcobject <table>`**: the wizard *Generate ABAP Repository Objects
+  → Business Configuration Management → Maintenance Object* of ADT with the transport selection
+  *No Transport* (SAP Help, *Generating a Business Configuration Maintenance Object with the
+  Generate ABAP Repository Objects Wizard*), on a table of the project:
+  - its requirements are checked: a client key, the delivery class C, a field of the data element
+    `ABP_LASTCHANGE_TSTMPL` (the total ETag); a field of `ABP_LOCINST_LASTCHANGE_TSTMPL` gives the
+    entries their ETag (`etag master`), as with the wizard.
+  - it writes the objects of the generated BO of SAP: the view of the table and the singleton root
+    over `I_Language`, their projections (`provider contract transactional_query`) and metadata
+    extensions, the BDEFs (managed, draft, the root `with unmanaged save`, `draft action
+    ( features : instance ) Edit`, the keys `mandatory : create, readonly : update`), the pool
+    (instance features, `get_global_authorizations` with `AUTHORITY-CHECK OBJECT 'S_TABU_NAM'`
+    on the view, the empty `save_modified` of the root), the draft tables (D164), the service
+    definition and UI binding, and the maintenance object (`skipRootEntity`). Names: `zbx_status`
+    gives `ZBX_I_Status`, `ZBX_I_Status_S`, `ZBX_C_Status`, `ZBX_C_Status_S`, `ZBP_BX_I_STATUS_S`,
+    `ZBX_UI_STATUS(_O4)`; the wizard of SAP proposes names the user may change.
+  - `S_TABU_NAM` (fields `ACTVT`, `TABLE`) is declared in `objects` of `rapt/authorizations.json`
+    (created when missing, its roles kept), which the roles then grant.
+  - Not generated: the transport (the selection *Manual* and the transport API), the copy,
+    deprecation and consistency check options, the additional and text tables of the wizard
+    (foreign keys `#KEY` and `#TEXT_KEY`).
+  - **Tests**: `bcobject.test.ts` (the names, the files, the application they build with its
+    maintenance object, the roles kept, the tables refused).

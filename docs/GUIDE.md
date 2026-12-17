@@ -169,10 +169,23 @@ rapt generate . domain ZSHOP_STATUS --type abap.char(1)
 rapt generate . tableentity ZSHOP_ITEM --root   # table entity: table and entity in one object
 rapt generate . type ZSHOP_NAME                 # CDS simple type
 rapt generate . enum ZSHOP_STATUS               # CDS enumerated type
+rapt generate . bcobject zshop_status           # business configuration of a table of codes (D168)
 ```
 
 `rapt generate . ` without a type lists the types. Each object is derived from the previous one as
 in the wizards of ADT; the abapGit XML is written with it ([D46](DECISIONS.md)).
+
+`bcobject` is the wizard *Generate ABAP Repository Objects → Maintenance Object* of ADT on a table
+of codes, with the transport selection *No Transport* ([D168](DECISIONS.md)). The table needs a
+client key, the delivery class C and a field of the data element `ABP_LASTCHANGE_TSTMPL` (a field
+of `ABP_LOCINST_LASTCHANGE_TSTMPL` adds the ETag of the entries). It writes the view of the table
+and its singleton root (`<P>_I_<Name>`, `<P>_I_<Name>_S`), their projections and metadata
+extensions (`<P>_C_…`), the behavior definitions and pool (`ZBP_…_S`: Edit, the authorization of
+`S_TABU_NAM` on the view), the draft tables, the service and binding (`<P>_UI_<NAME>_O4`) and the
+maintenance object (`<table>.smbc.json`, listed by *Custom Business Configurations*). The
+authorization object `S_TABU_NAM` is declared in `rapt/authorizations.json`; give it to the roles
+that maintain the configuration: `{ "object": "S_TABU_NAM", "fields": { "ACTVT": ["02"], "TABLE":
+["<P>_I_<NAME>"] } }`.
 
 ### CDS
 
