@@ -38,6 +38,7 @@ import { checkAuthorityChecks, loadAuthorizations, mergeAuthorizations } from ".
 import { loadNumberRanges, usedServices } from "./number-ranges.js";
 import { abaplintRegistry, attachHandlers, syntaxCheck } from "./handlers.js";
 import { loadJobCatalogs, loadJobTemplates } from "./jobs.js";
+import { loadBusinessConfigurations } from "./configurations.js";
 import { loadMailTemplates } from "./mail-templates.js";
 import { findEventHandlers, loadEventBindings } from "./events.js";
 import { selectService, type ServiceOptions } from "./service.js";
@@ -719,6 +720,11 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
   const webapps = loadWebapps(project, model.service, diagnostics);
   if (webapps.length > 0) {
     model.webapps = webapps;
+  }
+  // D168: the business configuration maintenance objects of the service
+  const configurations = loadBusinessConfigurations(project, model, diagnostics);
+  if (configurations.length > 0) {
+    model.businessConfigurations = configurations;
   }
   // D145: the form data providers and the print forms
   if (formDataProviders.length > 0) {

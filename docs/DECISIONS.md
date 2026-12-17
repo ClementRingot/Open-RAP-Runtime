@@ -5213,3 +5213,25 @@ _The issues moved to the repository itself once public: see D74._
   tables, the keys of the UI; runtime: one instance, Edit refused by the instance features,
   Edit, a child created, twice (`409`), changed, deleted, Activate, the table and
   `LastChangedAtMax` after it, Discard), on the variant `bcconfig` of `fixtures/variants.json`.
+- **Step 2, the maintenance object and *Custom Business Configurations*** (SAP Help, *Business
+  Configuration Maintenance Object*, *Custom Business Configurations App*):
+  - `<name>.smbc.json` (abap-file-formats `smbc-v1`) is read and checked against the service of
+    the application: `formatVersion`, `header` and `serviceConfiguration` with `serviceBinding`,
+    `serviceName`, `serviceVersion`, `rootEntitySet` and `name` (SMBC001); the binding, service and
+    version of the application (SMBC002); a root entity set of the service (SMBC003).
+    `skipRootEntity` opens the object page of the one instance of a singleton root (its keys
+    literals, `IsActiveEntity=true` in a draft BO); otherwise SMBC004 and the list.
+    `configurationGroup` is shown; `appConfiguration` (the settings of the SAP Fiori elements app)
+    and `transportObject` are not used.
+  - The model has `businessConfigurations`; the launchpad gives each application its
+    configurations, with the route of its generated UI that opens one and the catalogs of its
+    service (D139).
+  - The launchpad has the app *Custom Business Configurations* (`/ui/configurations/`, a tile of
+    the Administration space): the configurations of every application whose service the user may
+    call (no IAM app lists it, or a catalog of the user's roles in the application does), with a
+    search; a row opens the application. The app needs the catalog
+    `RAPT_BC_BUSINESS_CONFIGURATIONS`, which the role of the administrators (`ADMIN_ROLE`) has, as
+    SAP gives the app with a business catalog of its own.
+  - **Tests**: `bc-singleton.test.ts` (compiler: the object, its diagnostics, the launchpad model,
+    the app and its tile); `business-configurations.test.ts` (runtime: the configurations of a
+    user, by its catalogs).

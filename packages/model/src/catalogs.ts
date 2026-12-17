@@ -21,8 +21,11 @@ export const ADMIN_CATALOGS: Record<AdminArea, { name: string; description: stri
 /** D142: the catalog of the administration of the users of the built-in identity provider. */
 export const BUSINESS_USERS_CATALOG = { name: "RAPT_BC_BUSINESS_USERS", description: "Maintain Business Users: the users of the built-in identity provider, their roles and passwords" };
 
-/** The names of the catalogs of the administration apps (D138, D142). */
-export const ADMIN_CATALOG_NAMES: readonly string[] = [...Object.values(ADMIN_CATALOGS).map((c) => c.name), BUSINESS_USERS_CATALOG.name];
+/** D168: the catalog of the app *Custom Business Configurations*. */
+export const BUSINESS_CONFIGURATIONS_CATALOG = { name: "RAPT_BC_BUSINESS_CONFIGURATIONS", description: "Custom Business Configurations: the business configurations of the applications" };
+
+/** The names of the catalogs of the administration apps (D138, D142, D168). */
+export const ADMIN_CATALOG_NAMES: readonly string[] = [...Object.values(ADMIN_CATALOGS).map((c) => c.name), BUSINESS_USERS_CATALOG.name, BUSINESS_CONFIGURATIONS_CATALOG.name];
 
 /**
  * The roles with the authorizations of the IAM apps of their catalogs added to their own (an

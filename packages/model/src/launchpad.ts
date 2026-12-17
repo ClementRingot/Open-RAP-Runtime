@@ -20,6 +20,20 @@ export interface LaunchpadApp {
   admin?: AdminArea[];
   /** D139: the business catalogs of the roles of the application (role → catalogs), for the tiles and the administration. */
   catalogs?: Record<string, string[]>;
+  /** D168: the business configurations of the application, listed by *Custom Business Configurations*. */
+  configurations?: LaunchpadConfiguration[];
+}
+
+/** D168: a business configuration maintenance object (SMBC) of an application, in the launchpad. */
+export interface LaunchpadConfiguration {
+  name: string;
+  title: string;
+  description?: string;
+  group?: string;
+  /** The route of the generated UI of the application that opens it: `StatusAll`, `StatusAll(SingletonID=1,IsActiveEntity=true)`. */
+  route: string;
+  /** The catalogs giving access to its service (D139); absent: every user. */
+  catalogs?: string[];
 }
 
 /**

@@ -164,6 +164,10 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | SAJT001 | error | Unreadable application job template (`<name>.sajt.json`) (D135) |
 | SAJT002 | error | Job template without a catalog entry, or of an unknown one (`generalInformation.catalogName`) (D135) |
 | SAJT003 | error | Job template: a parameter the catalog entry does not have, or an unknown sign or option of a value range (D135) |
+| SMBC001 | error | Business configuration maintenance object (`<name>.smbc.json`): unreadable, without `formatVersion`, `header` or a required property of `serviceConfiguration`, or a name longer than 50 characters (D168) |
+| SMBC002 | error | Business configuration maintenance object of another service binding, service or version than the application's (D168) |
+| SMBC003 | error | Business configuration maintenance object whose `rootEntitySet` is not a root entity set of the service (D168) |
+| SMBC004 | warning | Business configuration maintenance object with `skipRootEntity` on a root entity set whose keys are not literals (not a singleton): the list is opened (D168) |
 | MCP001 | error | Unreadable or malformed `rapt/mcp.json` (D47) |
 | WAPP001 | error | Freestyle application (`webapps/<name>/`, or its `webapp/` folder): folder name not made of lower-case letters, digits and `-`, no or unreadable manifest.json, `sap.app.id` missing or used twice (D125) |
 | WAPP002 | warning | Freestyle application: an OData data source of its manifest.json is not the service of the project, which the application does not serve (D125) |

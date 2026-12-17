@@ -24,7 +24,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { ADMIN_CATALOG_NAMES, adminAreas, authorizationClaims, catalogsByRole, findEntity, KPI_AGGREGATIONS, serviceCatalogs, LAUNCHPAD_RESERVED_PATHS, webappPath, type KpiAggregation, type KpiCriticality, type LaunchpadApp, type LaunchpadKpi, type LaunchpadGroup, type LaunchpadModel, type LaunchpadPage, type LaunchpadSpace, type LaunchpadTile, type Model } from "@open-rap/model";
+import { ADMIN_CATALOG_NAMES, adminAreas, authorizationClaims, catalogsByRole, findEntity, KPI_AGGREGATIONS, serviceCatalogs, LAUNCHPAD_RESERVED_PATHS, webappPath, type KpiAggregation, type KpiCriticality, type LaunchpadApp, type LaunchpadConfiguration, type LaunchpadKpi, type LaunchpadGroup, type LaunchpadModel, type LaunchpadPage, type LaunchpadSpace, type LaunchpadTile, type Model } from "@open-rap/model";
 import type { Diagnostics, Location } from "../diagnostics.js";
 import { buildUiLayout } from "../gen/ui/layout.js";
 
@@ -533,11 +533,27 @@ export function resolveLaunchpad(file: string, diagnostics: Diagnostics, options
   const claims = [...new Set([...apps.flatMap((a) => authorizationClaims(a.model?.authorizations)), ...extra])].sort();
   const model: LaunchpadModel = {
     title: text(source.title) ?? "Launchpad",
-    apps: apps.map((a) => ({ id: a.id, title: a.title, url: a.url, servicePaths: a.servicePaths, ...(a.model?.services?.notifications === true ? { notifications: true } : {}), ...(adminAreas(a.model?.services).length === 0 ? {} : { admin: adminAreas(a.model?.services) }), ...(Object.keys(catalogsByRole(a.model?.authorizations)).length === 0 ? {} : { catalogs: catalogsByRole(a.model?.authorizations) }) })),
+    apps: apps.map((a) => ({ id: a.id, title: a.title, url: a.url, servicePaths: a.servicePaths, ...(a.model?.services?.notifications === true ? { notifications: true } : {}), ...(adminAreas(a.model?.services).length === 0 ? {} : { admin: adminAreas(a.model?.services) }), ...(Object.keys(catalogsByRole(a.model?.authorizations)).length === 0 ? {} : { catalogs: catalogsByRole(a.model?.authorizations) }), ...(a.model?.businessConfigurations === undefined ? {} : { configurations: launchpadConfigurations(a.model) }) })),
     groups,
     ...(spaces === undefined ? {} : { spaces }),
     claims,
     roles: [...roles.values()],
   };
   return { model, apps };
+}
+
+/**
+ * D168: the business configurations of an application for *Custom Business Configurations*: the
+ * route of its generated UI that opens each one, and the catalogs that give access to its service.
+ */
+function launchpadConfigurations(model: Model): LaunchpadConfiguration[] {
+  const catalogs = serviceCatalogs(model.authorizations, [model.service.binding, model.service.name]);
+  return (model.businessConfigurations ?? []).map((c) => ({
+    name: c.name,
+    title: c.title,
+    ...(c.description === undefined ? {} : { description: c.description }),
+    ...(c.group === undefined ? {} : { group: c.group }),
+    route: c.skipTo === undefined ? c.entitySet : `${c.entitySet}(${c.skipTo})`,
+    ...(catalogs === undefined ? {} : { catalogs }),
+  }));
 }

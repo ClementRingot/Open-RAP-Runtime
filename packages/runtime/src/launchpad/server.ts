@@ -20,7 +20,7 @@ import { platformEnvironment } from "../platform.js";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest, type FastifyServerOptions } from "fastify";
-import { administeredAreas, appUrlVariable, BUSINESS_USERS_CATALOG, DEFAULT_ADMIN_ROLE, tileVisible, userCatalogs, type AdminArea, type LaunchpadApp, type LaunchpadModel, type LaunchpadTile } from "@open-rap/model";
+import { administeredAreas, appUrlVariable, BUSINESS_CONFIGURATIONS_CATALOG, BUSINESS_USERS_CATALOG, DEFAULT_ADMIN_ROLE, tileVisible, userCatalogs, type AdminArea, type LaunchpadApp, type LaunchpadModel, type LaunchpadTile } from "@open-rap/model";
 import { AuthenticationError, Authenticator, type AuthOptions } from "../auth/auth.js";
 import { authFromEnvironment } from "../auth/environment.js";
 import { OidcSessions } from "../auth/session.js";
@@ -69,6 +69,14 @@ export interface LaunchpadView {
   admin?: LaunchpadAdmin;
   /** D142: the page of the administration of the users, for a user with RAPT_BC_BUSINESS_USERS. */
   users?: string;
+  /** D168: *Custom Business Configurations*, for a user with RAPT_BC_BUSINESS_CONFIGURATIONS: the configurations of the user. */
+  configurations?: LaunchpadConfigurations;
+}
+
+/** D168: the page of *Custom Business Configurations* and the business configurations it lists. */
+export interface LaunchpadConfigurations {
+  ui: string;
+  items: Array<{ app: string; appTitle: string; name: string; title: string; description?: string; group?: string; target: string }>;
 }
 
 /** D138: the administration apps (`ui`) and, for each application, what they manage at `source/<area>`. */
@@ -84,6 +92,8 @@ export interface LaunchpadViewOptions {
   adminUi?: string;
   /** D142: the page of the administration of the users, when the launchpad hosts the identity provider. */
   usersUi?: string;
+  /** D168: the page of *Custom Business Configurations* (default `/ui/configurations/index.html`). */
+  configurationsUi?: string;
 }
 
 type ViewGroup = { title: string; tiles: Array<Omit<LaunchpadTile, "roles" | "app">> };
@@ -144,6 +154,18 @@ export function launchpadView(config: LaunchpadModel, user: User, logout: string
   }
   if (options.usersUi !== undefined && ((user.authenticatedBy === "development" && user.roles.includes("*")) || catalogs.includes(BUSINESS_USERS_CATALOG.name))) {
     view.users = options.usersUi;
+  }
+  // D168: the business configurations whose service the user may call (its catalogs, D139)
+  if (user.roles.includes("*") || catalogs.includes(BUSINESS_CONFIGURATIONS_CATALOG.name)) {
+    const items = config.apps.flatMap((a) => {
+      const own = userCatalogs(user.roles, a.catalogs, adminRole);
+      return (a.configurations ?? [])
+        .filter((c) => c.catalogs === undefined || user.roles.includes("*") || c.catalogs.some((name) => own.includes(name)))
+        .map((c) => ({ app: a.id, appTitle: a.title, name: c.name, title: c.title, ...(c.description === undefined ? {} : { description: c.description }), ...(c.group === undefined ? {} : { group: c.group }), target: `/apps/${a.id}/ui/index.html#${c.route}` }));
+    });
+    if (items.length > 0) {
+      view.configurations = { ui: options.configurationsUi ?? "/ui/configurations/index.html", items: items.sort((x, y) => x.title.localeCompare(y.title)) };
+    }
   }
   return view;
 }
