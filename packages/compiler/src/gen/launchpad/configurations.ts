@@ -7,6 +7,7 @@
  * (or the object page of its one instance, `skipRootEntity`).
  */
 
+import { SHELL_BRAND_STYLE } from "../ui/static.js";
 import type { UiText } from "../ui/texts.js";
 
 /** The tile of the app in the Administration space of the launchpad. */
@@ -22,8 +23,7 @@ export const CONFIGURATIONS_TEXTS: Record<string, UiText> = {
   name: { en: "Name", fr: "Nom" },
   description: { en: "Description", fr: "Description" },
   application: { en: "Application", fr: "Application" },
-  group: { en: "Configuration Group", fr: "Groupe de configuration" },
-  object: { en: "Maintenance Object", fr: "Objet de maintenance" },
+  notAssigned: { en: "Not assigned", fr: "Non affecté" },
   search: { en: "Search", fr: "Rechercher" },
   noConfigurations: { en: "No business configurations", fr: "Aucune configuration métier" },
 };
@@ -40,7 +40,8 @@ export const CONFIGURATIONS_INDEX_HTML = `<!DOCTYPE html>
     data-sap-ui-compat-version="edge"
     data-sap-ui-resource-roots='{"rapt.configurations": "./"}'
     data-sap-ui-on-init="module:sap/ui/core/ComponentSupport"></script>
-  <style>html, body { height: 100%; margin: 0; }</style>
+  <style>html, body { height: 100%; margin: 0; }
+${SHELL_BRAND_STYLE}</style>
 </head>
 <body class="sapUiBody" id="content">
   <div data-sap-ui-component data-name="rapt.configurations" data-id="container" data-height="100%" data-settings='{"id": "configurations"}' style="height: 100%"></div>
@@ -76,7 +77,7 @@ export const CONFIGURATIONS_COMPONENT = `sap.ui.define([
 
     init: function () {
       UIComponent.prototype.init.apply(this, arguments);
-      this.setModel(new JSONModel({ items: [], user: "", busy: true, error: "" }));
+      this.setModel(new JSONModel({ items: [], user: "", launchpad: "", busy: true, error: "", described: false, grouped: false }));
     },
 
     createContent: function () {
@@ -96,7 +97,7 @@ export const CONFIGURATIONS_COMPONENT = `sap.ui.define([
 export const CONFIGURATIONS_VIEW = `<mvc:View controllerName="rapt.configurations.controller.Configurations" xmlns:mvc="sap.ui.core.mvc" xmlns="sap.m" xmlns:f="sap.f" displayBlock="true" height="100%">
   <Page id="page" enableScrolling="true" busy="{/busy}" busyIndicatorDelay="300">
     <customHeader>
-      <f:ShellBar id="shellBar" title="{i18n>adminConfigurations}" homeIcon="../logo.svg" homeIconTooltip="{i18n>home}" homeIconPressed=".onHome" showNavButton="true" navButtonPressed=".onHome">
+      <f:ShellBar id="shellBar" title="{i18n>adminConfigurations}" secondTitle="{/launchpad}" homeIcon="../logo.svg" homeIconTooltip="{i18n>home}" homeIconPressed=".onHome" showNavButton="true" navButtonPressed=".onHome">
         <f:profile>
           <Avatar id="avatar" initials="{= \${/user}.slice(0, 2).toUpperCase() }" tooltip="{/user}"/>
         </f:profile>
@@ -114,19 +115,15 @@ export const CONFIGURATIONS_VIEW = `<mvc:View controllerName="rapt.configuration
         </headerToolbar>
         <columns>
           <Column><Text text="{i18n>name}"/></Column>
-          <Column minScreenWidth="Tablet" demandPopin="true"><Text text="{i18n>description}"/></Column>
-          <Column minScreenWidth="Desktop" demandPopin="true"><Text text="{i18n>application}"/></Column>
-          <Column minScreenWidth="Desktop" demandPopin="true"><Text text="{i18n>group}"/></Column>
-          <Column minScreenWidth="Desktop" demandPopin="true"><Text text="{i18n>object}"/></Column>
+          <Column minScreenWidth="Tablet" demandPopin="true" visible="{/described}"><Text text="{i18n>description}"/></Column>
+          <Column minScreenWidth="Tablet" demandPopin="true"><Text text="{i18n>application}"/></Column>
         </columns>
         <items>
-          <ColumnListItem type="Navigation" press=".onOpen">
+          <ColumnListItem type="Navigation" press=".onOpen" tooltip="{name}">
             <cells>
               <Text text="{title}"/>
-              <Text text="{description}"/>
+              <Text text="{= \${description} === \${title} ? '' : \${description} }"/>
               <Text text="{appTitle}"/>
-              <Text text="{group}"/>
-              <Text text="{name}"/>
             </cells>
           </ColumnListItem>
         </items>
@@ -139,12 +136,14 @@ export const CONFIGURATIONS_VIEW = `<mvc:View controllerName="rapt.configuration
 export const CONFIGURATIONS_CONTROLLER = `sap.ui.define([
   "sap/ui/core/mvc/Controller",
   "sap/ui/model/Filter",
-  "sap/ui/model/FilterOperator"
-], function (Controller, Filter, FilterOperator) {
+  "sap/ui/model/FilterOperator",
+  "sap/ui/model/Sorter"
+], function (Controller, Filter, FilterOperator, Sorter) {
   "use strict";
 
   return Controller.extend("rapt.configurations.controller.Configurations", {
     onInit: function () {
+      var that = this;
       var oModel = this.getOwnerComponent().getModel();
       fetch("/launchpad/config", { credentials: "same-origin", headers: { accept: "application/json" } })
         .then(function (oResponse) {
@@ -154,8 +153,15 @@ export const CONFIGURATIONS_CONTROLLER = `sap.ui.define([
           return oResponse.json();
         })
         .then(function (oConfig) {
+          var aItems = (oConfig.configurations && oConfig.configurations.items) || [];
           oModel.setProperty("/user", (oConfig.user && oConfig.user.name) || "");
-          oModel.setProperty("/items", (oConfig.configurations && oConfig.configurations.items) || []);
+          oModel.setProperty("/launchpad", oConfig.title || "");
+          // D170: the description only when it says more than the name; the configuration
+          // groups as groups of the list (the grouping of the SAP app), when there are some
+          oModel.setProperty("/described", aItems.some(function (it) { return !!it.description && it.description !== it.title; }));
+          oModel.setProperty("/grouped", aItems.some(function (it) { return !!it.group; }));
+          oModel.setProperty("/items", aItems);
+          that._group();
         })
         .catch(function (oError) {
           oModel.setProperty("/error", oError.message);
@@ -167,6 +173,27 @@ export const CONFIGURATIONS_CONTROLLER = `sap.ui.define([
 
     onHome: function () {
       window.location.href = "/";
+    },
+
+    /** The configuration groups, groups of the list; the configurations without one last. */
+    _group: function () {
+      if (!this.getOwnerComponent().getModel().getProperty("/grouped")) {
+        return;
+      }
+      var sNotAssigned = this.getView().getModel("i18n").getProperty("notAssigned");
+      this.byId("configurationsTable").getBinding("items").sort([
+        new Sorter({
+          path: "group",
+          group: function (oContext) {
+            var sGroup = oContext.getProperty("group") || "";
+            return { key: sGroup, text: sGroup || sNotAssigned };
+          },
+          comparator: function (a, b) {
+            return !a === !b ? (a || "").localeCompare(b || "") : a ? -1 : 1;
+          }
+        }),
+        new Sorter("title")
+      ]);
     },
 
     onSearch: function (oEvent) {

@@ -7,6 +7,7 @@
  * applications of an administrator) and `<service path>$admin/<area>` of each application.
  */
 
+import { SHELL_BRAND_STYLE } from "../ui/static.js";
 import type { UiText } from "../ui/texts.js";
 
 /** The texts of the administration apps (D127), in the languages of the generated UI. */
@@ -114,7 +115,8 @@ export const ADMIN_INDEX_HTML = `<!DOCTYPE html>
     data-sap-ui-compat-version="edge"
     data-sap-ui-resource-roots='{"rapt.admin": "./"}'
     data-sap-ui-on-init="module:sap/ui/core/ComponentSupport"></script>
-  <style>html, body { height: 100%; margin: 0; }</style>
+  <style>html, body { height: 100%; margin: 0; }
+${SHELL_BRAND_STYLE}</style>
 </head>
 <body class="sapUiBody" id="content">
   <div data-sap-ui-component data-name="rapt.admin" data-id="container" data-height="100%" data-settings='{"id": "admin"}' style="height: 100%"></div>

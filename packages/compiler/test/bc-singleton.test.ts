@@ -16,6 +16,8 @@ import { generateDerivedTypes } from "../src/gen/abap/derived-types.js";
 import { generateSql } from "../src/gen/sql.js";
 import { generateLaunchpadUi } from "../src/gen/launchpad/index.js";
 import { buildUiLayout } from "../src/gen/ui/index.js";
+import { APP_CONTROLLER, APP_VIEW, SHELL_STYLE } from "../src/gen/ui/static.js";
+import { views } from "../src/gen/ui/views.js";
 import { resolveLaunchpad } from "../src/launchpad/config.js";
 import { Diagnostics } from "../src/diagnostics.js";
 import { loadProject } from "../src/input/project.js";
@@ -204,6 +206,46 @@ describe("Custom Business Configurations in the launchpad (D168, step 2)", () =>
     } finally {
       rmSync(work, { recursive: true, force: true });
     }
+  });
+
+  it("skips the list report of the singleton root: no breadcrumb to it, its route opens the instance (D170)", () => {
+    const layout = buildUiLayout(model);
+    expect(layout.pages.find((p) => p.set === "StatusAll")?.skipTo).toBe("SingletonID=1,IsActiveEntity=true");
+    // the start page stays the list report of the application
+    expect(layout.start).toBe("Travel");
+    const files = views(layout);
+    const view = (name: string): string => files.find((f) => f.path === `view/${name}.view.xml`)?.content ?? "";
+    expect(view("StatusAllObject")).not.toContain('id="crumbList"');
+    // a code: the singleton above it, not its list report
+    expect(view("StatusObject")).not.toContain('id="crumbList"');
+    expect(view("StatusObject")).toContain('id="crumbParent"');
+    // the other pages keep their list report
+    expect(view("TravelObject")).toContain('id="crumbList"');
+    // without skipRootEntity, the list of the singleton is a list report as any
+    const list = build({ "zrt_status.smbc.json": (content) => content.replace(/,\s*"skipRootEntity": true/, "") });
+    const singleton = buildUiLayout(list.model as Model).pages.find((p) => p.set === "StatusAll");
+    expect(singleton?.list).toBeDefined();
+    expect(singleton).not.toHaveProperty("skipTo");
+  });
+
+  it("shows the shell header of the SAP Fiori launchpad: back button, launchpad name then title (D170)", () => {
+    expect(APP_VIEW).toContain('showNavButton="true" navButtonPressed=".onBack"');
+    expect(APP_CONTROLLER).toContain("onBack: function ()");
+    expect(APP_CONTROLLER).toContain("History.getInstance().getPreviousHash()");
+    expect(SHELL_STYLE).toContain(":has(> .sapFShellBarSecondTitle) { order: -1 !important;");
+  });
+
+  it("lists the configurations by name, description and application, grouped by configuration group (D170)", () => {
+    const files = generateLaunchpadUi({ title: "Travel Agency", apps: [], groups: [], claims: [], roles: [] });
+    const file = (name: string): string => files.find((f) => f.path === name)?.content ?? "";
+    const view = file("configurations/view/Configurations.view.xml");
+    expect(view).toContain('secondTitle="{/launchpad}"');
+    expect(view).toContain('visible="{/described}"');
+    expect(view).not.toContain("{i18n>object}");
+    expect(view).not.toContain("{i18n>group}");
+    expect(file("configurations/controller/Configurations.controller.js")).toContain('path: "group"');
+    expect(file("configurations/i18n/i18n_fr.properties")).toContain("notAssigned=Non affect\\u00E9");
+    expect(file("configurations/index.html")).toContain(".sapFShellBarSecondTitle");
   });
 
   it("writes the app and its tile in the Administration space", () => {

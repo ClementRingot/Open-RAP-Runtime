@@ -224,6 +224,12 @@ export interface UiPage {
   description?: string;
   /** D167: the entity set of the list report the page belongs to (its own, or the one of its root). */
   home?: string;
+  /**
+   * D170: the key of the one instance of a singleton root of a business configuration with
+   * `skipRootEntity` (`SingletonID=1,IsActiveEntity=true`): its list report is skipped, the
+   * route of the list opens the object page of the instance.
+   */
+  skipTo?: string;
   /** List report of a root entity set. */
   list?: {
     table: UiTable;
@@ -350,7 +356,14 @@ class LayoutBuilder {
 
   public build(): UiLayout {
     const pages = this.service.entitySets.filter((s) => s.draftAdministrativeData !== true).filter((s) => s.valueHelp !== true || this.model.ui?.overview?.cards.some((c) => c.entitySet === s.name) === true).map((set) => this.page(set.name)).filter((p): p is UiPage => p !== undefined);
-    const start = pages.find((p) => p.list !== undefined)?.set ?? pages[0]?.set ?? "";
+    // D170: the singleton roots of business configurations that skip their list report
+    for (const configuration of this.model.businessConfigurations ?? []) {
+      const page = pages.find((p) => p.set === configuration.entitySet);
+      if (page !== undefined && configuration.skipTo !== undefined) {
+        page.skipTo = configuration.skipTo;
+      }
+    }
+    const start = pages.find((p) => p.list !== undefined && p.skipTo === undefined)?.set ?? pages.find((p) => p.list !== undefined)?.set ?? pages[0]?.set ?? "";
     const root = pages.find((p) => p.set === start);
     // D167: the list report of each page: its own, else the one of its parent (the page with a
     // table of it), up to its root; with several root entity sets, a page is not on the start one
