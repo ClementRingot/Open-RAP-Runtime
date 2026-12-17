@@ -1103,8 +1103,9 @@ configuration maintenance object (`<name>.smbc.json`, the format of abap-file-fo
 writes: its service binding, service, version and root entity set) gets it listed in the app
 *Custom Business Configurations* of the Administration space (catalog
 `RAPT_BC_BUSINESS_CONFIGURATIONS`, which `ADMIN_ROLE` has). The app lists the configurations whose
-service the user may call; a row opens the application on the root entity set, or, with
-`skipRootEntity`, on the object page of its singleton.
+service the user may call, by name, description and application, grouped by configuration
+group; a row opens the application on the root entity set, or, with `skipRootEntity`, on the
+object page of its singleton, without a list report above it ([D170](DECISIONS.md)).
 
 **The launchpad in development** ([D75](DECISIONS.md)): `rapt launchpad dev launchpad.json`
 starts `rapt dev` for each application with sources (`source`), each on the port of its `url`

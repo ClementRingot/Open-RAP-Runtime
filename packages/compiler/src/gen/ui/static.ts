@@ -33,12 +33,21 @@ export function indexHtml(layout: UiLayout): string {
 }
 
 /**
+ * The shell header of the SAP Fiori launchpad (D170): the logo, the name of the launchpad, a
+ * separator, then the title of the application, on one line. sap.f.ShellBar writes its second
+ * title after the title: the second title (the launchpad) is moved before it.
+ */
+export const SHELL_BRAND_STYLE = `.sapFShellBarOAHB > .sapMFlexItem:has(> .sapFShellBarSecondTitle) { order: -1 !important; display: flex; align-items: center; min-width: 0; }
+.sapFShellBar .sapFShellBarOAHB .sapFShellBarSecondTitle { font-size: var(--sapFontMediumSize); line-height: 1.5rem; padding-right: 0.75rem; margin-right: 0.75rem; border-right: 1px solid var(--sapShell_BorderColor, #d9d9d9); }
+`;
+
+/**
  * The content of the shell page sits between the shell bar and the bottom of the window: the
  * inline `height: 100%` that sap.m.App writes on its ancestors would push it one shell bar below
  * the window, and the document would scroll as well as the page.
  */
 export const SHELL_STYLE = `.raptShell > section { height: auto !important; }
-`;
+${SHELL_BRAND_STYLE}`;
 
 /** Filter bar of the list report: fields and buttons aligned on the bottom of the inputs. */
 export const STYLE = `${SHELL_STYLE}.raptFilterBar { column-gap: 1rem; row-gap: 0.5rem; }
@@ -124,7 +133,7 @@ export function manifest(layout: UiLayout): string {
 export const APP_VIEW = `<mvc:View controllerName="rapt.app.controller.App" xmlns:mvc="sap.ui.core.mvc" xmlns="sap.m" xmlns:f="sap.f" displayBlock="true" height="100%">
   <Page id="shell" showHeader="{= !!\${ui>/shell} }" enableScrolling="false" class="raptShell">
     <customHeader>
-      <f:ShellBar id="shellBar" title="{ui>/shell/title}" secondTitle="{ui>/shell/launchpad}" homeIcon="{ui>/shell/logo}" homeIconTooltip="{i18n>home}" homeIconPressed=".onHome" avatarPressed=".onAvatarPressed">
+      <f:ShellBar id="shellBar" title="{ui>/shell/title}" secondTitle="{ui>/shell/launchpad}" homeIcon="{ui>/shell/logo}" homeIconTooltip="{i18n>home}" homeIconPressed=".onHome" showNavButton="true" navButtonPressed=".onBack" avatarPressed=".onAvatarPressed">
         <f:profile>
           <Avatar id="avatar" initials="{ui>/shell/user/initials}" tooltip="{ui>/shell/user/name}"/>
         </f:profile>
@@ -139,8 +148,9 @@ export const APP_VIEW = `<mvc:View controllerName="rapt.app.controller.App" xmln
 
 export const APP_CONTROLLER = `sap.ui.define([
   "sap/ui/core/mvc/Controller",
+  "sap/ui/core/routing/History",
   "rapt/app/controller/notifications"
-], function (Controller, notifications) {
+], function (Controller, History, notifications) {
   "use strict";
 
   /** The shell bar of the launchpad the application is served behind (D37). */
@@ -161,6 +171,24 @@ export const APP_CONTROLLER = `sap.ui.define([
 
     onHome: function () {
       window.location.assign(this.getView().getModel("ui").getProperty("/shell/home") || "/");
+    },
+
+    /**
+     * The back button of the shell (D170), as the one of the SAP Fiori launchpad: the previous
+     * page of the application, else the page of the launchpad that opened it, else the home page.
+     */
+    onBack: function () {
+      var bFromLaunchpad = false;
+      try {
+        bFromLaunchpad = document.referrer !== "" && new URL(document.referrer).origin === window.location.origin;
+      } catch (e) {
+        bFromLaunchpad = false;
+      }
+      if (History.getInstance().getPreviousHash() !== undefined || (bFromLaunchpad && window.history.length > 1)) {
+        window.history.go(-1);
+      } else {
+        this.onHome();
+      }
     },
 
     onAvatarPressed: function (oEvent) {
@@ -2143,6 +2171,12 @@ export const LIST_CONTROLLER = `sap.ui.define([
     },
 
     _onListMatched: function () {
+      // D170: a business configuration that skips its list report opens its one instance
+      var sSkipTo = this._page().skipTo;
+      if (sSkipTo) {
+        this.getOwnerComponent().getRouter().navTo(this._sSet + "Object", { key: sSkipTo }, true);
+        return;
+      }
       if (this.getOwnerComponent().takeStale(this._sSet)) {
         this._loadChart();
         this._loadTabCounts();

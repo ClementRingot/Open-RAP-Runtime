@@ -614,12 +614,13 @@ function changeHistorySection(): string {
     </uxap:ObjectPageSection>`;
 }
 
-/** Breadcrumbs of an object page: its list report (D167), then the parent object (back). */
+/** Breadcrumbs of an object page: its list report (D167, not a skipped one: D170), then the parent object (back). */
 function breadcrumbs(page: UiPage, layout: UiLayout): string {
   const start = layout.pages.find((p) => p.set === (page.home ?? layout.start));
   const parent = layout.pages.find((p) => p.set !== page.set && p.sections.some((s) => tablesOf(s).some((t) => t.set === page.set)));
   const links = [];
-  if (start?.list !== undefined) {
+  // D170: no list report above a business configuration that skips it (its singleton root)
+  if (start?.list !== undefined && start.skipTo === undefined) {
     links.push(`<Link id="crumbList" text="${esc(start.typeNamePlural)}" press=".onNavList"/>`);
   }
   if (parent !== undefined) {

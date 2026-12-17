@@ -5369,3 +5369,43 @@ _The issues moved to the repository itself once public: see D74._
   port, a foreign resource, the page of the login, the audience, the refresh token used once,
   refused to another client and after a lock; no refresh token for `rapt-app`);
   `runtime/test/launchpad-mcp.test.ts` (the launchpad serves the metadata without a session).
+
+## D170 — The shell header of the SAP Fiori launchpad, and a business configuration without its list report
+
+- **Context**: a business configuration opened from *Custom Business Configurations* with
+  `skipRootEntity` (D168) showed the object page of its singleton with a breadcrumb to the list
+  report of the singleton entity set: one row, its `SingletonID`, which SAP never shows. The
+  shell bar of an application had no back button, while the pages of the launchpad
+  (*Administration*, *Custom Business Configurations*) had one; and it wrote the title of the
+  application before the name of the launchpad, where the shell header of the SAP Fiori
+  launchpad writes the logo, the name of the launchpad, a separator and the title of the
+  application, with the back button first. The list of *Custom Business Configurations* showed
+  every attribute of the objects as a column, the technical ones too.
+- **Decision**:
+  - A singleton root opened with `skipRootEntity` has no list report, as the option "skip root
+    entity list report" of the SAP object: the layout of the UI marks its page (`skipTo`, the
+    key of the instance); its object page and those of its codes have no breadcrumb to the list
+    (the codes keep the one to the singleton); the route of its list (a tile, a link of D167)
+    opens the object page of the instance in place of the list (`replace`, so that back does
+    not come back to it). It is not the start page of the application unless the application
+    has no other list report. Without `skipRootEntity`, the list report is generated as before.
+  - The shell bar of an application has the back button of the SAP Fiori launchpad: the
+    previous page of the application, else the page of the launchpad that opened it (a referrer
+    of the same origin), else the home page of the launchpad.
+  - The name of the launchpad comes before the title of the application, after a separator, on
+    one line (`SHELL_BRAND_STYLE`, CSS only: `sap.f.ShellBar` writes its `secondTitle` after its
+    `title`, the item of the second title is moved first). The pages *Administration* and
+    *Custom Business Configurations* do the same.
+  - *Custom Business Configurations* shows the name, the description (when one says more than
+    the name: else the column is hidden) and the application; the configuration group groups the
+    list (the grouping of the SAP app, the objects without one in *Not assigned*, last); the
+    name of the maintenance object is the tooltip of the row and stays searchable.
+- **Why**: SAP behavior first: the SAP app opens such an object on its singleton and never on
+  its list, and the shell header is the same above every application. The order of the titles is
+  a style, not a fork of `sap.f.ShellBar`: OpenUI5 has no shell header of the launchpad
+  (`sap.ushell` is in SAPUI5 only).
+- **Tests**: `compiler/test/bc-singleton.test.ts` (the layout of the singleton, its object page
+  and the one of a code without the list, the start page, the list without `skipRootEntity`;
+  the back button and the style of the shell; the columns, the grouping and the texts of
+  *Custom Business Configurations*).
+
