@@ -1,5 +1,11 @@
 # @open-rap/runtime
 
+## 0.10.1
+
+### Patch Changes
+
+- @open-rap/model@0.10.1
+
 ## 0.10.0
 
 ### Minor Changes
