@@ -27,6 +27,12 @@ export interface SchemaMigration {
   changes: SchemaChange[];
   /** The views of the database dropped before the changes: those of the schema are recreated. */
   views: string[];
+  /**
+   * D157: the views of other applications on the changed tables that the database user may not
+   * drop (another schema it cannot use, another owner): they stay, as a new column leaves them
+   * valid; a change they block names them.
+   */
+  kept?: string[];
 }
 
 interface Column {
@@ -238,19 +244,24 @@ export async function planMigration<DB>(trx: Kysely<DB>, script: string): Promis
   changes.push(...(await foreignKeysToRestore(trx, current.schema, live, next, changes, script)));
   // (a foreign key added again changes no column: the views on its table stay)
   const changed = [...new Set(changes.filter((c) => c.kind !== "restore-foreign-key").map((c) => c.table))];
-  const views =
+  // D157: a view the user may not drop (the view of a consumer, in its schema, of its owner)
+  // stays; dropping it by its name would fail with `permission denied`
+  const dependents =
     changed.length === 0
       ? []
       : (
-          await sql<{ name: string }>`
-            SELECT DISTINCT format('%I.%I', vn.nspname, v.relname) AS name
+          await sql<{ name: string; droppable: boolean }>`
+            SELECT DISTINCT format('%I.%I', vn.nspname, v.relname) AS name,
+              has_schema_privilege(vn.oid, 'USAGE') AND pg_has_role(v.relowner, 'MEMBER') AS droppable
             FROM pg_depend d JOIN pg_rewrite r ON r.oid = d.objid JOIN pg_class v ON v.oid = r.ev_class
               JOIN pg_namespace vn ON vn.oid = v.relnamespace
               JOIN pg_class t ON t.oid = d.refobjid JOIN pg_namespace tn ON tn.oid = t.relnamespace
             WHERE tn.nspname = ${current.schema} AND t.relname = ANY(${changed}) AND v.oid <> t.oid AND v.relkind = 'v'
             ORDER BY 1`.execute(trx)
-        ).rows.map((r) => r.name);
-  return { changes, views };
+        ).rows;
+  const views = dependents.filter((d) => d.droppable).map((d) => d.name);
+  const kept = dependents.filter((d) => !d.droppable).map((d) => d.name);
+  return kept.length === 0 ? { changes, views } : { changes, views, kept };
 }
 
 /**
@@ -321,7 +332,11 @@ export async function applyMigration<DB>(trx: Kysely<DB>, migration: SchemaMigra
       try {
         await sql.raw(statement).execute(trx);
       } catch (error) {
-        throw new Error(`schema adjustment failed (${change.description}): ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+        const kept =
+          migration.kept === undefined || migration.kept.length === 0
+            ? ""
+            : `; the views ${migration.kept.join(", ")} of other applications read the changed tables and the database user may not drop them: their owner drops them (DROP VIEW … CASCADE), their application creates them again at its next start`;
+        throw new Error(`schema adjustment failed (${change.description}): ${error instanceof Error ? error.message : String(error)}${kept}`, { cause: error });
       }
     }
   }

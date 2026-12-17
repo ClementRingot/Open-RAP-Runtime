@@ -4647,6 +4647,11 @@ _The issues moved to the repository itself once public: see D74._
     `42P01` (relation does not exist), outside a transaction, applies its schema again, once for
     all the requests that fail together, and runs again, once; the log says so. A failure inside
     a transaction (a save, an action) is the error it was: the next read recreates the views.
+    A changed table of the component (D140) drops by their name only the views its database
+    user may drop: a view of a consumer in a schema the user cannot use, or of another owner
+    (a role per application, as in production), stays, as a new column leaves it valid; a
+    change it blocks (a type) fails with its name, for its owner to drop it. Before 0.9.2 the
+    start of the component failed on `permission denied for schema …`.
   - **Launchpad** (step 3, `launchpad/components.ts`): `rapt launchpad` links the applications of
     `launchpad.json` by the `components` of their `rapt/config.json` (the folder of the component
     is the `source` of an application). The linked applications share one PostgreSQL
@@ -4699,6 +4704,8 @@ _The issues moved to the repository itself once public: see D74._
   start, a join of a released view and a released table entity read over OData and by the ABAP
   SQL schema, two starts of the consumer, its views recreated after a new start of the
   component; on PostgreSQL, a database user without grants, then with USAGE, then with SELECT);
+  `runtime/test/migration.test.ts` (a role per application: the view of the consumer kept on a
+  new column of the component, named when a change of type is blocked);
   `components.test.ts` also covers the `docker-compose.yml` of linked applications, LPD016 (a
   component outside the launchpad, a cycle, `rapt launchpad dev` without `DATABASE_URL`) and the
   order. Checked by hand: `rapt check` and `rapt build` of a workspace with the Travel fixture as

@@ -137,3 +137,43 @@ describe("adjustment of the database to a new schema", () => {
     expect(rows.rows).toEqual([{ description: "Trip", note: "" }]);
   }, 120_000);
 });
+
+/** Each statement alone (PGlite runs one statement per query). */
+async function run(db: Database, ...statements: string[]): Promise<void> {
+  for (const statement of statements) {
+    await sql.raw(statement).execute(db);
+  }
+}
+
+describe("adjustment of a component read by another application (D157)", () => {
+  it("keeps the views of a consumer the user of the component may not drop, as in production with a role per application", async () => {
+    const db = await database();
+    await run(db, `CREATE ROLE provider`, `CREATE ROLE consumer`, `CREATE SCHEMA prov AUTHORIZATION provider`, `CREATE SCHEMA cons AUTHORIZATION consumer`, `GRANT USAGE ON SCHEMA prov TO consumer`, `GRANT CREATE ON DATABASE postgres TO provider`);
+    await run(db, `SET ROLE provider`, `SET search_path = prov`);
+    await applySchema(db, V1);
+    await sql`INSERT INTO "t" ("id", "text") VALUES ('A', 'hello')`.execute(db);
+    await run(db, `GRANT SELECT ON ALL TABLES IN SCHEMA prov TO consumer`);
+    // the consumer reads the table of the component from its own schema (D160)
+    await run(db, `SET ROLE consumer`, `CREATE VIEW cons.proxy AS SELECT "id", "text" FROM prov.t`);
+    await run(db, `SET ROLE provider`, `SET search_path = prov`);
+    const v2 = V1.replace(`"old" varchar(3) NOT NULL DEFAULT '',`, `"old" varchar(3) NOT NULL DEFAULT '',\n  "extra" integer NOT NULL DEFAULT 0,`);
+    expect(v2).not.toBe(V1);
+    await run(db, `BEGIN`);
+    const migration = await planMigration(db, v2);
+    await run(db, `ROLLBACK`);
+    expect(migration).toMatchObject({ views: ["prov.v"], kept: ["cons.proxy"] });
+    // a new column leaves the view of the consumer valid: the start of the component succeeds
+    await applySchema(db, v2);
+    expect((await sql<{ extra: number }>`SELECT "extra" FROM "t"`.execute(db)).rows).toEqual([{ extra: 0 }]);
+    await run(db, `SET ROLE consumer`);
+    expect((await sql<{ text: string }>`SELECT "text" FROM cons.proxy`.execute(db)).rows).toEqual([{ text: "hello" }]);
+    // a change of type the view of the consumer blocks names it
+    await run(db, `SET ROLE provider`, `SET search_path = prov`);
+    const v3 = v2.replace(`"text" varchar(10)`, `"text" varchar(20)`);
+    const error = await applySchema(db, v3).then(
+      () => "",
+      (e: Error) => e.message,
+    );
+    expect(error).toContain("the views cons.proxy of other applications read the changed tables");
+  });
+});
