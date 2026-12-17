@@ -1093,6 +1093,10 @@ their passwords. The applications behind the launchpad sign in with it as with a
 launchpad>/identity`, `OIDC_CLIENT_ID=rapt-app`; `docker compose --env-file identity.env --profile
 identity up --build` starts it all. Technical clients (client credentials) are listed in
 `IDENTITY_CLIENTS`.
+An MCP client (Claude, Claude Code) connects to the MCP server of the launchpad with it by itself
+([D169](DECISIONS.md)): it reads the metadata of the provider, registers itself and keeps its
+access with a refresh token; give the origin of its callback in `IDENTITY_REDIRECT_ORIGINS`
+(`https://claude.ai` for Claude; Claude Code calls back on the loopback, always allowed).
 
 **Custom Business Configurations** ([D168](DECISIONS.md)): an application with a business
 configuration maintenance object (`<name>.smbc.json`, the format of abap-file-formats that ADT

@@ -1,10 +1,11 @@
 /**
  * The users of the built-in identity provider (D142), in the database of the host (the launchpad
  * or an application): their password (scrypt), business roles, claims (`agency`…), and the key
- * that signs the tokens, kept so that the tokens and sessions survive a restart.
+ * that signs the tokens, kept so that the tokens and sessions survive a restart; the clients that
+ * registered themselves and their refresh tokens (D169).
  */
 
-import { randomBytes, randomInt, scrypt as scryptCallback, timingSafeEqual, type ScryptOptions } from "node:crypto";
+import { createHash, randomBytes, randomInt, scrypt as scryptCallback, timingSafeEqual, type ScryptOptions } from "node:crypto";
 import { sql, type Kysely } from "kysely";
 import { createRuntimeTables, IDENTITY_DDL } from "../db/runtime-tables.js";
 import { exportJWK, generateKeyPair, importJWK, type JWK, type SignJWT } from "jose";
@@ -69,6 +70,28 @@ export interface IdentityUser {
 
 export const USER_TABLE = "rapt_identity_user";
 const KEY_TABLE = "rapt_identity_key";
+const CLIENT_TABLE = "rapt_identity_client";
+const REFRESH_TABLE = "rapt_identity_refresh";
+/** D169: the clients that may register themselves; the registration endpoint refuses more. */
+export const MAX_REGISTERED_CLIENTS = 500;
+
+/** A client that registered itself (RFC 7591, D169): public, PKCE, its redirect URIs only. */
+export interface RegisteredClient {
+  clientId: string;
+  name?: string;
+  redirectUris: string[];
+  created: string;
+}
+
+/** A refresh token, as kept: its SHA-256 only. */
+export interface RefreshGrant {
+  clientId: string;
+  user: string;
+  scope: string;
+  audience?: string;
+}
+
+const sha256 = (value: string): string => createHash("sha256").update(value).digest("base64url");
 /** Failed logins in a row before a lock of LOCK_SECONDS. */
 export const MAX_FAILURES = 5;
 const LOCK_SECONDS = 300;
@@ -179,6 +202,10 @@ export class IdentityStore {
         attributes = ${JSON.stringify(next.attributes)}, time_zone = ${next.timeZone ?? null}, locked = ${next.locked},
         failed_logins = CASE WHEN ${next.locked} THEN failed_logins ELSE 0 END, locked_until = CASE WHEN ${next.locked} THEN locked_until ELSE NULL END, changed_at = now()
       WHERE user_id = ${user.id}`.execute(this.db);
+    if (next.locked) {
+      // D169: a locked user keeps no access through the refresh tokens of the agents
+      await this.revokeRefreshTokens(user.id);
+    }
     return this.get(id);
   }
 
@@ -187,13 +214,71 @@ export class IdentityStore {
     const result = await sql`
       UPDATE ${sql.table(USER_TABLE)} SET password_hash = ${await hashPassword(password)}, must_change_password = ${mustChange}, failed_logins = 0, locked_until = NULL, changed_at = now()
       WHERE user_id = ${id.toLowerCase()}`.execute(this.db);
+    // D169: a new password ends the access given before it
+    await this.revokeRefreshTokens(id);
     return Number(result.numAffectedRows ?? 0) > 0;
   }
 
   public async remove(id: string): Promise<boolean> {
     await this.init();
     const result = await sql`DELETE FROM ${sql.table(USER_TABLE)} WHERE user_id = ${id.toLowerCase()}`.execute(this.db);
+    await this.revokeRefreshTokens(id);
     return Number(result.numAffectedRows ?? 0) > 0;
+  }
+
+  /** D169: registers a client (RFC 7591); undefined when MAX_REGISTERED_CLIENTS are registered. */
+  public async registerClient(redirectUris: string[], name?: string): Promise<RegisteredClient | undefined> {
+    await this.init();
+    const count = Number((await sql<{ n: number | string }>`SELECT count(*) AS n FROM ${sql.table(CLIENT_TABLE)}`.execute(this.db)).rows[0]?.n ?? 0);
+    if (count >= MAX_REGISTERED_CLIENTS) {
+      return undefined;
+    }
+    const clientId = `dyn-${randomBytes(16).toString("base64url")}`;
+    await sql`INSERT INTO ${sql.table(CLIENT_TABLE)} (client_id, client_name, redirect_uris) VALUES (${clientId}, ${name ?? null}, ${JSON.stringify(redirectUris)})`.execute(this.db);
+    return this.client(clientId);
+  }
+
+  public async client(clientId: string): Promise<RegisteredClient | undefined> {
+    await this.init();
+    const row = (await sql<{ client_id: string; client_name: string | null; redirect_uris: string; created_at: Date | string }>`
+      SELECT client_id, client_name, redirect_uris, created_at FROM ${sql.table(CLIENT_TABLE)} WHERE client_id = ${clientId}`.execute(this.db)).rows[0];
+    if (row === undefined) {
+      return undefined;
+    }
+    const client: RegisteredClient = { clientId: row.client_id, redirectUris: JSON.parse(row.redirect_uris) as string[], created: iso(row.created_at)! };
+    if (row.client_name !== null && row.client_name !== "") client.name = row.client_name;
+    return client;
+  }
+
+  /** D169: a new refresh token for a user and a client, valid `days` days; the token (only its hash is kept). */
+  public async createRefreshToken(grant: RefreshGrant, days: number): Promise<string> {
+    await this.init();
+    const token = randomBytes(32).toString("base64url");
+    await sql`
+      INSERT INTO ${sql.table(REFRESH_TABLE)} (token_sha256, client_id, user_id, scope, audience, expires_at)
+      VALUES (${sha256(token)}, ${grant.clientId}, ${grant.user.toLowerCase()}, ${grant.scope}, ${grant.audience ?? null}, now() + make_interval(days => ${days}))`.execute(this.db);
+    // the expired ones go
+    await sql`DELETE FROM ${sql.table(REFRESH_TABLE)} WHERE expires_at < now()`.execute(this.db);
+    return token;
+  }
+
+  /** D169: uses a refresh token once (rotation): its grant, or undefined when unknown or expired. */
+  public async useRefreshToken(token: string): Promise<RefreshGrant | undefined> {
+    await this.init();
+    const row = (await sql<{ client_id: string; user_id: string; scope: string; audience: string | null }>`
+      DELETE FROM ${sql.table(REFRESH_TABLE)} WHERE token_sha256 = ${sha256(token)} AND expires_at > now()
+      RETURNING client_id, user_id, scope, audience`.execute(this.db)).rows[0];
+    if (row === undefined) {
+      return undefined;
+    }
+    const grant: RefreshGrant = { clientId: row.client_id, user: row.user_id, scope: row.scope };
+    if (row.audience !== null) grant.audience = row.audience;
+    return grant;
+  }
+
+  public async revokeRefreshTokens(user: string): Promise<void> {
+    await this.init();
+    await sql`DELETE FROM ${sql.table(REFRESH_TABLE)} WHERE user_id = ${user.toLowerCase()}`.execute(this.db);
   }
 
   /**

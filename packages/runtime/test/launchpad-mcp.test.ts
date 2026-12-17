@@ -12,6 +12,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildMcpTools, Diagnostics } from "@open-rap/compiler";
 import type { OidcAuthOptions } from "../src/auth/auth.js";
 import { createLaunchpad } from "../src/launchpad/server.js";
+import { PGlite } from "@electric-sql/pglite";
+import { PGliteDialect } from "kysely";
+import { createDatabase, PGLITE_PARSERS } from "../src/db/database.js";
+import { IdentityProvider } from "../src/identity/provider.js";
+import { IdentityStore } from "../src/identity/store.js";
 import { fixtureApp, generatedFixture, testLaunchpad, writableApp, type TestApp } from "./helpers.js";
 
 const ISSUER = "https://tenant.idp.example/";
@@ -150,6 +155,28 @@ describe("MCP server of the launchpad behind OAuth 2.0 (D163, D113)", () => {
     const refused = await rpc(oidcLaunchpad, "tools/list");
     expect(refused.status).toBe(401);
     expect(String(refused.headers["www-authenticate"])).toContain(`resource_metadata="${PUBLIC_URL}.well-known/oauth-protected-resource/mcp"`);
+  });
+
+  it("serves the metadata of its identity provider where the MCP clients look, without a session (D169)", async () => {
+    const db = createDatabase(new PGliteDialect({ pglite: await PGlite.create({ parsers: PGLITE_PARSERS }) }));
+    const identity = new IdentityProvider({ store: new IdentityStore(db), publicUrl: PUBLIC_URL });
+    const host = await createLaunchpad({
+      config: testLaunchpad((await generatedFixture()).dir, "http://127.0.0.1:1/").config,
+      auth: { mode: "oidc", issuer: `${PUBLIC_URL}identity`, publicUrl: PUBLIC_URL, jwks: createLocalJWKSet({ keys: [] }), session: { clientId: "rapt-app", baseUrl: PUBLIC_URL, secret: "a-secret-of-the-launchpad-with-its-provider" } },
+      identity,
+    });
+    try {
+      for (const url of ["/.well-known/oauth-authorization-server/identity", "/.well-known/openid-configuration/identity"]) {
+        const metadata = await host.inject({ method: "GET", url });
+        expect(metadata.statusCode, url).toBe(200);
+        expect(metadata.json()).toMatchObject({ issuer: `${PUBLIC_URL}identity`, registration_endpoint: expect.stringMatching(/\/identity\/register$/) });
+      }
+      // the other pages still ask for a login
+      expect((await host.inject({ method: "GET", url: "/ui/index.html" })).statusCode).toBe(302);
+    } finally {
+      await host.close();
+      await db.destroy();
+    }
   });
 
   it("forwards the token to the application, which runs the tool as its user", async () => {

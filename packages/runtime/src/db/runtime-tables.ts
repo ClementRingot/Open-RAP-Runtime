@@ -16,6 +16,9 @@ export const ABAP_USER_DDL = [
 export const IDENTITY_DDL = [
   "CREATE TABLE IF NOT EXISTS rapt_identity_user (user_id text PRIMARY KEY, password_hash text, name text, email text, roles text NOT NULL DEFAULT '[]', attributes text NOT NULL DEFAULT '{}', time_zone text, locked boolean NOT NULL DEFAULT false, must_change_password boolean NOT NULL DEFAULT false, failed_logins integer NOT NULL DEFAULT 0, locked_until timestamptz, last_login timestamptz, created_at timestamptz NOT NULL DEFAULT now(), changed_at timestamptz NOT NULL DEFAULT now())",
   "CREATE TABLE IF NOT EXISTS rapt_identity_key (kid text PRIMARY KEY, private_jwk text NOT NULL, created_at timestamptz NOT NULL DEFAULT now())",
+  // D169: the clients that registered themselves (MCP clients), and the refresh tokens they hold
+  "CREATE TABLE IF NOT EXISTS rapt_identity_client (client_id text PRIMARY KEY, client_name text, redirect_uris text NOT NULL, created_at timestamptz NOT NULL DEFAULT now())",
+  "CREATE TABLE IF NOT EXISTS rapt_identity_refresh (token_sha256 text PRIMARY KEY, client_id text NOT NULL, user_id text NOT NULL, scope text NOT NULL, audience text, expires_at timestamptz NOT NULL, created_at timestamptz NOT NULL DEFAULT now())",
 ];
 
 export const UI_VARIANT_DDL = [

@@ -12,6 +12,11 @@
  *   claims of the user (`agency`…), `name`, `email`, `zoneinfo`; client credentials for the
  *   technical clients of `IDENTITY_CLIENTS`;
  * - the logout (`/identity/logout`, RP-initiated);
+ * - for the MCP clients (D169): the metadata of the authorization server where RFC 8414 and the
+ *   MCP authorization look for them (`/.well-known/oauth-authorization-server/identity`), the
+ *   registration of a client by itself (RFC 7591, `/identity/register`: public clients, redirect
+ *   URIs on the loopback or an allowed origin), the `resource` of RFC 8707 as an audience, and
+ *   refresh tokens (rotated, 30 days) for those clients;
  * - the administration of the users (`/identity/admin/users`), for the administrators: create,
  *   change, lock, reset the password (a temporary one), delete.
  *
@@ -23,17 +28,32 @@ import { createHash, randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { jwtVerify, createLocalJWKSet, SignJWT, type JWK, type JWTPayload } from "jose";
 import type { User } from "../auth/user.js";
-import { generatePassword, IdentityStore, passwordProblem, type IdentityUser, type UserChanges } from "./store.js";
+import { generatePassword, IdentityStore, passwordProblem, type IdentityUser, type RegisteredClient, type UserChanges } from "./store.js";
 
 export const IDENTITY_PATH = "/identity";
 /** The client of the applications and launchpads (public: PKCE). */
 export const DEFAULT_IDENTITY_CLIENT = "rapt-app";
+/**
+ * D169: the metadata of the authorization server at the places RFC 8414 and OpenID Connect
+ * Discovery give for an issuer with a path (`<origin>/.well-known/…/identity`), where the MCP
+ * clients look first; the hosts serve them without a session.
+ */
+export const IDENTITY_METADATA_PATHS = [`/.well-known/oauth-authorization-server${IDENTITY_PATH}`, `/.well-known/openid-configuration${IDENTITY_PATH}`];
+/** D169: the lifetime of a refresh token of a registered client, renewed at each use (rotation). */
+export const REFRESH_TOKEN_DAYS = 30;
+
+/** Is the path one of the identity provider, which checks its requests itself? */
+export function isIdentityPath(pathname: string): boolean {
+  return pathname.startsWith(`${IDENTITY_PATH}/`) || IDENTITY_METADATA_PATHS.includes(pathname);
+}
 
 export interface IdentityClient {
   clientId: string;
   /** A confidential client (client credentials): its secret and the roles of its technical user. */
   clientSecret?: string;
   roles?: string[];
+  /** D169: a client that registered itself: its redirect URIs, and its name for the login page. */
+  registered?: RegisteredClient;
 }
 
 export interface IdentityProviderOptions {
@@ -59,6 +79,7 @@ interface Pending {
   challenge: string;
   nonce?: string;
   scope: string;
+  resource?: string;
   user: string;
   expires: number;
 }
@@ -70,6 +91,7 @@ interface Authorization {
   nonce?: string;
   scope: string;
   code_challenge: string;
+  resource?: string;
 }
 
 const CODE_LIFETIME = 60_000;
@@ -98,6 +120,11 @@ function bodyOf(request: FastifyRequest): Record<string, unknown> {
 
 const text = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
 
+/** A URL on the loopback interface (RFC 8252 §7.3). */
+function isLoopback(url: URL): boolean {
+  return url.hostname === "127.0.0.1" || url.hostname === "localhost" || url.hostname === "[::1]";
+}
+
 export class IdentityProvider {
   private readonly codes = new Map<string, Pending>();
   /** Logins waiting for a new password (temporary password). */
@@ -120,21 +147,63 @@ export class IdentityProvider {
     return `${proto}://${request.headers.host ?? "localhost"}${IDENTITY_PATH}${path}`;
   }
 
-  private redirectAllowed(uri: string): boolean {
+  /** The origins the browser may be sent back to: the public URL's and IDENTITY_REDIRECT_ORIGINS. */
+  private originAllowed(url: URL): boolean {
+    const origins = this.options.redirectOrigins ?? [new URL(this.options.publicUrl).origin];
+    return origins.includes(url.origin);
+  }
+
+  /**
+   * May the browser be sent back to this URI? For a registered client (D169), one of its redirect
+   * URIs, the port aside on the loopback (RFC 8252 §7.3: a native client listens on any port);
+   * for the others, an allowed origin.
+   */
+  private redirectAllowed(uri: string, client?: IdentityClient): boolean {
     try {
       const url = new URL(uri);
-      const origins = this.options.redirectOrigins ?? [new URL(this.options.publicUrl).origin];
-      return origins.includes(url.origin);
+      if (client?.registered !== undefined) {
+        return client.registered.redirectUris.some((registered) => {
+          const allowed = new URL(registered);
+          if (isLoopback(allowed) && isLoopback(url)) {
+            return allowed.protocol === url.protocol && allowed.hostname === url.hostname && allowed.pathname === url.pathname && allowed.search === url.search;
+          }
+          return allowed.href === url.href;
+        });
+      }
+      return this.originAllowed(url);
     } catch {
       return false;
     }
   }
 
-  private client(id: string | undefined): IdentityClient | undefined {
+  private async client(id: string | undefined): Promise<IdentityClient | undefined> {
     if (id === DEFAULT_IDENTITY_CLIENT) {
       return { clientId: DEFAULT_IDENTITY_CLIENT };
     }
-    return this.options.clients?.find((c) => c.clientId === id);
+    const configured = this.options.clients?.find((c) => c.clientId === id);
+    if (configured !== undefined || id === undefined || !id.startsWith("dyn-")) {
+      return configured;
+    }
+    const registered = await this.options.store.client(id);
+    return registered === undefined ? undefined : { clientId: registered.clientId, registered };
+  }
+
+  /**
+   * D169: the audience of the tokens: the client, and the resource the client asked for (RFC 8707)
+   * when it is on the public URL's origin (the MCP server of the host, `<PUBLIC_URL>mcp`), so that
+   * `OIDC_AUDIENCE=<PUBLIC_URL>mcp` accepts them.
+   */
+  private resourceOf(value: unknown): string | undefined | false {
+    const resource = text(value);
+    if (resource === undefined || resource === "") {
+      return undefined;
+    }
+    try {
+      const url = new URL(resource);
+      return url.origin === new URL(this.options.publicUrl).origin && url.hash === "" ? url.href : false;
+    } catch {
+      return false;
+    }
   }
 
   private claims(user: IdentityUser): Record<string, unknown> {
@@ -145,7 +214,7 @@ export class IdentityProvider {
     return claims;
   }
 
-  private async sign(claims: Record<string, unknown>, audience: string): Promise<string> {
+  private async sign(claims: Record<string, unknown>, audience: string | string[]): Promise<string> {
     const key = await this.signingKey();
     return new SignJWT(claims)
       .setProtectedHeader({ alg: "RS256", kid: key.kid, typ: "JWT" })
@@ -162,13 +231,21 @@ export class IdentityProvider {
     return (await jwtVerify(token, createLocalJWKSet({ keys: [key.publicJwk as JWK] }), { issuer: this.issuer })).payload;
   }
 
-  private page(reply: FastifyReply, status: number, title: string, body: string): FastifyReply {
+  private page(reply: FastifyReply, status: number, title: string, body: string, redirectUri?: string): FastifyReply {
     const product = escapeHtml(this.options.title ?? "Open RAP Runtime");
+    // the form is sent here, then the browser goes on to the redirect URI: browsers check that
+    // redirection against form-action too (D169: the callback of an agent on another origin)
+    let formAction = "'self'";
+    try {
+      if (redirectUri !== undefined) formAction += ` ${new URL(redirectUri).origin}`;
+    } catch {
+      // checked before
+    }
     return reply
       .status(status)
       .header("Cache-Control", "no-store")
       .header("X-Frame-Options", "DENY")
-      .header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'")
+      .header("Content-Security-Policy", `default-src 'none'; style-src 'unsafe-inline'; form-action ${formAction}; frame-ancestors 'none'`)
       .type("text/html; charset=utf-8")
       .send(
         `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${escapeHtml(title)} – ${product}</title>
@@ -176,7 +253,7 @@ export class IdentityProvider {
 main{background:#fff;padding:2rem;border-radius:.75rem;box-shadow:0 0 .5rem rgba(0,0,0,.15);width:20rem}h1{font-size:1.25rem;margin:0 0 1rem}
 label{display:block;font-size:.875rem;margin:.75rem 0 .25rem;color:#556b82}input{width:100%;box-sizing:border-box;padding:.5rem;border:1px solid #89919a;border-radius:.25rem;font-size:1rem}
 button{margin-top:1.25rem;width:100%;padding:.6rem;border:0;border-radius:.5rem;background:#0a6ed1;color:#fff;font-size:1rem;cursor:pointer}
-.error{color:#aa0808;font-size:.875rem;margin-top:.75rem}.product{color:#556b82;font-size:.875rem;margin-bottom:.25rem}</style></head>
+.error{color:#aa0808;font-size:.875rem;margin-top:.75rem}.agent{font-size:.875rem;color:#32363a;background:#fff3b8;padding:.5rem;border-radius:.25rem}.product{color:#556b82;font-size:.875rem;margin-bottom:.25rem}</style></head>
 <body><main><div class="product">${product}</div><h1>${escapeHtml(title)}</h1>${body}</main></body></html>`,
       );
   }
@@ -188,19 +265,25 @@ button{margin-top:1.25rem;width:100%;padding:.6rem;border:0;border-radius:.5rem;
       .join("");
   }
 
-  private loginPage(reply: FastifyReply, authorization: Authorization, error?: string, userName = ""): FastifyReply {
+  private loginPage(reply: FastifyReply, authorization: Authorization, client: IdentityClient, error?: string, userName = ""): FastifyReply {
+    // D169: a registered client (an agent) acts with the authorizations of the user: the page says who asks
+    const agent =
+      client.registered === undefined
+        ? ""
+        : `<p class="agent" id="agent">${escapeHtml(client.registered.name ?? client.clientId)} (${escapeHtml(new URL(authorization.redirect_uri).host)}) asks to act with your authorizations.</p>`;
     return this.page(
       reply,
       error === undefined ? 200 : 401,
       "Sign in",
-      `<form method="post" action="${IDENTITY_PATH}/authorize">${this.hidden(authorization)}
+      `${agent}<form method="post" action="${IDENTITY_PATH}/authorize">${this.hidden(authorization)}
 <label for="username">User</label><input id="username" name="username" autocomplete="username" autofocus required value="${escapeHtml(userName)}">
 <label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required>
 ${error === undefined ? "" : `<div class="error" id="error">${escapeHtml(error)}</div>`}<button type="submit" id="signIn">Sign in</button></form>`,
+      authorization.redirect_uri,
     );
   }
 
-  private passwordPage(reply: FastifyReply, ticket: string, error?: string): FastifyReply {
+  private passwordPage(reply: FastifyReply, ticket: string, redirectUri: string, error?: string): FastifyReply {
     return this.page(
       reply,
       error === undefined ? 200 : 400,
@@ -209,18 +292,24 @@ ${error === undefined ? "" : `<div class="error" id="error">${escapeHtml(error)}
 <label for="password">New password</label><input id="password" name="password" type="password" autocomplete="new-password" autofocus required>
 <label for="confirm">Repeat it</label><input id="confirm" name="confirm" type="password" autocomplete="new-password" required>
 ${error === undefined ? "" : `<div class="error" id="error">${escapeHtml(error)}</div>`}<button type="submit" id="save">Save and sign in</button></form>`,
+      redirectUri,
     );
   }
 
-  /** The parameters of an authorization request, checked; a page of error otherwise. */
-  private authorization(params: Record<string, unknown>): Authorization | string {
+  /** The parameters of an authorization request, checked, with its client; a page of error otherwise. */
+  private async authorization(params: Record<string, unknown>): Promise<{ authorization: Authorization; client: IdentityClient } | string> {
     const clientId = text(params["client_id"]);
     const redirectUri = text(params["redirect_uri"]);
-    if (this.client(clientId) === undefined) {
+    const client = await this.client(clientId);
+    if (client === undefined) {
       return `unknown client ${clientId ?? ""}`;
     }
-    if (redirectUri === undefined || !this.redirectAllowed(redirectUri)) {
+    if (redirectUri === undefined || !this.redirectAllowed(redirectUri, client)) {
       return "the redirect URI is not allowed";
+    }
+    const resource = this.resourceOf(params["resource"]);
+    if (resource === false) {
+      return "the resource is not one of this server";
     }
     if (params["response_type"] !== undefined && params["response_type"] !== "code") {
       return "only the authorization code flow is supported";
@@ -234,13 +323,15 @@ ${error === undefined ? "" : `<div class="error" id="error">${escapeHtml(error)}
     const nonce = text(params["nonce"]);
     if (state !== undefined) authorization.state = state;
     if (nonce !== undefined) authorization.nonce = nonce;
-    return authorization;
+    if (resource !== undefined) authorization.resource = resource;
+    return { authorization, client };
   }
 
   private issueCode(reply: FastifyReply, authorization: Authorization, user: string): FastifyReply {
     const code = randomBytes(24).toString("base64url");
     const pending: Pending = { clientId: authorization.client_id, redirectUri: authorization.redirect_uri, challenge: authorization.code_challenge, scope: authorization.scope, user, expires: Date.now() + CODE_LIFETIME };
     if (authorization.nonce !== undefined) pending.nonce = authorization.nonce;
+    if (authorization.resource !== undefined) pending.resource = authorization.resource;
     this.codes.set(code, pending);
     const target = new URL(authorization.redirect_uri);
     target.searchParams.set("code", code);
@@ -258,47 +349,111 @@ ${error === undefined ? "" : `<div class="error" id="error">${escapeHtml(error)}
     return reply.status(status).header("Cache-Control", "no-store").type("application/json").send({ error, error_description: description });
   }
 
+  /** The discovery document, also the metadata of the authorization server (RFC 8414, D169). */
+  private metadata(request: FastifyRequest): Record<string, unknown> {
+    return {
+      issuer: this.issuer,
+      authorization_endpoint: `${this.issuer}/authorize`,
+      end_session_endpoint: `${this.issuer}/logout`,
+      token_endpoint: this.backChannel(request, "/token"),
+      jwks_uri: this.backChannel(request, "/jwks"),
+      userinfo_endpoint: this.backChannel(request, "/userinfo"),
+      registration_endpoint: this.backChannel(request, "/register"),
+      response_types_supported: ["code"],
+      grant_types_supported: ["authorization_code", "client_credentials", "refresh_token"],
+      subject_types_supported: ["public"],
+      id_token_signing_alg_values_supported: ["RS256"],
+      code_challenge_methods_supported: ["S256"],
+      token_endpoint_auth_methods_supported: ["none", "client_secret_basic", "client_secret_post"],
+      scopes_supported: ["openid", "profile", "email"],
+      claims_supported: ["sub", "preferred_username", "name", "email", "zoneinfo", "roles"],
+    };
+  }
+
+  /**
+   * D169: a client registers itself (RFC 7591): a public client (PKCE, no secret) for the
+   * authorization code and refresh token grants, whose redirect URIs are on the loopback (a client
+   * on the computer of the user, RFC 8252) or on an allowed origin (IDENTITY_REDIRECT_ORIGINS).
+   */
+  private async registerClient(request: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
+    const body = bodyOf(request);
+    const invalid = (error: string, description: string): FastifyReply => this.tokenError(reply, 400, error, description);
+    const uris = body["redirect_uris"];
+    if (!Array.isArray(uris) || uris.length === 0 || uris.length > 10 || uris.some((u) => typeof u !== "string" || u.length > 2000)) {
+      return invalid("invalid_redirect_uri", "redirect_uris: a list of 1 to 10 URIs");
+    }
+    for (const uri of uris as string[]) {
+      let url: URL;
+      try {
+        url = new URL(uri);
+      } catch {
+        return invalid("invalid_redirect_uri", `not a URI: ${uri}`);
+      }
+      const loopback = isLoopback(url) && url.protocol === "http:";
+      if (url.hash !== "" || (!loopback && !this.originAllowed(url))) {
+        return invalid("invalid_redirect_uri", `${uri}: a redirect URI on the loopback (http://127.0.0.1, http://localhost) or on an allowed origin (IDENTITY_REDIRECT_ORIGINS)`);
+      }
+    }
+    const method = body["token_endpoint_auth_method"] ?? "none";
+    if (method !== "none") {
+      return invalid("invalid_client_metadata", "token_endpoint_auth_method: none (a public client, with PKCE)");
+    }
+    const grants = body["grant_types"] ?? ["authorization_code"];
+    if (!Array.isArray(grants) || grants.some((g) => g !== "authorization_code" && g !== "refresh_token")) {
+      return invalid("invalid_client_metadata", "grant_types: authorization_code and refresh_token");
+    }
+    const responses = body["response_types"] ?? ["code"];
+    if (!Array.isArray(responses) || responses.some((r) => r !== "code")) {
+      return invalid("invalid_client_metadata", "response_types: code");
+    }
+    const name = typeof body["client_name"] === "string" ? body["client_name"].slice(0, 100) : undefined;
+    const client = await this.options.store.registerClient(uris as string[], name);
+    if (client === undefined) {
+      return this.tokenError(reply, 503, "temporarily_unavailable", "too many registered clients");
+    }
+    return reply
+      .status(201)
+      .header("Cache-Control", "no-store")
+      .send({
+        client_id: client.clientId,
+        client_id_issued_at: Math.floor(new Date(client.created).getTime() / 1000),
+        ...(client.name === undefined ? {} : { client_name: client.name }),
+        redirect_uris: client.redirectUris,
+        grant_types: ["authorization_code", "refresh_token"],
+        response_types: ["code"],
+        token_endpoint_auth_method: "none",
+      });
+  }
+
   public register(app: FastifyInstance): void {
-    app.get(`${IDENTITY_PATH}/.well-known/openid-configuration`, async (request, reply) =>
-      reply.header("Cache-Control", "no-store").send({
-        issuer: this.issuer,
-        authorization_endpoint: `${this.issuer}/authorize`,
-        end_session_endpoint: `${this.issuer}/logout`,
-        token_endpoint: this.backChannel(request, "/token"),
-        jwks_uri: this.backChannel(request, "/jwks"),
-        userinfo_endpoint: this.backChannel(request, "/userinfo"),
-        response_types_supported: ["code"],
-        grant_types_supported: ["authorization_code", "client_credentials"],
-        subject_types_supported: ["public"],
-        id_token_signing_alg_values_supported: ["RS256"],
-        code_challenge_methods_supported: ["S256"],
-        token_endpoint_auth_methods_supported: ["none", "client_secret_basic", "client_secret_post"],
-        scopes_supported: ["openid", "profile", "email"],
-        claims_supported: ["sub", "preferred_username", "name", "email", "zoneinfo", "roles"],
-      }),
-    );
+    app.get(`${IDENTITY_PATH}/.well-known/openid-configuration`, async (request, reply) => reply.header("Cache-Control", "no-store").send(this.metadata(request)));
+    for (const path of IDENTITY_METADATA_PATHS) {
+      app.get(path, async (request, reply) => reply.header("Cache-Control", "no-store").send(this.metadata(request)));
+    }
+    app.post(`${IDENTITY_PATH}/register`, async (request, reply) => this.registerClient(request, reply));
     app.get(`${IDENTITY_PATH}/jwks`, async (_request, reply) => reply.send({ keys: [(await this.signingKey()).publicJwk] }));
 
     app.get(`${IDENTITY_PATH}/authorize`, async (request, reply) => {
-      const authorization = this.authorization(request.query as Record<string, unknown>);
-      return typeof authorization === "string" ? this.page(reply, 400, "Sign in", `<div class="error" id="error">${escapeHtml(authorization)}</div>`) : this.loginPage(reply, authorization);
+      const checked = await this.authorization(request.query as Record<string, unknown>);
+      return typeof checked === "string" ? this.page(reply, 400, "Sign in", `<div class="error" id="error">${escapeHtml(checked)}</div>`) : this.loginPage(reply, checked.authorization, checked.client);
     });
     app.post(`${IDENTITY_PATH}/authorize`, async (request, reply) => {
       this.clean();
       const body = bodyOf(request);
-      const authorization = this.authorization(body);
-      if (typeof authorization === "string") {
-        return this.page(reply, 400, "Sign in", `<div class="error" id="error">${escapeHtml(authorization)}</div>`);
+      const checked = await this.authorization(body);
+      if (typeof checked === "string") {
+        return this.page(reply, 400, "Sign in", `<div class="error" id="error">${escapeHtml(checked)}</div>`);
       }
+      const { authorization, client } = checked;
       const userName = (text(body["username"]) ?? "").trim().toLowerCase();
       const result = await this.options.store.authenticate(userName, text(body["password"]) ?? "");
       if ("error" in result) {
-        return this.loginPage(reply, authorization, result.error === "locked" ? "This user is locked. Ask your administrator." : "Wrong user or password.", userName);
+        return this.loginPage(reply, authorization, client, result.error === "locked" ? "This user is locked. Ask your administrator." : "Wrong user or password.", userName);
       }
       if (result.user.mustChangePassword) {
         const ticket = randomBytes(24).toString("base64url");
         this.tickets.set(ticket, { user: result.user.id, authorization, expires: Date.now() + TICKET_LIFETIME });
-        return this.passwordPage(reply, ticket);
+        return this.passwordPage(reply, ticket, authorization.redirect_uri);
       }
       return this.issueCode(reply, authorization, result.user.id);
     });
@@ -313,7 +468,7 @@ ${error === undefined ? "" : `<div class="error" id="error">${escapeHtml(error)}
       const password = text(body["password"]) ?? "";
       const problem = password !== (text(body["confirm"]) ?? "") ? "the two passwords differ" : passwordProblem(password);
       if (problem !== undefined) {
-        return this.passwordPage(reply, ticket, `${problem.charAt(0).toUpperCase()}${problem.slice(1)}.`);
+        return this.passwordPage(reply, ticket, pending.authorization.redirect_uri, `${problem.charAt(0).toUpperCase()}${problem.slice(1)}.`);
       }
       this.tickets.delete(ticket);
       await this.options.store.setPassword(pending.user, password, false);
@@ -336,7 +491,7 @@ ${error === undefined ? "" : `<div class="error" id="error">${escapeHtml(error)}
           return this.tokenError(reply, 401, "invalid_client", "malformed client credentials");
         }
       }
-      const client = this.client(clientId);
+      const client = await this.client(clientId);
       if (client === undefined || (client.clientSecret !== undefined && client.clientSecret !== clientSecret)) {
         return this.tokenError(reply, 401, "invalid_client", "unknown client or wrong secret");
       }
@@ -348,8 +503,23 @@ ${error === undefined ? "" : `<div class="error" id="error">${escapeHtml(error)}
         const accessToken = await this.sign({ sub: client.clientId, client_id: client.clientId, roles: client.roles ?? [] }, client.clientId);
         return reply.header("Cache-Control", "no-store").send({ access_token: accessToken, token_type: "Bearer", expires_in: lifetime });
       }
+      if (body["grant_type"] === "refresh_token") {
+        // D169: a refresh token is used once; the answer carries the next one (rotation)
+        const grant = client.registered === undefined ? undefined : await this.options.store.useRefreshToken(text(body["refresh_token"]) ?? "");
+        if (grant === undefined || grant.clientId !== client.clientId) {
+          return this.tokenError(reply, 400, "invalid_grant", "unknown, used or expired refresh token");
+        }
+        const user = await this.options.store.get(grant.user);
+        if (user === undefined || user.locked) {
+          return this.tokenError(reply, 400, "invalid_grant", "the user no longer exists or is locked");
+        }
+        const audience = grant.audience === undefined ? client.clientId : [client.clientId, grant.audience];
+        const accessToken = await this.sign({ ...this.claims(user), client_id: client.clientId, scope: grant.scope }, audience);
+        const refreshToken = await this.options.store.createRefreshToken(grant, REFRESH_TOKEN_DAYS);
+        return reply.header("Cache-Control", "no-store").send({ access_token: accessToken, refresh_token: refreshToken, token_type: "Bearer", expires_in: lifetime, scope: grant.scope });
+      }
       if (body["grant_type"] !== "authorization_code") {
-        return this.tokenError(reply, 400, "unsupported_grant_type", "authorization_code or client_credentials");
+        return this.tokenError(reply, 400, "unsupported_grant_type", "authorization_code, refresh_token or client_credentials");
       }
       const code = text(body["code"]) ?? "";
       const pending = this.codes.get(code);
@@ -367,8 +537,15 @@ ${error === undefined ? "" : `<div class="error" id="error">${escapeHtml(error)}
       }
       const claims = this.claims(user);
       const idToken = await this.sign({ ...claims, ...(pending.nonce === undefined ? {} : { nonce: pending.nonce }) }, client.clientId);
-      const accessToken = await this.sign({ ...claims, client_id: client.clientId, scope: pending.scope }, client.clientId);
-      return reply.header("Cache-Control", "no-store").send({ access_token: accessToken, id_token: idToken, token_type: "Bearer", expires_in: lifetime, scope: pending.scope });
+      const audience = pending.resource === undefined ? client.clientId : [client.clientId, pending.resource];
+      const accessToken = await this.sign({ ...claims, client_id: client.clientId, scope: pending.scope }, audience);
+      // D169: a registered client (an agent) keeps its access with a refresh token; the applications
+      // and launchpads (rapt-app) have their sessions
+      const refresh =
+        client.registered === undefined
+          ? {}
+          : { refresh_token: await this.options.store.createRefreshToken({ clientId: client.clientId, user: user.id, scope: pending.scope, ...(pending.resource === undefined ? {} : { audience: pending.resource }) }, REFRESH_TOKEN_DAYS) };
+      return reply.header("Cache-Control", "no-store").send({ access_token: accessToken, id_token: idToken, token_type: "Bearer", expires_in: lifetime, scope: pending.scope, ...refresh });
     });
 
     app.get(`${IDENTITY_PATH}/userinfo`, async (request, reply) => {

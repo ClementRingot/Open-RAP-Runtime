@@ -171,6 +171,100 @@ describe("OpenID Connect endpoints", () => {
   });
 });
 
+describe("MCP clients of the identity provider (D169)", () => {
+  const CLAUDE = "https://claude.ai/api/mcp/auth_callback";
+  let agents: FastifyInstance;
+
+  beforeAll(async () => {
+    // the origins of IDENTITY_REDIRECT_ORIGINS: the callback of Claude
+    const withOrigins = new IdentityProvider({ store, publicUrl: PUBLIC, redirectOrigins: [new URL(PUBLIC).origin, "https://claude.ai"] });
+    agents = Fastify();
+    agents.removeAllContentTypeParsers();
+    agents.addContentTypeParser("*", { parseAs: "string" }, (_request, body, done) => done(null, body));
+    withOrigins.register(agents);
+    await agents.ready();
+  });
+
+  afterAll(async () => {
+    await agents?.close();
+  });
+
+  const register = (body: unknown) => agents.inject({ method: "POST", url: "/identity/register", payload: JSON.stringify(body), headers: { "content-type": "application/json" } });
+  const token = (values: Record<string, string>) => agents.inject({ method: "POST", url: "/identity/token", ...form(values) });
+
+  it("publish the metadata of the authorization server where RFC 8414 and the MCP clients look", async () => {
+    const discovery = (await agents.inject({ url: "/identity/.well-known/openid-configuration" })).json<Record<string, unknown>>();
+    expect(discovery).toMatchObject({ registration_endpoint: "http://localhost:80/identity/register", grant_types_supported: ["authorization_code", "client_credentials", "refresh_token"] });
+    for (const path of ["/.well-known/oauth-authorization-server/identity", "/.well-known/openid-configuration/identity"]) {
+      const response = await agents.inject({ url: path });
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual(discovery);
+    }
+  });
+
+  it("register a public client with redirect URIs on the loopback or an allowed origin only", async () => {
+    expect((await register({ redirect_uris: ["https://evil.example/cb"] })).json()).toMatchObject({ error: "invalid_redirect_uri" });
+    expect((await register({ redirect_uris: [] })).json()).toMatchObject({ error: "invalid_redirect_uri" });
+    expect((await register({ redirect_uris: ["https://localhost/cb"] })).json()).toMatchObject({ error: "invalid_redirect_uri" });
+    expect((await register({ redirect_uris: [CLAUDE], token_endpoint_auth_method: "client_secret_basic" })).json()).toMatchObject({ error: "invalid_client_metadata" });
+    expect((await register({ redirect_uris: [CLAUDE], grant_types: ["client_credentials"] })).json()).toMatchObject({ error: "invalid_client_metadata" });
+    const created = await register({ redirect_uris: [CLAUDE, "http://localhost:33418/callback"], client_name: "Claude", grant_types: ["authorization_code", "refresh_token"] });
+    expect(created.statusCode).toBe(201);
+    expect(created.json()).toMatchObject({ client_id: expect.stringMatching(/^dyn-/), client_name: "Claude", redirect_uris: [CLAUDE, "http://localhost:33418/callback"], token_endpoint_auth_method: "none" });
+  });
+
+  it("sign a user in for an agent, give it a refresh token, rotate it and end it with the user", async () => {
+    const clientId = (await register({ redirect_uris: [CLAUDE, "http://127.0.0.1:1/callback"], client_name: "Claude" })).json<{ client_id: string }>().client_id;
+    await store.create("ada", "ada password 1", { roles: ["travel_manager"], mustChangePassword: false });
+    const { verifier, challenge } = pkce();
+    const query = (redirect: string, extra = "") => `/identity/authorize?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirect)}&code_challenge=${challenge}&state=s${extra}`;
+
+    // its redirect URIs only; the loopback on any port (RFC 8252)
+    expect((await agents.inject({ url: query("https://claude.ai/other") })).body).toContain("the redirect URI is not allowed");
+    expect((await agents.inject({ url: query("http://127.0.0.1:52811/callback") })).statusCode).toBe(200);
+    expect((await agents.inject({ url: query("http://127.0.0.1:52811/other") })).body).toContain("the redirect URI is not allowed");
+    expect((await agents.inject({ url: query(CLAUDE, "&resource=https%3A%2F%2Fevil.example%2Fmcp") })).body).toContain("the resource is not one of this server");
+    // the page says which agent asks, and lets the browser go on to its callback
+    const page = await agents.inject({ url: query(CLAUDE, "&resource=https%3A%2F%2Fapps.example.test%2Fmcp") });
+    expect(page.body).toContain("Claude (claude.ai) asks to act with your authorizations.");
+    expect(page.headers["content-security-policy"]).toContain("form-action 'self' https://claude.ai;");
+
+    const signIn = await agents.inject({
+      method: "POST",
+      url: "/identity/authorize",
+      ...form({ client_id: clientId, redirect_uri: CLAUDE, code_challenge: challenge, scope: "openid", resource: "https://apps.example.test/mcp", username: "ada", password: "ada password 1" }),
+    });
+    expect(signIn.statusCode).toBe(303);
+    const code = new URL(String(signIn.headers.location)).searchParams.get("code")!;
+    const first = (await token({ grant_type: "authorization_code", client_id: clientId, redirect_uri: CLAUDE, code, code_verifier: verifier })).json<{ access_token: string; refresh_token: string }>();
+    // the audience: the client and the resource it asked for (RFC 8707)
+    expect(decodeJwt(first.access_token)).toMatchObject({ sub: "ada", roles: ["travel_manager"], aud: [clientId, "https://apps.example.test/mcp"] });
+    expect(first.refresh_token).toMatch(/^[\w-]{43}$/);
+
+    // a refresh token once: the answer carries the next one
+    const second = (await token({ grant_type: "refresh_token", client_id: clientId, refresh_token: first.refresh_token })).json<{ access_token: string; refresh_token: string }>();
+    expect(decodeJwt(second.access_token)).toMatchObject({ sub: "ada", aud: [clientId, "https://apps.example.test/mcp"] });
+    expect(second.refresh_token).not.toBe(first.refresh_token);
+    expect((await token({ grant_type: "refresh_token", client_id: clientId, refresh_token: first.refresh_token })).json()).toMatchObject({ error: "invalid_grant" });
+    // another client, or the public client of the applications, cannot use it
+    expect((await token({ grant_type: "refresh_token", client_id: "rapt-app", refresh_token: second.refresh_token })).json()).toMatchObject({ error: "invalid_grant" });
+
+    // a locked user: no more tokens, even after the unlock
+    await store.update("ada", { locked: true });
+    await store.update("ada", { locked: false });
+    expect((await token({ grant_type: "refresh_token", client_id: clientId, refresh_token: second.refresh_token })).json()).toMatchObject({ error: "invalid_grant" });
+  });
+
+  it("give no refresh token to the applications (rapt-app)", async () => {
+    const { verifier, challenge } = pkce();
+    const signedIn = await login("lena", "first password 1", challenge);
+    const code = new URL(signedIn.location!).searchParams.get("code")!;
+    const tokens = (await app.inject({ method: "POST", url: "/identity/token", ...form({ grant_type: "authorization_code", client_id: "rapt-app", redirect_uri: `${PUBLIC}auth/callback`, code, code_verifier: verifier }) })).json<Record<string, unknown>>();
+    expect(tokens["access_token"]).toBeDefined();
+    expect(tokens).not.toHaveProperty("refresh_token");
+  });
+});
+
 describe("administration of the users", () => {
   const json = { "content-type": "application/json" };
 
