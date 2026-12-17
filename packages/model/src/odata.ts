@@ -580,7 +580,8 @@ export function buildODataService(model: Model): ODataService {
       });
       // D89: Edit follows the update of the instance (feature control, authorization), as on SAP
       const edit = draftOperation("Edit", self, [{ name: "PreserveChanges", edm: { type: "Edm.Boolean" }, nullable: false }]);
-      if (entityType.entityControl?.updatable === true) {
+      // D168: and the feature control of Edit itself, when declared
+      if (entityType.entityControl?.updatable === true || behavior.base?.draftEdit?.features !== undefined) {
         edit.dynamic = true;
         entityType.operationControl.push("Edit");
       }

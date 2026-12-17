@@ -550,6 +550,9 @@ function buildItem(
       const characteristics: FieldCharacteristic[] = [];
       for (const c of item.characteristics) {
         const mapped = FIELD_CHARACTERISTICS[c.text.replace(/\s/g, "")];
+        if (/^notrigger(\[warn\])?$/i.test(c.text.replace(/\s/g, ""))) {
+          continue; // D168: a check of the triggers of the determinations and validations, not made
+        }
         if (mapped === undefined) {
           diagnostics.warning("BDEF003", `field characteristic ${c.text} is ignored`, at(c.loc));
         } else {
@@ -753,11 +756,16 @@ function buildItem(
     case "unsupported":
       if (item.what === "draft") {
         // draft action Edit, Activate, Discard, Resume; draft determine action Prepare (D54)
-        if (!/^draft\s+(determine\s+)?action\s+(Edit|Activate|Discard|Resume|Prepare|Share)\b/i.test(item.text)) {
+        // D168: the draft actions may have characteristics, as `( features : instance )`
+        const draftAction = /^draft\s+(determine\s+)?action\s*(?:\(([^)]*)\))?\s*(Edit|Activate|Discard|Resume|Prepare|Share)\b/i.exec(item.text);
+        const features = /\bfeatures\s*:\s*(instance|global)\b/i.exec(draftAction?.[2] ?? "")?.[1]?.toLowerCase() as "instance" | "global" | undefined;
+        if (draftAction === null) {
           diagnostics.warning("BDEF003", `draft statement ignored: ${item.text}`, at(item.loc));
-        } else if (/\bShare\b/i.test(item.text)) {
+        } else if (/^Edit$/i.test(draftAction[3] ?? "")) {
+          model.draftEdit = features === undefined ? {} : { features };
+        } else if (/^Share$/i.test(draftAction[3] ?? "")) {
           model.draftShare = true;
-        } else if (/^draft\s+determine\s+action\s+Prepare\b/i.test(item.text)) {
+        } else if (draftAction[1] !== undefined && /^Prepare$/i.test(draftAction[3] ?? "")) {
           const prepare = { validations: [] as string[], determinations: [] as string[] };
           for (const m of (/\{([^}]*)\}/.exec(item.text)?.[1] ?? "").matchAll(/\b(validation|determination)\s+([\w~/]+)\s*;/gi)) {
             (/^validation$/i.test(m[1] ?? "") ? prepare.validations : prepare.determinations).push(m[2] ?? "");

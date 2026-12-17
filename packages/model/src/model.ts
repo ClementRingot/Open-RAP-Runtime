@@ -824,6 +824,11 @@ export interface EntityBehaviorModel {
   /** `draft action Share` (collaborative draft, D59). */
   draftShare?: true;
   /**
+   * D168: `draft action [( features : instance | global )] Edit`: the authorizations of the
+   * entity (and its feature control, when declared) have `%action-Edit`.
+   */
+  draftEdit?: { features?: FeatureControl };
+  /**
    * `draft determine action Prepare { validation …; determination …; }` (D81): what Prepare runs,
    * names as written (`validateDates`, `Booking~validateFlight`).
    */

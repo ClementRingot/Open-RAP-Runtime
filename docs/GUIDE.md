@@ -301,6 +301,16 @@ delete it and run `rapt abapgit` again, or change it as BDEF039 says ([D164](DEC
 activation. The UI follows Fiori Elements: *Editing Status* filter, *Locked by X*,
 "Draft updated", *Keep Draft* when leaving the page ([D58](DECISIONS.md)).
 
+**Business configuration** ([D168](DECISIONS.md)): the BO that the SAP wizard *Generate ABAP
+Repository Objects → Maintenance Object* writes for a table of codes (delivery class C) works as
+is: a singleton root over `I_Language` (`key 1 as SingletonID`, `max( last_changed_at ) as
+LastChangedAtMax`, no table, `with unmanaged save`), the codes as its draft children, `draft
+action ( features : instance ) Edit` and `%action-Edit` in `get_global_authorizations`. Expose the
+projections (`ZC_…_S`, `ZC_…`) in the service, as the wizard does. The list report shows the one
+instance; *Edit* opens a draft of all the codes, *Create* in their table asks the key of the new
+code, *Save* activates them together. The variant `bcconfig` of `fixtures/variants.json` is an
+example.
+
 **Collaborative draft** ([D59](DECISIONS.md)): `with collaborative draft;` and `draft action
 Share;`; several users edit the same draft (*Invite* button, or *Edit* on an instance already in
 draft).

@@ -508,7 +508,7 @@ function childTable(section: Extract<UiSection, { kind: "table" }>): string {
                 <OverflowToolbar>
                   <Title text="${esc(section.label)}" level="H4"/>
                   <ToolbarSpacer/>
-                  ${table.insertable ? `<Button id="${id}_create" text="{i18n>create}" type="Transparent" press=".onCreateChild" visible="{ui>/editMode}"><customData><core:CustomData key="table" value="${id}"/></customData></Button>` : ""}
+                  ${table.insertable ? `<Button id="${id}_create" text="{i18n>create}" type="Transparent" press=".onCreateChild" visible="{ui>/editMode}"><customData><core:CustomData key="table" value="${id}"/><core:CustomData key="section" value="${esc(section.id)}"/></customData></Button>` : ""}
                   ${table.deletable ? `<Button id="${id}_delete" text="{i18n>delete}" type="Transparent" press=".onDeleteChild" visible="{ui>/editMode}" enabled="{ui>/childSelected}"><customData><core:CustomData key="table" value="${id}"/></customData></Button>` : ""}
                   ${exportButton(`${id}_export`, ".onExportChild", ".onExportChildMenu", `visible="{= !\${ui>/editMode} }"`, `<customData><core:CustomData key="table" value="${id}"/><core:CustomData key="section" value="${esc(section.id)}"/></customData>`)}
                 </OverflowToolbar>

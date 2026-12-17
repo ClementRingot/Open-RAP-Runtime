@@ -21,7 +21,7 @@
 
 import { randomUUID } from "node:crypto";
 import { sql, type Kysely } from "kysely";
-import { same, type FieldModel } from "@open-rap/model";
+import { same, storedInDraft, type FieldModel } from "@open-rap/model";
 import { keyOf, keyString, type BoAssociation, type BoEntity } from "../rap/bo.js";
 import { operationId, type ActionResult, type Transaction } from "../rap/transaction.js";
 import { ODATA_MODE, Responses, type AccessMode, type Row } from "../rap/types.js";
@@ -73,7 +73,7 @@ export class DraftRuntime {
     const row: Row = {};
     for (const field of bo.fields) {
       // a calculated element (D67) has no column in the draft table: the draft view computes it
-      row[field.name] = field.expression !== undefined ? initialValue(field.type) : fromSql(field.type, raw[field.name]);
+      row[field.name] = !storedInDraft(field) ? initialValue(field.type) : fromSql(field.type, raw[field.name]);
     }
     return { ...row, DraftUUID: String(raw["DraftUUID"]), HasActiveEntity: raw["HasActiveEntity"] === true };
   }
@@ -94,7 +94,7 @@ export class DraftRuntime {
   }
 
   private async insert(db: Kysely<unknown>, bo: BoEntity, row: Row, draftUuid: string, hasActive: boolean): Promise<void> {
-    const stored = bo.fields.filter((f) => f.expression === undefined);
+    const stored = bo.fields.filter(storedInDraft);
     const columns = [...stored.map((f) => sql.id(f.name)), sql.id("DraftUUID"), sql.id("HasActiveEntity")];
     const values = [...stored.map((f) => sql`${toSql(f.type, (row[f.name] ?? initialValue(f.type)) as CanonicalValue)}`), sql`${draftUuid}`, sql`${hasActive}`];
     await sql`INSERT INTO ${sql.table(this.table(bo))} (${sql.join(columns)}) VALUES (${sql.join(values)})`.execute(db);
@@ -442,6 +442,10 @@ export class DraftRuntime {
     const association = this.writes.associationOf(parentSet, navigation);
     const { values, fields } = this.draftValues(childSet, body, false, true, false);
     const row = this.newRow(childSet, { ...values, ...this.foreignKey(association, parent) }, new Set([...fields, ...association.on.map((p) => p.target)]));
+    // D168: a key given by the user (the code of a business configuration) that the draft has already
+    if ((await this.draft(db, childSet.bo, row)) !== undefined) {
+      throw new ODataError(409, "CONFLICT", `${this.writes.path(childSet, { ...this.writes.projectedKey(childSet, row), IsActiveEntity: false })} already exists`);
+    }
     await this.insert(db, childSet.bo, row, parent.DraftUUID, false);
     const created = [{ bo: childSet.bo, row }, ...(await this.createInline(db, childSet, row, parent.DraftUUID, body))];
     await this.determineCreated(tx, childSet, childSet.bo, parent.DraftUUID, created);
@@ -574,7 +578,7 @@ export class DraftRuntime {
         await this.insert(db, bo, instance.row, instance.created ? uuidOf(instance) : draftUuid, !instance.created);
         continue;
       }
-      const stored = bo.fields.filter((f) => f.expression === undefined && !bo.keys.some((k) => k.name === f.name));
+      const stored = bo.fields.filter((f) => storedInDraft(f) && !bo.keys.some((k) => k.name === f.name));
       const changed = stored.filter((f) => JSON.stringify(existing[f.name] ?? null) !== JSON.stringify(instance.row[f.name] ?? null));
       if (changed.length > 0) {
         await sql`UPDATE ${sql.table(this.table(bo))} SET ${sql.join(changed.map((f) => sql`${sql.id(f.name)} = ${toSql(f.type, (instance.row[f.name] ?? null) as CanonicalValue)}`))} WHERE ${this.where(bo, instance.row)}`.execute(db);
@@ -756,9 +760,11 @@ export class DraftRuntime {
         await this.removeDraft(db, set.bo, existing); // the lock of the other user has expired
       }
       // the user must be allowed to change the instance (authorization, feature control)
-      const features = await tx.features(set.bo, [key], [{ kind: "update" }], []);
+      // D168: and the authorization and feature control of Edit itself (%action-Edit)
+      const operations = [{ kind: "update" as const }, ...(set.bo.behavior.draftEdit !== undefined ? [{ kind: "action" as const, name: "Edit" }] : [])];
+      const features = await tx.features(set.bo, [key], operations, []);
       const k = JSON.stringify(set.bo.keys.map((f) => key[f.name] ?? null));
-      if (features.global.has(operationId({ kind: "update" })) || features.disabled.has(`${k}|update`)) {
+      if (operations.some((op) => features.global.has(operationId(op)) || features.disabled.has(`${k}|${operationId(op)}`))) {
         throw new ODataError(403, "FORBIDDEN", `${this.writes.path(set, this.writes.projectedKey(set, key))} cannot be edited`);
       }
       const { rows } = await tx.read(set.bo, [{ key }]);

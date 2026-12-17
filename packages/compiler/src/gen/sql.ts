@@ -22,6 +22,7 @@ import {
   type FieldModel,
   type Model,
   type TableModel,
+  storedInDraft,
 } from "@open-rap/model";
 import { standardRows, standardSql } from "../standard/index.js";
 import { calculatedColumn, renderCondition, renderExpression, type SqlRefs } from "./sql-expressions.js";
@@ -382,7 +383,7 @@ const DRAFT_COLUMNS = ["DraftUUID", "HasActiveEntity", "DraftEntityCreationDateT
 
 /** The columns of the draft table of an entity of a draft BO, before the draft columns. */
 function draftColumns(entity: EntityModel): string[] {
-  return entity.fields.filter((f) => f.draft !== true && f.expression === undefined).map((f) => f.name);
+  return entity.fields.filter(storedInDraft).map((f) => f.name);
 }
 
 function createView(model: Model, entity: EntityModel): string {
@@ -790,7 +791,7 @@ function draftTables(model: Model): string[] {
         continue; // D160: a draft table of the component, a view of the application on it
       }
       const lines = entity.fields
-        .filter((f) => f.draft !== true && f.expression === undefined)
+        .filter(storedInDraft)
         .map((f) => `  ${columnDefinition({ name: f.name, type: f.type, key: f.key, notNull: f.key, client: false })}`);
       lines.push('  "DraftUUID" uuid NOT NULL', '  "HasActiveEntity" boolean NOT NULL DEFAULT false', '  "DraftEntityCreationDateTime" timestamptz(6) NOT NULL DEFAULT now()', '  "DraftEntityLastChangeDateTime" timestamptz(6) NOT NULL DEFAULT now()');
       lines.push(`  PRIMARY KEY (${entity.fields.filter((f) => f.key && f.draft !== true).map((f) => quoteIdentifier(f.name)).join(", ")})`);
@@ -925,10 +926,23 @@ function draftWhere(model: Model, entity: EntityModel): string[] {
   const conditions: string[] = [];
   let current: EntityModel | undefined = entity;
   for (let depth = 0; current !== undefined && depth < 20; depth++) {
-    if (current.where !== undefined) conditions.push(renderCondition(current.where, sqlType, draftRefs(model, current, 0)));
+    // D168: a condition on columns of the data source the entity does not expose (the
+    // `I_Language.Language = $session.system_language` of a singleton root entity) concerns the
+    // source, not the values of the instance: a draft does not have them, it is not filtered by it
+    if (current.where !== undefined && !readsUnexposedColumn(current, current.where)) conditions.push(renderCondition(current.where, sqlType, draftRefs(model, current, 0)));
     current = current.kind === "projection" || current.kind === "view" ? sourceEntityOf(model, current) : undefined;
   }
   return conditions;
+}
+
+/** D168: whether a condition reads a column of the primary data source the entity does not expose. */
+function readsUnexposedColumn(entity: EntityModel, condition: unknown): boolean {
+  if (entity.kind === "projection" || typeof condition !== "object" || condition === null) return false;
+  const node = condition as { kind?: string; name?: string; source?: string };
+  if (node.kind === "column" && node.source === undefined) {
+    return !entity.fields.some((f) => f.expression === undefined && f.draft !== true && same(f.column ?? f.baseField ?? "", node.name ?? ""));
+  }
+  return Object.values(condition).some((v) => (Array.isArray(v) ? v.some((x) => readsUnexposedColumn(entity, x)) : readsUnexposedColumn(entity, v)));
 }
 
 function draftRefs(model: Model, entity: EntityModel, depth: number): SqlRefs {
@@ -961,7 +975,8 @@ function draftRefs(model: Model, entity: EntityModel, depth: number): SqlRefs {
 
 function draftFieldSql(model: Model, entity: EntityModel, field: FieldModel, depth = 0): string {
   const source = entity.kind === "projection" ? sourceEntityOf(model, entity) : undefined;
-  if (field.expression !== undefined && depth < 20) {
+  // D168: a key that is a literal or an aggregate expression is kept by the draft
+  if (field.expression !== undefined && depth < 20 && !(entity.kind !== "projection" && storedInDraft(field))) {
     return calculatedColumn(field.expression, field.type, sqlType, draftRefs(model, entity, depth));
   }
   if (source !== undefined) {

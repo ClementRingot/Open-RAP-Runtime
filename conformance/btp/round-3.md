@@ -33,6 +33,7 @@ here (AGENTS.md, rule 4).
 | What the business object of a component does when another software component saves it through the released interface (an `UPDATE` of `Description` and `EXECUTE acceptTravel` with the variants `changedocs`, `jobs` and `events`): whose change document is it (the change document object of the component, its change number), does the job of `acceptTravel` run in the component, is the event `DescriptionChanged` raised and consumed after the `COMMIT ENTITIES` of the caller? | the change document and the change number of the component; the job scheduled and run by the component; the event raised in the LUW of the caller, consumed after its commit (D160 step 4) | step 8, `results/bo-interface.md` |
 | `field ( readonly : create )` and `field ( mandatory : update )` (ABAP 9.19, 2605): their `$metadata` (BookingFee, Description), whether BookingFee is editable in a new draft and in the draft of an active travel, what a value of BookingFee in the `POST` of a new draft gives, and what saving a travel whose Description was emptied gives | BookingFee neither `Core.Computed` nor `Core.Immutable`, not taken on create (ignored without draft, `400` in a new draft); Description `Common.FieldControl` Mandatory, no runtime check (D161; assumptions where SAP is silent) | step 3g, `results/metadata.xml` and `results/fieldaccess.md` |
 | Draft tables: the activation message of the BDEF of the variant `draft` when its draft table is missing, has no field for an element, has a field the entity does not have, a field of another type (DATS for CHAR 8), no client field first, no include `SYCH_BDL_DRAFT_ADMIN_INC`. Does a CDS table entity activate as the draft table (`include SYCH_BDL_DRAFT_ADMIN_INC.* signature only`, no annotation), and is an annotation refused? | each refused, BDEF039 (D164; the rules of the ABAP keyword documentation, the messages are ours); the table entity accepted, an annotation refused (SAP Help, *Using Table Entities*) | step 9, `results/draft-tables.md` |
+| A business configuration in the singleton pattern (variant `bcconfig`): does it activate as written? Does `Edit` of the singleton need `%action-Edit` in `get_global_authorizations` (the generated pool sets it), is the draft root read although `I_Language.Language = $session.system_language` reads a column the entity does not expose, and does SAP Fiori elements ask the key of a new code in a dialog before it creates the draft child? A status `Z` in the table (instance features of the variant): is *Edit* hidden? | activates; `%action-Edit` in the authorization and the features of every draft root; the draft root read; the key asked in a dialog; *Edit* hidden, `403` (D168; assumptions where SAP is silent) | step 9b, `results/bcconfig.md` |
 
 Not on the trial, and why: notifications (D137, SAP Build Work Zone), print forms (D145, the
 Forms service by Adobe), intent-based navigation (D132, a launchpad), business catalogs and IAM
@@ -123,6 +124,12 @@ and not those of round 2: they all live on the same trial.
    create the table entity `ZRT_D_TRAVELTE<ABF>` from the fields of `ZRT_D_TRAVEL<ABF>` (no
    client, `include SYCH_BDL_DRAFT_ADMIN_INC.* signature only`), name it in the BDEF instead
    and activate; then add `@EndUserText.label` to it: copy what activation says of each.
+9b. **Business configuration**, in the repository of step 1 with the variant `bcconfig`
+   ([D168](../../docs/DECISIONS.md)): activate the objects, publish the binding and open
+   `StatusAll` in the preview of SAP Fiori elements: *Edit*, *Create* a code (does a dialog ask
+   its key?), change one, delete one, *Save*; then insert a code `Z` with ADT (Data Preview)
+   and open it again (is *Edit* there?). Copy what happens, and the `$metadata` of `StatusAll`,
+   into `results/bcconfig.md`.
 10. **Bring back** the `results/` folders to `conformance/btp/<release>/round-3/` (exact texts, no
    user name, key or host).
 

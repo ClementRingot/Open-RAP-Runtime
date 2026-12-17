@@ -4,6 +4,7 @@ import {
   findEntityBehavior,
   MODEL_FORMAT_VERSION,
   same,
+  savingOf,
   sqlName,
   type BehaviorModel,
   type EntityModel,
@@ -789,8 +790,10 @@ function applyDraft(model: Model, diagnostics: Diagnostics): void {
         diagnostics.error("BDEF028", `${entity.entity}: a draft BO needs a draft table for each entity (draft table <name>)`, entity.src);
         continue;
       }
-      if (entity.persistentTable === undefined) {
-        diagnostics.error("BDEF028", `${entity.entity}: draft needs a persistent table (not an unmanaged save)`, entity.src);
+      // D168: an entity with unmanaged save (as the singleton root entity of a business
+      // configuration) is drafted too: its active instances are read through its CDS view (D30)
+      if (entity.persistentTable === undefined && savingOf(behavior, entity) !== "unmanaged") {
+        diagnostics.error("BDEF028", `${entity.entity}: draft needs a persistent table (or an unmanaged save)`, entity.src);
         continue;
       }
       drafted.set(entity.entity.toUpperCase(), { table: entity.draftTable, root: entity.root, collaborative });

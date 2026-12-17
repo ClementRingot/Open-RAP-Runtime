@@ -1,0 +1,24 @@
+projection;
+strict;
+use draft;
+
+define behavior for ZRT_C_Status_S alias StatusAll
+{
+  use update;
+
+  use action Edit;
+  use action Activate;
+  use action Discard;
+  use action Resume;
+  use action Prepare;
+
+  use association _Status { create; with draft; }
+}
+
+define behavior for ZRT_C_Status alias Status
+{
+  use update;
+  use delete;
+
+  use association _StatusAll { with draft; }
+}
