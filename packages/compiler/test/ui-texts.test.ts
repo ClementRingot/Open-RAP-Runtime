@@ -57,6 +57,34 @@ describe("texts of the generated UI (D127)", () => {
     expect(files.find((f) => f.path === "controller/texts.js")?.content).toContain(`bundleName: "rapt.app.i18n.i18n", supportedLocales: ["","fr"], fallbackLocale: ""`);
   });
 
+  it("guards the shadow of the overflow popover of a toolbar on a phone (D171)", () => {
+    const variant = fixtureVariant({});
+    cleanups.push(variant.cleanup);
+    const { model } = buildModel(loadProject(variant.dir));
+    const texts = generateUi(model!).find((f) => f.path === "controller/texts.js")?.content ?? "";
+    expect(texts).toMatch(/sap\.ui\.define\(\[\s*"sap\/base\/i18n\/ResourceBundle",\s*"sap\/m\/OverflowToolbar"\s*\], function \(ResourceBundle, OverflowToolbar\)/);
+    expect(texts).toContain(`var fnShiftPopupShadow = OverflowToolbar.prototype._shiftPopupShadow;`);
+    expect(texts).toContain(`if (oPopover && oPopover.getDomRef()) {`);
+    expect(texts).toContain(`OverflowToolbar.prototype._shiftPopupShadow.raptGuarded = true;`);
+    // the module runs once per page: a second load does not wrap the guard again
+    const proto: Record<string, unknown> = {};
+    let shifted = 0;
+    const original = function () { shifted++; };
+    proto._shiftPopupShadow = original;
+    let rendered: unknown = null;
+    const fakeToolbar = { prototype: proto };
+    const define = (_deps: string[], factory: (rb: unknown, ot: unknown) => unknown) => factory({ create: () => Promise.resolve({}) }, fakeToolbar);
+    for (let i = 0; i < 2; i++) new Function("sap", texts)({ ui: { define } });
+    const guarded = proto._shiftPopupShadow as (this: unknown) => void;
+    expect(guarded).not.toBe(original);
+    const toolbar = { _getPopover: () => ({ getDomRef: () => rendered }) };
+    guarded.call(toolbar);
+    expect(shifted).toBe(0);
+    rendered = {};
+    guarded.call(toolbar);
+    expect(shifted).toBe(1);
+  });
+
   it("leaves no English text of its own in the views", () => {
     const variant = fixtureVariant({});
     cleanups.push(variant.cleanup);

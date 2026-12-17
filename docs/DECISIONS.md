@@ -5409,3 +5409,23 @@ _The issues moved to the repository itself once public: see D74._
   the back button and the style of the shell; the columns, the grouping and the texts of
   *Custom Business Configurations*).
 
+
+## D171 — The overflow button of a toolbar on a phone (a workaround of OpenUI5 1.154)
+
+- **Context**: on a phone, the button "…" of a toolbar (the overflow of `sap.m.OverflowToolbar`:
+  the actions of a table, of an object page) did nothing. On a phone, OpenUI5 1.154.0 (the latest
+  version on npm) moves the shadow of the overflow popover in its `beforeOpen`
+  (`_shiftPopupShadow`), which asks the position of the popover before the popover is rendered:
+  `sap.ui.core.Popup` reads the bounding rectangle of a null element, the error stops
+  `openBy`, and the popover never opens. A desktop, a tablet and a narrow window are not
+  affected (no shift of the shadow).
+- **Decision**: the module of the texts (`controller/texts.js`, D127), which every page of the
+  generated UI and of the launchpad loads first, wraps `OverflowToolbar.prototype._shiftPopupShadow`:
+  the shadow is moved only once the popover has its DOM element. The wrap is done once
+  (`raptGuarded`), whatever the number of applications of the page. The first opening has the
+  shadow of a popover without the shift (a style detail); the next ones have it.
+- **Why**: the controls of OpenUI5 are not forked; the guard keeps the behavior of OpenUI5
+  once its popover exists and does nothing else. It is removed when a version of OpenUI5 fixes it.
+- **Tests**: `compiler/test/ui-texts.test.ts` (the module loads `sap/m/OverflowToolbar` and the
+  guard, the guard waits for the popover and wraps once). Checked in Chromium on an emulated
+  Pixel 7: the menu opens on a tap and on a click, three times in a row, without error.
