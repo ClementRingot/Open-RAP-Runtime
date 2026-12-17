@@ -127,7 +127,7 @@ my-project/
 ```
 
 Tables are written as source (`.tabl.astabl`): `rapt abapgit` derives the XML abapGit expects
-from them ([D42](DECISIONS.md)). The other XML files are generated when they are missing; an
+from them ([D42](DECISIONS.md)), their foreign keys included ([D168](DECISIONS.md)). The other XML files are generated when they are missing; an
 existing XML file is never changed.
 
 ## 4. `standard` and `enhanced` modes
@@ -186,6 +186,27 @@ maintenance object (`<table>.smbc.json`, listed by *Custom Business Configuratio
 authorization object `S_TABU_NAM` is declared in `rapt/authorizations.json`; give it to the roles
 that maintain the configuration: `{ "object": "S_TABU_NAM", "fields": { "ACTVT": ["02"], "TABLE":
 ["<P>_I_<NAME>"] } }`.
+
+A text table of the configuration (a key field of `abap.lang` and a foreign key `#TEXT_KEY` to the
+table, as the wizard asks) adds the text entity (`<P>_I_<Name>Text`, its projection and BDEF), the
+text in the language of the user in the list (`_<Name>Text.<text> : localized`) and a *Texts* facet
+where each language is maintained in the same draft:
+
+```abap
+@AbapCatalog.deliveryClass : #C
+define table zbx_statust {
+  key client      : abap.clnt not null;
+  key langu       : abap.lang not null;
+  @AbapCatalog.foreignKey.keyType : #TEXT_KEY
+  @AbapCatalog.foreignKey.screenCheck : false
+  key status_code : abap.char(1) not null
+    with foreign key [1..*,1] zbx_status
+      where client = zbx_statust.client
+        and status_code = zbx_statust.status_code;
+  text            : abap.char(40);
+  local_last_changed_at : abp_locinst_lastchange_tstmpl;
+}
+```
 
 ### CDS
 

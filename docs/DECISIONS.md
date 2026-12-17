@@ -5258,3 +5258,38 @@ _The issues moved to the repository itself once public: see D74._
     (foreign keys `#KEY` and `#TEXT_KEY`).
   - **Tests**: `bcobject.test.ts` (the names, the files, the application they build with its
     maintenance object, the roles kept, the tables refused).
+- **Step 3b, the text tables** (SAP Help, *Generating a Business Configuration Maintenance
+  Object…*: a text table has a key field of the type `ABAP.LANG` and a foreign key `#TEXT_KEY`
+  whose fields match the key of the base table; ABAP CDS, *localized*):
+  - **Foreign keys of a table source**: `@AbapCatalog.foreignKey.keyType` (`#KEY`, `#TEXT_KEY`,
+    `#NON_KEY`), `.label`, `.screenCheck` and `with foreign key [cardinality] <table> where …`
+    are written to the abapGit XML as abapGit writes them from the DDL source: `CHECKTABLE` in
+    `DD03P`, the fields in `DD05M`, the key in `DD08V` (`FRKART` `KEY`, `TEXT`, `REF`; the
+    cardinality in `CARD`/`CARDLEFT`; `CHECKFLAG` `X` without screen check), and read back from
+    it. TABL002 now only warns of `with value help`, which is not carried over.
+  - **`localized`**: `_Text.Text : localized` in a projection view reads the text of the
+    association in the language of the session (`$session.system_language`, the language of the
+    request); the target must be a text provider (`@ObjectModel.dataCategory: #TEXT`, a key
+    element `@Semantics.language`), so the to-many association gives one text. Elsewhere, or
+    without a text provider, CDS002 (as SAP: *localized* is for projection views).
+  - **Paths read from a draft**: a path from a draft reads the draft table of a target of the
+    same managed draft BO when all its columns are there (the text of a code being edited shows
+    its draft text, not the active one); other targets are read active (D100).
+  - **Literal elements of a draft**: a new draft instance gets the value of its literal elements
+    (`1 as SingletonID`), which the generated BDEF keeps read-only.
+  - **The wizard**: when a table of the project has a foreign key `#TEXT_KEY` to the base table,
+    `rapt generate bcobject` checks it as the wizard does (client key, delivery class C, a key
+    field of `abap.lang`, the fields of the foreign key the keys of the base table) and writes the
+    text entity: `<P>_I_<Name>Text` (`#TEXT`, the language `I_LanguageText`, `association to
+    parent`), its projection (the name of the language, a value help on `I_Language`), the
+    composition `_<Name>Text` and `_<Name>Text.<text> : localized` in the projection of the base,
+    its BDEF (draft table, `etag master` when a field of `ABP_LOCINST_LASTCHANGE_TSTMPL`, the
+    language `mandatory : create, readonly : update`), a *Texts* facet and the exposure in the
+    service. One text table is taken (the first by name); additional tables (`#KEY`) are not.
+  - **Assumptions** (round 3): the language is a one-letter key in OData (D150, as before); the
+    draft of a path and the literal elements of a draft are to confirm on the trial.
+  - **Tests**: `bc-singleton.test.ts` (compiler: the path with its language, the SQL of the
+    active and draft views, the diagnostics of `localized`; runtime: texts maintained in a draft,
+    `409` on a language given twice, the text by the language of the request, a draft text,
+    a code deleted with its texts), `bcobject.test.ts` (the text table taken or refused),
+    `authoring.test.ts` (the foreign keys in the XML).

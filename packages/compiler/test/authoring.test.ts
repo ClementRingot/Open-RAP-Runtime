@@ -87,9 +87,16 @@ define structure zs_amount {
   waers    : waers not null
     with foreign key [0..*,1] tcurc where waers = zs_amount.waers;
 }`);
-    expect(issues.map((i) => i.severity)).toEqual(["warning"]);
+    expect(issues).toEqual([]);
     const xml = tableSourceToXml(table!);
     expect(xml).toContain("<TABCLASS>INTTAB</TABCLASS>");
+    // D168: the foreign key, as abapGit writes it from the source
+    expect(xml).toContain("<ROLLNAME>WAERS</ROLLNAME>\n     <CHECKTABLE>TCURC</CHECKTABLE>");
+    expect(xml).toContain(
+      "<DD05M>\n     <FIELDNAME>WAERS</FIELDNAME>\n     <FORTABLE>ZS_AMOUNT</FORTABLE>\n     <FORKEY>WAERS</FORKEY>\n     <CHECKTABLE>TCURC</CHECKTABLE>\n     <CHECKFIELD>WAERS</CHECKFIELD>\n     <PRIMPOS>0001</PRIMPOS>\n    </DD05M>",
+    );
+    expect(xml).toContain("<DD08V>\n     <FIELDNAME>WAERS</FIELDNAME>\n     <CHECKTABLE>TCURC</CHECKTABLE>\n     <CARD>CN</CARD>\n     <CARDLEFT>1</CARDLEFT>\n    </DD08V>");
+    expect(readTablXml(xml)?.foreignKeys).toEqual([{ fieldName: "WAERS", checkTable: "TCURC", fields: [{ checkField: "WAERS", table: "ZS_AMOUNT", field: "WAERS" }] }]);
     expect(xml).not.toContain("<DD09L>");
     expect(xml).toContain("<PRECFIELD>ZS_BASE</PRECFIELD>");
     expect(readTablXml(xml)?.fields.map((f) => [f.fieldName, f.dataType ?? f.rollName, f.length, f.decimals, f.refField])).toEqual([

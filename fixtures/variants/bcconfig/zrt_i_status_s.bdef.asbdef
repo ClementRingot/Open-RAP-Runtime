@@ -49,4 +49,31 @@ authorization dependent by _StatusAll
   }
 
   association _StatusAll { with draft; }
+  association _StatusText { create; with draft; }
+}
+
+define behavior for ZRT_I_StatusText alias StatusText
+persistent table zrt_statust
+draft table zrt_d_statust
+etag master LocalLastChangedAt
+lock dependent by _StatusAll
+authorization dependent by _StatusAll
+{
+  field ( mandatory : create, readonly : update ) Langu;
+  field ( readonly ) StatusCode, SingletonID, LocalLastChangedAt;
+  field ( notrigger ) SingletonID, LocalLastChangedAt;
+
+  update;
+  delete;
+
+  mapping for zrt_statust
+  {
+    Langu = langu;
+    StatusCode = status_code;
+    Text = text;
+    LocalLastChangedAt = local_last_changed_at;
+  }
+
+  association _StatusAll { with draft; }
+  association _Status { with draft; }
 }

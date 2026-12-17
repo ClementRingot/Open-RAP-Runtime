@@ -25,7 +25,7 @@ import {
   storedInDraft,
 } from "@open-rap/model";
 import { standardRows, standardSql } from "../standard/index.js";
-import { calculatedColumn, renderCondition, renderExpression, type SqlRefs } from "./sql-expressions.js";
+import { calculatedColumn, renderCondition, renderExpression, SESSION_LANGUAGE_SQL, type SqlRefs } from "./sql-expressions.js";
 
 export function quoteIdentifier(name: string): string {
   return `"${name.replace(/"/g, '""')}"`;
@@ -895,27 +895,54 @@ WHERE d."UserID" <> '';
  * views of the targets (one row at most, NULL when the association has no target); `source` gives
  * the SQL of an element of the entity the first association starts from.
  */
-function pathSql(model: Model, start: EntityModel | undefined, e: Extract<CdsExpression, { kind: "path" }>, source: (element: string) => string, depth = 0): string {
+function pathSql(
+  model: Model,
+  start: EntityModel | undefined,
+  e: Extract<CdsExpression, { kind: "path" }>,
+  source: (element: string) => string,
+  depth = 0,
+  draftUuid?: string,
+): string {
   let entity = start;
-  const hops: Array<{ view: string; on: Array<{ source: string; target: string }> }> = [];
-  for (const name of e.associations) {
+  const hops: Array<{ view: string; on: Array<{ source: string; target: string }>; draft: boolean }> = [];
+  for (const [index, name] of e.associations.entries()) {
     const association = entity?.associations.find((a) => same(a.name, name));
     const target = association === undefined ? undefined : model.entities.find((x) => same(x.name, association.target));
     if (association === undefined || target === undefined || target.sqlView === undefined) {
       return `NULL::${sqlType(e.type)}`;
     }
     // the pair of the draft (IsActiveEntity) is not a column of the active views
-    hops.push({ view: target.sqlView, on: association.on.filter((p) => p.source !== "IsActiveEntity") });
+    const on = association.on.filter((p) => p.source !== "IsActiveEntity");
+    // D168: from a draft, an entity of the same business object is read in its draft (the draft of
+    // the instance holds the whole composition), when the columns the path reads are stored there
+    const last = index === e.associations.length - 1;
+    const read = [...on.map((p) => p.target), ...(last ? [e.element, ...(e.textLanguage === undefined ? [] : [e.textLanguage])] : [])];
+    const draftTable = draftUuid === undefined ? undefined : draftTableOf(model, target);
+    const stored = draftTable !== undefined && read.every((column) => target.fields.some((f) => same(f.name, column) && storedInDraft(f)));
+    hops.push(stored ? { view: draftTable as string, on, draft: true } : { view: target.sqlView, on, draft: false });
     entity = target;
   }
   const alias = (i: number): string => `p${depth}_${i}`;
   const build = (i: number, ref: (element: string) => string): string => {
     const hop = hops[i] as (typeof hops)[number];
-    const condition = hop.on.map((p) => `${alias(i)}.${quoteIdentifier(p.target)} = ${ref(p.source)}`).join(" AND ") || "FALSE";
+    const pairs = hop.on.map((p) => `${alias(i)}.${quoteIdentifier(p.target)} = ${ref(p.source)}`);
+    // D168: a localized path, the text of the logon language (as `$session.system_language`)
+    if (i === hops.length - 1 && e.textLanguage !== undefined && pairs.length > 0) pairs.push(`${alias(i)}.${quoteIdentifier(e.textLanguage)} = ${SESSION_LANGUAGE_SQL}`);
+    if (hop.draft && draftUuid !== undefined && pairs.length > 0) pairs.push(`${alias(i)}."DraftUUID" = ${draftUuid}`);
+    const condition = pairs.join(" AND ") || "FALSE";
     const value = i === hops.length - 1 ? `${alias(i)}.${quoteIdentifier(e.element)}` : build(i + 1, (element) => `${alias(i)}.${quoteIdentifier(element)}`);
     return `(SELECT ${value} FROM ${quoteIdentifier(hop.view)} ${alias(i)} WHERE ${condition} LIMIT 1)`;
   };
   return build(0, source);
+}
+
+/** D168: the draft table of an entity of a managed draft business object of the application. */
+function draftTableOf(model: Model, entity: EntityModel): string | undefined {
+  for (const behavior of model.behaviors.filter((b) => b.implementationType === "managed" && b.draft === true && b.component === undefined)) {
+    const table = behavior.entities.find((b) => same(b.entity, entity.name))?.draftTable;
+    if (table !== undefined) return table;
+  }
+  return undefined;
 }
 
 /**
@@ -968,7 +995,7 @@ function draftRefs(model: Model, entity: EntityModel, depth: number): SqlRefs {
       const target = findField(entity, name);
       return target === undefined ? `NULL::${sqlType(type)}` : draftFieldSql(model, entity, target, depth + 1);
     },
-    path: (e) => pathSql(model, e.from === "self" ? entity : source, e, (name) => (e.from === "self" ? refs.element(name, e.type) : refs.column(name, e.type)), depth + 1),
+    path: (e) => pathSql(model, e.from === "self" ? entity : source, e, (name) => (e.from === "self" ? refs.element(name, e.type) : refs.column(name, e.type)), depth + 1, 'd."DraftUUID"'),
   };
   return refs;
 }

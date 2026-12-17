@@ -3,6 +3,7 @@
 define view entity ZRT_I_Status
   as select from zrt_status
   association to parent ZRT_I_Status_S as _StatusAll on $projection.SingletonID = _StatusAll.SingletonID
+  composition [0..*] of ZRT_I_StatusText as _StatusText
 {
   key status_code           as StatusCode,
       description           as Description,
@@ -12,5 +13,6 @@ define view entity ZRT_I_Status
       @Semantics.systemDateTime.localInstanceLastChangedAt: true
       local_last_changed_at as LocalLastChangedAt,
       1                     as SingletonID,
-      _StatusAll
+      _StatusAll,
+      _StatusText
 }

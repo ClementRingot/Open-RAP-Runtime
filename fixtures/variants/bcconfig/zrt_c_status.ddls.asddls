@@ -9,6 +9,8 @@ define view entity ZRT_C_Status
       Criticality,
       LastChangedAt,
       LocalLastChangedAt,
+      _StatusText.Text : localized,
       SingletonID,
-      _StatusAll : redirected to parent ZRT_C_Status_S
+      _StatusAll  : redirected to parent ZRT_C_Status_S,
+      _StatusText : redirected to composition child ZRT_C_StatusText
 }

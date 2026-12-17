@@ -21,4 +21,14 @@ define behavior for ZRT_C_Status alias Status
   use delete;
 
   use association _StatusAll { with draft; }
+  use association _StatusText { create; with draft; }
+}
+
+define behavior for ZRT_C_StatusText alias StatusText
+{
+  use update;
+  use delete;
+
+  use association _StatusAll { with draft; }
+  use association _Status { with draft; }
 }

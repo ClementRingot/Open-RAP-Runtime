@@ -1,6 +1,7 @@
 /**
  * `rapt generate <src> bcobject <table>` (D168, step 3): the business configuration of a table of
- * codes, as the wizard *Maintenance Object* of ADT writes it with *No Transport*.
+ * codes, as the wizard *Maintenance Object* of ADT writes it with *No Transport*; its text table
+ * (step 3b).
  */
 
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -24,6 +25,24 @@ define table zbx_status {
   description           : abap.char(40);
   sort_order            : abap.int2;
   last_changed_at       : abp_lastchange_tstmpl;
+  local_last_changed_at : abp_locinst_lastchange_tstmpl;
+}
+`;
+
+const TEXT_TABLE = `@EndUserText.label : 'Status code texts'
+@AbapCatalog.enhancement.category : #NOT_EXTENSIBLE
+@AbapCatalog.tableCategory : #TRANSPARENT
+@AbapCatalog.deliveryClass : #C
+@AbapCatalog.dataMaintenance : #ALLOWED
+define table zbx_statust {
+  key client            : abap.clnt not null;
+  key langu             : abap.lang not null;
+  @AbapCatalog.foreignKey.keyType : #TEXT_KEY
+  key status_code       : abap.char(2) not null
+    with foreign key zbx_status
+      where client = zbx_statust.client
+        and status_code = zbx_statust.status_code;
+  text                  : abap.char(40);
   local_last_changed_at : abp_locinst_lastchange_tstmpl;
 }
 `;
@@ -96,6 +115,44 @@ describe("rapt generate bcobject (D168)", () => {
     expect(built.model?.businessConfigurations).toMatchObject([{ name: "ZBX_STATUS", title: "Status codes", entitySet: "StatusAll", skipTo: "SingletonID=1,IsActiveEntity=true" }]);
     // a second time: nothing is overwritten
     expect(generateObject(dir, "bcobject", "zbx_status").error).toContain("already present");
+  });
+
+  it("takes the text table of the table as a text entity, the text in the logon language beside each code (step 3b)", async () => {
+    const dir = project();
+    writeFileSync(path.join(dir, "src", "zbx_statust.tabl.astabl"), TEXT_TABLE);
+    const result = generateObject(dir, "bcobject", "zbx_status");
+    expect(result.error).toBeUndefined();
+    expect(result.written).toEqual(
+      expect.arrayContaining(["src/zbx_i_statustext.ddls.asddls", "src/zbx_c_statustext.ddls.asddls", "src/zbx_c_statustext.ddlx.asddlxs", "src/zbx_d_statust.tabl.xml", "src/zbx_statust.tabl.xml"]),
+    );
+    const read = (file: string): string => readFileSync(path.join(dir, file), "utf8");
+    expect(read("src/zbx_i_statustext.ddls.asddls")).toContain("@ObjectModel.dataCategory: #TEXT\ndefine view entity ZBX_I_StatusText");
+    expect(read("src/zbx_i_statustext.ddls.asddls")).toContain("association to parent ZBX_I_Status as _Status on $projection.StatusCode = _Status.StatusCode");
+    expect(read("src/zbx_i_statustext.ddls.asddls")).toContain("      @Semantics.language: true\n  key langu                 as Langu,");
+    expect(read("src/zbx_i_status.ddls.asddls")).toContain("composition [0..*] of ZBX_I_StatusText as _StatusText");
+    expect(read("src/zbx_c_status.ddls.asddls")).toContain("      _StatusText.Text : localized,");
+    expect(read("src/zbx_c_status.ddls.asddls")).toContain("_StatusText : redirected to composition child ZBX_C_StatusText");
+    expect(read("src/zbx_i_status_s.bdef.asbdef")).toContain("define behavior for ZBX_I_StatusText alias StatusText\npersistent table zbx_statust\ndraft table zbx_d_statust\netag master LocalLastChangedAt\nlock dependent by _StatusAll");
+    expect(read("src/zbx_i_status_s.bdef.asbdef")).toContain("  association _StatusText { create; with draft; }");
+    expect(read("src/zbx_ui_status.srvd.srvdsrv")).toContain("  expose ZBX_C_StatusText as StatusText;");
+    // the foreign key #TEXT_KEY in the abapGit XML of the text table
+    expect(read("src/zbx_statust.tabl.xml")).toContain("<FRKART>TEXT</FRKART>");
+
+    const built = await generateApplication(loadProject(dir), { scaffold: false });
+    expect(built.diagnostics.items.filter((d) => d.severity !== "info").map(formatDiagnostic)).toEqual([]);
+    expect(built.model?.service.entitySets.map((s) => s.name)).toEqual(expect.arrayContaining(["StatusAll", "Status", "StatusText"]));
+  });
+
+  it("refuses a text table the wizard does not take", () => {
+    const error = (text: string): string | undefined => {
+      const dir = project();
+      writeFileSync(path.join(dir, "src", "zbx_statust.tabl.astabl"), text);
+      return generateObject(dir, "bcobject", "zbx_status").error;
+    };
+    expect(error(TEXT_TABLE.replace("key langu             : abap.lang not null;", "key langu             : abap.char(1) not null;"))).toBe("zbx_statust: the text table has no language key field of type abap.lang");
+    expect(error(TEXT_TABLE.replace("#C", "#A"))).toBe("zbx_statust: the delivery class of the text table is A, the wizard needs C (customizing)");
+    // a foreign key of type #KEY: an additional table, not a text table
+    expect(error(TEXT_TABLE.replace("#TEXT_KEY", "#KEY"))).toBeUndefined();
   });
 
   it("keeps the roles of rapt/authorizations.json", () => {
