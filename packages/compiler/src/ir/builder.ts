@@ -7,6 +7,7 @@ import {
   savingOf,
   sqlName,
   type BehaviorModel,
+  type CdsExpression,
   type EntityModel,
   baseEntityOf,
   findEntity,
@@ -307,6 +308,9 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
         queue.push(association.target);
       }
     }
+    // D100: the targets a path expression of the entity reads (`_Stats.NoShows`), exposed or not:
+    // their views are read by the SQL of the entity
+    queue.push(...pathTargets(entity, (target) => entities.resolve(target)));
   }
   // D160: the BO interfaces of the business objects of the model, for the EML of the behavior
   // pools: their views, never exposed
@@ -1050,3 +1054,38 @@ function checkBusinessObjects(entities: EntityModel[], behaviors: BehaviorModel[
 function withoutBdefComments(source: string): string {
   return source.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, "");
 }
+
+/**
+ * D100: the entities the path expressions of an entity reach (its calculated elements, its WHERE
+ * condition, the conditions of its joins), hop after hop: `from: "source"` starts at the source of
+ * a projection.
+ */
+function pathTargets(entity: EntityModel, resolve: (name: string) => EntityModel | undefined): string[] {
+  const paths: Array<Extract<CdsExpression, { kind: "path" }>> = [];
+  const collect = (value: unknown): void => {
+    if (Array.isArray(value)) {
+      for (const item of value) collect(item);
+    } else if (typeof value === "object" && value !== null) {
+      const node = value as { kind?: unknown; associations?: unknown };
+      if (node.kind === "path" && Array.isArray(node.associations)) {
+        paths.push(value as Extract<CdsExpression, { kind: "path" }>);
+      }
+      for (const child of Object.values(value)) collect(child);
+    }
+  };
+  collect(entity.fields.map((f) => f.expression));
+  collect(entity.where);
+  collect(entity.joins?.sources.map((j) => j.on));
+  const targets: string[] = [];
+  for (const path of paths) {
+    let current: EntityModel | undefined = path.from === "self" ? entity : entity.source === undefined ? undefined : resolve(entity.source);
+    for (const name of path.associations) {
+      const association = current?.associations.find((a) => a.name.toUpperCase() === name.toUpperCase());
+      if (association === undefined) break;
+      targets.push(association.target);
+      current = resolve(association.target);
+    }
+  }
+  return targets;
+}
+

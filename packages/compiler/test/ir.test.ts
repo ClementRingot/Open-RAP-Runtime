@@ -3,6 +3,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { Diagnostics, formatDiagnostic, type Diagnostic } from "../src/diagnostics.js";
 import { loadProject } from "../src/input/project.js";
+import { generateSql } from "../src/gen/sql.js";
 import { buildModel } from "../src/ir/builder.js";
 import { Dictionary } from "../src/ir/dictionary.js";
 import { CALCULATED_CHANGES, FIXTURE_DIR, fixtureVariant, lf } from "./helpers.js";
@@ -256,6 +257,24 @@ describe("calculated elements (D67)", () => {
       expression: { kind: "path", from: "self", associations: ["_Travel"], element: "TravelID" },
     });
     expect(booking("_Travel.Nothing as X").diagnostics.filter((d) => d.severity === "error").map((d) => d.code)).toEqual(["CDS004"]);
+  });
+
+  it("builds the view a path reads even when the service does not expose it (D100)", () => {
+    // an aggregate view reached only through a path of a calculated element: as on SAP, the path
+    // reads it; it was left out of the model and the element compiled to NULL
+    const { model, diagnostics } = build({
+      "zrt_i_bookingcount.ddls.asddls": `define view entity ZRT_I_BookingCount as select from zrt_booking {\n  key parent_uuid as TravelUUID,\n  count(*) as Bookings\n}\ngroup by parent_uuid\n`,
+      [view]: (c: string) =>
+        lf(c)
+          .replace("  composition [0..*] of ZRT_R_Booking as _Booking\n", "  composition [0..*] of ZRT_R_Booking as _Booking\n  association [0..1] to ZRT_I_BookingCount as _Count on $projection.TravelUUID = _Count.TravelUUID\n")
+          .replace("      _Booking\n", "      _Count.Bookings as BookingCount,\n      _Booking,\n      _Count\n"),
+    });
+    expect(diagnostics.filter((d) => d.severity === "error").map(formatDiagnostic)).toEqual([]);
+    expect(findEntity(model, "ZRT_I_BookingCount")?.sqlView).toBeDefined();
+    const sql = generateSql(model);
+    expect(sql.views).toContain(findEntity(model, "ZRT_I_BookingCount")?.sqlView);
+    const travelView = sql.schema.slice(sql.schema.indexOf(`CREATE VIEW "${findEntity(model, "ZRT_R_Travel")?.sqlView}"`));
+    expect(travelView.slice(0, travelView.indexOf(";"))).toContain(`(SELECT p0_0."Bookings" FROM "${findEntity(model, "ZRT_I_BookingCount")?.sqlView}" p0_0 WHERE`);
   });
 
   it("resolves the WHERE condition of a view entity (D101)", () => {
