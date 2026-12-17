@@ -187,9 +187,24 @@ export function i18nFiles(texts: Record<string, UiText>): Array<{ path: string; 
  */
 export function textsModule(namespace: string): string {
   return `sap.ui.define([
-  "sap/base/i18n/ResourceBundle"
-], function (ResourceBundle) {
+  "sap/base/i18n/ResourceBundle",
+  "sap/m/OverflowToolbar"
+], function (ResourceBundle, OverflowToolbar) {
   "use strict";
+
+  // D171: on a phone, OpenUI5 1.154 moves the shadow of the overflow popover of a toolbar
+  // before the popover is rendered, and the error stops the opening (the button "..." does
+  // nothing). Every page loads this module first: the shadow waits for the popover.
+  var fnShiftPopupShadow = OverflowToolbar.prototype._shiftPopupShadow;
+  if (fnShiftPopupShadow && !fnShiftPopupShadow.raptGuarded) {
+    OverflowToolbar.prototype._shiftPopupShadow = function () {
+      var oPopover = this._getPopover && this._getPopover();
+      if (oPopover && oPopover.getDomRef()) {
+        fnShiftPopupShadow.apply(this, arguments);
+      }
+    };
+    OverflowToolbar.prototype._shiftPopupShadow.raptGuarded = true;
+  }
 
   var oBundle;
 
