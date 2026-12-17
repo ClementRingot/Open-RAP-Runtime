@@ -2443,7 +2443,13 @@ _The issues moved to the repository itself once public: see D74._
     starts from the values of the draft and reads the active instances of its targets.
   - A to-many association in a path (no single value), an unknown association or element: CDS002,
     CDS004. Filters in a path (`_X[ … ]`) are not parsed yet.
-- **Tests**: `ir.test.ts` (type and expression of a path, CDS004, to-many refused);
+  - The targets a path reads are part of the model whether the service exposes them or not (an
+    aggregate view behind `_Stats.NoShows`, as on SAP): their views are built, hop after hop, from
+    the calculated elements, the WHERE condition and the join conditions of the entity. Before
+    0.9.2 a target that was not exposed was left out of the model and the path compiled to `NULL`
+    without a diagnostic.
+- **Tests**: `ir.test.ts` (type and expression of a path, CDS004, to-many refused; the view of an
+  aggregate reached only through a path is built and read by the subquery);
   `cds-paths.test.ts` (a view entity, an expression and a projection; `$filter`; a draft; a body
   ignoring it; the label and `Core.Computed`).
 
