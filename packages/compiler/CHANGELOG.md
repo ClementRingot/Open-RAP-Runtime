@@ -1,5 +1,12 @@
 # @open-rap/compiler
 
+## 0.10.1
+
+### Patch Changes
+
+- d775e9e: The shell bar of the applications follows the shell header of the SAP Fiori launchpad: a back button, the name of the launchpad before the title of the application (D170). A business configuration opened with `skipRootEntity` has no list report: no breadcrumb to it, its route opens the singleton. *Custom Business Configurations* lists the name, the description and the application, grouped by configuration group.
+- @open-rap/model@0.10.1
+
 ## 0.10.0
 
 ### Patch Changes
