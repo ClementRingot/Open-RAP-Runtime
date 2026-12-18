@@ -5467,3 +5467,38 @@ _The issues moved to the repository itself once public: see D74._
 - **Tests**: `runtime/test/draft-field-features.test.ts` (the Travel draft: *Description*
   read-only once the travel is accepted in the draft, still editable on the active instance; the
   draft of an accepted travel; the refusal of the change in the draft).
+
+## D176 — The display of the values as in SAP Fiori elements
+
+- **Context**: a review of a generated application against the SAP Fiori design guidelines found
+  these differences from SAP Fiori elements for OData V4:
+  - a boolean was shown as a read-only check box, where Fiori elements writes *Yes* or *No*;
+  - a criticality was shown by its color only, without the icon of Fiori elements
+    (`criticalityRepresentation` is `WithIcon` by default);
+  - an empty value was blank, where Fiori elements shows "–";
+  - a list report with no row wrote *No data*, where Fiori elements shows an illustrated message;
+  - the title of an object being created was empty;
+  - the breadcrumbs ended with the current page, and the object page of a root with its own list
+    report had a link to an object that shows it in a table (a *Customer* above a *Booking*
+    opened from its list), which went back in the history.
+- **Decision**:
+  - a boolean in display mode is a `Text`: *Yes* for `true`, *No* for `false` (translated), empty
+    for `null`;
+  - an `ObjectStatus` with a criticality has the icon of its state: *error*, *alert*,
+    *sys-enter-2*, *information* for 1, 2, 3, 5. `criticalityRepresentation: #WITHOUT_ICON` of the
+    line item, identification or data point hides it. The criticality 5 (*Information*) has its
+    state too;
+  - `Text`, `ObjectStatus` and `ObjectNumber` in display mode have `emptyIndicatorMode="On"`;
+  - the table of a list report has an `IllustratedMessage` *NoSearchResults* as its `noData`
+    (*No data found*, *Try changing your search or filter criteria.*). The illustrations are those
+    of OpenUI5 (`sap.m`);
+  - an empty title of the object page is *New Object* while the object is created (a non-draft
+    creation, or a new draft), else *Unnamed Object*;
+  - the breadcrumbs have no current location: they show the list report and, for a child entity
+    only, its parent object.
+- **Why**: SAP behavior first. The texts are those of Fiori elements in English, translated in
+  French.
+- **Tests**: `compiler/test/ui.test.ts` (the controls of a boolean, a criticality with and without
+  icon, an empty value; the title and the breadcrumbs), `runtime/test/ui.test.ts` (the illustrated
+  message of a search without result, *New Object* on creation), `runtime/test/table-entity.test.ts`
+  (the icon of a criticality).
