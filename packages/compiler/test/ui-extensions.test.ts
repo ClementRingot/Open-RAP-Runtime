@@ -174,4 +174,11 @@ describe("filter bar of the list report (D174)", () => {
     const list = await listView({ ui: { settings: { Travel: { listReport: { showClearButton: true } } } } });
     expect(list).toContain(`<Button id="clearFilters" text="{i18n>clear}"`);
   });
+
+  it("has no Go button in live mode (D179)", async () => {
+    expect(await listView(undefined)).toContain(`<Button id="go" text="{i18n>go}"`);
+    const list = await listView({ ui: { settings: { Travel: { listReport: { liveMode: true } } } } });
+    expect(list).not.toContain(`id="go"`);
+    expect(list).toContain(`id="adaptFilters"`);
+  });
 });

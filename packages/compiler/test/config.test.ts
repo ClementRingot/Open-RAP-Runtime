@@ -81,7 +81,12 @@ describe("ui settings (D53)", () => {
       // standard mode: a setting of the manifest, as on SAP (no UIX004)
       expect(codes(dir).filter(([c]) => c.startsWith("CFG") || c.startsWith("UIX"))).toEqual([]);
     });
-    for (const settings of ['{ "Nothing": { "listReport": {} } }', '{ "Product": { "objectPage": {} } }', '{ "Product": { "listReport": { "showClearButton": "yes" } } }', '{ "Product": { "listReport": { "liveMode": true, "colour": 1 } } }', "[]"]) {
+    // D179: the live mode of the filter bar
+    withConfig('{ "ui": { "settings": { "Product": { "listReport": { "liveMode": true } } } } }', (dir) => {
+      expect(codes(dir).filter(([c]) => c.startsWith("CFG") || c.startsWith("UIX"))).toEqual([]);
+      expect(buildModel(loadProject(dir)).model?.ui?.settings).toEqual({ Product: { listReport: { liveMode: true } } });
+    });
+    for (const settings of ['{ "Product": { "listReport": { "liveMode": "on" } } }', '{ "Nothing": { "listReport": {} } }', '{ "Product": { "objectPage": {} } }', '{ "Product": { "listReport": { "showClearButton": "yes" } } }', '{ "Product": { "listReport": { "liveMode": true, "colour": 1 } } }', "[]"]) {
       withConfig(`{ "ui": { "settings": ${settings} } }`, (dir) => {
         expect(codes(dir).filter(([c]) => c === "CFG003")).toEqual([["CFG003", "error"]]);
       });
