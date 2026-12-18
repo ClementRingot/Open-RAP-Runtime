@@ -1,5 +1,12 @@
 # @open-rap/runtime
 
+## 0.10.3
+
+### Patch Changes
+
+- 325b519: The instance feature control of a field (`field ( features : instance )`) applies to drafts: their `__FieldControl` is computed on the draft and a change of a read-only field in a draft is refused (D173).
+- @open-rap/model@0.10.3
+
 ## 0.10.2
 
 ### Patch Changes

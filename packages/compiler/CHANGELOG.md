@@ -1,5 +1,12 @@
 # @open-rap/compiler
 
+## 0.10.3
+
+### Patch Changes
+
+- 2fcf6bf: On a phone, *Save* stays in the footer of an object page in a draft: the text of the draft indicator is shortened with an ellipsis (D172).
+- @open-rap/model@0.10.3
+
 ## 0.10.2
 
 ### Patch Changes
