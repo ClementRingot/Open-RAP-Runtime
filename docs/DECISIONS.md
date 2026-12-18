@@ -5467,3 +5467,34 @@ _The issues moved to the repository itself once public: see D74._
 - **Tests**: `runtime/test/draft-field-features.test.ts` (the Travel draft: *Description*
   read-only once the travel is accepted in the draft, still editable on the active instance; the
   draft of an accepted travel; the refusal of the change in the draft).
+
+## D178 — The filter bar of a phone, the back button and the help of the shell
+
+- **Context**: on a phone the filter bar of a list report showed every filter field one below
+  the other, above the table. The back button of the shell bar of an application (D170) was
+  always shown, even when the application was opened by its address and had no page to go back
+  to (it then went to the home page). The shell bar had no help.
+- **Decision**:
+  - On a phone (`sap.ui.Device.system.phone`), the filter bar keeps the search and a button
+    *Filters* (*Filters (n)* with the number of filters with a value); the filter fields, the
+    *Editing Status* included, are in a dialog it opens, with *Go*, *Close* and *Adapt Filters*
+    (the fields to show). *Go* is not in the bar: the search starts it, as the *Go* of the
+    dialog does. On a tablet or a desktop, the filter bar is unchanged.
+  - The back button of the shell bar of an application is shown only when there is a page to go
+    back to: a previous page of the application, or the page of the launchpad that opened it
+    (same origin, history). It is computed again at each route of the application.
+  - `help` of `launchpad.json` (an `http(s)` URL, or a path of the launchpad) is the page of help
+    of the launchpad: a button *Help* (`sap-icon://sys-help`) in the shell bar of the launchpad
+    and of the applications opens it in a new tab. Without it, no button. Any other value is
+    refused (LPD017).
+- **Why**: SAP behavior first. On a phone, the filter bar of SAP Fiori elements shows the basic
+  search and the *Filters* button, which opens the filter fields. The SAP Fiori launchpad shows
+  its back button only with a page to go back to. Its help (*Help*, in the shell bar or the user
+  menu) is the one the customer configures; the launchpad of Open RAP has no help content of its
+  own, so the address is given in its configuration.
+- **Tests**: `runtime/test/ui-phone.test.ts` (an iPhone: the search and *Filters* in the bar, the
+  fields in the dialog, a filter applied with *Go*, *Filters (1)*, *Adapt Filters*; a desktop
+  unchanged), `runtime/test/launchpad-ui.test.ts` (help of the launchpad and of an application;
+  no back button for an application opened by its address, a back button on its object page and
+  from a tile), `compiler/test/launchpad.test.ts` (`help`, LPD017).
+
