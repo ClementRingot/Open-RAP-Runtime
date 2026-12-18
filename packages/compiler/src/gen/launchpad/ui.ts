@@ -63,7 +63,7 @@ export const LAUNCHPAD_COMPONENT = `sap.ui.define([
 
     init: function () {
       UIComponent.prototype.init.apply(this, arguments);
-      this.setModel(new JSONModel({ title: "", user: {}, logout: "", groups: [], spaces: [], space: "", page: "", pages: [], counts: {}, kpis: {}, loaded: false, error: "", emptyText: "" }));
+      this.setModel(new JSONModel({ title: "", help: "", user: {}, logout: "", groups: [], spaces: [], space: "", page: "", pages: [], counts: {}, kpis: {}, loaded: false, error: "", emptyText: "" }));
     },
 
     /** The view once the texts are loaded in the language of the user (D127): the i18n model. */
@@ -89,6 +89,9 @@ export const LAUNCHPAD_VIEW = `<mvc:View controllerName="rapt.launchpad.controll
         <f:searchManager>
           <f:SearchManager id="search" placeholder="{i18n>searchApps}" liveChange=".onSearch" search=".onSearch"/>
         </f:searchManager>
+        <f:additionalContent>
+          <OverflowToolbarButton id="help" icon="sap-icon://sys-help" text="{i18n>help}" tooltip="{i18n>help}" type="Transparent" press=".onHelp" visible="{= !!\${/help} }"/>
+        </f:additionalContent>
         <f:profile>
           <Avatar id="avatar" initials="{/user/initials}" tooltip="{/user/name}"/>
         </f:profile>
@@ -175,6 +178,7 @@ export const LAUNCHPAD_CONTROLLER = `sap.ui.define([
           oModel.setProperty("/title", oConfig.title);
           oModel.setProperty("/user", oConfig.user);
           oModel.setProperty("/logout", oConfig.logout || "");
+          oModel.setProperty("/help", oConfig.help || "");
           oModel.setProperty("/groups", oConfig.groups);
           oModel.setProperty("/spaces", oConfig.spaces || [{ id: "home", title: oConfig.title, pages: [{ id: "home", title: oConfig.title, groups: oConfig.groups }] }]);
           // D138: the administration apps, for an administrator: a space of their own (D142: and the users)
@@ -471,6 +475,14 @@ export const LAUNCHPAD_CONTROLLER = `sap.ui.define([
 
     onHome: function () {
       window.location.assign("/");
+    },
+
+    /** D178: the page of help of the launchpad (\`help\` of launchpad.json), in a new tab. */
+    onHelp: function () {
+      var sHelp = this._model().getProperty("/help");
+      if (sHelp) {
+        window.open(sHelp, "_blank", "noopener");
+      }
     },
 
     onSearch: function (oEvent) {

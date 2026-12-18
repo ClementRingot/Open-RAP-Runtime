@@ -40,7 +40,7 @@ export interface Download {
   path(): Promise<string | null>;
 }
 export interface Browser {
-  newPage(options?: { viewport?: { width: number; height: number }; timezoneId?: string; locale?: string }): Promise<Page>;
+  newPage(options?: { viewport?: { width: number; height: number }; timezoneId?: string; locale?: string; userAgent?: string; isMobile?: boolean; hasTouch?: boolean }): Promise<Page>;
   close(): Promise<void>;
 }
 

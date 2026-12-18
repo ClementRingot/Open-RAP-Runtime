@@ -57,6 +57,8 @@ export interface LaunchpadView {
   /** The home page and the mark of the launchpad, for the shell bar of the applications. */
   home: string;
   logo: string;
+  /** D178: the page of help of the launchpad (`help` of launchpad.json). */
+  help?: string;
   user: { id: string; name: string; initials: string };
   /** The logout of the launchpad (OIDC sessions). */
   logout?: string;
@@ -122,6 +124,9 @@ export function launchpadView(config: LaunchpadModel, user: User, logout: string
   const adminRole = options.adminRole ?? DEFAULT_ADMIN_ROLE;
   const catalogs = launchpadCatalogs(config, user.roles, adminRole);
   const view: LaunchpadView = { title: config.title, home: "/", logo: "/ui/logo.svg", user: { id: user.id, name, initials: initials(name) }, groups: [], spaces: [], notifications: [] };
+  if (config.help !== undefined) {
+    view.help = config.help;
+  }
   if (logout !== undefined) {
     view.logout = logout;
   }

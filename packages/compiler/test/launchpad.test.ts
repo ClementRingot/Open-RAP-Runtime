@@ -229,6 +229,17 @@ describe("launchpad.json", () => {
     expect(new Set(codes(diagnostics))).toEqual(new Set(["error LPD015"]));
   });
 
+  it("takes the page of help of the shell bars (D178, LPD017)", () => {
+    expect(resolve({ apps: [TRAVEL], help: "https://help.example.com/launchpad", groups: [] }).result?.model.help).toBe("https://help.example.com/launchpad");
+    expect(resolve({ apps: [TRAVEL], help: "/docs/", groups: [] }).result?.model.help).toBe("/docs/");
+    expect(resolve({ apps: [TRAVEL], groups: [] }).result?.model).not.toHaveProperty("help");
+    for (const help of ["help.html", "javascript:alert(1)", 42, ""]) {
+      const { diagnostics, result } = resolve({ apps: [TRAVEL], help, groups: [] });
+      expect(codes(diagnostics)).toEqual(["error LPD017"]);
+      expect(result?.model).not.toHaveProperty("help");
+    }
+  });
+
   it("refuses services the launchpad cannot route", () => {
     const { diagnostics } = resolve({
       apps: [TRAVEL, { id: "copy", url: "http://localhost:8081", servicePaths: [SERVICE] }, { id: "odd", url: "http://localhost:8082", servicePaths: ["/ui/odata/"] }],
