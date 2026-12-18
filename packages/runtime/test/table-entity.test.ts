@@ -132,6 +132,8 @@ describe.skipIf(browserType === undefined)("enumerated types in the UI", () => {
     expect(first).toContain("Laptops for the team (1)");
     expect(first).toContain("Open");
     expect(await page.locator(`${ROWS} .sapMObjStatusWarning`, { hasText: "Open" }).count()).toBe(1);
+    // D176: the criticality with its icon, as in SAP Fiori elements
+    expect(await page.locator(`${ROWS} .sapMObjStatusWarning .sapMObjStatusIcon`).count()).toBeGreaterThan(0);
     await page.locator(id("OrdersList", "clearFilters")).click().catch(() => undefined);
     // filter: Order status = Done
     await page.locator(id("OrdersList", "filter_Status")).click();

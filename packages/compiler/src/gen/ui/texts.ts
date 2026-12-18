@@ -53,6 +53,10 @@ export const APP_TEXTS: Record<string, UiText> = {
   defineConditions: { en: "Define Conditions", fr: "Définir des conditions" },
   selectedItemsAndConditions: { en: "Selected Items and Conditions ({0})", fr: "Éléments sélectionnés et conditions ({0})" },
   noData: { en: "No data", fr: "Aucune donnée" },
+  noDataFound: { en: "No data found", fr: "Aucune donnée trouvée" },
+  noDataFoundHint: { en: "Try changing your search or filter criteria.", fr: "Essayez de modifier vos critères de recherche ou de filtre." },
+  newObject: { en: "New Object", fr: "Nouvel objet" },
+  unnamedObject: { en: "Unnamed Object", fr: "Objet sans nom" },
   // list report
   search: { en: "Search", fr: "Rechercher" },
   filteredBy: { en: "Filtered By: {0}", fr: "Filtré par : {0}" },

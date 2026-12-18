@@ -61,6 +61,8 @@ export interface UiField {
   options?: UiOption[];
   /** `criticality` of the line item, identification or data point: the property giving 0 to 3 (D57). */
   criticality?: string;
+  /** D176: `criticalityRepresentation: #WITHOUT_ICON`: the state without its icon (default: with). */
+  criticalityWithoutIcon?: true;
   /** `@ObjectModel.text.element` and `@UI.textArrangement` (D57). */
   text?: { property: string; arrangement: "TextFirst" | "TextLast" | "TextOnly" | "TextSeparate" };
   /** `@UI.multiLineText` (D57). */
@@ -447,6 +449,8 @@ class LayoutBuilder {
     const dataPoint = getAnnotation(annotations, "UI.dataPoint");
     const criticality = str(entry?.["criticality"]) ?? (isObject(dataPoint) ? str(dataPoint["criticality"]) : undefined);
     if (has(criticality)) result.criticality = criticality;
+    const representation = str(entry?.["criticalityRepresentation"]) ?? (isObject(dataPoint) ? str(dataPoint["criticalityRepresentation"]) : undefined);
+    if (has(criticality) && representation?.replace(/^#/, "").toUpperCase() === "WITHOUT_ICON") result.criticalityWithoutIcon = true;
     const textElement = getAnnotation(annotations, "ObjectModel.text.element");
     const textProperty = Array.isArray(textElement) ? str(textElement[0]) : str(textElement);
     if (has(textProperty) && textProperty !== result.property) {
