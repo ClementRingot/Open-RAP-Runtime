@@ -286,7 +286,7 @@ export class DraftRuntime {
     await this.owned(db, set, row, user);
     if (request.method === "PATCH" || request.method === "PUT") {
       this.checkEtag(request, set, row);
-      const fields = await this.update(db, set, row, parseObject(request.body), request.method === "PUT", user);
+      const fields = await this.update(tx, set, row, parseObject(request.body), request.method === "PUT", user);
       // the determinations on modify of the changed fields (D81)
       const responses = await this.withLogic(tx, await this.rootOf(db, set.bo, row.DraftUUID), async (shadow) => {
         shadow.recordDraftChange(set.bo, row, "update", fields);
@@ -455,10 +455,21 @@ export class DraftRuntime {
     return { set: childSet, key: { ...this.writes.projectedKey(childSet, row), IsActiveEntity: false } };
   }
 
-  private async update(db: Kysely<unknown>, set: SetInfo, row: Row & { DraftUUID: string; HasActiveEntity: boolean }, body: Record<string, unknown>, replace: boolean, user: string): Promise<Set<string>> {
+  private async update(tx: Transaction, set: SetInfo, row: Row & { DraftUUID: string; HasActiveEntity: boolean }, body: Record<string, unknown>, replace: boolean, user: string): Promise<Set<string>> {
+    const db = tx.db;
     const { values, fields } = this.draftValues(set, body, replace, false, row.HasActiveEntity);
     for (const key of set.bo.keys) {
       fields.delete(key.name);
+    }
+    // D173: a field read-only by instance feature control cannot be changed in the draft either
+    const dynamic = [...fields].filter((f) => this.writes.rap.bo.characteristics(set.bo, f).includes("featuresInstance"));
+    if (dynamic.length > 0) {
+      const readonly = (await this.fieldFeatures(tx, set.bo, [keyOf(set.bo, row)], dynamic)).get(keyString(set.bo, keyOf(set.bo, row)));
+      const blocked = dynamic.find((f) => readonly?.has(f) === true);
+      if (blocked !== undefined) {
+        if (!replace) throw badRequest(`${set.toProperty.get(blocked) ?? blocked} is read-only`, set.toProperty.get(blocked));
+        for (const f of dynamic) if (readonly?.has(f) === true) fields.delete(f);
+      }
     }
     if (fields.size > 0) {
       const assignments = [...fields].map((name) => {
@@ -474,6 +485,40 @@ export class DraftRuntime {
 
   // -------------------------------------------------------------------------------------------
   // the logic of the BO on a draft (D81)
+
+  /**
+   * D173: the instance feature control of the fields of drafts (`field ( features : instance )`),
+   * computed on the draft as RAP does: the handler reads the draft (its buffer holds the draft tree,
+   * D81), not the active instance. The read-only fields by instance (keyString of the key).
+   */
+  public async fieldFeatures(tx: Transaction, bo: BoEntity, keys: Row[], fields: string[]): Promise<Map<string, Set<string>>> {
+    const readonly = new Map<string, Set<string>>();
+    if (fields.length === 0 || keys.length === 0 || bo.behavior.instanceFeaturesHandler === undefined) {
+      return readonly;
+    }
+    // the instances of one draft tree are asked together
+    const byDraft = new Map<string, Row[]>();
+    for (const key of keys) {
+      const row = await this.draft(tx.db, bo, key);
+      if (row === undefined) continue;
+      byDraft.set(row.DraftUUID, [...(byDraft.get(row.DraftUUID) ?? []), keyOf(bo, row)]);
+    }
+    for (const [draftUuid, draftKeys] of byDraft) {
+      const root = await this.rootOf(tx.db, bo, draftUuid);
+      await sql`SAVEPOINT rapt_draft_features`.execute(tx.db);
+      try {
+        await this.writes.rap.shadow(tx.db, tx.user, async (shadow) => {
+          await this.materialize(shadow, root.bo, root.row, new Map<string, BoEntity>());
+          const features = await shadow.features(bo, draftKeys, [], fields);
+          for (const [key, set] of features.readonly) readonly.set(key, set);
+        });
+      } finally {
+        await sql`ROLLBACK TO SAVEPOINT rapt_draft_features`.execute(tx.db);
+        await sql`RELEASE SAVEPOINT rapt_draft_features`.execute(tx.db);
+      }
+    }
+    return readonly;
+  }
 
   /** The root of the draft an instance belongs to. */
   private async rootOf(db: Kysely<unknown>, bo: BoEntity, draftUuid: string): Promise<{ bo: BoEntity; row: Row & { DraftUUID: string; HasActiveEntity: boolean } }> {
