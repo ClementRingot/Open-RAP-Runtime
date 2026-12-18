@@ -268,7 +268,7 @@ dependent ETag, remote APIs.
 | Value help (`@Consumption.valueHelpDefinition`) | ✅ | Entity exposed implicitly, `Common.ValueList`, dialog with the descriptions of the text view, in the Object Page (D44) and in the filter dialog with the conditions (D68). |
 | Refresh of the list after a change on the Object Page, breadcrumbs | ✅ | D51. |
 | Non-draft creation from the List Report | ✅ | Object Page in create mode, `POST` on save. |
-| Delete, table actions (`#FOR_ACTION` in `UI.lineItem`) | ✅ | On the selected row. |
+| Delete, table actions (`#FOR_ACTION` in `UI.lineItem`) | ✅ | On the selected rows (several, as in SAP Fiori elements); an action under instance feature control enabled when one of them allows it, run on those that allow it; the deletion confirmed with *Delete* (D175). |
 | Object Page: header (`UI.headerInfo`), sections (`UI.facet`: identification, field groups, tables) | ✅ | `sap.uxap.ObjectPageLayout`; the title of a form section shown, the one of a table in its toolbar (D115). |
 | Edit and save (PATCH in a change set, `If-Match`) | ✅ | Cancel with `resetChanges`. |
 | Tables of the compositions, creation and deletion of children in edit mode | ✅ | New row at the top of the table, creation and deletion sent in the same change set on save. |

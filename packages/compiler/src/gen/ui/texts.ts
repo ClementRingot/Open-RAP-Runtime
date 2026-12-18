@@ -93,6 +93,13 @@ export const APP_TEXTS: Record<string, UiText> = {
   exportFailed: { en: "The export failed: {0}", fr: "L'export a échoué : {0}" },
   deleteObject: { en: "Delete this object?", fr: "Supprimer cet objet ?" },
   objectDeleted: { en: "Object deleted", fr: "Objet supprimé" },
+  deleteObjects: { en: "Delete the {0} selected objects?", fr: "Supprimer les {0} objets sélectionnés ?" },
+  objectsDeleted: { en: "Objects deleted", fr: "Objets supprimés" },
+  actionNotApplicable: {
+    en: "The action can't be performed on {0} of the {1} selected objects. Continue with the remaining objects?",
+    fr: "L'action ne peut pas être exécutée pour {0} des {1} objets sélectionnés. Continuer avec les autres objets ?",
+  },
+  actionDone: { en: "{0}: done", fr: "{0} : effectué" },
   // object page
   generalInformation: { en: "General Information", fr: "Informations générales" },
   // attachments (D133)
@@ -208,9 +215,16 @@ export function textsModule(namespace: string): string {
 
   var oBundle;
 
-  /** A text of the UI in the language of the user (D127): English, French. */
+  /**
+   * A text of the UI in the language of the user (D127): English, French. D175: its arguments
+   * replace {0}, {1}... as they are, without the MessageFormat of the bundle, for which an
+   * apostrophe starts a quotation (the French "d'utilisateur : {0}" lost {0}).
+   */
   function texts(sKey, aArgs) {
-    return oBundle ? oBundle.getText(sKey, aArgs) : sKey;
+    var sText = oBundle ? oBundle.getText(sKey) : sKey;
+    return aArgs ? sText.replace(/\\{(\\d+)\\}/g, function (sMatch, sIndex) {
+      return aArgs[sIndex] === undefined ? sMatch : String(aArgs[sIndex]);
+    }) : sText;
   }
 
   texts.ready = ResourceBundle.create({ bundleName: "${namespace}.i18n.i18n", supportedLocales: ${JSON.stringify(TEXT_LANGUAGES)}, fallbackLocale: "", async: true }).then(function (oLoaded) {
