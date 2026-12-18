@@ -60,6 +60,8 @@ describe.skipIf(browserType === undefined)("generated UI (OpenUI5)", () => {
     expect(await page.locator(ROWS).count()).toBe(3);
     // TravelID desc: the first row is the third travel
     expect(await page.locator(ROWS).first().textContent()).toContain("Jan 5, 2027");
+    // D174: the standard view is "Standard", as in SAP Fiori elements, not the title of the page again
+    expect(await page.locator(`${id("TravelList", "variants")} .sapMVarMngmtTitle`).first().textContent()).toBe("Standard");
     // D121: the version info that the theming of the core requests is served
     expect(await page.evaluate(`new Promise(function (r) { sap.ui.require(["sap/ui/VersionInfo"], function (V) { V.load().then(function (o) { r(o.version); }, function (e) { r(String(e)); }); }); })`)).toMatch(/^1\.\d+\.\d+$/);
     if (SHOTS !== undefined) await page.screenshot({ path: path.join(SHOTS, "list-report.png") });
@@ -226,7 +228,7 @@ describe.skipIf(browserType === undefined)("generated UI (OpenUI5)", () => {
     expect(created[0]).toMatchObject({ Description: "Created in the browser", BeginDate: "2027-03-01", EndDate: "2027-03-09", OverallStatus: "O", TotalPrice: 12.5 });
   }, 120_000);
 
-  it("filters with conditions (range, several values), clears the filters and adapts them", async () => {
+  it("filters with conditions (range, several values), removes them and adapts the filters", async () => {
     const page = await open();
     const rows = `${id("TravelList", "table")} ${ROWS}`;
     // digit sequences without their leading zeros: a range of agencies, then a range of travel IDs
@@ -254,7 +256,13 @@ describe.skipIf(browserType === undefined)("generated UI (OpenUI5)", () => {
     await page.locator(id("TravelList", "go")).click();
     await page.waitForFunction(`document.querySelector('${id("TravelList", "filter_CustomerID")}').classList.contains('sapMInputBaseErrorState') || !!document.querySelector('${id("TravelList", "filter_CustomerID")}-content.sapMInputBaseContentWrapperError')`, undefined, { timeout: 30_000 });
     await page.locator(`${id("TravelList", "filter_CustomerID")}-inner`).fill("");
-    await page.locator(id("TravelList", "clearFilters")).click();
+    // no Clear button by default (D174): the conditions are removed one by one
+    for (const filter of ["filter_AgencyID", "filter_TravelID"]) {
+      await page.locator(`${id("TravelList", filter)} .sapMToken .sapMTokenIcon`).first().click();
+      await page.waitForFunction(`document.querySelectorAll('${id("TravelList", filter)} .sapMToken').length === 0`, undefined, { timeout: 30_000 });
+    }
+    expect(await page.locator(id("TravelList", "clearFilters")).count()).toBe(0);
+    await page.locator(id("TravelList", "go")).click();
     const all = ((await odata("Travel"))["value"] as unknown[]).length;
     await page.waitForFunction(`document.querySelectorAll('${rows}').length === ${all}`, undefined, { timeout: 30_000 });
     // "Adapt Filters": the begin date (a column) becomes a filter, a date range
