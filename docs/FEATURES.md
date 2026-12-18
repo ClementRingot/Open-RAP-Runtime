@@ -283,7 +283,7 @@ dependent ETag, remote APIs.
 | Texts of the generated UI and of the launchpad in English and French, after the language of the browser | ✅ | `i18n/i18n.properties`, `i18n_fr.properties`; the controls of OpenUI5 with their own message bundles (D127). Other languages: not yet. |
 | Overflow button "…" of the toolbars on a phone | ✅ | A workaround of OpenUI5 1.154, whose popover does not open on a phone: the shadow waits for the popover (D171, `ui-texts.test.ts`). |
 | Worklist, Analytical List Page, Overview Page, Form entry floorplans | ✅ | `ui` of `rapt/config.json`, written by `rapt floorplan` or the VS Code command (D61), which asks for it before generating the application (D66); `@UI.chart` charts in SVG, `@UI.selectionVariant` tabs (D53). |
-| Draft in the UI: creation and editing in a draft, fields saved, Save / Discard, editing status in the list | ✅ | D54; as in Fiori Elements: *Editing Status* filter (with `SiblingEntity`, D81), draft of the user instead of the active instance, *Locked by X*, `DraftIndicator`, *Keep Draft* / *Discard Draft* (D58). |
+| Draft in the UI: creation and editing in a draft, fields saved, Save / Discard, editing status in the list | ✅ | D54; as in Fiori Elements: *Editing Status* filter (with `SiblingEntity`, D81), draft of the user instead of the active instance, *Locked by X*, `DraftIndicator`, *Keep Draft* / *Discard Draft* (D58); on a phone the text of the `DraftIndicator` is shortened so that *Save* stays in the footer (D172). |
 | Collaborative draft (`with collaborative draft`, `draft action Share`) | ✅ | Users of the draft, invitation, joining with Edit, refresh every 5 s (D59). |
 | Values of an enumerated type: labels, choice list in edit mode and in the filter | ✅ | `enhanced` mode (D55). |
 

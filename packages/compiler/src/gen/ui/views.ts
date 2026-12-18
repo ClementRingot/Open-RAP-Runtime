@@ -717,7 +717,9 @@ function objectPage(page: UiPage, layout: UiLayout): string {
       <OverflowToolbar>
         <Button id="messages" icon="sap-icon://message-popup" type="Negative" text="{= \${message>/}.length }" visible="{= \${message>/}.length > 0 }" press=".onMessages"/>
         <ToolbarSpacer/>
-        <DraftIndicator id="draftStatus" visible="{ui>/draft}" minDisplayTime="500"/>
+        <DraftIndicator id="draftStatus" class="raptDraftStatus" visible="{ui>/draft}" minDisplayTime="500">
+          <layoutData><OverflowToolbarLayoutData shrinkable="true"/></layoutData>
+        </DraftIndicator>
         <Button id="save" text="{= \${ui>/createMode} ? \${i18n>create} : \${i18n>save} }" type="Emphasized" press=".onSave"/>
         <Button id="cancel" text="{= \${ui>/draft} ? \${i18n>discardDraft} : \${i18n>cancel} }" press=".onCancel"/>
       </OverflowToolbar>

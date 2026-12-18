@@ -65,6 +65,8 @@ export const STYLE = `${SHELL_STYLE}.raptFilterBar { column-gap: 1rem; row-gap: 
 .raptChartEmpty { display: flex; align-items: center; justify-content: center; height: 100%; color: var(--sapContent_LabelColor); }
 .raptCards { gap: 1rem; padding-top: 1rem; }
 .raptCards .raptCard { max-width: 100%; }
+.raptDraftStatus .sapMLabelTextWrapper { max-width: 100%; }
+.raptDraftStatus bdi { display: block; overflow: hidden; text-overflow: ellipsis; }
 `;
 
 export function manifest(layout: UiLayout): string {
