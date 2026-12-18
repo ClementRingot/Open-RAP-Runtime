@@ -5429,3 +5429,20 @@ _The issues moved to the repository itself once public: see D74._
 - **Tests**: `compiler/test/ui-texts.test.ts` (the module loads `sap/m/OverflowToolbar` and the
   guard, the guard waits for the popover and wraps once). Checked in Chromium on an emulated
   Pixel 7: the menu opens on a tap and on a click, three times in a row, without error.
+
+## D172 — The footer of an object page on a phone: the draft indicator gives way
+
+- **Context**: on a phone, once a field of a draft was saved, the footer of the object page wrote
+  the state of the draft (*Version préliminaire mise à jour*, *Draft updated*) next to *Save* and
+  *Discard Draft*, and *Save* was cut at the right edge of the screen. `sap.m.DraftIndicator`
+  cannot move to the overflow of `sap.m.OverflowToolbar` (it is not one of the controls of its
+  popover): it stays in the toolbar at the width of its text, and the buttons have only the rest.
+- **Decision**: the draft indicator of the footer is shrinkable
+  (`OverflowToolbarLayoutData shrinkable="true"`): the toolbar counts it at its minimum width, and
+  its text is cut with an ellipsis (`raptDraftStatus` in `css/style.css`) before a button moves
+  to the overflow. With enough room, the text is whole, as before.
+- **Why**: the actions of the footer come first: the state of the draft is also in the header
+  (the draft marker), and the indicator is a hint. The layout data and the style are those of
+  OpenUI5; no control is forked.
+- **Tests**: `runtime/test/ui-draft.test.ts` (in French, at 320 pixels: *Save* inside the footer,
+  the text of the indicator with an ellipsis).

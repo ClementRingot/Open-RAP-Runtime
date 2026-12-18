@@ -27,6 +27,7 @@ export interface Page {
   getByText(text: string, options?: { exact?: boolean }): Locator;
   waitForFunction(fn: string, arg?: unknown, options?: { timeout?: number }): Promise<unknown>;
   evaluate(expression: string): Promise<unknown>;
+  setViewportSize(size: { width: number; height: number }): Promise<void>;
   on(event: string, listener: (value: unknown) => void): void;
   screenshot(options: { path: string; fullPage?: boolean }): Promise<unknown>;
   waitForTimeout(ms: number): Promise<void>;
@@ -39,7 +40,7 @@ export interface Download {
   path(): Promise<string | null>;
 }
 export interface Browser {
-  newPage(options?: { viewport?: { width: number; height: number }; timezoneId?: string }): Promise<Page>;
+  newPage(options?: { viewport?: { width: number; height: number }; timezoneId?: string; locale?: string }): Promise<Page>;
   close(): Promise<void>;
 }
 

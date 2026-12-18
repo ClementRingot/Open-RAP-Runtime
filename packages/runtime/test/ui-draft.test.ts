@@ -124,4 +124,26 @@ describe.skipIf(browserType === undefined)("draft in the UI", () => {
     await page.waitForFunction("location.hash.includes('IsActiveEntity=true')", undefined, { timeout: 30_000 });
     expect((await odata(`Travel(TravelUUID=${T2},IsActiveEntity=true)`))["HasDraftEntity"]).toBe(false);
   }, 120_000);
+  it("keeps Save in the footer of a phone, the text of the draft indicator gives way (D172)", async () => {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, locale: "fr-FR" });
+    await page.goto(`${base}/`);
+    await page.locator(ROWS, { hasText: "70002" }).first().click();
+    await page.locator(id("TravelObject", "edit")).click();
+    await page.waitForFunction("location.hash.includes('IsActiveEntity=false')", undefined, { timeout: 30_000 });
+    await page.locator(field("Travel", "Description")).fill("Edited on a phone");
+    await page.locator(field("Travel", "Description")).press("Tab");
+    await expect.poll(async () => page.locator(id("TravelObject", "draftStatus")).textContent(), { timeout: 10_000 }).toMatch(/Version préliminaire (sauvegardée|mise à jour)/);
+    const save = id("TravelObject", "save");
+    const inFooter = `(() => { const b = document.querySelector("${save}"); if (!b || !b.closest(".sapMOTB")) return false; const s = b.getBoundingClientRect(); const f = b.closest(".sapMOTB").getBoundingClientRect(); return s.width > 0 && s.left >= f.left && s.right <= f.right; })()`;
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.waitForTimeout(1_000);
+    expect(await page.evaluate(inFooter)).toBe(true);
+    // the text is cut with an ellipsis, not the button
+    expect(await page.evaluate(`getComputedStyle(document.querySelector("${id("TravelObject", "draftStatus")} bdi")).textOverflow`)).toBe("ellipsis");
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await page.locator(id("TravelObject", "cancel")).click();
+    await page.locator(".sapMMessageBox button", { hasText: "Rejeter" }).first().click();
+    await page.waitForFunction("location.hash.includes('IsActiveEntity=true')", undefined, { timeout: 30_000 });
+    expect((await odata(`Travel(TravelUUID=${T2},IsActiveEntity=true)`))["HasDraftEntity"]).toBe(false);
+  }, 120_000);
 });
