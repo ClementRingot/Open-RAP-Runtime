@@ -313,5 +313,26 @@
   "description": "Round 3: the class ZRT_CL_ROUND3_BRIDGES, run in ADT (F9) on the trial: DELETE DUPLICATES, data objects as conditions, Boolean value expressions and the built-in functions of 9.15 and 9.16 (D180), to compare with the values of Open RAP Runtime (round-3.md).",
   "add": "fixtures/variants/bridges",
   "files": {}
+ },
+ "featuresdraft": {
+  "description": "Round 3 (D182): Description read-only by instance feature control while the booking fee is under 50, with the variant draft: a draft that raises the fee makes Description editable (D173), and its activation applies the new Description although the active instance still has it read-only.",
+  "files": {
+   "zrt_r_travel.bdef.asbdef": [
+    [
+     "  field ( numbering : managed, readonly ) TravelUUID;",
+     "  field ( numbering : managed, readonly ) TravelUUID;\n  field ( features : instance ) Description;"
+    ]
+   ],
+   "zbp_rt_r_travel.clas.locals_imp.abap": [
+    [
+     "FIELDS ( OverallStatus ) WITH CORRESPONDING #( keys )",
+     "FIELDS ( OverallStatus BookingFee ) WITH CORRESPONDING #( keys )"
+    ],
+    [
+     "                        %action-acceptTravel = COND #( WHEN travel-OverallStatus = travel_status-accepted\n                                                       THEN if_abap_behv=>fc-o-disabled\n                                                       ELSE if_abap_behv=>fc-o-enabled ) ) ).",
+     "                        %action-acceptTravel = COND #( WHEN travel-OverallStatus = travel_status-accepted\n                                                       THEN if_abap_behv=>fc-o-disabled\n                                                       ELSE if_abap_behv=>fc-o-enabled )\n                        %field-Description   = COND #( WHEN travel-BookingFee < 50\n                                                       THEN if_abap_behv=>fc-f-read_only\n                                                       ELSE if_abap_behv=>fc-f-unrestricted ) ) )."
+    ]
+   ]
+  }
  }
 }

@@ -35,7 +35,7 @@ import type { Outcome, RapWriteHandler, SetInfo } from "./write.js";
 /** A draft not changed for this long may be taken over by another user (SAP: 15 minutes). */
 export const DRAFT_LOCK_MINUTES = 15;
 
-const ACTIVATION: AccessMode = { local: false, privileged: false, external: false, keepKeys: true };
+const ACTIVATION: AccessMode = { local: false, privileged: false, external: false, keepKeys: true, activation: true };
 const DRAFT_ACTIONS = new Set(["Edit", "Activate", "Prepare", "Resume", "Discard", "Share"]);
 
 interface Admin {

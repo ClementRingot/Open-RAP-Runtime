@@ -83,6 +83,11 @@ export class Responses {
 export interface AccessMode {
   /** Activation of a draft (D54): the keys of the draft are kept, managed numbering included. */
   keepKeys?: boolean;
+  /**
+   * D182: the activation of a draft applies the draft as it is: the instance feature control of the
+   * fields was checked on the draft (D173), not again on the active instance it replaces.
+   */
+  activation?: boolean;
   /** IN LOCAL MODE: no authorization and feature control checks, read-only fields writable. */
   local: boolean;
   /** PRIVILEGED: no authorization checks. */
