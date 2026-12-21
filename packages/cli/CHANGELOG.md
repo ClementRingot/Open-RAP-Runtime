@@ -1,5 +1,44 @@
 # open-rap-runtime
 
+## 0.10.4
+
+### Patch Changes
+
+- 9e8e477: The actions of the generated UI follow SAP Fiori elements (D175).
+  
+  - The list report selects several rows.
+  - A table action under instance feature control is enabled when one of the selected rows allows it, and runs only on the rows that allow it, after a warning.
+  - A deletion is confirmed with *Delete* instead of *OK*.
+  - The header actions of an object page are hidden, not greyed out, while it is edited.
+  - Texts with an apostrophe and an argument (French *Nom d'utilisateur : {0}*) are shown right.
+- 8f1cd14: The generated UI displays values as SAP Fiori elements does (D176).
+  
+  - Booleans show as *Yes* / *No*.
+  - A criticality shows with its icon (`criticalityRepresentation: #WITHOUT_ICON` hides it).
+  - Empty values show as "–".
+  - A list with no matching row shows an illustrated message.
+  - An object being created is titled *New Object*.
+  - The breadcrumbs show only the pages above the current one.
+- 19cfaff: The filter bar of a list report follows SAP Fiori elements (D174). The standard view is named *Standard*. The search has no label and the filter fields have no operator placeholder. The *Clear* button is hidden unless `ui.settings.<EntitySet>.listReport.showClearButton` is set. `ui.settings` in `rapt/config.json` is new: it holds the page settings of the manifest of SAP Fiori elements and works in both modes.
+- 3174557: The filter bar uses the controls of SAP Fiori elements (D177).
+  
+  - A field with a fixed value list (`@ObjectModel.resultSet.sizeCategory: #XS`) is a drop-down list of its values.
+  - A date filtered on one value or one range is a `DynamicDateRange` with semantic dates (*Today*, *This Week*, *Last X Days*…). A variant keeps those dates as such, so *Today* stays today.
+- cdcfdd6: `ui.settings.<EntitySet>.listReport.liveMode` in `rapt/config.json` turns on the live mode of the filter bar, as `liveMode` in SAP Fiori elements: there is no *Go* button, and the filters apply as they change (D179). The default stays *Go* button mode.
+- 55e5962: The generated UI and the launchpad follow SAP Fiori on a phone and in the shell bar (D178).
+  
+  - On a phone, the filter bar of a list report shows the search and a *Filters (n)* button; the filter fields open in a dialog with *Go* and *Adapt Filters*.
+  - The back button of the shell bar of an application shows only when there is a page to go back to.
+  - `help` of `launchpad.json` adds a *Help* button to the shell bars (LPD017 when it is not a URL or a path).
+- Updated dependencies [9e8e477]
+- Updated dependencies [8f1cd14]
+- Updated dependencies [19cfaff]
+- Updated dependencies [3174557]
+- Updated dependencies [cdcfdd6]
+- Updated dependencies [55e5962]
+  - @open-rap/compiler@0.10.4
+  - @open-rap/runtime@0.10.4
+
 ## 0.10.3
 
 ### Patch Changes

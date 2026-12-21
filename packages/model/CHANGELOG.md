@@ -1,5 +1,17 @@
 # @open-rap/model
 
+## 0.10.4
+
+### Patch Changes
+
+- 19cfaff: The filter bar of a list report follows SAP Fiori elements (D174). The standard view is named *Standard*. The search has no label and the filter fields have no operator placeholder. The *Clear* button is hidden unless `ui.settings.<EntitySet>.listReport.showClearButton` is set. `ui.settings` in `rapt/config.json` is new: it holds the page settings of the manifest of SAP Fiori elements and works in both modes.
+- cdcfdd6: `ui.settings.<EntitySet>.listReport.liveMode` in `rapt/config.json` turns on the live mode of the filter bar, as `liveMode` in SAP Fiori elements: there is no *Go* button, and the filters apply as they change (D179). The default stays *Go* button mode.
+- 55e5962: The generated UI and the launchpad follow SAP Fiori on a phone and in the shell bar (D178).
+  
+  - On a phone, the filter bar of a list report shows the search and a *Filters (n)* button; the filter fields open in a dialog with *Go* and *Adapt Filters*.
+  - The back button of the shell bar of an application shows only when there is a page to go back to.
+  - `help` of `launchpad.json` adds a *Help* button to the shell bars (LPD017 when it is not a URL or a path).
+
 ## 0.10.3
 
 No changes in this release.
