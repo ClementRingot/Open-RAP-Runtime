@@ -5468,6 +5468,35 @@ _The issues moved to the repository itself once public: see D74._
   read-only once the travel is accepted in the draft, still editable on the active instance; the
   draft of an accepted travel; the refusal of the change in the draft).
 
+## D174 — The filter bar of a list report as in SAP Fiori elements
+
+- **Context**: next to SAP Fiori elements for OData V4, the filter bar of a generated list report
+  had four differences. The standard view of the variant management was named after the page
+  (*Réservations* under the title *Réservations*), where SAP Fiori elements names it *Standard*.
+  The search field had a *Search* label above it, where the basic search of Fiori elements has
+  none. Each filter field showed its operators as a placeholder (*=, a…b, \*x\*…*), where a field
+  of Fiori elements is empty. The *Clear* button was always there, where Fiori elements hides it
+  unless the manifest asks for it (`showClearButton`).
+- **Decision**:
+  - the standard view is *Standard* (`standardVariant`, translated in the languages of the UI);
+  - the search field has no label, and the filter fields have no placeholder (the operators stay
+    in the *Define Conditions* dialog, D68);
+  - the *Clear* button is hidden by default. `ui.settings.<EntitySet>.listReport.showClearButton:
+    true` in `rapt/config.json` shows it (*Effacer* in French, as in Fiori elements).
+  - `ui.settings` is new: the page settings of the manifest of SAP Fiori elements, by entity set,
+    in both modes. A Fiori elements application on SAP has them in its `manifest.json`
+    (`controlConfiguration` of `@com.sap.vocabularies.UI.v1.SelectionFields`). This is unlike
+    `ui.extensions` (D126), which are blocks written by hand and refused in standard mode
+    (UIX004). CFG003 reports an unknown entity set, page or key, or a value that is not a boolean.
+- **Why**: SAP behavior first. These were feedback items from a review of a generated application
+  against the SAP Fiori design guidelines. The *Adapt Filters (n)* count was already shown as in
+  Fiori elements (when a filter is set, D51), and the title of the variant management keeps the
+  style of `sap.m.VariantManagement` (the link color of the theme).
+- **Tests**: `compiler/test/config.test.ts` (`ui.settings` read in both modes, CFG003),
+  `compiler/test/ui-extensions.test.ts` (the filter bar of the generated view, with and without
+  `showClearButton`), `runtime/test/ui.test.ts` (the *Standard* view, filters removed without the
+  *Clear* button).
+
 ## D175 — The actions of a list report and of an object page as in SAP Fiori elements
 
 - **Context**: a review of a generated application against the SAP Fiori design guidelines found

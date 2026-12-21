@@ -292,14 +292,8 @@ function filterControl(f: UiField): string {
     case "enum":
       return `<Select id="${controlId}" width="100%" change=".onFilterChange">${enumItems(f, true)}</Select>`;
     default:
-      return `<MultiInput id="${controlId}" width="100%"${f.filter?.single === true ? ' maxTokens="1"' : ""} submit=".onFilterSubmit" tokenUpdate=".onFilterChange" showValueHelp="true" valueHelpRequest=".onFilterValueHelp" placeholder="${esc(placeholderOf(f))}"><customData><core:CustomData key="property" value="${esc(f.property)}"/></customData></MultiInput>`;
+      return `<MultiInput id="${controlId}" width="100%"${f.filter?.single === true ? ' maxTokens="1"' : ""} submit=".onFilterSubmit" tokenUpdate=".onFilterChange" showValueHelp="true" valueHelpRequest=".onFilterValueHelp"><customData><core:CustomData key="property" value="${esc(f.property)}"/></customData></MultiInput>`;
   }
-}
-
-/** A hint of the condition syntax of a filter field. */
-function placeholderOf(f: UiField): string {
-  if (f.kind === "text") return f.valueHelp === undefined && f.key !== true ? "contains, =, *, !=" : "=, *, !=, a...b";
-  return f.kind === "date" || f.kind === "datetime" ? "=, >, <, a...b, a - b" : "=, >, <, a...b";
 }
 
 /**
@@ -325,7 +319,7 @@ function listReport(page: UiPage): string {
     .map((f) => `<VBox id="filterItem_${idOf(f.property)}" class="raptFilterItem" width="12rem" visible="{= %{lr>/visible/${f.property}} === true }"><Label text="${esc(f.label)}" labelFor="filter_${idOf(f.property)}"${f.filter?.mandatory === true ? ' required="true"' : ""}/>${filterControl(f)}</VBox>`)
     .join("\n          ");
   const search = list.searchable
-    ? `<VBox class="raptFilterItem" width="12rem"><Label text="{i18n>search}" labelFor="search"/><SearchField id="search" width="100%" search=".onSearch"/></VBox>`
+    ? `<VBox class="raptFilterItem" width="12rem"><SearchField id="search" width="100%" search=".onSearch"/></VBox>`
     : "";
   const worklist = page.floorplan === "worklist";
   const alp = page.floorplan === "analyticalListPage";
@@ -341,7 +335,7 @@ function listReport(page: UiPage): string {
           ${filters}
           <HBox id="filterButtons" class="raptFilterItem raptFilterButtons">
             <Button id="go" text="{i18n>go}" type="Emphasized" press=".onSearch"/>
-            <Button id="clearFilters" text="{i18n>clear}" type="Transparent" press=".onClearFilters" class="sapUiTinyMarginBegin"/>
+            ${page.settings?.listReport?.showClearButton === true ? `<Button id="clearFilters" text="{i18n>clear}" type="Transparent" press=".onClearFilters" class="sapUiTinyMarginBegin"/>` : ""}
             <Button id="adaptFilters" text="{= \${lr>/active} > 0 ? \${i18n>adaptFilters} + ' (' + \${lr>/active} + ')' : \${i18n>adaptFilters} }" type="Transparent" press=".onAdaptFilters" class="sapUiTinyMarginBegin"/>
           </HBox>
         </FlexBox>
