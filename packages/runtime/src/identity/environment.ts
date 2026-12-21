@@ -9,6 +9,8 @@
  *   "roles":["…"]}]`) for the client credentials flow;
  * - `IDENTITY_REDIRECT_ORIGINS`: the origins the browser may come back to, separated by commas
  *   (default: the one of `PUBLIC_URL`);
+ * - `IDENTITY_MAX_CLIENTS` (500), `IDENTITY_MAX_PENDING_CLIENTS` (20) and
+ *   `IDENTITY_CLIENT_GRACE_MINUTES` (60): the limits of the clients that register themselves (D183);
  *
  * and the host signs its users in with it: `AUTH_MODE=oidc`, `OIDC_ISSUER=<PUBLIC_URL>identity`,
  * `OIDC_CLIENT_ID=rapt-app`, the discovery read at the local port, unless they are set.
@@ -17,7 +19,7 @@
 import type { Kysely } from "kysely";
 import { DEFAULT_ADMIN_ROLE } from "@open-rap/model";
 import { DEFAULT_IDENTITY_CLIENT, IDENTITY_PATH, IdentityProvider, type IdentityClient } from "./provider.js";
-import { IdentityStore, passwordProblem } from "./store.js";
+import { IdentityStore, passwordProblem, type RegistrationLimits } from "./store.js";
 
 export function identityEnabled(env: Record<string, string | undefined>): boolean {
   return (env["IDENTITY"] ?? "off") === "on";
@@ -44,7 +46,7 @@ export async function identityFromEnvironment(env: Record<string, string | undef
   if (!identityEnabled(env)) {
     return undefined;
   }
-  const store = new IdentityStore(db);
+  const store = new IdentityStore(db, registrationLimits(env));
   await store.init();
   const password = env["IDENTITY_ADMIN_PASSWORD"];
   if ((await store.count()) === 0) {
@@ -77,4 +79,23 @@ export async function identityFromEnvironment(env: Record<string, string | undef
     ...(options.roles === undefined ? {} : { roles: options.roles }),
     ...(options.title === undefined ? {} : { title: options.title }),
   });
+}
+
+/** D183: the limits of the registration of clients set in the environment. */
+export function registrationLimits(env: Record<string, string | undefined>): Partial<RegistrationLimits> {
+  const limits: Partial<RegistrationLimits> = {};
+  const read = (name: string, key: keyof RegistrationLimits): void => {
+    const value = env[name];
+    if (value === undefined || value.trim() === "") {
+      return;
+    }
+    if (!/^\d+$/.test(value.trim()) || Number(value) < 1) {
+      throw new Error(`${name}: a whole number of at least 1`);
+    }
+    limits[key] = Number(value);
+  };
+  read("IDENTITY_MAX_CLIENTS", "maxClients");
+  read("IDENTITY_MAX_PENDING_CLIENTS", "maxPendingClients");
+  read("IDENTITY_CLIENT_GRACE_MINUTES", "graceMinutes");
+  return limits;
 }

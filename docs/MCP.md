@@ -138,7 +138,9 @@ the MCP clients connect with nothing to declare by hand:
   ends this access;
 - a registered client that has no valid refresh token an hour after its registration (a
   connection abandoned or failed, a connector unused for 30 days) is removed; at most 20 clients
-  wait for their first token, the next registration is answered `503` with `Retry-After` (D183).
+  wait for their first token and 500 are registered, the next registration is answered `503` with
+  `Retry-After`, the seconds until a client is removed (D183; `IDENTITY_CLIENT_GRACE_MINUTES`,
+  `IDENTITY_MAX_PENDING_CLIENTS`, `IDENTITY_MAX_CLIENTS`).
   A removed client registers again when its user connects it again.
 
 ```sh

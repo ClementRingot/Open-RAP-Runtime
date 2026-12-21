@@ -12,7 +12,7 @@ import { createLocalJWKSet, decodeJwt, jwtVerify } from "jose";
 import { PGliteDialect, sql } from "kysely";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase, PGLITE_PARSERS, type Database } from "../src/db/database.js";
-import { identityEnvironment } from "../src/identity/environment.js";
+import { identityEnvironment, registrationLimits } from "../src/identity/environment.js";
 import { IdentityProvider } from "../src/identity/provider.js";
 import { generatePassword, hashPassword, IdentityStore, MAX_FAILURES, MAX_PENDING_CLIENTS, passwordProblem, verifyPassword } from "../src/identity/store.js";
 import { start, type RunningServer } from "../src/server.js";
@@ -449,7 +449,9 @@ describe("the registered clients that never connect or no longer do (D183)", () 
     // registrations that never connect cannot fill the table: the next one waits
     const refused = await register();
     expect(refused.statusCode).toBe(503);
-    expect(refused.headers["retry-after"]).toBe("3600");
+    // the end of the grace period of the oldest: an hour, less the seconds of the test
+    expect(Number(refused.headers["retry-after"])).toBeGreaterThan(3500);
+    expect(Number(refused.headers["retry-after"])).toBeLessThanOrEqual(3600);
     expect(refused.json()).toMatchObject({ error: "temporarily_unavailable" });
 
     // a client that got its token no longer waits: one more may register
@@ -469,6 +471,34 @@ describe("the registered clients that never connect or no longer do (D183)", () 
     await sql`UPDATE rapt_identity_client SET created_at = now() - interval '2 hours'`.execute(ownDb);
     expect(await ownStore.purgeClients()).toBe(2);
     expect(await ownStore.client(connected)).toBeUndefined();
+  });
+
+  it("say when the oldest client waiting is removed, and read the limits from the environment", async () => {
+    const limitedDb = createDatabase(new PGliteDialect({ pglite: await PGlite.create({ parsers: PGLITE_PARSERS }) }));
+    try {
+      const limited = new IdentityStore(limitedDb, registrationLimits({ IDENTITY_MAX_CLIENTS: "3", IDENTITY_MAX_PENDING_CLIENTS: "2", IDENTITY_CLIENT_GRACE_MINUTES: "10" }));
+      const first = await limited.registerClient([CLAUDE]);
+      await limited.registerClient([CLAUDE]);
+      // the oldest waits since 4 minutes: 6 minutes are left
+      await sql`UPDATE rapt_identity_client SET created_at = now() - interval '4 minutes' WHERE client_id = ${"clientId" in first ? first.clientId : ""}`.execute(limitedDb);
+      const waiting = await limited.registerClient([CLAUDE]);
+      expect(waiting).toMatchObject({ retryAfter: expect.any(Number) });
+      expect("retryAfter" in waiting && waiting.retryAfter > 350 && waiting.retryAfter <= 360).toBe(true);
+
+      // all the clients connected: the first token to expire frees the place
+      const ids = (await sql<{ client_id: string }>`SELECT client_id FROM rapt_identity_client`.execute(limitedDb)).rows.map((r) => r.client_id);
+      for (const id of ids) await limited.createRefreshToken({ clientId: id, user: "ada", scope: "openid" }, 30);
+      expect("clientId" in (await limited.registerClient([CLAUDE]))).toBe(true);
+      await limited.createRefreshToken({ clientId: (await sql<{ client_id: string }>`SELECT client_id FROM rapt_identity_client ORDER BY created_at DESC LIMIT 1`.execute(limitedDb)).rows[0]!.client_id, user: "ada", scope: "openid" }, 30);
+      await sql`UPDATE rapt_identity_refresh SET expires_at = now() + interval '2 days' WHERE client_id = ${ids[0]!}`.execute(limitedDb);
+      const full = await limited.registerClient([CLAUDE]);
+      expect("retryAfter" in full && full.retryAfter > 2 * 86400 - 60 && full.retryAfter <= 2 * 86400).toBe(true);
+    } finally {
+      await limitedDb.destroy();
+    }
+    expect(registrationLimits({})).toEqual({});
+    expect(() => registrationLimits({ IDENTITY_MAX_PENDING_CLIENTS: "0" })).toThrow("IDENTITY_MAX_PENDING_CLIENTS: a whole number of at least 1");
+    expect(() => registrationLimits({ IDENTITY_CLIENT_GRACE_MINUTES: "1h" })).toThrow("IDENTITY_CLIENT_GRACE_MINUTES");
   });
 
   it("keep a client in its first hour, while the user signs in", async () => {

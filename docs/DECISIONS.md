@@ -5766,9 +5766,13 @@ _The issues moved to the repository itself once public: see D74._
     the lifetime of its refresh token (30 days, D169), a user whose tokens were revoked (new
     password, lock, deletion). It is removed with the expired refresh tokens, when a client
     registers and when a refresh token is created: no scheduled job.
-  - At most 20 clients wait for their first token (`MAX_PENDING_CLIENTS`); the next registration
-    is answered `503 temporarily_unavailable` with `Retry-After: 3600`, the end of the grace
-    period of the oldest. The 500 clients at most of D169 stay.
+  - At most 20 clients wait for their first token (`MAX_PENDING_CLIENTS`); the 500 clients at
+    most of D169 stay. Beyond either, the registration is answered `503 temporarily_unavailable`
+    with `Retry-After`: the seconds until the next client is dead, the end of the grace period of
+    a client waiting, or the expiry of the last refresh token of a connected one.
+  - The three limits are set in the environment: `IDENTITY_MAX_CLIENTS` (500),
+    `IDENTITY_MAX_PENDING_CLIENTS` (20), `IDENTITY_CLIENT_GRACE_MINUTES` (60); a value that is not
+    a whole number of at least 1 stops the start.
   - The clients of `IDENTITY_CLIENTS` are not registered clients: they stay.
 - **Why**: a refresh token is renewed at each use, so a connector in use always has a valid one;
   a client without one cannot call `/mcp` anyway: its user has to connect it again, and the
@@ -5778,6 +5782,8 @@ _The issues moved to the repository itself once public: see D74._
   address of the proxy, and `X-Forwarded-For` comes from the client; the limit of the clients
   waiting does not depend on the address.
 - **Tests**: `runtime/test/identity.test.ts` (20 clients waiting, the next refused with
-  `Retry-After`; a client with its token no longer waits; an hour later the clients without a
+  `Retry-After`; the limits of the environment, `Retry-After` the end of the grace period of the
+  oldest client waiting, or the expiry of the first token to expire when all are connected; an
+  invalid limit refused; a client with its token no longer waits; an hour later the clients without a
   token are removed and the connected one stays; a connector whose refresh token expired is
   removed; a client in its first hour stays).
