@@ -170,6 +170,8 @@ export interface LaunchpadSpace {
 
 export interface LaunchpadModel {
   title: string;
+  /** D178: the page of help of the launchpad (`help` of launchpad.json): the help button of the shell bars. */
+  help?: string;
   apps: LaunchpadApp[];
   /** Every section of every page (the groups of a launchpad.json without spaces). */
   groups: LaunchpadGroup[];

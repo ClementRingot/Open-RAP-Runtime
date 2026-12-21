@@ -135,7 +135,10 @@ export function manifest(layout: UiLayout): string {
 export const APP_VIEW = `<mvc:View controllerName="rapt.app.controller.App" xmlns:mvc="sap.ui.core.mvc" xmlns="sap.m" xmlns:f="sap.f" displayBlock="true" height="100%">
   <Page id="shell" showHeader="{= !!\${ui>/shell} }" enableScrolling="false" class="raptShell">
     <customHeader>
-      <f:ShellBar id="shellBar" title="{ui>/shell/title}" secondTitle="{ui>/shell/launchpad}" homeIcon="{ui>/shell/logo}" homeIconTooltip="{i18n>home}" homeIconPressed=".onHome" showNavButton="true" navButtonPressed=".onBack" avatarPressed=".onAvatarPressed">
+      <f:ShellBar id="shellBar" title="{ui>/shell/title}" secondTitle="{ui>/shell/launchpad}" homeIcon="{ui>/shell/logo}" homeIconTooltip="{i18n>home}" homeIconPressed=".onHome" showNavButton="{= \${ui>/shell/canGoBack} === true }" navButtonPressed=".onBack" avatarPressed=".onAvatarPressed">
+        <f:additionalContent>
+          <OverflowToolbarButton id="help" icon="sap-icon://sys-help" text="{i18n>help}" tooltip="{i18n>help}" type="Transparent" press=".onHelp" visible="{= !!\${ui>/shell/help} }"/>
+        </f:additionalContent>
         <f:profile>
           <Avatar id="avatar" initials="{ui>/shell/user/initials}" tooltip="{ui>/shell/user/name}"/>
         </f:profile>
@@ -169,6 +172,26 @@ export const APP_CONTROLLER = `sap.ui.define([
       };
       oUi.bindProperty("/shell").attachChange(fnAttach);
       fnAttach();
+      // D178: the back button only when there is a page to go back to, as in the SAP Fiori
+      // launchpad: a previous page of the application, or the page of the launchpad that opened it
+      var fnBack = function () {
+        if (oUi.getProperty("/shell")) {
+          oUi.setProperty("/shell/canGoBack", that._canGoBack());
+        }
+      };
+      oUi.bindProperty("/shell/user").attachChange(fnBack);
+      this.getOwnerComponent().getRouter().attachRouteMatched(fnBack);
+      fnBack();
+    },
+
+    _canGoBack: function () {
+      var bFromLaunchpad = false;
+      try {
+        bFromLaunchpad = document.referrer !== "" && new URL(document.referrer).origin === window.location.origin;
+      } catch (e) {
+        bFromLaunchpad = false;
+      }
+      return History.getInstance().getPreviousHash() !== undefined || (bFromLaunchpad && window.history.length > 1);
     },
 
     onHome: function () {
@@ -180,16 +203,18 @@ export const APP_CONTROLLER = `sap.ui.define([
      * page of the application, else the page of the launchpad that opened it, else the home page.
      */
     onBack: function () {
-      var bFromLaunchpad = false;
-      try {
-        bFromLaunchpad = document.referrer !== "" && new URL(document.referrer).origin === window.location.origin;
-      } catch (e) {
-        bFromLaunchpad = false;
-      }
-      if (History.getInstance().getPreviousHash() !== undefined || (bFromLaunchpad && window.history.length > 1)) {
+      if (this._canGoBack()) {
         window.history.go(-1);
       } else {
         this.onHome();
+      }
+    },
+
+    /** D178: the page of help of the launchpad (\`help\` of launchpad.json), in a new tab. */
+    onHelp: function () {
+      var sHelp = this.getView().getModel("ui").getProperty("/shell/help");
+      if (sHelp) {
+        window.open(sHelp, "_blank", "noopener");
       }
     },
 
@@ -291,7 +316,7 @@ export const COMPONENT = `sap.ui.define([
               }
             });
           }
-          oUi.setProperty("/shell", { title: sTitle, launchpad: oLaunchpad.title, home: oLaunchpad.home || "/", logo: oLaunchpad.logo || "", user: oLaunchpad.user, logout: oLaunchpad.logout || "", config: { notifications: oLaunchpad.notifications || [], groups: oLaunchpad.groups || [] } });
+          oUi.setProperty("/shell", { title: sTitle, launchpad: oLaunchpad.title, home: oLaunchpad.home || "/", logo: oLaunchpad.logo || "", user: oLaunchpad.user, logout: oLaunchpad.logout || "", help: oLaunchpad.help || "", config: { notifications: oLaunchpad.notifications || [], groups: oLaunchpad.groups || [] } });
           return;
         }
         // standalone with browser sessions (D115): no shell bar, the avatar and the user menu
@@ -2106,8 +2131,14 @@ export const LIST_CONTROLLER = `sap.ui.define([
   "rapt/app/controller/conditions",
   "rapt/app/controller/variants",
   "rapt/app/controller/export",
-  "rapt/app/controller/texts"
-], function (Controller, Filter, Sorter, JSONModel, MessageBox, MessageToast, Token, SelectDialog, StandardListItem, P13nPopup, SelectionPanel, SortPanel, support, filters, conditions, variants, exporter, texts) {
+  "rapt/app/controller/texts",
+  "sap/ui/Device",
+  "sap/m/Dialog",
+  "sap/m/Button",
+  "sap/m/VBox",
+  "sap/m/Toolbar",
+  "sap/m/ToolbarSpacer"
+], function (Controller, Filter, Sorter, JSONModel, MessageBox, MessageToast, Token, SelectDialog, StandardListItem, P13nPopup, SelectionPanel, SortPanel, support, filters, conditions, variants, exporter, texts, Device, Dialog, Button, VBox, Toolbar, ToolbarSpacer) {
   "use strict";
 
   function id(sName) {
@@ -2134,6 +2165,7 @@ export const LIST_CONTROLLER = `sap.ui.define([
       this._oLr = new JSONModel({ visible: oVisible, columns: {}, sort: [], active: 0, summary: texts("filteredBy", [texts("none")]), tableTitle: oPage.typeNamePlural, count: undefined, variant: STANDARD, defaultVariant: STANDARD, modified: false, variants: [{ key: STANDARD, title: texts("standardVariant"), author: "", changeable: false, favorite: true }], view: "both", chartSelection: "", tab: "all", tabCounts: {} });
       this._aFilters = [];
       this.getView().setModel(this._oLr, "lr");
+      this._compactFilterBar();
       this._oStandard = this._state();
       if (oPage.draft) {
         // the draft condition needs the user (D58)
@@ -2669,7 +2701,65 @@ export const LIST_CONTROLLER = `sap.ui.define([
       this._oLr.setProperty("/modified", true);
     },
 
+    /**
+     * D178: the filter bar of a phone, as the one of SAP Fiori elements: the search and a button
+     * *Filters (n)*; the filter fields in a dialog it opens, with *Go* and *Adapt Filters*.
+     */
+    _compactFilterBar: function () {
+      var oBar = this.byId("filterBar");
+      if (!Device.system.phone || !oBar) {
+        return;
+      }
+      var that = this;
+      var aItems = oBar.getItems().filter(function (oItem) {
+        return oItem.getId().indexOf("filterItem_") >= 0;
+      });
+      var oFields = new VBox().addStyleClass("sapUiSmallMargin raptFilterDialogFields");
+      aItems.forEach(function (oItem) {
+        oBar.removeItem(oItem);
+        oItem.setWidth("100%");
+        oItem.addStyleClass("sapUiSmallMarginBottom");
+        oFields.addItem(oItem);
+      });
+      ["go", "clearFilters"].forEach(function (sId) {
+        if (that.byId(sId)) {
+          that.byId(sId).setVisible(false);
+        }
+      });
+      this._oFilterDialog = new Dialog(this.createId("filterDialog"), {
+        title: texts("filters"),
+        stretch: true,
+        subHeader: new Toolbar({ content: [new ToolbarSpacer(), new Button(this.createId("filterDialogAdapt"), { text: texts("adaptFilters"), type: "Transparent", press: function () { that._adaptFilters(); } })] }),
+        content: [oFields],
+        beginButton: new Button(this.createId("filterDialogGo"), {
+          text: texts("go"),
+          type: "Emphasized",
+          press: function () {
+            that._oFilterDialog.close();
+            that.onSearch();
+          }
+        }),
+        endButton: new Button(this.createId("filterDialogClose"), { text: texts("close"), press: function () { that._oFilterDialog.close(); } })
+      });
+      this.getView().addDependent(this._oFilterDialog);
+      this._oLr.setProperty("/compact", true);
+      this.byId("adaptFilters").bindProperty("text", {
+        path: "lr>/active",
+        formatter: function (iActive) {
+          return iActive > 0 ? texts("filters") + " (" + iActive + ")" : texts("filters");
+        }
+      });
+    },
+
     onAdaptFilters: function () {
+      if (this._oFilterDialog) {
+        this._oFilterDialog.open();
+      } else {
+        this._adaptFilters();
+      }
+    },
+
+    _adaptFilters: function () {
       var that = this;
       var oVisible = this._oLr.getProperty("/visible");
       var oDialog = new SelectDialog({

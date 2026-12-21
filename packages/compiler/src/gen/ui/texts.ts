@@ -18,6 +18,7 @@ export interface UiText {
 /** The texts of the generated UI (`rapt.app`). */
 export const APP_TEXTS: Record<string, UiText> = {
   home: { en: "Home", fr: "Accueil" },
+  help: { en: "Help", fr: "Aide" },
   userName: { en: "User name: {0}", fr: "Nom d'utilisateur : {0}" },
   roles: { en: "Roles: {0}", fr: "Rôles : {0}" },
   developmentUser: { en: "Development user (no login)", fr: "Utilisateur de développement (sans connexion)" },
@@ -94,6 +95,7 @@ export const APP_TEXTS: Record<string, UiText> = {
   fileName: { en: "File Name", fr: "Nom du fichier" },
   includeFilterSettings: { en: "Include filter settings", fr: "Inclure les paramètres de filtre" },
   filters: { en: "Filters", fr: "Filtres" },
+  close: { en: "Close", fr: "Fermer" },
   exportFinished: { en: "The export is finished.", fr: "L'export est terminé." },
   exportFailed: { en: "The export failed: {0}", fr: "L'export a échoué : {0}" },
   deleteObject: { en: "Delete this object?", fr: "Supprimer cet objet ?" },
@@ -156,6 +158,7 @@ export const APP_TEXTS: Record<string, UiText> = {
 /** The texts of the launchpad (`rapt.launchpad`). */
 export const LAUNCHPAD_TEXTS: Record<string, UiText> = {
   home: APP_TEXTS["home"] as UiText,
+  help: APP_TEXTS["help"] as UiText,
   developmentUser: APP_TEXTS["developmentUser"] as UiText,
   signOut: APP_TEXTS["signOut"] as UiText,
   searchApps: { en: "Search for apps", fr: "Rechercher des applications" },

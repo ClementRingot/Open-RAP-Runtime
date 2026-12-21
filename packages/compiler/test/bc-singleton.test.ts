@@ -229,7 +229,8 @@ describe("Custom Business Configurations in the launchpad (D168, step 2)", () =>
   });
 
   it("shows the shell header of the SAP Fiori launchpad: back button, launchpad name then title (D170)", () => {
-    expect(APP_VIEW).toContain('showNavButton="true" navButtonPressed=".onBack"');
+    // D178: only with a page to go back to
+    expect(APP_VIEW).toContain('showNavButton="{= ${ui>/shell/canGoBack} === true }" navButtonPressed=".onBack"');
     expect(APP_CONTROLLER).toContain("onBack: function ()");
     expect(APP_CONTROLLER).toContain("History.getInstance().getPreviousHash()");
     expect(SHELL_STYLE).toContain(":has(> .sapFShellBarSecondTitle) { order: -1 !important;");
