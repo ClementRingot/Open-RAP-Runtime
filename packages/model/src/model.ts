@@ -74,6 +74,11 @@ export interface UiPageSettings {
      * `@com.sap.vocabularies.UI.v1.SelectionFields` control configuration).
      */
     showClearButton?: boolean;
+    /**
+     * D179: the filters apply as they change, without *Go* (`liveMode` of the filter bar in the
+     * manifest of SAP Fiori elements); by default, they apply with *Go*.
+     */
+    liveMode?: boolean;
   };
 }
 

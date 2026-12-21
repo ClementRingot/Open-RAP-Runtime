@@ -5634,3 +5634,23 @@ _The issues moved to the repository itself once public: see D74._
   unchanged), `runtime/test/launchpad-ui.test.ts` (help of the launchpad and of an application;
   no back button for an application opened by its address, a back button on its object page and
   from a tile), `compiler/test/launchpad.test.ts` (`help`, LPD017).
+
+## D179 — The live mode of the filter bar
+
+- **Context**: the filters of a list report apply with *Go* (the *Go* button mode of SAP Fiori
+  elements, its default). SAP Fiori elements also has a live mode, set in the manifest, for
+  applications with little data: there is no *Go*, and each change of a filter field refreshes
+  the list.
+- **Decision**: `ui.settings.<EntitySet>.listReport.liveMode` of `rapt/config.json` (the page
+  settings of D174, allowed in both modes) turns the live mode on. The filter bar has no *Go*
+  button. A change of a filter field (a token added or removed, a condition of the value help, a
+  choice of a drop-down list or of the *Editing Status*) applies the filters, as the search and
+  the *Enter* key of a field already did. *Go* button mode stays the default. A value other than
+  `true` or `false` is refused (CFG003).
+- **Why**: SAP behavior first: `liveMode` in the settings of the list report target of the
+  manifest of SAP Fiori elements for OData V4, *Go* button mode by default. On SAP the list then
+  loads at the start, as it already does in Open RAP.
+- **Tests**: `runtime/test/ui-live-mode.test.ts` (a variant of Travel in live mode: no *Go*, a
+  token applies the filter, its removal shows every travel again), `compiler/test/config.test.ts`
+  (`liveMode` read in standard mode, CFG003), `compiler/test/ui-extensions.test.ts` (no *Go* in
+  live mode).

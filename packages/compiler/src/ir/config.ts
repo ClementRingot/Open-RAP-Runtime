@@ -107,9 +107,9 @@ function readUi(value: unknown, diagnostics: Diagnostics, at: { file: string; li
   return ui;
 }
 
-const PAGE_SETTINGS: Record<string, readonly string[]> = { listReport: ["showClearButton"] };
+const PAGE_SETTINGS: Record<string, readonly string[]> = { listReport: ["showClearButton", "liveMode"] };
 
-/** `ui.settings`: { Set: { listReport: { showClearButton } } } (D174), CFG003 for what is malformed. */
+/** `ui.settings`: { Set: { listReport: { showClearButton, liveMode } } } (D174, D179), CFG003 for what is malformed. */
 function readSettings(value: unknown, error: (message: string) => undefined): Record<string, UiPageSettings> | undefined {
   const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
   if (!isObject(value)) return error(".settings must be an object: entity set → { listReport }");

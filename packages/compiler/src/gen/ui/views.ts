@@ -375,7 +375,7 @@ function listReport(page: UiPage): string {
           ${page.draft === undefined ? "" : `<VBox id="filterItem_EditingStatus" class="raptFilterItem" width="12rem"><Label text="{i18n>editingStatus}" labelFor="filter_EditingStatus"/><Select id="filter_EditingStatus" width="100%" change=".onFilterChange"><core:Item key="" text="{i18n>all}"/><core:Item key="own" text="{i18n>ownDraft}"/><core:Item key="locked" text="{i18n>lockedByAnotherUser}"/><core:Item key="unchanged" text="{i18n>noChanges}"/></Select></VBox>`}
           ${filters}
           <HBox id="filterButtons" class="raptFilterItem raptFilterButtons">
-            <Button id="go" text="{i18n>go}" type="Emphasized" press=".onSearch"/>
+            ${page.settings?.listReport?.liveMode === true ? "" : `<Button id="go" text="{i18n>go}" type="Emphasized" press=".onSearch"/>`}
             ${page.settings?.listReport?.showClearButton === true ? `<Button id="clearFilters" text="{i18n>clear}" type="Transparent" press=".onClearFilters" class="sapUiTinyMarginBegin"/>` : ""}
             <Button id="adaptFilters" text="{= \${lr>/active} > 0 ? \${i18n>adaptFilters} + ' (' + \${lr>/active} + ')' : \${i18n>adaptFilters} }" type="Transparent" press=".onAdaptFilters" class="sapUiTinyMarginBegin"/>
           </HBox>
