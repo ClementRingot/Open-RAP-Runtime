@@ -135,7 +135,11 @@ the MCP clients connect with nothing to declare by hand:
 - the user signs in on the login page of the provider, which names the client that asks; the
   client then calls `/mcp` with the authorizations of that user, and renews its token with a
   refresh token (30 days, renewed at each use). A new password, a lock or the deletion of the user
-  ends this access.
+  ends this access;
+- a registered client that has no valid refresh token an hour after its registration (a
+  connection abandoned or failed, a connector unused for 30 days) is removed; at most 20 clients
+  wait for their first token, the next registration is answered `503` with `Retry-After` (D183).
+  A removed client registers again when its user connects it again.
 
 ```sh
 claude mcp add --transport http gestion https://launchpad.example.com/mcp   # Claude Code

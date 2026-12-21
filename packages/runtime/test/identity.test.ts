@@ -9,12 +9,12 @@ import { createServer } from "node:net";
 import { PGlite } from "@electric-sql/pglite";
 import Fastify, { type FastifyInstance } from "fastify";
 import { createLocalJWKSet, decodeJwt, jwtVerify } from "jose";
-import { PGliteDialect } from "kysely";
+import { PGliteDialect, sql } from "kysely";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase, PGLITE_PARSERS, type Database } from "../src/db/database.js";
 import { identityEnvironment } from "../src/identity/environment.js";
 import { IdentityProvider } from "../src/identity/provider.js";
-import { generatePassword, hashPassword, IdentityStore, MAX_FAILURES, passwordProblem, verifyPassword } from "../src/identity/store.js";
+import { generatePassword, hashPassword, IdentityStore, MAX_FAILURES, MAX_PENDING_CLIENTS, passwordProblem, verifyPassword } from "../src/identity/store.js";
 import { start, type RunningServer } from "../src/server.js";
 import type { User } from "../src/auth/user.js";
 import { generatedFixture, SERVICE } from "./helpers.js";
@@ -412,4 +412,68 @@ describe("an application with IDENTITY=on", () => {
     const users = await go("/identity/admin/users");
     expect(((await users.json()) as { users: Array<{ id: string; roles: string[] }> }).users).toEqual([expect.objectContaining({ id: "admin", roles: ["rapt_admin"] })]);
   }, 180_000);
+});
+
+describe("the registered clients that never connect or no longer do (D183)", () => {
+  const CLAUDE = "https://claude.ai/api/mcp/auth_callback";
+  let ownDb: Database;
+  let ownStore: IdentityStore;
+  let agents: FastifyInstance;
+
+  beforeAll(async () => {
+    ownDb = createDatabase(new PGliteDialect({ pglite: await PGlite.create({ parsers: PGLITE_PARSERS }) }));
+    ownStore = new IdentityStore(ownDb);
+    const withOrigins = new IdentityProvider({ store: ownStore, publicUrl: PUBLIC, redirectOrigins: ["https://claude.ai"] });
+    agents = Fastify();
+    agents.removeAllContentTypeParsers();
+    agents.addContentTypeParser("*", { parseAs: "string" }, (_request, body, done) => done(null, body));
+    withOrigins.register(agents);
+    await agents.ready();
+  });
+
+  afterAll(async () => {
+    await agents?.close();
+    await ownDb?.destroy();
+  });
+
+  const register = () => agents.inject({ method: "POST", url: "/identity/register", payload: JSON.stringify({ redirect_uris: [CLAUDE], client_name: "Claude" }), headers: { "content-type": "application/json" } });
+  const clients = async (): Promise<string[]> => (await sql<{ client_id: string }>`SELECT client_id FROM rapt_identity_client ORDER BY client_id`.execute(ownDb)).rows.map((r) => r.client_id);
+
+  it("bound the clients waiting for their first token, and remove the dead ones after an hour", async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < MAX_PENDING_CLIENTS; i++) {
+      const created = await register();
+      expect(created.statusCode).toBe(201);
+      ids.push(created.json<{ client_id: string }>().client_id);
+    }
+    // registrations that never connect cannot fill the table: the next one waits
+    const refused = await register();
+    expect(refused.statusCode).toBe(503);
+    expect(refused.headers["retry-after"]).toBe("3600");
+    expect(refused.json()).toMatchObject({ error: "temporarily_unavailable" });
+
+    // a client that got its token no longer waits: one more may register
+    const connected = ids[0]!;
+    await ownStore.createRefreshToken({ clientId: connected, user: "ada", scope: "openid" }, 30);
+    expect((await register()).statusCode).toBe(201);
+    expect((await register()).statusCode).toBe(503);
+
+    // an hour later, the clients without a token are dead: the next registration removes them
+    await sql`UPDATE rapt_identity_client SET created_at = now() - interval '2 hours'`.execute(ownDb);
+    const after = await register();
+    expect(after.statusCode).toBe(201);
+    expect(await clients()).toEqual([connected, after.json<{ client_id: string }>().client_id].sort());
+
+    // a connector unused for the lifetime of its refresh token is dead too
+    await sql`UPDATE rapt_identity_refresh SET expires_at = now() - interval '1 second'`.execute(ownDb);
+    await sql`UPDATE rapt_identity_client SET created_at = now() - interval '2 hours'`.execute(ownDb);
+    expect(await ownStore.purgeClients()).toBe(2);
+    expect(await ownStore.client(connected)).toBeUndefined();
+  });
+
+  it("keep a client in its first hour, while the user signs in", async () => {
+    const created = (await register()).json<{ client_id: string }>().client_id;
+    expect(await ownStore.purgeClients()).toBe(0);
+    expect(await ownStore.client(created)).toBeDefined();
+  });
 });

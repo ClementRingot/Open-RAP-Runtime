@@ -5751,3 +5751,33 @@ _The issues moved to the repository itself once public: see D74._
   `draft`: Description read-only in the draft until the fee is raised, then changed and activated;
   the active instance keeps its control until the activation; the draft of an instance whose fee
   is under 50 still refuses the change); `scripts/lib/roundtrip.test.mjs` (the variant applies).
+
+## D183 — The registered clients that never connect or no longer do
+
+- **Context**: the clients of the built-in identity provider register themselves (RFC 7591,
+  D169). Each attempt of a connection of an MCP client registers a new one (the Claude app at
+  each try of its connector); a connection abandoned or failed left its client in
+  `rapt_identity_client` for good, while the expired refresh tokens were removed. The table of
+  *bobine* kept four dead clients after a failed connection (D181), and the 500 clients of D169
+  could fill up with clients that never connect, which would refuse every new registration.
+- **Decision**:
+  - A registered client is dead when it has no valid refresh token an hour after its registration
+    (`REGISTERED_CLIENT_GRACE_MINUTES`): a connection abandoned or failed, a connector unused for
+    the lifetime of its refresh token (30 days, D169), a user whose tokens were revoked (new
+    password, lock, deletion). It is removed with the expired refresh tokens, when a client
+    registers and when a refresh token is created: no scheduled job.
+  - At most 20 clients wait for their first token (`MAX_PENDING_CLIENTS`); the next registration
+    is answered `503 temporarily_unavailable` with `Retry-After: 3600`, the end of the grace
+    period of the oldest. The 500 clients at most of D169 stay.
+  - The clients of `IDENTITY_CLIENTS` are not registered clients: they stay.
+- **Why**: a refresh token is renewed at each use, so a connector in use always has a valid one;
+  a client without one cannot call `/mcp` anyway: its user has to connect it again, and the
+  connection registers a new client (RFC 7591 lets the server forget a client; the MCP clients
+  register at a new connection). An hour leaves the user the time to sign in, a new password included. A
+  limit per address does not hold behind the proxy of a host (Render): the server sees the
+  address of the proxy, and `X-Forwarded-For` comes from the client; the limit of the clients
+  waiting does not depend on the address.
+- **Tests**: `runtime/test/identity.test.ts` (20 clients waiting, the next refused with
+  `Retry-After`; a client with its token no longer waits; an hour later the clients without a
+  token are removed and the connected one stays; a connector whose refresh token expired is
+  removed; a client in its first hour stays).

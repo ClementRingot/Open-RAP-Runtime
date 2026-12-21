@@ -74,6 +74,14 @@ const CLIENT_TABLE = "rapt_identity_client";
 const REFRESH_TABLE = "rapt_identity_refresh";
 /** D169: the clients that may register themselves; the registration endpoint refuses more. */
 export const MAX_REGISTERED_CLIENTS = 500;
+/**
+ * D183: a registered client that has no valid refresh token this many minutes after its
+ * registration is dead (an abandoned or failed connection, or a connector unused for the lifetime
+ * of its refresh token): it is removed.
+ */
+export const REGISTERED_CLIENT_GRACE_MINUTES = 60;
+/** D183: the registered clients still in their grace period (no token yet); the registration endpoint refuses more. */
+export const MAX_PENDING_CLIENTS = 20;
 
 /**
  * A client that registered itself (RFC 7591, D169): PKCE, its redirect URIs only; public, or
@@ -245,13 +253,22 @@ export class IdentityStore {
   }
 
   /**
-   * D169: registers a client (RFC 7591); undefined when MAX_REGISTERED_CLIENTS are registered. D181:
+   * D169: registers a client (RFC 7591); undefined when MAX_REGISTERED_CLIENTS are registered, or
+   * MAX_PENDING_CLIENTS wait for their first token (D183, after the dead ones are removed). D181:
    * with `secret`, a confidential client, of which the SHA-256 of the secret is kept.
    */
   public async registerClient(redirectUris: string[], name?: string, secret?: string): Promise<RegisteredClient | undefined> {
     await this.init();
-    const count = Number((await sql<{ n: number | string }>`SELECT count(*) AS n FROM ${sql.table(CLIENT_TABLE)}`.execute(this.db)).rows[0]?.n ?? 0);
-    if (count >= MAX_REGISTERED_CLIENTS) {
+    await this.purgeClients();
+    const counts = (
+      await sql<{ n: number | string; pending: number | string }>`
+        SELECT count(*) AS n, count(*) FILTER (WHERE NOT EXISTS (
+          SELECT 1 FROM ${sql.table(REFRESH_TABLE)} r WHERE r.client_id = c.client_id AND r.expires_at > now())) AS pending
+        FROM ${sql.table(CLIENT_TABLE)} c`.execute(this.db)
+    ).rows[0];
+    // D183: the clients waiting for their first token are bounded too, so that registrations
+    // without a connection cannot fill the table
+    if (Number(counts?.n ?? 0) >= MAX_REGISTERED_CLIENTS || Number(counts?.pending ?? 0) >= MAX_PENDING_CLIENTS) {
       return undefined;
     }
     const clientId = `dyn-${randomBytes(16).toString("base64url")}`;
@@ -280,9 +297,23 @@ export class IdentityStore {
     await sql`
       INSERT INTO ${sql.table(REFRESH_TABLE)} (token_sha256, client_id, user_id, scope, audience, expires_at)
       VALUES (${sha256(token)}, ${grant.clientId}, ${grant.user.toLowerCase()}, ${grant.scope}, ${grant.audience ?? null}, now() + make_interval(days => ${days}))`.execute(this.db);
-    // the expired ones go
+    // the expired ones go, and the clients left without a token (D183)
     await sql`DELETE FROM ${sql.table(REFRESH_TABLE)} WHERE expires_at < now()`.execute(this.db);
+    await this.purgeClients();
     return token;
+  }
+
+  /**
+   * D183: removes the registered clients that have no valid refresh token
+   * REGISTERED_CLIENT_GRACE_MINUTES after their registration; the number removed.
+   */
+  public async purgeClients(): Promise<number> {
+    await this.init();
+    const result = await sql`
+      DELETE FROM ${sql.table(CLIENT_TABLE)} c
+      WHERE c.created_at < now() - make_interval(mins => ${REGISTERED_CLIENT_GRACE_MINUTES})
+        AND NOT EXISTS (SELECT 1 FROM ${sql.table(REFRESH_TABLE)} r WHERE r.client_id = c.client_id AND r.expires_at > now())`.execute(this.db);
+    return Number(result.numAffectedRows ?? 0);
   }
 
   /** D169: uses a refresh token once (rotation): its grant, or undefined when unknown or expired. */

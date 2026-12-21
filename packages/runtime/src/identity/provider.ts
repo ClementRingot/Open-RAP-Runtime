@@ -29,7 +29,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { jwtVerify, createLocalJWKSet, SignJWT, type JWK, type JWTPayload } from "jose";
 import type { User } from "../auth/user.js";
-import { generatePassword, IdentityStore, passwordProblem, registeredSecretMatches, type IdentityUser, type RegisteredClient, type UserChanges } from "./store.js";
+import { generatePassword, IdentityStore, passwordProblem, REGISTERED_CLIENT_GRACE_MINUTES, registeredSecretMatches, type IdentityUser, type RegisteredClient, type UserChanges } from "./store.js";
 
 export const IDENTITY_PATH = "/identity";
 /** The client of the applications and launchpads (public: PKCE). */
@@ -413,6 +413,8 @@ ${error === undefined ? "" : `<div class="error" id="error">${escapeHtml(error)}
     const secret = method === "none" ? undefined : randomBytes(32).toString("base64url");
     const client = await this.options.store.registerClient(uris as string[], name, secret);
     if (client === undefined) {
+      // D183: the clients that got no token are removed after their grace period
+      reply.header("Retry-After", String(REGISTERED_CLIENT_GRACE_MINUTES * 60));
       return this.tokenError(reply, 503, "temporarily_unavailable", "too many registered clients");
     }
     return reply
