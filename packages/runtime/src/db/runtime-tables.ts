@@ -18,6 +18,8 @@ export const IDENTITY_DDL = [
   "CREATE TABLE IF NOT EXISTS rapt_identity_key (kid text PRIMARY KEY, private_jwk text NOT NULL, created_at timestamptz NOT NULL DEFAULT now())",
   // D169: the clients that registered themselves (MCP clients), and the refresh tokens they hold
   "CREATE TABLE IF NOT EXISTS rapt_identity_client (client_id text PRIMARY KEY, client_name text, redirect_uris text NOT NULL, created_at timestamptz NOT NULL DEFAULT now())",
+  // D181: a registered client may be confidential (RFC 7591 client_secret_basic or _post): the SHA-256 of its secret
+  "ALTER TABLE rapt_identity_client ADD COLUMN IF NOT EXISTS client_secret_sha256 text",
   "CREATE TABLE IF NOT EXISTS rapt_identity_refresh (token_sha256 text PRIMARY KEY, client_id text NOT NULL, user_id text NOT NULL, scope text NOT NULL, audience text, expires_at timestamptz NOT NULL, created_at timestamptz NOT NULL DEFAULT now())",
 ];
 

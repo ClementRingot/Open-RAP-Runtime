@@ -127,7 +127,8 @@ the MCP clients connect with nothing to declare by hand:
 
 - the metadata of the provider are at `<PUBLIC_URL>.well-known/oauth-authorization-server/identity`
   (RFC 8414), with a registration endpoint (`/identity/register`, RFC 7591): the client registers
-  itself as a public client (PKCE);
+  itself as a public client (PKCE), or as a confidential one (`client_secret_basic`,
+  `client_secret_post`: the answer gives its secret once, D181), PKCE still required;
 - its redirect URIs are on the loopback (`http://127.0.0.1:<port>/…`, `http://localhost:<port>/…`:
   Claude Code, IDEs) or on an origin of `IDENTITY_REDIRECT_ORIGINS`: `IDENTITY_REDIRECT_ORIGINS=https://claude.ai`
   for Claude (callback `https://claude.ai/api/mcp/auth_callback`);
