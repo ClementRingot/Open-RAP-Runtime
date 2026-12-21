@@ -80,6 +80,8 @@ describe("variants of the fixtures (D99)", () => {
     // the draft service of round 3 (conformance/btp/round-3.md, step 1)
     const dir = copy(["draft", "trial", "attachment", "events", "jobs", "mail", "changedocs", "checks", "bridges", "webapi", "fieldaccess"]);
     const alpha = copy(["trial", "alpha"]);
+    // step 5b: the instance feature control of Description, a repository of its own
+    const features = copy(["draft", "trial", "featuresdraft"]);
     try {
       expect(readdirSync(path.join(dir, "src"))).toEqual(
         expect.arrayContaining(["zrt_travel_job_t.sajt.json", "zrt_travel_accepted.smtg.xml", "zrt_travel_created.evtb.json", "zrt_travel_cd.chdo.xml", "zrt_cl_round3_checks.clas.abap", "zrt_cl_round3_bridges.clas.abap", "zrt_api_travel_o4.srvb.xml"]),
@@ -99,7 +101,10 @@ describe("variants of the fixtures (D99)", () => {
       expect(readFileSync(path.join(dir, "src", "zrt_r_travel.ddls.asddls"), "utf8")).toContain("@Semantics.largeObject");
       expect(readFileSync(path.join(alpha, "src", "zrt_travel.tabl.xml"), "utf8")).toContain("<ROLLNAME>ZRT_AGENCY_ID</ROLLNAME>");
       expect(readFileSync(path.join(alpha, "src", "zrt_agency.doma.xml"), "utf8")).toContain("<CONVEXIT>ALPHA</CONVEXIT>");
+      expect(readFileSync(path.join(features, "src", "zrt_r_travel.bdef.asbdef"), "utf8")).toContain("field ( features : instance ) Description;");
+      expect(readFileSync(path.join(features, "src", "zbp_rt_r_travel.clas.locals_imp.abap"), "utf8")).toContain("%field-Description   = COND #( WHEN travel-BookingFee < 50");
     } finally {
+      rmSync(features, { recursive: true, force: true });
       rmSync(dir, { recursive: true, force: true });
       rmSync(alpha, { recursive: true, force: true });
     }

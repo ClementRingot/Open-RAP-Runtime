@@ -35,6 +35,7 @@ here (AGENTS.md, rule 4).
 | `field ( readonly : create )` and `field ( mandatory : update )` (ABAP 9.19, 2605): their `$metadata` (BookingFee, Description), whether BookingFee is editable in a new draft and in the draft of an active travel, what a value of BookingFee in the `POST` of a new draft gives, and what saving a travel whose Description was emptied gives | BookingFee neither `Core.Computed` nor `Core.Immutable`, not taken on create (ignored without draft, `400` in a new draft); Description `Common.FieldControl` Mandatory, no runtime check (D161; assumptions where SAP is silent) | step 3g, `results/metadata.xml` and `results/fieldaccess.md` |
 | Draft tables: the activation message of the BDEF of the variant `draft` when its draft table is missing, has no field for an element, has a field the entity does not have, a field of another type (DATS for CHAR 8), no client field first, no include `SYCH_BDL_DRAFT_ADMIN_INC`. Does a CDS table entity activate as the draft table (`include SYCH_BDL_DRAFT_ADMIN_INC.* signature only`, no annotation), and is an annotation refused? | each refused, BDEF039 (D164; the rules of the ABAP keyword documentation, the messages are ours); the table entity accepted, an annotation refused (SAP Help, *Using Table Entities*) | step 9, `results/draft-tables.md` |
 | A business configuration in the singleton pattern (variant `bcconfig`): does it activate as written? Does `Edit` of the singleton need `%action-Edit` in `get_global_authorizations` (the generated pool sets it), is the draft root read although `I_Language.Language = $session.system_language` reads a column the entity does not expose, and does SAP Fiori elements ask the key of a new code in a dialog before it creates the draft child? A status `Z` in the table (instance features of the variant): is *Edit* hidden? Does the maintenance object `ZRT_STATUS` (`skipRootEntity`) open the singleton in *Custom Business Configurations*, and what does activation say of a wrong binding or root entity set? | activates; `%action-Edit` in the authorization and the features of every draft root; the draft root read; the key asked in a dialog; *Edit* hidden, `403`; the object page of the singleton; SMBC002, SMBC003; the objects of the wizard are those of `rapt generate bcobject` (D168; assumptions where SAP is silent) | step 9b, `results/bcconfig.md` |
+| The activation of a draft that made a field editable (variant `featuresdraft`, a repository of its own): Description read-only by instance feature control while the booking fee is under 50; in the draft of a travel with a fee of 10, raise the fee to 60, change Description, *Save*. Is the activation refused (*Description is read-only*, the control of the active instance) or applied? | applied: the activation applies the draft without the feature control of the active instance, which the draft passed (D173, D182; an assumption where SAP is silent) | step 5b, `results/featuresdraft.md` |
 
 Not on the trial, and why: notifications (D137, SAP Build Work Zone), print forms (D145, the
 Forms service by Adobe), intent-based navigation (D132, a launchpad), business catalogs and IAM
@@ -85,6 +86,14 @@ and not those of round 2: they all live on the same trial.
    `Travel?$select=TravelID,AgencyID&$top=3`, `Travel?$filter=AgencyID eq '70001'` and
    `Travel?$filter=AgencyID eq '070001'` in `results/alpha/`; then in the preview set the agency
    of a travel to `42`, save, and read it again.
+5b. **Activation and instance feature control, a repository of its own** (D182; the variant sets
+   instance feature control on Description, which the variant `fieldaccess` of step 1 already
+   characterizes):
+   `node scripts/btp-roundtrip.mjs --suffix <ABK> --variants draft,trial,featuresdraft --out ../trial-r3-features`,
+   pull, activate, publish, open the preview. Edit a travel whose booking fee is under 50: is
+   *Description* read-only? Raise the fee to 60 (is *Description* editable then?), change
+   *Description* and *Save*. Note what happens (the message, exact text) and the values after
+   the save in `results/featuresdraft.md`.
 6. **The application of `rapt new --template management`**:
    `rapt new ../mgmt --template management`, then
    `node scripts/btp-roundtrip.mjs --fixture ../mgmt --suffix <ABH> --variants "" --out ../trial-r3-mgmt`,

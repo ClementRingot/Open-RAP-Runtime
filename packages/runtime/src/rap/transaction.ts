@@ -1033,7 +1033,8 @@ export class Transaction {
     const keys = targets.map((t) => t.key);
     const denied = await this.globalAuthorization(bo, [operation], mode);
     const deniedInstances = await this.instanceAuthorization(bo, keys, operation, mode);
-    const dynamicFields = bo.fields.filter((f) => this.bo.characteristics(bo, f.name).includes("featuresInstance")).map((f) => f.name);
+    // D182: the activation of a draft does not check the fields again: the draft did (D173)
+    const dynamicFields = mode.activation === true ? [] : bo.fields.filter((f) => this.bo.characteristics(bo, f.name).includes("featuresInstance")).map((f) => f.name);
     const updateDynamic = bo.behavior.operations.some((o) => o.kind === "update" && o.features === "instance");
     const features = await this.instanceFeatures(bo, keys, { operations: updateDynamic ? [operation] : [], fields: dynamicFields }, mode);
     const globalDisabled = bo.behavior.operations.some((o) => o.kind === "update" && o.features === "global") ? await this.globalFeatures(bo, [operation], mode) : new Set<string>();

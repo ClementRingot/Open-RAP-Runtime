@@ -5727,3 +5727,27 @@ _The issues moved to the repository itself once public: see D74._
 - **Tests**: `runtime/test/identity.test.ts` (a confidential registration: its secret given once,
   only its hash kept; the token endpoint refuses a missing or wrong secret, takes it in the body
   and in the Basic header, for the code and the refresh token; another method is refused).
+
+## D182 — The activation of a draft and the instance feature control of its fields
+
+- **Context**: a draft follows the instance feature control of its fields from its own values
+  (D173): a change of the draft can make a field editable that is read-only on the active
+  instance (the price of *bobine*: *Accroche* read-only for an *à la carte* price, editable once
+  the type of the draft is *forfait*). The activation applied the draft to the active instance as
+  an update of EML, which checked the feature control of the fields on the active instance,
+  still *à la carte*: *Save* failed with *Highlight is read-only*, and the user had to save the
+  type first, then the field.
+- **Decision**: the activation of a draft (`Activate`, the access mode `ACTIVATION`) applies the
+  draft without checking the instance feature control of the fields again: the draft did, at each
+  change (D173). The other checks of the update stay (authorization, the feature control of the
+  update operation, the lock, the validations and determinations of the save). An update of the
+  active instance outside an activation (EML, a Web API) still checks the feature control of its
+  fields.
+- **Why**: SAP behavior first, as far as it is known: in SAP Fiori elements the field becomes
+  editable in the draft (side effects or a reread), and the activation copies the draft to the
+  active instance; a check on the active instance would make the field control of the draft
+  pointless. SAP does not document the case: round 3 asks (variant `featuresdraft`, step 5b).
+- **Tests**: `runtime/test/draft-activation-features.test.ts` (the variant `featuresdraft` with
+  `draft`: Description read-only in the draft until the fee is raised, then changed and activated;
+  the active instance keeps its control until the activation; the draft of an instance whose fee
+  is under 50 still refuses the change); `scripts/lib/roundtrip.test.mjs` (the variant applies).
