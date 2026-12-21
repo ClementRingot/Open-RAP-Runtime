@@ -5696,6 +5696,38 @@ _The issues moved to the repository itself once public: see D74._
   `factorial`, `binomial`, `gamma`, `erf`, `gamma_lower`, the overflow of `factorial( 171 )`),
   `runtime/test/abaplint-probes.test.ts` (the `int8` LOOP bound).
 
+## D181 — Confidential clients registered with the built-in identity provider
+
+- **Context**: the built-in identity provider (D142, D169) publishes in its metadata the
+  authentication methods `none`, `client_secret_basic` and `client_secret_post` at the token
+  endpoint (`token_endpoint_auth_methods_supported`), but its registration endpoint (RFC 7591)
+  refused every client that asked for a method other than `none` (`400 invalid_client_metadata`).
+  An MCP client that chooses a confidential registration from these metadata could not register,
+  so it could not start the connection; Claude's custom connector on a launchpad with the
+  built-in provider showed "Couldn't start the connection" before the login page, which such a
+  refused registration explains. SAP has no
+  counterpart (an MCP server is not part of RAP; on SAP BAIP the identity provider is SAP Cloud
+  Identity Services), so nothing is to be confirmed on the trial.
+- **Decision**:
+  - `POST /identity/register` accepts `token_endpoint_auth_method` `none`, `client_secret_basic`
+    or `client_secret_post`. For the last two it creates a random secret of 32 bytes, gives it
+    once in the answer (`client_secret`, `client_secret_expires_at: 0`: it does not expire) and
+    keeps only its SHA-256 (`rapt_identity_client.client_secret_sha256`, a column added to the
+    table of D169 by `ALTER TABLE … ADD COLUMN IF NOT EXISTS`). Other methods are still refused.
+  - The token endpoint requires the secret of a confidential registered client for the
+    authorization code and the refresh token, in the body or in the `Authorization: Basic`
+    header, whichever method it registered with; it compares the hashes in constant time. A
+    wrong or missing secret is `401 invalid_client`.
+  - PKCE stays required for every registered client, public or confidential; the redirect URIs,
+    the refresh tokens and their rotation are those of D169.
+- **Why**: RFC 7591 lets the server refuse a requested method, but the metadata said the methods
+  were supported, and a client may rely on them. Giving a secret costs nothing to the public
+  clients and is how RFC 7591 registers a confidential client; keeping only its hash, as the
+  refresh tokens, means a copy of the database does not give it away.
+- **Tests**: `runtime/test/identity.test.ts` (a confidential registration: its secret given once,
+  only its hash kept; the token endpoint refuses a missing or wrong secret, takes it in the body
+  and in the Basic header, for the code and the refresh token; another method is refused).
+
 ## D182 — The activation of a draft and the instance feature control of its fields
 
 - **Context**: a draft follows the instance feature control of its fields from its own values

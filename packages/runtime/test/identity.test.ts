@@ -206,7 +206,7 @@ describe("MCP clients of the identity provider (D169)", () => {
     expect((await register({ redirect_uris: ["https://evil.example/cb"] })).json()).toMatchObject({ error: "invalid_redirect_uri" });
     expect((await register({ redirect_uris: [] })).json()).toMatchObject({ error: "invalid_redirect_uri" });
     expect((await register({ redirect_uris: ["https://localhost/cb"] })).json()).toMatchObject({ error: "invalid_redirect_uri" });
-    expect((await register({ redirect_uris: [CLAUDE], token_endpoint_auth_method: "client_secret_basic" })).json()).toMatchObject({ error: "invalid_client_metadata" });
+    expect((await register({ redirect_uris: [CLAUDE], token_endpoint_auth_method: "private_key_jwt" })).json()).toMatchObject({ error: "invalid_client_metadata" });
     expect((await register({ redirect_uris: [CLAUDE], grant_types: ["client_credentials"] })).json()).toMatchObject({ error: "invalid_client_metadata" });
     const created = await register({ redirect_uris: [CLAUDE, "http://localhost:33418/callback"], client_name: "Claude", grant_types: ["authorization_code", "refresh_token"] });
     expect(created.statusCode).toBe(201);
@@ -253,6 +253,42 @@ describe("MCP clients of the identity provider (D169)", () => {
     await store.update("ada", { locked: true });
     await store.update("ada", { locked: false });
     expect((await token({ grant_type: "refresh_token", client_id: clientId, refresh_token: second.refresh_token })).json()).toMatchObject({ error: "invalid_grant" });
+  });
+
+  it("register a confidential client with a secret of its own, which the token endpoint requires (D181)", async () => {
+    const created = await register({ redirect_uris: [CLAUDE], client_name: "Claude", grant_types: ["authorization_code", "refresh_token"], token_endpoint_auth_method: "client_secret_post" });
+    expect(created.statusCode).toBe(201);
+    const registered = created.json<{ client_id: string; client_secret: string; token_endpoint_auth_method: string; client_secret_expires_at: number }>();
+    expect(registered).toMatchObject({ client_id: expect.stringMatching(/^dyn-/), token_endpoint_auth_method: "client_secret_post", client_secret: expect.stringMatching(/^[\w-]{43}$/), client_secret_expires_at: 0 });
+    // the secret is given once: only its SHA-256 is kept
+    const kept = await store.client(registered.client_id);
+    expect(kept?.secretSha256).toBe(createHash("sha256").update(registered.client_secret).digest("base64url"));
+    expect(JSON.stringify(kept)).not.toContain(registered.client_secret);
+
+    await store.create("grace", "grace password 1", { roles: ["travel_manager"], mustChangePassword: false });
+    const signInFor = async (): Promise<{ code: string; verifier: string }> => {
+      const { verifier, challenge } = pkce();
+      const signIn = await agents.inject({ method: "POST", url: "/identity/authorize", ...form({ client_id: registered.client_id, redirect_uri: CLAUDE, code_challenge: challenge, scope: "openid", username: "grace", password: "grace password 1" }) });
+      expect(signIn.statusCode).toBe(303);
+      return { code: new URL(String(signIn.headers.location)).searchParams.get("code")!, verifier };
+    };
+
+    // without its secret, or with another one: refused
+    let { code, verifier } = await signInFor();
+    const exchange = { grant_type: "authorization_code", client_id: registered.client_id, redirect_uri: CLAUDE, code, code_verifier: verifier };
+    expect((await token(exchange)).statusCode).toBe(401);
+    expect((await token({ ...exchange, client_secret: "wrong" })).json()).toMatchObject({ error: "invalid_client" });
+
+    // in the body (client_secret_post)
+    ({ code, verifier } = await signInFor());
+    const first = (await token({ grant_type: "authorization_code", client_id: registered.client_id, client_secret: registered.client_secret, redirect_uri: CLAUDE, code, code_verifier: verifier })).json<{ access_token: string; refresh_token: string }>();
+    expect(decodeJwt(first.access_token)).toMatchObject({ sub: "grace", client_id: registered.client_id });
+    // in the Authorization header (client_secret_basic), and for the refresh token too
+    const basic = `Basic ${Buffer.from(`${encodeURIComponent(registered.client_id)}:${encodeURIComponent(registered.client_secret)}`).toString("base64")}`;
+    expect((await token({ grant_type: "refresh_token", client_id: registered.client_id, refresh_token: first.refresh_token })).statusCode).toBe(401);
+    const second = await agents.inject({ method: "POST", url: "/identity/token", payload: new URLSearchParams({ grant_type: "refresh_token", refresh_token: first.refresh_token }).toString(), headers: { "content-type": "application/x-www-form-urlencoded", authorization: basic } });
+    expect(second.statusCode).toBe(200);
+    expect(second.json()).toMatchObject({ refresh_token: expect.any(String) });
   });
 
   it("give no refresh token to the applications (rapt-app)", async () => {

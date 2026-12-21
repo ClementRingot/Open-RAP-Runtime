@@ -14,9 +14,10 @@
  * - the logout (`/identity/logout`, RP-initiated);
  * - for the MCP clients (D169): the metadata of the authorization server where RFC 8414 and the
  *   MCP authorization look for them (`/.well-known/oauth-authorization-server/identity`), the
- *   registration of a client by itself (RFC 7591, `/identity/register`: public clients, redirect
- *   URIs on the loopback or an allowed origin), the `resource` of RFC 8707 as an audience, and
- *   refresh tokens (rotated, 30 days) for those clients;
+ *   registration of a client by itself (RFC 7591, `/identity/register`: public clients, or
+ *   confidential ones with a secret of their own (D181), redirect URIs on the loopback or an
+ *   allowed origin), the `resource` of RFC 8707 as an audience, and refresh tokens (rotated,
+ *   30 days) for those clients;
  * - the administration of the users (`/identity/admin/users`), for the administrators: create,
  *   change, lock, reset the password (a temporary one), delete.
  *
@@ -28,7 +29,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { jwtVerify, createLocalJWKSet, SignJWT, type JWK, type JWTPayload } from "jose";
 import type { User } from "../auth/user.js";
-import { generatePassword, IdentityStore, passwordProblem, type IdentityUser, type RegisteredClient, type UserChanges } from "./store.js";
+import { generatePassword, IdentityStore, passwordProblem, registeredSecretMatches, type IdentityUser, type RegisteredClient, type UserChanges } from "./store.js";
 
 export const IDENTITY_PATH = "/identity";
 /** The client of the applications and launchpads (public: PKCE). */
@@ -374,6 +375,8 @@ ${error === undefined ? "" : `<div class="error" id="error">${escapeHtml(error)}
    * D169: a client registers itself (RFC 7591): a public client (PKCE, no secret) for the
    * authorization code and refresh token grants, whose redirect URIs are on the loopback (a client
    * on the computer of the user, RFC 8252) or on an allowed origin (IDENTITY_REDIRECT_ORIGINS).
+   * D181: a client that asks for `client_secret_basic` or `client_secret_post` (Claude) gets a
+   * secret of its own, given once in the answer; PKCE stays required.
    */
   private async registerClient(request: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
     const body = bodyOf(request);
@@ -395,8 +398,8 @@ ${error === undefined ? "" : `<div class="error" id="error">${escapeHtml(error)}
       }
     }
     const method = body["token_endpoint_auth_method"] ?? "none";
-    if (method !== "none") {
-      return invalid("invalid_client_metadata", "token_endpoint_auth_method: none (a public client, with PKCE)");
+    if (method !== "none" && method !== "client_secret_basic" && method !== "client_secret_post") {
+      return invalid("invalid_client_metadata", "token_endpoint_auth_method: none (a public client, with PKCE), client_secret_basic or client_secret_post");
     }
     const grants = body["grant_types"] ?? ["authorization_code"];
     if (!Array.isArray(grants) || grants.some((g) => g !== "authorization_code" && g !== "refresh_token")) {
@@ -407,7 +410,8 @@ ${error === undefined ? "" : `<div class="error" id="error">${escapeHtml(error)}
       return invalid("invalid_client_metadata", "response_types: code");
     }
     const name = typeof body["client_name"] === "string" ? body["client_name"].slice(0, 100) : undefined;
-    const client = await this.options.store.registerClient(uris as string[], name);
+    const secret = method === "none" ? undefined : randomBytes(32).toString("base64url");
+    const client = await this.options.store.registerClient(uris as string[], name, secret);
     if (client === undefined) {
       return this.tokenError(reply, 503, "temporarily_unavailable", "too many registered clients");
     }
@@ -421,7 +425,9 @@ ${error === undefined ? "" : `<div class="error" id="error">${escapeHtml(error)}
         redirect_uris: client.redirectUris,
         grant_types: ["authorization_code", "refresh_token"],
         response_types: ["code"],
-        token_endpoint_auth_method: "none",
+        token_endpoint_auth_method: method,
+        // D181: the secret, given once (only its SHA-256 is kept); it does not expire
+        ...(secret === undefined ? {} : { client_secret: secret, client_secret_expires_at: 0 }),
       });
   }
 
@@ -492,7 +498,12 @@ ${error === undefined ? "" : `<div class="error" id="error">${escapeHtml(error)}
         }
       }
       const client = await this.client(clientId);
-      if (client === undefined || (client.clientSecret !== undefined && client.clientSecret !== clientSecret)) {
+      if (
+        client === undefined ||
+        (client.clientSecret !== undefined && client.clientSecret !== clientSecret) ||
+        // D181: a confidential registered client authenticates with its secret
+        (client.registered !== undefined && !registeredSecretMatches(client.registered, clientSecret))
+      ) {
         return this.tokenError(reply, 401, "invalid_client", "unknown client or wrong secret");
       }
       const lifetime = this.options.tokenLifetime ?? 3600;
