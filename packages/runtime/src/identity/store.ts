@@ -72,8 +72,34 @@ export const USER_TABLE = "rapt_identity_user";
 const KEY_TABLE = "rapt_identity_key";
 const CLIENT_TABLE = "rapt_identity_client";
 const REFRESH_TABLE = "rapt_identity_refresh";
-/** D169: the clients that may register themselves; the registration endpoint refuses more. */
+/** D169: the clients that may register themselves; the registration endpoint refuses more (`IDENTITY_MAX_CLIENTS`, D183). */
 export const MAX_REGISTERED_CLIENTS = 500;
+/**
+ * D183: a registered client that has no valid refresh token this many minutes after its
+ * registration is dead (an abandoned or failed connection, or a connector unused for the lifetime
+ * of its refresh token): it is removed (`IDENTITY_CLIENT_GRACE_MINUTES`).
+ */
+export const REGISTERED_CLIENT_GRACE_MINUTES = 60;
+/**
+ * D183: the registered clients still in their grace period (no token yet); the registration
+ * endpoint refuses more (`IDENTITY_MAX_PENDING_CLIENTS`).
+ */
+export const MAX_PENDING_CLIENTS = 20;
+
+/** D183: the limits of the registration of clients (RFC 7591). */
+export interface RegistrationLimits {
+  /** All the registered clients. */
+  maxClients: number;
+  /** The registered clients that have no valid refresh token yet. */
+  maxPendingClients: number;
+  /** The minutes a registered client has to get its first token. */
+  graceMinutes: number;
+}
+
+/** D183: a registration refused: the seconds until a client is removed, at the latest. */
+export interface RegistrationRefused {
+  retryAfter: number;
+}
 
 /**
  * A client that registered itself (RFC 7591, D169): PKCE, its redirect URIs only; public, or
@@ -153,8 +179,14 @@ export type UserChanges = Partial<Pick<IdentityUser, "name" | "email" | "roles" 
 
 export class IdentityStore {
   private ready: Promise<void> | undefined;
+  private readonly limits: RegistrationLimits;
 
-  public constructor(private readonly db: Kysely<any>) {}
+  public constructor(
+    private readonly db: Kysely<any>,
+    limits: Partial<RegistrationLimits> = {},
+  ) {
+    this.limits = { maxClients: MAX_REGISTERED_CLIENTS, maxPendingClients: MAX_PENDING_CLIENTS, graceMinutes: REGISTERED_CLIENT_GRACE_MINUTES, ...limits };
+  }
 
   /** The tables, created at the first use. */
   public init(): Promise<void> {
@@ -245,19 +277,43 @@ export class IdentityStore {
   }
 
   /**
-   * D169: registers a client (RFC 7591); undefined when MAX_REGISTERED_CLIENTS are registered. D181:
+   * D169: registers a client (RFC 7591); refused when the limits of D183 are reached (all the
+   * clients, or the clients waiting for their first token, after the dead ones are removed). D181:
    * with `secret`, a confidential client, of which the SHA-256 of the secret is kept.
    */
-  public async registerClient(redirectUris: string[], name?: string, secret?: string): Promise<RegisteredClient | undefined> {
+  public async registerClient(redirectUris: string[], name?: string, secret?: string): Promise<RegisteredClient | RegistrationRefused> {
     await this.init();
-    const count = Number((await sql<{ n: number | string }>`SELECT count(*) AS n FROM ${sql.table(CLIENT_TABLE)}`.execute(this.db)).rows[0]?.n ?? 0);
-    if (count >= MAX_REGISTERED_CLIENTS) {
-      return undefined;
+    await this.purgeClients();
+    const counts = (
+      await sql<{ n: number | string; pending: number | string }>`
+        SELECT count(*) AS n, count(*) FILTER (WHERE NOT EXISTS (
+          SELECT 1 FROM ${sql.table(REFRESH_TABLE)} r WHERE r.client_id = c.client_id AND r.expires_at > now())) AS pending
+        FROM ${sql.table(CLIENT_TABLE)} c`.execute(this.db)
+    ).rows[0];
+    // D183: the clients waiting for their first token are bounded too, so that registrations
+    // without a connection cannot fill the table
+    if (Number(counts?.n ?? 0) >= this.limits.maxClients || Number(counts?.pending ?? 0) >= this.limits.maxPendingClients) {
+      return { retryAfter: await this.nextRemoval() };
     }
     const clientId = `dyn-${randomBytes(16).toString("base64url")}`;
     await sql`INSERT INTO ${sql.table(CLIENT_TABLE)} (client_id, client_name, redirect_uris, client_secret_sha256)
       VALUES (${clientId}, ${name ?? null}, ${JSON.stringify(redirectUris)}, ${secret === undefined ? null : sha256(secret)})`.execute(this.db);
-    return this.client(clientId);
+    return (await this.client(clientId))!;
+  }
+
+  /**
+   * D183: the seconds until the next client is dead, at the latest: the end of the grace period of
+   * a client waiting for its token, or the expiry of the last token of a connected one (at least 1).
+   */
+  private async nextRemoval(): Promise<number> {
+    const row = (
+      await sql<{ seconds: number | string | null }>`
+        SELECT min(extract(epoch FROM greatest(
+          c.created_at + make_interval(mins => ${this.limits.graceMinutes}),
+          coalesce((SELECT max(r.expires_at) FROM ${sql.table(REFRESH_TABLE)} r WHERE r.client_id = c.client_id), c.created_at)) - now())) AS seconds
+        FROM ${sql.table(CLIENT_TABLE)} c`.execute(this.db)
+    ).rows[0];
+    return Math.max(1, Math.ceil(Number(row?.seconds ?? 1)));
   }
 
   public async client(clientId: string): Promise<RegisteredClient | undefined> {
@@ -280,9 +336,23 @@ export class IdentityStore {
     await sql`
       INSERT INTO ${sql.table(REFRESH_TABLE)} (token_sha256, client_id, user_id, scope, audience, expires_at)
       VALUES (${sha256(token)}, ${grant.clientId}, ${grant.user.toLowerCase()}, ${grant.scope}, ${grant.audience ?? null}, now() + make_interval(days => ${days}))`.execute(this.db);
-    // the expired ones go
+    // the expired ones go, and the clients left without a token (D183)
     await sql`DELETE FROM ${sql.table(REFRESH_TABLE)} WHERE expires_at < now()`.execute(this.db);
+    await this.purgeClients();
     return token;
+  }
+
+  /**
+   * D183: removes the registered clients that have no valid refresh token
+   * the minutes of their grace period after their registration; the number removed.
+   */
+  public async purgeClients(): Promise<number> {
+    await this.init();
+    const result = await sql`
+      DELETE FROM ${sql.table(CLIENT_TABLE)} c
+      WHERE c.created_at < now() - make_interval(mins => ${this.limits.graceMinutes})
+        AND NOT EXISTS (SELECT 1 FROM ${sql.table(REFRESH_TABLE)} r WHERE r.client_id = c.client_id AND r.expires_at > now())`.execute(this.db);
+    return Number(result.numAffectedRows ?? 0);
   }
 
   /** D169: uses a refresh token once (rotation): its grant, or undefined when unknown or expired. */

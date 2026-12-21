@@ -9,12 +9,12 @@ import { createServer } from "node:net";
 import { PGlite } from "@electric-sql/pglite";
 import Fastify, { type FastifyInstance } from "fastify";
 import { createLocalJWKSet, decodeJwt, jwtVerify } from "jose";
-import { PGliteDialect } from "kysely";
+import { PGliteDialect, sql } from "kysely";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase, PGLITE_PARSERS, type Database } from "../src/db/database.js";
-import { identityEnvironment } from "../src/identity/environment.js";
+import { identityEnvironment, registrationLimits } from "../src/identity/environment.js";
 import { IdentityProvider } from "../src/identity/provider.js";
-import { generatePassword, hashPassword, IdentityStore, MAX_FAILURES, passwordProblem, verifyPassword } from "../src/identity/store.js";
+import { generatePassword, hashPassword, IdentityStore, MAX_FAILURES, MAX_PENDING_CLIENTS, passwordProblem, verifyPassword } from "../src/identity/store.js";
 import { start, type RunningServer } from "../src/server.js";
 import type { User } from "../src/auth/user.js";
 import { generatedFixture, SERVICE } from "./helpers.js";
@@ -412,4 +412,98 @@ describe("an application with IDENTITY=on", () => {
     const users = await go("/identity/admin/users");
     expect(((await users.json()) as { users: Array<{ id: string; roles: string[] }> }).users).toEqual([expect.objectContaining({ id: "admin", roles: ["rapt_admin"] })]);
   }, 180_000);
+});
+
+describe("the registered clients that never connect or no longer do (D183)", () => {
+  const CLAUDE = "https://claude.ai/api/mcp/auth_callback";
+  let ownDb: Database;
+  let ownStore: IdentityStore;
+  let agents: FastifyInstance;
+
+  beforeAll(async () => {
+    ownDb = createDatabase(new PGliteDialect({ pglite: await PGlite.create({ parsers: PGLITE_PARSERS }) }));
+    ownStore = new IdentityStore(ownDb);
+    const withOrigins = new IdentityProvider({ store: ownStore, publicUrl: PUBLIC, redirectOrigins: ["https://claude.ai"] });
+    agents = Fastify();
+    agents.removeAllContentTypeParsers();
+    agents.addContentTypeParser("*", { parseAs: "string" }, (_request, body, done) => done(null, body));
+    withOrigins.register(agents);
+    await agents.ready();
+  });
+
+  afterAll(async () => {
+    await agents?.close();
+    await ownDb?.destroy();
+  });
+
+  const register = () => agents.inject({ method: "POST", url: "/identity/register", payload: JSON.stringify({ redirect_uris: [CLAUDE], client_name: "Claude" }), headers: { "content-type": "application/json" } });
+  const clients = async (): Promise<string[]> => (await sql<{ client_id: string }>`SELECT client_id FROM rapt_identity_client ORDER BY client_id`.execute(ownDb)).rows.map((r) => r.client_id);
+
+  it("bound the clients waiting for their first token, and remove the dead ones after an hour", async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < MAX_PENDING_CLIENTS; i++) {
+      const created = await register();
+      expect(created.statusCode).toBe(201);
+      ids.push(created.json<{ client_id: string }>().client_id);
+    }
+    // registrations that never connect cannot fill the table: the next one waits
+    const refused = await register();
+    expect(refused.statusCode).toBe(503);
+    // the end of the grace period of the oldest: an hour, less the seconds of the test
+    expect(Number(refused.headers["retry-after"])).toBeGreaterThan(3500);
+    expect(Number(refused.headers["retry-after"])).toBeLessThanOrEqual(3600);
+    expect(refused.json()).toMatchObject({ error: "temporarily_unavailable" });
+
+    // a client that got its token no longer waits: one more may register
+    const connected = ids[0]!;
+    await ownStore.createRefreshToken({ clientId: connected, user: "ada", scope: "openid" }, 30);
+    expect((await register()).statusCode).toBe(201);
+    expect((await register()).statusCode).toBe(503);
+
+    // an hour later, the clients without a token are dead: the next registration removes them
+    await sql`UPDATE rapt_identity_client SET created_at = now() - interval '2 hours'`.execute(ownDb);
+    const after = await register();
+    expect(after.statusCode).toBe(201);
+    expect(await clients()).toEqual([connected, after.json<{ client_id: string }>().client_id].sort());
+
+    // a connector unused for the lifetime of its refresh token is dead too
+    await sql`UPDATE rapt_identity_refresh SET expires_at = now() - interval '1 second'`.execute(ownDb);
+    await sql`UPDATE rapt_identity_client SET created_at = now() - interval '2 hours'`.execute(ownDb);
+    expect(await ownStore.purgeClients()).toBe(2);
+    expect(await ownStore.client(connected)).toBeUndefined();
+  });
+
+  it("say when the oldest client waiting is removed, and read the limits from the environment", async () => {
+    const limitedDb = createDatabase(new PGliteDialect({ pglite: await PGlite.create({ parsers: PGLITE_PARSERS }) }));
+    try {
+      const limited = new IdentityStore(limitedDb, registrationLimits({ IDENTITY_MAX_CLIENTS: "3", IDENTITY_MAX_PENDING_CLIENTS: "2", IDENTITY_CLIENT_GRACE_MINUTES: "10" }));
+      const first = await limited.registerClient([CLAUDE]);
+      await limited.registerClient([CLAUDE]);
+      // the oldest waits since 4 minutes: 6 minutes are left
+      await sql`UPDATE rapt_identity_client SET created_at = now() - interval '4 minutes' WHERE client_id = ${"clientId" in first ? first.clientId : ""}`.execute(limitedDb);
+      const waiting = await limited.registerClient([CLAUDE]);
+      expect(waiting).toMatchObject({ retryAfter: expect.any(Number) });
+      expect("retryAfter" in waiting && waiting.retryAfter > 350 && waiting.retryAfter <= 360).toBe(true);
+
+      // all the clients connected: the first token to expire frees the place
+      const ids = (await sql<{ client_id: string }>`SELECT client_id FROM rapt_identity_client`.execute(limitedDb)).rows.map((r) => r.client_id);
+      for (const id of ids) await limited.createRefreshToken({ clientId: id, user: "ada", scope: "openid" }, 30);
+      expect("clientId" in (await limited.registerClient([CLAUDE]))).toBe(true);
+      await limited.createRefreshToken({ clientId: (await sql<{ client_id: string }>`SELECT client_id FROM rapt_identity_client ORDER BY created_at DESC LIMIT 1`.execute(limitedDb)).rows[0]!.client_id, user: "ada", scope: "openid" }, 30);
+      await sql`UPDATE rapt_identity_refresh SET expires_at = now() + interval '2 days' WHERE client_id = ${ids[0]!}`.execute(limitedDb);
+      const full = await limited.registerClient([CLAUDE]);
+      expect("retryAfter" in full && full.retryAfter > 2 * 86400 - 60 && full.retryAfter <= 2 * 86400).toBe(true);
+    } finally {
+      await limitedDb.destroy();
+    }
+    expect(registrationLimits({})).toEqual({});
+    expect(() => registrationLimits({ IDENTITY_MAX_PENDING_CLIENTS: "0" })).toThrow("IDENTITY_MAX_PENDING_CLIENTS: a whole number of at least 1");
+    expect(() => registrationLimits({ IDENTITY_CLIENT_GRACE_MINUTES: "1h" })).toThrow("IDENTITY_CLIENT_GRACE_MINUTES");
+  });
+
+  it("keep a client in its first hour, while the user signs in", async () => {
+    const created = (await register()).json<{ client_id: string }>().client_id;
+    expect(await ownStore.purgeClients()).toBe(0);
+    expect(await ownStore.client(created)).toBeDefined();
+  });
 });

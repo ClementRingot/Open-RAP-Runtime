@@ -1249,6 +1249,7 @@ and `rapt floorplan`: `--launchpad <file>` (another launchpad) and `--no-launchp
 | `SEED` | — | `auto`: initial data on the first start |
 | `AUTH_MODE` | `none` | `oidc`: bearer tokens and browser sessions |
 | `IDENTITY`, `IDENTITY_ADMIN`, `IDENTITY_ADMIN_PASSWORD`, `IDENTITY_CLIENTS`, `IDENTITY_REDIRECT_ORIGINS` | `off`, `admin` | `on`: the built-in identity provider at `/identity`, its users in the database, the first administrator, the technical clients (JSON), the other origins the browser may come back to; the application signs its users in with it (D142) |
+| `IDENTITY_MAX_CLIENTS`, `IDENTITY_MAX_PENDING_CLIENTS`, `IDENTITY_CLIENT_GRACE_MINUTES` | `500`, `20`, `60` | The clients that register themselves (MCP clients): all of them, those waiting for their first token, the minutes they have to get it before they are removed (D183) |
 | `DEV_USER`, `DEV_ROLES`, `DEV_ATTRIBUTES` | — | development user |
 | `ADMIN_ROLE` | `rapt_admin` | role of the administrators: the administration apps of the launchpad and `$admin` of the applications (D138) |
 | `USER_TIME_ZONE` | UTC | time zone of the users whose token has no `zoneinfo` claim (and of the development user): a SAP key of I_TimeZone (`CET`) or an IANA name (`Europe/Paris`) (D131) |

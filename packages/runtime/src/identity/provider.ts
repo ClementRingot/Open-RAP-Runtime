@@ -412,7 +412,9 @@ ${error === undefined ? "" : `<div class="error" id="error">${escapeHtml(error)}
     const name = typeof body["client_name"] === "string" ? body["client_name"].slice(0, 100) : undefined;
     const secret = method === "none" ? undefined : randomBytes(32).toString("base64url");
     const client = await this.options.store.registerClient(uris as string[], name, secret);
-    if (client === undefined) {
+    if ("retryAfter" in client) {
+      // D183: the seconds until a client is removed
+      reply.header("Retry-After", String(client.retryAfter));
       return this.tokenError(reply, 503, "temporarily_unavailable", "too many registered clients");
     }
     return reply
