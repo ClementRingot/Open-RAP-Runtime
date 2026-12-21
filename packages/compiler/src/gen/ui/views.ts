@@ -52,8 +52,22 @@ function enumItems(field: UiField, empty: boolean): string {
 /** The state of a criticality (0 neutral, 1 negative, 2 critical, 3 positive), as an expression (D57). */
 function criticalityState(field: UiField): string {
   const c = `%{${field.criticality ?? ""}}`;
-  return esc(`{= ${c} === 1 ? 'Error' : ${c} === 2 ? 'Warning' : ${c} === 3 ? 'Success' : 'None' }`);
+  return esc(`{= ${c} === 1 ? 'Error' : ${c} === 2 ? 'Warning' : ${c} === 3 ? 'Success' : ${c} === 5 ? 'Information' : 'None' }`);
 }
+
+/**
+ * D176: the icon of a criticality, as SAP Fiori elements shows it with the state (UI.CriticalityType,
+ * `criticalityRepresentation` WithIcon by default).
+ */
+function criticalityIcon(field: UiField): string {
+  const c = `%{${field.criticality ?? ""}}`;
+  return esc(
+    `{= ${c} === 1 ? 'sap-icon://error' : ${c} === 2 ? 'sap-icon://alert' : ${c} === 3 ? 'sap-icon://sys-enter-2' : ${c} === 5 ? 'sap-icon://information' : '' }`,
+  );
+}
+
+/** D176: an empty value shows "–", as in SAP Fiori elements (emptyIndicatorMode). */
+const EMPTY = ` emptyIndicatorMode="On"`;
 
 /** The value with its text (`@ObjectModel.text.element`, `@UI.textArrangement`, D57). */
 function valueText(field: UiField): string {
@@ -108,9 +122,12 @@ function displayControl(field: UiField, extra: string, upload = false): string {
     case "amount":
     case "decimal":
     case "integer":
-      return `<ObjectNumber${extra} number="{${field.property}}"${field.unit === undefined ? "" : ` unit="{${field.unit}}"`} emphasized="false"${state}/>`;
-    case "boolean":
-      return `<CheckBox${extra} selected="{${field.property}}" editable="false"/>`;
+      return `<ObjectNumber${extra} number="{${field.property}}"${field.unit === undefined ? "" : ` unit="{${field.unit}}"`} emphasized="false"${state}${EMPTY}/>`;
+    case "boolean": {
+      // D176: Yes or No, as SAP Fiori elements shows a boolean in display mode, not a check box
+      const v = `%{${field.property}}`;
+      return `<Text${extra} text="${esc(`{= ${v} === true ? \${i18n>yes} : ${v} === false ? \${i18n>no} : '' }`)}"${EMPTY}/>`;
+    }
     default:
       break;
   }
@@ -124,9 +141,9 @@ function displayControl(field: UiField, extra: string, upload = false): string {
     return `<Link${extra} text="${valueText(field)}" href="${href}"${field.link.kind === "url" ? ' target="_blank"' : ""}/>`;
   }
   if (field.criticality !== undefined) {
-    return `<ObjectStatus${extra} text="${valueText(field)}"${state}/>`;
+    return `<ObjectStatus${extra} text="${valueText(field)}"${state}${field.criticalityWithoutIcon === true ? "" : ` icon="${criticalityIcon(field)}"`}${EMPTY}/>`;
   }
-  return `<Text${extra} text="${valueText(field)}"${field.multiLine === true ? ' renderWhitespace="true"' : ""}/>`;
+  return `<Text${extra} text="${valueText(field)}"${field.multiLine === true ? ' renderWhitespace="true"' : ""}${EMPTY}/>`;
 }
 
 /** A display control (list report cells). */
@@ -418,6 +435,7 @@ function listReport(page: UiPage): string {
             ${viewSwitch}
           </OverflowToolbar>
         </headerToolbar>
+        <noData><IllustratedMessage id="noData" illustrationType="sapIllus-NoSearchResults" illustrationSize="Auto" enableVerticalResponsiveness="true" title="{i18n>noDataFound}" description="{i18n>noDataFoundHint}"/></noData>
         <columns>
             ${columnsAndCells.map((c) => c.column).join("\n            ")}
             ${page.draft === undefined ? "" : `<Column id="${esc(idOf(table.set))}Col_EditingStatus" width="8rem"><Text text="{i18n>editingStatus}"/></Column>`}
@@ -635,10 +653,13 @@ function breadcrumbs(page: UiPage, layout: UiLayout): string {
   if (start?.list !== undefined && start.skipTo === undefined) {
     links.push(`<Link id="crumbList" text="${esc(start.typeNamePlural)}" press=".onNavList"/>`);
   }
-  if (parent !== undefined) {
+  // D176: the parent object of a child entity only: a root with its own list report is reached
+  // from it, not from an object that shows it in a table
+  if (parent !== undefined && page.list === undefined) {
     links.push(`<Link id="crumbParent" text="${esc(parent.typeName)}" press=".onNavBack"/>`);
   }
-  return links.length === 0 ? "" : `<uxap:breadcrumbs><Breadcrumbs id="breadcrumbs" currentLocationText="${esc(page.typeName)}">${links.join("")}</Breadcrumbs></uxap:breadcrumbs>`;
+  // D176: the pages above, without the current one, as the breadcrumbs of SAP Fiori elements
+  return links.length === 0 ? "" : `<uxap:breadcrumbs><Breadcrumbs id="breadcrumbs">${links.join("")}</Breadcrumbs></uxap:breadcrumbs>`;
 }
 
 function tablesOf(section: UiSection): UiTable[] {
@@ -692,7 +713,13 @@ function draftHeader(page: UiPage): string {
 }
 
 function objectPage(page: UiPage, layout: UiLayout): string {
-  const title = page.title === undefined ? `<Title text="${esc(page.typeName)}" wrapping="true"/>` : `<Title text="{${page.title}}" wrapping="true"/>`;
+  // D176: an empty title is "New Object" while the object is created, else "Unnamed Object", as in
+  // SAP Fiori elements
+  const isNew = page.draft === undefined ? "${ui>/createMode}" : "(${ui>/createMode} || (%{IsActiveEntity} === false && %{HasActiveEntity} === false))";
+  const title =
+    page.title === undefined
+      ? `<Title text="${esc(page.typeName)}" wrapping="true"/>`
+      : `<Title text="${esc(`{= %{${page.title}} ? %{${page.title}} : ${isNew} ? \${i18n>newObject} : \${i18n>unnamedObject} }`)}" wrapping="true"/>`;
   const edit = page.updatable
     ? `<Button id="edit" text="{i18n>edit}" type="Emphasized" press=".onEdit" visible="{= !\${ui>/editMode} }"${page.updatableDynamic ? ` enabled="${esc("{= %{__EntityControl/Updatable} !== false }")}"` : ""}/>`
     : "";

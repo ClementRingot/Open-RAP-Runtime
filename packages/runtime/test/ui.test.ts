@@ -70,6 +70,18 @@ describe.skipIf(browserType === undefined)("generated UI (OpenUI5)", () => {
     if (SHOTS !== undefined) await page.screenshot({ path: path.join(SHOTS, "list-report.png") });
   }, 120_000);
 
+  it("shows an illustrated message when no row matches (D176)", async () => {
+    const page = await open();
+    await page.waitForFunction(`document.querySelectorAll('${ROWS}').length >= 3`, undefined, { timeout: 30_000 });
+    await page.locator(`${id("TravelList", "search")} input`).fill("nothing matches this");
+    await page.locator(`${id("TravelList", "search")} input`).press("Enter");
+    const message = page.locator(id("TravelList", "noData"));
+    await message.waitFor({ timeout: 30_000 });
+    // (the title of an illustrated message may hold non-breaking spaces)
+    expect(((await message.textContent()) ?? "").replace(/[\u00a0\u00ad\u200b]/g, " ")).toContain("No data found");
+    expect(await page.locator(`${id("TravelList", "noData")} svg`).count()).toBe(1);
+  }, 120_000);
+
   it("starts from the preload bundles of a UI5 build (D129)", async () => {
     const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
     const scripts: string[] = [];
@@ -243,6 +255,8 @@ describe.skipIf(browserType === undefined)("generated UI (OpenUI5)", () => {
     await page.locator(id("TravelList", "create")).click();
     const field = (section: string, property: string): Locator => page.locator(`${id("TravelObject", `field_${section}_${property}`)}-inner`);
     await field("Travel", "TravelID").waitFor({ timeout: 30_000 });
+    // D176: the title of an object being created, before it has one
+    await page.locator(id("TravelObject", "headerTitle"), { hasText: "New Object" }).first().waitFor({ timeout: 30_000 });
     // D175: the actions of the header are hidden while the object is created, not greyed out
     expect(await page.locator(id("TravelObject", "objectAction_acceptTravel")).count()).toBe(0);
     const values: Array<[string, string, string]> = [
