@@ -1,5 +1,12 @@
 # @open-rap/compiler
 
+## 0.11.3
+
+### Patch Changes
+
+- 8631a19: The documentation gains the road to 1.0: what version 1.0 promises and what is left before it.
+- @open-rap/model@0.11.3
+
 ## 0.11.2
 
 ### Patch Changes
