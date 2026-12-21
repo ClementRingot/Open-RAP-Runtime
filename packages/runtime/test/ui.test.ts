@@ -10,6 +10,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { chromium, id, ROWS, type Browser, type Locator, type Page } from "./browser.js";
 import { generatedFixture, SERVICE, T1, T2, T3, writableApp, type TestApp } from "./helpers.js";
 
+/** A control of the generated application, by its id in the DOM without "#". */
+const control = (suffix: string): string => `sap.ui.require("sap/ui/core/Element").getElementById("container-rapt---${suffix}")`;
+
 const browserType = chromium();
 const RUNTIME_DIR = fileURLToPath(new URL("..", import.meta.url));
 const SHOTS = process.env["RAPT_SCREENSHOTS"];
@@ -60,6 +63,8 @@ describe.skipIf(browserType === undefined)("generated UI (OpenUI5)", () => {
     expect(await page.locator(ROWS).count()).toBe(3);
     // TravelID desc: the first row is the third travel
     expect(await page.locator(ROWS).first().textContent()).toContain("Jan 5, 2027");
+    // D174: the standard view is "Standard", as in SAP Fiori elements, not the title of the page again
+    expect(await page.locator(`${id("TravelList", "variants")} .sapMVarMngmtTitle`).first().textContent()).toBe("Standard");
     // D121: the version info that the theming of the core requests is served
     expect(await page.evaluate(`new Promise(function (r) { sap.ui.require(["sap/ui/VersionInfo"], function (V) { V.load().then(function (o) { r(o.version); }, function (e) { r(String(e)); }); }); })`)).toMatch(/^1\.\d+\.\d+$/);
     if (SHOTS !== undefined) await page.screenshot({ path: path.join(SHOTS, "list-report.png") });
@@ -153,6 +158,39 @@ describe.skipIf(browserType === undefined)("generated UI (OpenUI5)", () => {
     await page.waitForFunction(`document.querySelector('${id("TravelObject", "objectAction_acceptTravel")}').classList.contains('sapMBtnDisabled')`, undefined, { timeout: 30_000 });
   }, 120_000);
 
+  it("enables the actions of the list by the selected rows, and runs them on those that allow it (D175)", async () => {
+    const page = await open();
+    const accept = id("TravelList", "tableAction_acceptTravel");
+    const disabled = (selector: string, value: boolean): string => `!!document.querySelector('${selector}') && document.querySelector('${selector}').classList.contains('sapMBtnDisabled') === ${value}`;
+    await page.waitForFunction(`document.querySelectorAll('${ROWS}').length >= 3`, undefined, { timeout: 30_000 });
+    await page.waitForFunction(disabled(accept, true), undefined, { timeout: 30_000 });
+    // the first row (T3) is accepted: its instance feature control disables the action
+    await page.locator(ROWS).first().locator(".sapMCb").click();
+    await page.waitForFunction(disabled(id("TravelList", "delete"), false), undefined, { timeout: 30_000 });
+    expect(await page.evaluate(disabled(accept, true))).toBe(true);
+    // with an open travel too (several rows, as in SAP Fiori elements): enabled
+    await page.locator(ROWS).nth(2).locator(".sapMCb").click();
+    await page.waitForFunction(disabled(accept, false), undefined, { timeout: 30_000 });
+    const selected = (await page.evaluate(`${control("TravelList--table")}.getSelectedContexts().map((c) => c.getProperty("OverallStatus"))`)) as string[];
+    expect(selected).toEqual(["A", "O"]);
+    await page.locator(accept).click();
+    // the accepted travel is left out once the user agrees
+    await page.getByText("The action can't be performed on 1 of the 2 selected objects").first().waitFor({ timeout: 30_000 });
+    await page.locator(".sapMMessageBox button", { hasText: "OK" }).first().click();
+    await page.getByText("Accept Travel: done").first().waitFor({ timeout: 30_000 });
+    expect((await odata(`Travel(${T1})`))["OverallStatus"]).toBe("A");
+    await page.waitForFunction(disabled(accept, true), undefined, { timeout: 30_000 });
+    // the confirmation of a deletion: Delete, not OK
+    await page.locator(ROWS).first().locator(".sapMCb").click();
+    await page.locator(id("TravelList", "delete")).click();
+    const box = page.locator(".sapMMessageBox", { hasText: "Delete this object?" });
+    await box.waitFor({ timeout: 30_000 });
+    expect(await box.locator("button", { hasText: "Delete" }).count()).toBe(1);
+    expect(await box.locator("button", { hasText: "OK" }).count()).toBe(0);
+    await box.locator("button", { hasText: "Cancel" }).click();
+    expect(await page.locator(ROWS).count()).toBe(3);
+  }, 120_000);
+
   it("creates and deletes child entities in edit mode, saved together", async () => {
     const page = await open();
     await page.locator(ROWS, { hasText: "Jun 1, 2026" }).first().click();
@@ -219,6 +257,8 @@ describe.skipIf(browserType === undefined)("generated UI (OpenUI5)", () => {
     await field("Travel", "TravelID").waitFor({ timeout: 30_000 });
     // D176: the title of an object being created, before it has one
     await page.locator(id("TravelObject", "headerTitle"), { hasText: "New Object" }).first().waitFor({ timeout: 30_000 });
+    // D175: the actions of the header are hidden while the object is created, not greyed out
+    expect(await page.locator(id("TravelObject", "objectAction_acceptTravel")).count()).toBe(0);
     const values: Array<[string, string, string]> = [
       ["Travel", "TravelID", "42"],
       ["Travel", "AgencyID", "070001"],
@@ -240,7 +280,7 @@ describe.skipIf(browserType === undefined)("generated UI (OpenUI5)", () => {
     expect(created[0]).toMatchObject({ Description: "Created in the browser", BeginDate: "2027-03-01", EndDate: "2027-03-09", OverallStatus: "O", TotalPrice: 12.5 });
   }, 120_000);
 
-  it("filters with conditions (range, several values), clears the filters and adapts them", async () => {
+  it("filters with conditions (range, several values), removes them and adapts the filters", async () => {
     const page = await open();
     const rows = `${id("TravelList", "table")} ${ROWS}`;
     // digit sequences without their leading zeros: a range of agencies, then a range of travel IDs
@@ -268,7 +308,13 @@ describe.skipIf(browserType === undefined)("generated UI (OpenUI5)", () => {
     await page.locator(id("TravelList", "go")).click();
     await page.waitForFunction(`document.querySelector('${id("TravelList", "filter_CustomerID")}').classList.contains('sapMInputBaseErrorState') || !!document.querySelector('${id("TravelList", "filter_CustomerID")}-content.sapMInputBaseContentWrapperError')`, undefined, { timeout: 30_000 });
     await page.locator(`${id("TravelList", "filter_CustomerID")}-inner`).fill("");
-    await page.locator(id("TravelList", "clearFilters")).click();
+    // no Clear button by default (D174): the conditions are removed one by one
+    for (const filter of ["filter_AgencyID", "filter_TravelID"]) {
+      await page.locator(`${id("TravelList", filter)} .sapMToken .sapMTokenIcon`).first().click();
+      await page.waitForFunction(`document.querySelectorAll('${id("TravelList", filter)} .sapMToken').length === 0`, undefined, { timeout: 30_000 });
+    }
+    expect(await page.locator(id("TravelList", "clearFilters")).count()).toBe(0);
+    await page.locator(id("TravelList", "go")).click();
     const all = ((await odata("Travel"))["value"] as unknown[]).length;
     await page.waitForFunction(`document.querySelectorAll('${rows}').length === ${all}`, undefined, { timeout: 30_000 });
     // "Adapt Filters": the begin date (a column) becomes a filter, a date range
@@ -318,7 +364,7 @@ describe.skipIf(browserType === undefined)("generated UI (OpenUI5)", () => {
     await page.locator(rows, { hasText: "70009" }).first().click();
     await page.getByText("To be deleted").first().waitFor({ timeout: 30_000 });
     await page.locator(id("TravelObject", "deleteObject")).click();
-    await page.locator(".sapMMessageBox button", { hasText: "OK" }).first().click();
+    await page.locator(".sapMMessageBox button", { hasText: "Delete" }).first().click();
     // back on the List Report: the row is gone
     await page.waitForFunction(`document.querySelectorAll('${rows}').length > 0 && ![...document.querySelectorAll('${rows}')].some((r) => r.textContent.includes('70009'))`, undefined, { timeout: 30_000 });
     // the breadcrumb of an Object Page leads back to the List Report

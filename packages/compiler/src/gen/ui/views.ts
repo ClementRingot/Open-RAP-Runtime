@@ -201,16 +201,26 @@ function input(field: UiField, id: string | undefined): string {
   }
 }
 
+/**
+ * D175: the actions of the header of an object page are hidden while it is edited (created), as in
+ * SAP Fiori elements, not greyed out.
+ */
+const HIDDEN_IN_EDIT = ` visible="${esc("{= !${ui>/editMode} }")}"`;
+
 function actionButton(action: UiAction, owner: string, scope: "object" | "list" | "table"): string {
   const press = `.onAction`;
+  // D175: in the list, an action under instance feature control is enabled when one of the
+  // selected rows allows it (their __OperationControl, read with the rows)
   const enabled =
     scope === "object" && action.dynamic && !action.static
-      ? ` enabled="${esc(`{= %{__OperationControl/${action.name}} !== false && !\${ui>/editMode} }`)}"`
+      ? ` enabled="${esc(`{= %{__OperationControl/${action.name}} !== false }`)}"${HIDDEN_IN_EDIT}`
       : scope === "object"
-        ? ` enabled="${esc("{= !${ui>/editMode} }")}"`
+        ? HIDDEN_IN_EDIT
         : action.static
           ? ""
-          : ` enabled="{ui>/${owner}Selected}"`;
+          : action.dynamic
+            ? ` enabled="${esc(`{= %{ui>/${owner}Actions/${action.name}} === true }`)}"`
+            : ` enabled="{ui>/${owner}Selected}"`;
   return `<Button id="${esc(`${owner}Action_${idOf(action.name)}`)}" text="${esc(action.label)}" press="${press}"${enabled}>
             <customData><core:CustomData key="action" value="${esc(action.name)}"/><core:CustomData key="scope" value="${scope}"/><core:CustomData key="owner" value="${esc(owner)}"/></customData>
           </Button>`;
@@ -228,8 +238,9 @@ function intentData(intent: UiIntent): string {
  * enabled with a selected row when it requires a context.
  */
 function intentButton(intent: UiIntent, owner: "table" | "object"): string {
-  const enabled = owner === "object" ? ` enabled="${esc("{= !${ui>/editMode} }")}"` : intent.requiresContext ? ` enabled="{ui>/tableSelected}"` : "";
-  return `<Button id="${esc(`${owner}Intent_${intent.id}`)}" text="${esc(intent.label)}" press=".onIntentNavigation" visible="${esc(`{= %{ui>/intents/${intent.id}} === true }`)}"${enabled}${owner === "table" ? ' type="Transparent"' : ""}>
+  const enabled = owner === "object" ? "" : intent.requiresContext ? ` enabled="{ui>/tableSelected}"` : "";
+  const visible = owner === "object" ? `{= %{ui>/intents/${intent.id}} === true && !\${ui>/editMode} }` : `{= %{ui>/intents/${intent.id}} === true }`;
+  return `<Button id="${esc(`${owner}Intent_${intent.id}`)}" text="${esc(intent.label)}" press=".onIntentNavigation" visible="${esc(visible)}"${enabled}${owner === "table" ? ' type="Transparent"' : ""}>
             ${intentData(intent)}
           </Button>`;
 }
@@ -272,7 +283,7 @@ const fragment = (name: string): string => `<core:Fragment fragmentName="${esc(n
 
 /** A custom action (D126): its handler is read from the layout by its key. */
 function extensionButton(action: NonNullable<UiPageExtension["actions"]>[number], owner: "object" | "table"): string {
-  const enabled = owner === "object" ? ` enabled="${esc("{= !${ui>/editMode} }")}"` : action.requiresSelection === true ? ` enabled="{ui>/tableSelected}"` : "";
+  const enabled = owner === "object" ? HIDDEN_IN_EDIT : action.requiresSelection === true ? ` enabled="{ui>/tableSelected}"` : "";
   return `<Button id="${esc(`${owner}Ext_${idOf(action.key)}`)}" text="${esc(action.text)}" press=".onExtensionAction"${enabled}${owner === "table" ? ' type="Transparent"' : ""}>
             <customData><core:CustomData key="extension" value="${esc(action.key)}"/></customData>
           </Button>`;
@@ -298,14 +309,8 @@ function filterControl(f: UiField): string {
     case "enum":
       return `<Select id="${controlId}" width="100%" change=".onFilterChange">${enumItems(f, true)}</Select>`;
     default:
-      return `<MultiInput id="${controlId}" width="100%"${f.filter?.single === true ? ' maxTokens="1"' : ""} submit=".onFilterSubmit" tokenUpdate=".onFilterChange" showValueHelp="true" valueHelpRequest=".onFilterValueHelp" placeholder="${esc(placeholderOf(f))}"><customData><core:CustomData key="property" value="${esc(f.property)}"/></customData></MultiInput>`;
+      return `<MultiInput id="${controlId}" width="100%"${f.filter?.single === true ? ' maxTokens="1"' : ""} submit=".onFilterSubmit" tokenUpdate=".onFilterChange" showValueHelp="true" valueHelpRequest=".onFilterValueHelp"><customData><core:CustomData key="property" value="${esc(f.property)}"/></customData></MultiInput>`;
   }
-}
-
-/** A hint of the condition syntax of a filter field. */
-function placeholderOf(f: UiField): string {
-  if (f.kind === "text") return f.valueHelp === undefined && f.key !== true ? "contains, =, *, !=" : "=, *, !=, a...b";
-  return f.kind === "date" || f.kind === "datetime" ? "=, >, <, a...b, a - b" : "=, >, <, a...b";
 }
 
 /**
@@ -319,12 +324,19 @@ function listReport(page: UiPage): string {
   const list = page.list as NonNullable<UiPage["list"]>;
   const table = list.table;
   // draft (D54): the active instances and the new drafts; an edited instance shows its marker
-  const parameters = [`$count: true`, ...(table.orderby === undefined ? [] : [`$orderby: '${table.orderby}'`]), ...(page.draft === undefined ? [] : [`$filter: 'IsActiveEntity eq true or HasActiveEntity eq false'`])];
+  // D175: the operation control of the actions of the toolbar, read with the rows
+  const controlled = table.actions.filter((a) => a.dynamic && !a.static).map((a) => `__OperationControl/${a.name}`);
+  const parameters = [
+    `$count: true`,
+    ...(table.orderby === undefined ? [] : [`$orderby: '${table.orderby}'`]),
+    ...(page.draft === undefined ? [] : [`$filter: 'IsActiveEntity eq true or HasActiveEntity eq false'`]),
+    ...(controlled.length === 0 ? [] : [`$select: '${controlled.join(",")}'`]),
+  ];
   const filters = list.filterFields
     .map((f) => `<VBox id="filterItem_${idOf(f.property)}" class="raptFilterItem" width="12rem" visible="{= %{lr>/visible/${f.property}} === true }"><Label text="${esc(f.label)}" labelFor="filter_${idOf(f.property)}"${f.filter?.mandatory === true ? ' required="true"' : ""}/>${filterControl(f)}</VBox>`)
     .join("\n          ");
   const search = list.searchable
-    ? `<VBox class="raptFilterItem" width="12rem"><Label text="{i18n>search}" labelFor="search"/><SearchField id="search" width="100%" search=".onSearch"/></VBox>`
+    ? `<VBox class="raptFilterItem" width="12rem"><SearchField id="search" width="100%" search=".onSearch"/></VBox>`
     : "";
   const worklist = page.floorplan === "worklist";
   const alp = page.floorplan === "analyticalListPage";
@@ -340,7 +352,7 @@ function listReport(page: UiPage): string {
           ${filters}
           <HBox id="filterButtons" class="raptFilterItem raptFilterButtons">
             <Button id="go" text="{i18n>go}" type="Emphasized" press=".onSearch"/>
-            <Button id="clearFilters" text="{i18n>clear}" type="Transparent" press=".onClearFilters" class="sapUiTinyMarginBegin"/>
+            ${page.settings?.listReport?.showClearButton === true ? `<Button id="clearFilters" text="{i18n>clear}" type="Transparent" press=".onClearFilters" class="sapUiTinyMarginBegin"/>` : ""}
             <Button id="adaptFilters" text="{= \${lr>/active} > 0 ? \${i18n>adaptFilters} + ' (' + \${lr>/active} + ')' : \${i18n>adaptFilters} }" type="Transparent" press=".onAdaptFilters" class="sapUiTinyMarginBegin"/>
           </HBox>
         </FlexBox>
@@ -406,7 +418,7 @@ function listReport(page: UiPage): string {
       <VBox id="content" renderType="Bare" height="100%">
       ${tabs}
       ${chartArea}
-      <Table id="table" ${responsive} visible="{= \${lr>/view} !== 'chart' }" growing="true" growingThreshold="25" growingScrollToLoad="true" mode="SingleSelectLeft" selectionChange=".onSelectionChange" updateFinished=".onUpdateFinished" sticky="ColumnHeaders,HeaderToolbar"
+      <Table id="table" ${responsive} visible="{= \${lr>/view} !== 'chart' }" growing="true" growingThreshold="25" growingScrollToLoad="true" mode="MultiSelect" selectionChange=".onSelectionChange" updateFinished=".onUpdateFinished" sticky="ColumnHeaders,HeaderToolbar"
         items="{path: '/${esc(page.set)}', parameters: {${esc(parameters.join(", "))}}}">
         <headerToolbar>
           <OverflowToolbar>

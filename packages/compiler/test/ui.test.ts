@@ -81,8 +81,11 @@ describe("UI files", () => {
     for (const view of files.filter((f) => f.path.endsWith(".xml"))) {
       expect(XMLValidator.validate(view.content), view.path).toBe(true);
     }
-    expect(file("view/TravelList.view.xml")).toContain("items=\"{path: '/Travel', parameters: {$count: true, $orderby: 'TravelID desc'}}\"");
-    expect(file("view/TravelObject.view.xml")).toContain("enabled=\"{= %{__OperationControl/acceptTravel} !== false &amp;&amp; !${ui&gt;/editMode} }\"");
+    // D175: the operation control of the actions of the toolbar is read with the rows
+    expect(file("view/TravelList.view.xml")).toContain("items=\"{path: '/Travel', parameters: {$count: true, $orderby: 'TravelID desc', $select: '__OperationControl/acceptTravel,__OperationControl/copyTravel'}}\"");
+    expect(file("view/TravelList.view.xml")).toContain(`mode="MultiSelect"`);
+    // D175: enabled by the instance feature control, hidden in edit mode
+    expect(file("view/TravelObject.view.xml")).toContain("enabled=\"{= %{__OperationControl/acceptTravel} !== false }\" visible=\"{= !${ui&gt;/editMode} }\"");
   });
 
   it("shows the title of a form section, and leaves the title of a table to its toolbar (D115)", () => {

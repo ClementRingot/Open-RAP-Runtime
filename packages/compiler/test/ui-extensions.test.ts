@@ -151,3 +151,27 @@ describe("UI extensions (D126)", () => {
     expect(all).not.toContain("core:Fragment");
   });
 });
+
+describe("filter bar of the list report (D174)", () => {
+  async function listView(config: unknown): Promise<string> {
+    const variant = fixtureVariant({});
+    cleanups.push(variant.cleanup);
+    if (config !== undefined) writeFileSync(path.join(variant.dir, "rapt", "config.json"), JSON.stringify(config));
+    const result = await generateApplication(loadProject(variant.dir), { transpile: false, scaffold: false });
+    expect(result.diagnostics.errors()).toEqual([]);
+    return result.files.find((f) => f.path === "ui/view/TravelList.view.xml")?.content ?? "";
+  }
+
+  it("is as in SAP Fiori elements: a search without label, filters without placeholder, no Clear button", async () => {
+    const list = await listView(undefined);
+    expect(list).toContain(`<VBox class="raptFilterItem" width="12rem"><SearchField id="search" width="100%" search=".onSearch"/></VBox>`);
+    const filterBar = list.slice(list.indexOf(`id="search"`), list.indexOf(`id="go"`));
+    expect(filterBar).not.toContain("placeholder=");
+    expect(list).not.toContain(`id="clearFilters"`);
+  });
+
+  it("shows the Clear button with ui.settings.<set>.listReport.showClearButton, in standard mode too", async () => {
+    const list = await listView({ ui: { settings: { Travel: { listReport: { showClearButton: true } } } } });
+    expect(list).toContain(`<Button id="clearFilters" text="{i18n>clear}"`);
+  });
+});

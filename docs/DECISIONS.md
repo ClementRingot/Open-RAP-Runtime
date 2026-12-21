@@ -5468,6 +5468,72 @@ _The issues moved to the repository itself once public: see D74._
   read-only once the travel is accepted in the draft, still editable on the active instance; the
   draft of an accepted travel; the refusal of the change in the draft).
 
+## D174 — The filter bar of a list report as in SAP Fiori elements
+
+- **Context**: next to SAP Fiori elements for OData V4, the filter bar of a generated list report
+  had four differences. The standard view of the variant management was named after the page
+  (*Réservations* under the title *Réservations*), where SAP Fiori elements names it *Standard*.
+  The search field had a *Search* label above it, where the basic search of Fiori elements has
+  none. Each filter field showed its operators as a placeholder (*=, a…b, \*x\*…*), where a field
+  of Fiori elements is empty. The *Clear* button was always there, where Fiori elements hides it
+  unless the manifest asks for it (`showClearButton`).
+- **Decision**:
+  - the standard view is *Standard* (`standardVariant`, translated in the languages of the UI);
+  - the search field has no label, and the filter fields have no placeholder (the operators stay
+    in the *Define Conditions* dialog, D68);
+  - the *Clear* button is hidden by default. `ui.settings.<EntitySet>.listReport.showClearButton:
+    true` in `rapt/config.json` shows it (*Effacer* in French, as in Fiori elements).
+  - `ui.settings` is new: the page settings of the manifest of SAP Fiori elements, by entity set,
+    in both modes. A Fiori elements application on SAP has them in its `manifest.json`
+    (`controlConfiguration` of `@com.sap.vocabularies.UI.v1.SelectionFields`). This is unlike
+    `ui.extensions` (D126), which are blocks written by hand and refused in standard mode
+    (UIX004). CFG003 reports an unknown entity set, page or key, or a value that is not a boolean.
+- **Why**: SAP behavior first. These were feedback items from a review of a generated application
+  against the SAP Fiori design guidelines. The *Adapt Filters (n)* count was already shown as in
+  Fiori elements (when a filter is set, D51), and the title of the variant management keeps the
+  style of `sap.m.VariantManagement` (the link color of the theme).
+- **Tests**: `compiler/test/config.test.ts` (`ui.settings` read in both modes, CFG003),
+  `compiler/test/ui-extensions.test.ts` (the filter bar of the generated view, with and without
+  `showClearButton`), `runtime/test/ui.test.ts` (the *Standard* view, filters removed without the
+  *Clear* button).
+
+## D175 — The actions of a list report and of an object page as in SAP Fiori elements
+
+- **Context**: a review of a generated application against the SAP Fiori design guidelines found
+  five differences from SAP Fiori elements for OData V4.
+  - The rows of a list report were chosen one at a time (radio buttons). Fiori elements selects
+    several (check boxes).
+  - An action of the table toolbar under instance feature control was enabled with any selected
+    row. Pressed on a row that does not allow it, it ended in the technical error of the service
+    (*The action cancel is not possible for Booking(…)*).
+  - The deletion was confirmed in a box *Confirmation* with *OK*. In Fiori elements the button is
+    *Delete*.
+  - The actions of the header of an object page stayed visible, greyed out, while it was edited or
+    created. Fiori elements hides them.
+  - A text of the UI with an apostrophe and an argument was shown wrong: the MessageFormat of the
+    resource bundle takes an apostrophe as a quotation, so the French *Nom d'utilisateur : {0}*
+    lost its argument.
+- **Decision**:
+  - the table of a list report is `MultiSelect`. *Delete* deletes the selected rows. An action is
+    called for each selected row, with its parameters asked once, in one batch. Intent-based
+    navigation and custom actions (D126) get the selected contexts, as before.
+  - an action under instance feature control (`action ( features : instance )`) is enabled when
+    one of the selected rows allows it. The rows are read with its `__OperationControl/<action>`
+    (in the `$select` of the table). Pressed with rows that do not allow it, a warning says on how
+    many of the selected objects it can't be performed, and once the user agrees, the action is
+    called for the others only, as in Fiori elements.
+  - the deletion is confirmed in a warning box *Delete* with the buttons *Delete* and *Cancel*
+    (*Delete the n selected objects?* for several rows), in the list report and on the object page.
+  - the actions of the header of an object page (actions, intent-based navigation, custom actions)
+    are hidden while it is in edit mode; the instance feature control still enables them.
+  - the arguments of a text of the UI replace `{0}`, `{1}`... as they are, without the
+    MessageFormat of the bundle. The message toast of an action is translated too.
+- **Why**: SAP behavior first. The message of the service is still RAP's when an action is called
+  for an instance that does not allow it (another client, the Web API): the UI no longer calls it.
+- **Tests**: `runtime/test/ui.test.ts` (an accepted travel disables *Accept Travel*, an open one
+  enables it, the action on both runs on the open one after the warning; the confirmation *Delete*;
+  the header actions hidden while a travel is created), `runtime/test/ui-intent-navigation.test.ts`.
+
 ## D176 — The display of the values as in SAP Fiori elements
 
 - **Context**: a review of a generated application against the SAP Fiori design guidelines found

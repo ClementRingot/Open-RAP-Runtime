@@ -151,6 +151,10 @@ function checkUi(ui: UiConfigModel, service: ServiceModel, diagnostics: Diagnost
   for (const set of Object.keys(ui.floorplans ?? {})) {
     if (!sets.has(set)) diagnostics.error("CFG003", `rapt/config.json: ui.floorplans: no entity set ${set} in the service`, at);
   }
+  for (const set of Object.keys(ui.settings ?? {})) {
+    // D174: the page settings name an entity set of the service
+    if (!sets.has(set)) diagnostics.error("CFG003", `rapt/config.json: ui.settings: no entity set ${set} in the service`, at);
+  }
   for (const card of ui.overview?.cards ?? []) {
     if (!sets.has(card.entitySet)) diagnostics.error("CFG003", `rapt/config.json: card ${card.title}: no entity set ${card.entitySet} in the service`, at);
   }
