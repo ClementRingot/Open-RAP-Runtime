@@ -10,6 +10,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { chromium, id, ROWS, type Browser, type Locator, type Page } from "./browser.js";
 import { generatedFixture, SERVICE, T1, T2, T3, writableApp, type TestApp } from "./helpers.js";
 
+/** A control of the generated application, by its id in the DOM without "#". */
+const control = (suffix: string): string => `sap.ui.require("sap/ui/core/Element").getElementById("container-rapt---${suffix}")`;
+
 const browserType = chromium();
 const RUNTIME_DIR = fileURLToPath(new URL("..", import.meta.url));
 const SHOTS = process.env["RAPT_SCREENSHOTS"];
@@ -143,6 +146,39 @@ describe.skipIf(browserType === undefined)("generated UI (OpenUI5)", () => {
     await page.waitForFunction(`document.querySelector('${id("TravelObject", "objectAction_acceptTravel")}').classList.contains('sapMBtnDisabled')`, undefined, { timeout: 30_000 });
   }, 120_000);
 
+  it("enables the actions of the list by the selected rows, and runs them on those that allow it (D175)", async () => {
+    const page = await open();
+    const accept = id("TravelList", "tableAction_acceptTravel");
+    const disabled = (selector: string, value: boolean): string => `!!document.querySelector('${selector}') && document.querySelector('${selector}').classList.contains('sapMBtnDisabled') === ${value}`;
+    await page.waitForFunction(`document.querySelectorAll('${ROWS}').length >= 3`, undefined, { timeout: 30_000 });
+    await page.waitForFunction(disabled(accept, true), undefined, { timeout: 30_000 });
+    // the first row (T3) is accepted: its instance feature control disables the action
+    await page.locator(ROWS).first().locator(".sapMCb").click();
+    await page.waitForFunction(disabled(id("TravelList", "delete"), false), undefined, { timeout: 30_000 });
+    expect(await page.evaluate(disabled(accept, true))).toBe(true);
+    // with an open travel too (several rows, as in SAP Fiori elements): enabled
+    await page.locator(ROWS).nth(2).locator(".sapMCb").click();
+    await page.waitForFunction(disabled(accept, false), undefined, { timeout: 30_000 });
+    const selected = (await page.evaluate(`${control("TravelList--table")}.getSelectedContexts().map((c) => c.getProperty("OverallStatus"))`)) as string[];
+    expect(selected).toEqual(["A", "O"]);
+    await page.locator(accept).click();
+    // the accepted travel is left out once the user agrees
+    await page.getByText("The action can't be performed on 1 of the 2 selected objects").first().waitFor({ timeout: 30_000 });
+    await page.locator(".sapMMessageBox button", { hasText: "OK" }).first().click();
+    await page.getByText("Accept Travel: done").first().waitFor({ timeout: 30_000 });
+    expect((await odata(`Travel(${T1})`))["OverallStatus"]).toBe("A");
+    await page.waitForFunction(disabled(accept, true), undefined, { timeout: 30_000 });
+    // the confirmation of a deletion: Delete, not OK
+    await page.locator(ROWS).first().locator(".sapMCb").click();
+    await page.locator(id("TravelList", "delete")).click();
+    const box = page.locator(".sapMMessageBox", { hasText: "Delete this object?" });
+    await box.waitFor({ timeout: 30_000 });
+    expect(await box.locator("button", { hasText: "Delete" }).count()).toBe(1);
+    expect(await box.locator("button", { hasText: "OK" }).count()).toBe(0);
+    await box.locator("button", { hasText: "Cancel" }).click();
+    expect(await page.locator(ROWS).count()).toBe(3);
+  }, 120_000);
+
   it("creates and deletes child entities in edit mode, saved together", async () => {
     const page = await open();
     await page.locator(ROWS, { hasText: "Jun 1, 2026" }).first().click();
@@ -207,6 +243,8 @@ describe.skipIf(browserType === undefined)("generated UI (OpenUI5)", () => {
     await page.locator(id("TravelList", "create")).click();
     const field = (section: string, property: string): Locator => page.locator(`${id("TravelObject", `field_${section}_${property}`)}-inner`);
     await field("Travel", "TravelID").waitFor({ timeout: 30_000 });
+    // D175: the actions of the header are hidden while the object is created, not greyed out
+    expect(await page.locator(id("TravelObject", "objectAction_acceptTravel")).count()).toBe(0);
     const values: Array<[string, string, string]> = [
       ["Travel", "TravelID", "42"],
       ["Travel", "AgencyID", "070001"],
@@ -312,7 +350,7 @@ describe.skipIf(browserType === undefined)("generated UI (OpenUI5)", () => {
     await page.locator(rows, { hasText: "70009" }).first().click();
     await page.getByText("To be deleted").first().waitFor({ timeout: 30_000 });
     await page.locator(id("TravelObject", "deleteObject")).click();
-    await page.locator(".sapMMessageBox button", { hasText: "OK" }).first().click();
+    await page.locator(".sapMMessageBox button", { hasText: "Delete" }).first().click();
     // back on the List Report: the row is gone
     await page.waitForFunction(`document.querySelectorAll('${rows}').length > 0 && ![...document.querySelectorAll('${rows}')].some((r) => r.textContent.includes('70009'))`, undefined, { timeout: 30_000 });
     // the breadcrumb of an Object Page leads back to the List Report
