@@ -1,5 +1,19 @@
 # @open-rap/runtime
 
+## 0.10.4
+
+### Patch Changes
+
+- 55e5962: The generated UI and the launchpad follow SAP Fiori on a phone and in the shell bar (D178).
+  
+  - On a phone, the filter bar of a list report shows the search and a *Filters (n)* button; the filter fields open in a dialog with *Go* and *Adapt Filters*.
+  - The back button of the shell bar of an application shows only when there is a page to go back to.
+  - `help` of `launchpad.json` adds a *Help* button to the shell bars (LPD017 when it is not a URL or a path).
+- Updated dependencies [19cfaff]
+- Updated dependencies [cdcfdd6]
+- Updated dependencies [55e5962]
+  - @open-rap/model@0.10.4
+
 ## 0.10.3
 
 ### Patch Changes
