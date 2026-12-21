@@ -18,6 +18,7 @@ export interface UiText {
 /** The texts of the generated UI (`rapt.app`). */
 export const APP_TEXTS: Record<string, UiText> = {
   home: { en: "Home", fr: "Accueil" },
+  help: { en: "Help", fr: "Aide" },
   userName: { en: "User name: {0}", fr: "Nom d'utilisateur : {0}" },
   roles: { en: "Roles: {0}", fr: "Rôles : {0}" },
   developmentUser: { en: "Development user (no login)", fr: "Utilisateur de développement (sans connexion)" },
@@ -53,6 +54,10 @@ export const APP_TEXTS: Record<string, UiText> = {
   defineConditions: { en: "Define Conditions", fr: "Définir des conditions" },
   selectedItemsAndConditions: { en: "Selected Items and Conditions ({0})", fr: "Éléments sélectionnés et conditions ({0})" },
   noData: { en: "No data", fr: "Aucune donnée" },
+  noDataFound: { en: "No data found", fr: "Aucune donnée trouvée" },
+  noDataFoundHint: { en: "Try changing your search or filter criteria.", fr: "Essayez de modifier vos critères de recherche ou de filtre." },
+  newObject: { en: "New Object", fr: "Nouvel objet" },
+  unnamedObject: { en: "Unnamed Object", fr: "Objet sans nom" },
   // list report
   search: { en: "Search", fr: "Rechercher" },
   filteredBy: { en: "Filtered By: {0}", fr: "Filtré par : {0}" },
@@ -90,10 +95,18 @@ export const APP_TEXTS: Record<string, UiText> = {
   fileName: { en: "File Name", fr: "Nom du fichier" },
   includeFilterSettings: { en: "Include filter settings", fr: "Inclure les paramètres de filtre" },
   filters: { en: "Filters", fr: "Filtres" },
+  close: { en: "Close", fr: "Fermer" },
   exportFinished: { en: "The export is finished.", fr: "L'export est terminé." },
   exportFailed: { en: "The export failed: {0}", fr: "L'export a échoué : {0}" },
   deleteObject: { en: "Delete this object?", fr: "Supprimer cet objet ?" },
   objectDeleted: { en: "Object deleted", fr: "Objet supprimé" },
+  deleteObjects: { en: "Delete the {0} selected objects?", fr: "Supprimer les {0} objets sélectionnés ?" },
+  objectsDeleted: { en: "Objects deleted", fr: "Objets supprimés" },
+  actionNotApplicable: {
+    en: "The action can't be performed on {0} of the {1} selected objects. Continue with the remaining objects?",
+    fr: "L'action ne peut pas être exécutée pour {0} des {1} objets sélectionnés. Continuer avec les autres objets ?",
+  },
+  actionDone: { en: "{0}: done", fr: "{0} : effectué" },
   // object page
   generalInformation: { en: "General Information", fr: "Informations générales" },
   // attachments (D133)
@@ -145,6 +158,7 @@ export const APP_TEXTS: Record<string, UiText> = {
 /** The texts of the launchpad (`rapt.launchpad`). */
 export const LAUNCHPAD_TEXTS: Record<string, UiText> = {
   home: APP_TEXTS["home"] as UiText,
+  help: APP_TEXTS["help"] as UiText,
   developmentUser: APP_TEXTS["developmentUser"] as UiText,
   signOut: APP_TEXTS["signOut"] as UiText,
   searchApps: { en: "Search for apps", fr: "Rechercher des applications" },
@@ -209,9 +223,16 @@ export function textsModule(namespace: string): string {
 
   var oBundle;
 
-  /** A text of the UI in the language of the user (D127): English, French. */
+  /**
+   * A text of the UI in the language of the user (D127): English, French. D175: its arguments
+   * replace {0}, {1}... as they are, without the MessageFormat of the bundle, for which an
+   * apostrophe starts a quotation (the French "d'utilisateur : {0}" lost {0}).
+   */
   function texts(sKey, aArgs) {
-    return oBundle ? oBundle.getText(sKey, aArgs) : sKey;
+    var sText = oBundle ? oBundle.getText(sKey) : sKey;
+    return aArgs ? sText.replace(/\\{(\\d+)\\}/g, function (sMatch, sIndex) {
+      return aArgs[sIndex] === undefined ? sMatch : String(aArgs[sIndex]);
+    }) : sText;
   }
 
   texts.ready = ResourceBundle.create({ bundleName: "${namespace}.i18n.i18n", supportedLocales: ${JSON.stringify(TEXT_LANGUAGES)}, fallbackLocale: "", async: true }).then(function (oLoaded) {

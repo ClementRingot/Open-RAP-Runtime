@@ -1028,6 +1028,10 @@ rap-apps/
 }
 ```
 
+**Help** ([D178](DECISIONS.md)): `"help": "https://wiki.example.com/launchpad"` (or a path of
+the launchpad, `/docs/`) adds a *Help* button to the shell bar of the launchpad and of its
+applications, which opens the page in a new tab (LPD017 for another value).
+
 An application referenced by its sources (`source`) is built with the launchpad, in
 `out/launchpad/apps/<id>`; `build` rather designates the folder of a `rapt build` done
 separately. The content is organized in groups, or in **spaces and pages** ([D48](DECISIONS.md)):

@@ -31,7 +31,7 @@ beforeAll(async () => {
   t = await writableApp(fixture, { ui: { dir: path.join(dir, "ui"), resourcesFrom: RUNTIME_DIR }, auth: { mode: "none", user: "VICTOR", roles: ["travel_viewer"] } });
   await t.app.listen({ port: 0, host: "127.0.0.1" });
   const { config, uiDir } = testLaunchpad(dir, `http://127.0.0.1:${(t.app.server.address() as { port: number }).port}/`);
-  launchpad = await createLaunchpad({ config, auth: { mode: "none", user: "VICTOR", roles: ["travel_viewer"] }, ui: { dir: uiDir, resourcesFrom: RUNTIME_DIR } });
+  launchpad = await createLaunchpad({ config: { ...config, help: "https://help.example.com/launchpad" }, auth: { mode: "none", user: "VICTOR", roles: ["travel_viewer"] }, ui: { dir: uiDir, resourcesFrom: RUNTIME_DIR } });
   await launchpad.listen({ port: 0, host: "127.0.0.1" });
   base = `http://127.0.0.1:${(launchpad.server.address() as { port: number }).port}`;
   // the same content in spaces and pages (D48); the space of the managers is hidden from the viewer
@@ -100,6 +100,37 @@ describe.skipIf(browserType === undefined)("the launchpad in a browser", () => {
     await page.locator("#container-rapt---appView--shellBar img").first().click();
     await page.locator(tile("travel-manage")).waitFor({ timeout: 60_000 });
     expect(await page.evaluate("location.pathname")).toBe("/ui/index.html");
+  }, 120_000);
+
+  it("shows the back button of the shell with a page to go back to, and the help of the launchpad (D178)", async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    const opened = "window.__opened = []; window.open = function (sUrl) { window.__opened.push(sUrl); return null; }";
+    const navButton = `sap.ui.require("sap/ui/core/Element").getElementById("container-rapt---appView--shellBar").getShowNavButton()`;
+    await page.goto(`${base}/`);
+    await page.locator(tile("travel-manage")).waitFor({ timeout: 60_000 });
+    await page.evaluate(opened);
+    await page.locator("#container-launchpad---home--help").click();
+    expect(await page.evaluate("window.__opened")).toEqual(["https://help.example.com/launchpad"]);
+    // opened by its address alone: nothing to go back to
+    await page.goto(`${base}/apps/travel/ui/index.html`);
+    await page.locator(ROWS).first().waitFor({ timeout: 60_000 });
+    await page.waitForFunction(`(document.querySelector('#container-rapt---appView--shellBar')?.offsetParent ?? null) !== null`, undefined, { timeout: 30_000 });
+    expect(await page.evaluate(navButton)).toBe(false);
+    // a page of the application: back to the list
+    await page.locator(ROWS).first().click();
+    await page.waitForFunction(navButton, undefined, { timeout: 30_000 });
+    await page.evaluate(`sap.ui.require("sap/ui/core/Element").getElementById("container-rapt---appView--shellBar").fireNavButtonPressed()`);
+    await page.waitForFunction(`!${navButton}`, undefined, { timeout: 30_000 });
+    expect(await page.evaluate("location.hash")).toBe("");
+    // the help of the launchpad in the shell bar of the application
+    await page.evaluate(opened);
+    await page.locator("#container-rapt---appView--help").click();
+    expect(await page.evaluate("window.__opened")).toEqual(["https://help.example.com/launchpad"]);
+    // opened from a tile: back to the launchpad
+    await page.goto(`${base}/`);
+    await page.locator(tile("travel-manage")).click();
+    await page.locator(ROWS).first().waitFor({ timeout: 60_000 });
+    await page.waitForFunction(navButton, undefined, { timeout: 30_000 });
   }, 120_000);
 
   it("navigates by intent from the hash of the launchpad", async () => {

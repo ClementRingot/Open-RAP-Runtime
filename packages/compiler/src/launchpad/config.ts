@@ -307,7 +307,7 @@ function kpiOf(tile: TileSource, app: ResolvedApp | undefined, name: string, at:
 
 export function resolveLaunchpad(file: string, diagnostics: Diagnostics, options: ResolveOptions = {}): LaunchpadResolution | undefined {
   const at: Location = { file };
-  let source: { title?: unknown; apps?: unknown; groups?: unknown; spaces?: unknown; claims?: unknown };
+  let source: { title?: unknown; help?: unknown; apps?: unknown; groups?: unknown; spaces?: unknown; claims?: unknown };
   try {
     source = JSON.parse(readFileSync(file, "utf8")) as typeof source;
   } catch (error) {
@@ -319,6 +319,11 @@ export function resolveLaunchpad(file: string, diagnostics: Diagnostics, options
     return undefined;
   }
   const base = path.dirname(path.resolve(file));
+  // D178: the page of help of the shell bars, an absolute URL or a path of the launchpad
+  const help = text(source.help);
+  if (source.help !== undefined && (help === undefined || !/^(https?:\/\/[^\s]+|\/[^\s]*)$/.test(help))) {
+    diagnostics.error("LPD017", `help is the address of the page of help: an http(s) URL or a path of the launchpad (found ${JSON.stringify(source.help)})`, at);
+  }
 
   const apps: ResolvedApp[] = [];
   for (const entry of Array.isArray(source.apps) ? (source.apps as AppSource[]) : []) {
@@ -533,6 +538,7 @@ export function resolveLaunchpad(file: string, diagnostics: Diagnostics, options
   const claims = [...new Set([...apps.flatMap((a) => authorizationClaims(a.model?.authorizations)), ...extra])].sort();
   const model: LaunchpadModel = {
     title: text(source.title) ?? "Launchpad",
+    ...(help !== undefined && /^(https?:\/\/[^\s]+|\/[^\s]*)$/.test(help) ? { help } : {}),
     apps: apps.map((a) => ({ id: a.id, title: a.title, url: a.url, servicePaths: a.servicePaths, ...(a.model?.services?.notifications === true ? { notifications: true } : {}), ...(adminAreas(a.model?.services).length === 0 ? {} : { admin: adminAreas(a.model?.services) }), ...(Object.keys(catalogsByRole(a.model?.authorizations)).length === 0 ? {} : { catalogs: catalogsByRole(a.model?.authorizations) }), ...(a.model?.businessConfigurations === undefined ? {} : { configurations: launchpadConfigurations(a.model) }) })),
     groups,
     ...(spaces === undefined ? {} : { spaces }),
