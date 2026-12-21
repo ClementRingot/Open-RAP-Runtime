@@ -309,9 +309,33 @@ function filterControl(f: UiField): string {
     case "enum":
       return `<Select id="${controlId}" width="100%" change=".onFilterChange">${enumItems(f, true)}</Select>`;
     default:
-      return `<MultiInput id="${controlId}" width="100%"${f.filter?.single === true ? ' maxTokens="1"' : ""} submit=".onFilterSubmit" tokenUpdate=".onFilterChange" showValueHelp="true" valueHelpRequest=".onFilterValueHelp"><customData><core:CustomData key="property" value="${esc(f.property)}"/></customData></MultiInput>`;
+      break;
   }
+  const property = `<customData><core:CustomData key="property" value="${esc(f.property)}"/></customData>`;
+  const help = f.valueHelp;
+  if (help?.fixedValues === true) {
+    // D177: the values of a fixed value list (Common.ValueListWithFixedValues) in a drop-down list
+    // of the filter bar, as SAP Fiori elements: several values, or one with a single value filter
+    const description = help.columns.slice(1).find((c) => c.string);
+    const select = [...new Set([help.element, ...(description === undefined ? [] : [description.property])])].join(",");
+    const items = esc(`{ path: '/${help.set}', templateShareable: false, length: 500, parameters: { $select: '${select}' } }`);
+    const item = `<core:ListItem key="{${help.element}}" text="{${description?.property ?? help.element}}"${description === undefined ? "" : ` additionalText="{${help.element}}"`}/>`;
+    return f.filter?.single === true
+      ? `<ComboBox id="${controlId}" width="100%" showSecondaryValues="${description !== undefined}" selectionChange=".onFilterChange" items="${items}">${item}${property}</ComboBox>`
+      : `<MultiComboBox id="${controlId}" width="100%" showSecondaryValues="${description !== undefined}" selectionFinish=".onFilterChange" items="${items}">${item}${property}</MultiComboBox>`;
+  }
+  if (f.kind === "date" && f.filter?.single === true) {
+    // D177: a date filtered on one value or one range: the semantic dates of SAP Fiori elements
+    // (DynamicDateRange): today, yesterday, this week, last 7 days, a date, a range...
+    const options = f.filter.expressions === "SingleValue" ? DATE_VALUE_OPTIONS : DATE_RANGE_OPTIONS;
+    return `<DynamicDateRange id="${controlId}" width="100%" standardOptions="${options.join(",")}" change=".onFilterChange">${property}</DynamicDateRange>`;
+  }
+  return `<MultiInput id="${controlId}" width="100%"${f.filter?.single === true ? ' maxTokens="1"' : ""} submit=".onFilterSubmit" tokenUpdate=".onFilterChange" showValueHelp="true" valueHelpRequest=".onFilterValueHelp">${property}</MultiInput>`;
 }
+
+/** D177: the semantic date options of a date filtered on one value, and on one range. */
+const DATE_VALUE_OPTIONS = ["DATE", "TODAY", "YESTERDAY", "TOMORROW"];
+const DATE_RANGE_OPTIONS = [...DATE_VALUE_OPTIONS, "DATERANGE", "FROM", "TO", "LASTDAYS", "NEXTDAYS", "THISWEEK", "LASTWEEK", "NEXTWEEK", "THISMONTH", "LASTMONTH", "NEXTMONTH", "THISYEAR", "LASTYEAR", "NEXTYEAR"];
 
 /**
  * The avatar of the signed-in user in the title of a page, when the application runs standalone

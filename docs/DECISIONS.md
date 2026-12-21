@@ -5568,3 +5568,39 @@ _The issues moved to the repository itself once public: see D74._
   icon, an empty value; the title and the breadcrumbs), `runtime/test/ui.test.ts` (the illustrated
   message of a search without result, *New Object* on creation), `runtime/test/table-entity.test.ts`
   (the icon of a criticality).
+
+## D177 — Drop-down lists and semantic dates in the filter bar
+
+- **Context**: in the filter bar of a generated list report, every field other than a boolean or
+  an enumeration was a `MultiInput` with a value help dialog and conditions. SAP Fiori elements for
+  OData V4 differs for two kinds of field:
+  - a field whose value help is a fixed value list (`Common.ValueListWithFixedValues`, from
+    `@ObjectModel.resultSet.sizeCategory: #XS`) is a drop-down list of its values (a payment
+    method, a status);
+  - a date filtered on one value or one range (`@Consumption.filter.selectionType: #SINGLE`, or
+    `#INTERVAL` without `multipleSelections`) is a `DynamicDateRange` with semantic dates
+    (*Today*, *This Week*, *Last X Days*, a date, a range...).
+  A review of a generated application against the SAP Fiori design guidelines found both.
+- **Decision**:
+  - a filter field with a fixed value list is a `sap.m.MultiComboBox` (a `ComboBox` for a single
+    value filter). Its items are the rows of the value help, with their description
+    (`showSecondaryValues`) when the value help has one. The selected values are the conditions
+    "equal to" of the field (`=A`, `=X`), in the variants as before;
+  - a date filter field (`Edm.Date`) on one value or one range is a `sap.m.DynamicDateRange`. Its
+    options are the dates of one day (*Date*, *Today*, *Yesterday*, *Tomorrow*) for a single
+    value, and also a range, *From*, *To*, the last and next days, the weeks, months and years for
+    one range. Its value is resolved to a condition (`EQ`, `BT`, `GE`, `LE`) when the filter is
+    applied: *Today* in a saved variant is the day the variant is used. A variant keeps it as
+    `@` and its JSON value (`@{"operator":"TODAY","values":[]}`, the fixed dates as `yyyy-MM-dd`).
+    A default value, an intent parameter or a variant saved before (`=2026-12-01`, `a...b`) is a
+    fixed date or range;
+  - the List controller reads and writes the conditions of a field in one place
+    (`_conditionTexts`, `_setConditionTexts`), for the variants, the defaults (D57), the intent
+    parameters (D128), the mandatory filters, the summary and the export (D143).
+- **Why**: SAP behavior first. `MultiComboBox`, `ComboBox` and `DynamicDateRange` are controls of
+  OpenUI5 (`sap.m`), and `sap.m.DynamicDateUtil` resolves the semantic dates in the time zone of
+  the user, as in Fiori elements.
+- **Tests**: `runtime/test/ui-filter-controls.test.ts` (a variant of the Travel fixture: the
+  status in a drop-down list of several values, the begin date on one range with a range and
+  *Today*, a variant applied again), `compiler/test/ui.test.ts` (the semantic dates kept and
+  resolved by `controller/filters.js`).
