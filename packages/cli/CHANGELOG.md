@@ -1,5 +1,14 @@
 # open-rap-runtime
 
+## 0.11.1
+
+### Patch Changes
+
+- a63e828: D181: the built-in identity provider registers confidential MCP clients (`client_secret_basic`, `client_secret_post`) with a secret of their own, as its metadata announced; a client such as Claude's custom connector no longer fails to start the connection.
+- Updated dependencies [a63e828]
+  - @open-rap/runtime@0.11.1
+  - @open-rap/compiler@0.11.1
+
 ## 0.11.0
 
 ### Minor Changes

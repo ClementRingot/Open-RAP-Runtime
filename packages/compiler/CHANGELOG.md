@@ -1,5 +1,11 @@
 # @open-rap/compiler
 
+## 0.11.1
+
+### Patch Changes
+
+- @open-rap/model@0.11.1
+
 ## 0.11.0
 
 ### Minor Changes
