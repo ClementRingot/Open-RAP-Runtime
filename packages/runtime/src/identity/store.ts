@@ -75,12 +75,30 @@ const REFRESH_TABLE = "rapt_identity_refresh";
 /** D169: the clients that may register themselves; the registration endpoint refuses more. */
 export const MAX_REGISTERED_CLIENTS = 500;
 
-/** A client that registered itself (RFC 7591, D169): public, PKCE, its redirect URIs only. */
+/**
+ * A client that registered itself (RFC 7591, D169): PKCE, its redirect URIs only; public, or
+ * confidential with a secret of its own (D181), of which only the SHA-256 is kept.
+ */
 export interface RegisteredClient {
   clientId: string;
   name?: string;
   redirectUris: string[];
   created: string;
+  /** D181: the SHA-256 (base64url) of the secret of a confidential client. */
+  secretSha256?: string;
+}
+
+/** D181: is this the secret of the registered client (compared in constant time)? */
+export function registeredSecretMatches(client: RegisteredClient, secret: string | undefined): boolean {
+  if (client.secretSha256 === undefined) {
+    return true;
+  }
+  if (secret === undefined) {
+    return false;
+  }
+  const expected = Buffer.from(client.secretSha256, "base64url");
+  const actual = createHash("sha256").update(secret).digest();
+  return expected.length === actual.length && timingSafeEqual(actual, expected);
 }
 
 /** A refresh token, as kept: its SHA-256 only. */
@@ -226,27 +244,32 @@ export class IdentityStore {
     return Number(result.numAffectedRows ?? 0) > 0;
   }
 
-  /** D169: registers a client (RFC 7591); undefined when MAX_REGISTERED_CLIENTS are registered. */
-  public async registerClient(redirectUris: string[], name?: string): Promise<RegisteredClient | undefined> {
+  /**
+   * D169: registers a client (RFC 7591); undefined when MAX_REGISTERED_CLIENTS are registered. D181:
+   * with `secret`, a confidential client, of which the SHA-256 of the secret is kept.
+   */
+  public async registerClient(redirectUris: string[], name?: string, secret?: string): Promise<RegisteredClient | undefined> {
     await this.init();
     const count = Number((await sql<{ n: number | string }>`SELECT count(*) AS n FROM ${sql.table(CLIENT_TABLE)}`.execute(this.db)).rows[0]?.n ?? 0);
     if (count >= MAX_REGISTERED_CLIENTS) {
       return undefined;
     }
     const clientId = `dyn-${randomBytes(16).toString("base64url")}`;
-    await sql`INSERT INTO ${sql.table(CLIENT_TABLE)} (client_id, client_name, redirect_uris) VALUES (${clientId}, ${name ?? null}, ${JSON.stringify(redirectUris)})`.execute(this.db);
+    await sql`INSERT INTO ${sql.table(CLIENT_TABLE)} (client_id, client_name, redirect_uris, client_secret_sha256)
+      VALUES (${clientId}, ${name ?? null}, ${JSON.stringify(redirectUris)}, ${secret === undefined ? null : sha256(secret)})`.execute(this.db);
     return this.client(clientId);
   }
 
   public async client(clientId: string): Promise<RegisteredClient | undefined> {
     await this.init();
-    const row = (await sql<{ client_id: string; client_name: string | null; redirect_uris: string; created_at: Date | string }>`
-      SELECT client_id, client_name, redirect_uris, created_at FROM ${sql.table(CLIENT_TABLE)} WHERE client_id = ${clientId}`.execute(this.db)).rows[0];
+    const row = (await sql<{ client_id: string; client_name: string | null; redirect_uris: string; created_at: Date | string; client_secret_sha256: string | null }>`
+      SELECT client_id, client_name, redirect_uris, created_at, client_secret_sha256 FROM ${sql.table(CLIENT_TABLE)} WHERE client_id = ${clientId}`.execute(this.db)).rows[0];
     if (row === undefined) {
       return undefined;
     }
     const client: RegisteredClient = { clientId: row.client_id, redirectUris: JSON.parse(row.redirect_uris) as string[], created: iso(row.created_at)! };
     if (row.client_name !== null && row.client_name !== "") client.name = row.client_name;
+    if (row.client_secret_sha256 !== null) client.secretSha256 = row.client_secret_sha256;
     return client;
   }
 
