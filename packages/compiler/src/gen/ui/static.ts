@@ -219,7 +219,7 @@ export const COMPONENT = `sap.ui.define([
 
     init: function () {
       UIComponent.prototype.init.apply(this, arguments);
-      var oUi = new JSONModel({ editMode: false, createMode: false, draft: false, busy: false, tableSelected: false, childSelected: false, permissions: {}, user: undefined, collab: { users: [] } });
+      var oUi = new JSONModel({ editMode: false, createMode: false, draft: false, busy: false, tableSelected: false, tableActions: {}, childSelected: false, permissions: {}, user: undefined, collab: { users: [] } });
       var that = this;
       this._aUserCallbacks = [];
       // the parameters of the intent the application was opened with (D128): ?TravelID=2, read
@@ -776,21 +776,47 @@ export const SUPPORT = `sap.ui.define([
       });
     },
 
-    /** Calls an action (or a function); resolves its return value context, or null when cancelled. */
-    invoke: function (oView, oPage, oAction, oContext) {
+    /**
+     * Calls an action (or a function); resolves its return value context, or null when cancelled.
+     * D175: with several contexts (the selected rows), the parameters are asked once and the action
+     * is called for each of them, in one batch; the return value is the one of the first.
+     */
+    invoke: function (oView, oPage, oAction, vContext) {
+      var aContexts = Array.isArray(vContext) ? vContext : [vContext];
       return support.askParameters(oView, oAction).then(function (oValues) {
         if (oValues === null) {
           return null;
         }
         Messaging.removeAllMessages();
         var oModel = oView.getModel();
-        var oOperation = oAction.static
-          ? oModel.bindContext("/" + oPage.set + "/" + oAction.qualified + "(...)")
-          : oModel.bindContext(oAction.qualified + "(...)", oContext, { $$inheritExpandSelect: true });
-        Object.keys(oValues).forEach(function (sName) {
-          oOperation.setParameter(sName, oValues[sName]);
+        return Promise.all((oAction.static ? [undefined] : aContexts).map(function (oContext) {
+          var oOperation = oAction.static
+            ? oModel.bindContext("/" + oPage.set + "/" + oAction.qualified + "(...)")
+            : oModel.bindContext(oAction.qualified + "(...)", oContext, { $$inheritExpandSelect: true });
+          Object.keys(oValues).forEach(function (sName) {
+            oOperation.setParameter(sName, oValues[sName]);
+          });
+          return oOperation.invoke();
+        })).then(function (aResults) {
+          return aResults[0];
         });
-        return oOperation.invoke();
+      });
+    },
+
+    /**
+     * D175: the confirmation of a deletion, as in SAP Fiori elements: its title and its button are
+     * Delete (not OK); resolves true when confirmed.
+     */
+    confirmDelete: function (iCount) {
+      return new Promise(function (resolve) {
+        MessageBox.warning(iCount > 1 ? texts("deleteObjects", [iCount]) : texts("deleteObject"), {
+          title: texts("delete"),
+          actions: [texts("delete"), MessageBox.Action.CANCEL],
+          emphasizedAction: texts("delete"),
+          onClose: function (sAction) {
+            resolve(sAction === texts("delete"));
+          }
+        });
       });
     },
 
@@ -2105,7 +2131,7 @@ export const LIST_CONTROLLER = `sap.ui.define([
       oPage.list.filterFields.forEach(function (f) {
         oVisible[f.property] = oPage.list.selectionFields.some(function (s) { return s.property === f.property; });
       });
-      this._oLr = new JSONModel({ visible: oVisible, columns: {}, sort: [], active: 0, summary: texts("filteredBy", [texts("none")]), tableTitle: oPage.typeNamePlural, count: undefined, variant: STANDARD, defaultVariant: STANDARD, modified: false, variants: [{ key: STANDARD, title: oPage.typeNamePlural, author: "", changeable: false, favorite: true }], view: "both", chartSelection: "", tab: "all", tabCounts: {} });
+      this._oLr = new JSONModel({ visible: oVisible, columns: {}, sort: [], active: 0, summary: texts("filteredBy", [texts("none")]), tableTitle: oPage.typeNamePlural, count: undefined, variant: STANDARD, defaultVariant: STANDARD, modified: false, variants: [{ key: STANDARD, title: texts("standardVariant"), author: "", changeable: false, favorite: true }], view: "both", chartSelection: "", tab: "all", tabCounts: {} });
       this._aFilters = [];
       this.getView().setModel(this._oLr, "lr");
       this._oStandard = this._state();
@@ -2245,7 +2271,7 @@ export const LIST_CONTROLLER = `sap.ui.define([
         this._loadTabCounts();
         this.byId("table").getBinding("items").refresh();
         this.byId("table").removeSelections(true);
-        this.getView().getModel("ui").setProperty("/tableSelected", false);
+        this.onSelectionChange();
       }
     },
 
@@ -2877,8 +2903,21 @@ export const LIST_CONTROLLER = `sap.ui.define([
       return aRows;
     },
 
+    /**
+     * D175: the selected rows (several, as in SAP Fiori elements) enable the actions of the toolbar;
+     * an action under instance feature control when one of them allows it.
+     */
     onSelectionChange: function () {
-      this.getView().getModel("ui").setProperty("/tableSelected", !!this.byId("table").getSelectedItem());
+      var aContexts = this.byId("table").getSelectedContexts();
+      var oUi = this.getView().getModel("ui");
+      var mActions = {};
+      this._page().list.table.actions.forEach(function (a) {
+        if (a.dynamic && !a.static) {
+          mActions[a.name] = aContexts.some(function (c) { return c.getProperty("__OperationControl/" + a.name) !== false; });
+        }
+      });
+      oUi.setProperty("/tableActions", mActions);
+      oUi.setProperty("/tableSelected", aContexts.length > 0);
     },
 
     /** A custom action of the table toolbar (D126). */
@@ -2929,24 +2968,25 @@ export const LIST_CONTROLLER = `sap.ui.define([
     },
 
     onDelete: function () {
-      var oItem = this.byId("table").getSelectedItem();
-      if (!oItem) {
+      var aContexts = this.byId("table").getSelectedContexts();
+      var that = this;
+      if (aContexts.length === 0) {
         return;
       }
-      var oContext = oItem.getBindingContext();
-      var that = this;
-      MessageBox.confirm(texts("deleteObject"), {
-        onClose: function (sAction) {
-          if (sAction !== MessageBox.Action.OK) {
-            return;
-          }
-          oContext.delete("$auto").then(function () {
-            that.getView().getModel("ui").setProperty("/tableSelected", false);
-            MessageToast.show(texts("objectDeleted"));
-          }, function (oError) {
-            MessageBox.error(support.errorText(oError));
-          });
+      support.confirmDelete(aContexts.length).then(function (bConfirmed) {
+        if (!bConfirmed) {
+          return;
         }
+        Promise.all(aContexts.map(function (oContext) {
+          return oContext.delete("$auto");
+        })).then(function () {
+          that.byId("table").removeSelections(true);
+          that.onSelectionChange();
+          MessageToast.show(texts(aContexts.length > 1 ? "objectsDeleted" : "objectDeleted"));
+        }, function (oError) {
+          that.onSelectionChange();
+          MessageBox.error(support.errorText(oError));
+        });
       });
     },
 
@@ -2954,19 +2994,34 @@ export const LIST_CONTROLLER = `sap.ui.define([
       var oButton = oEvent.getSource();
       var oPage = this._page();
       var oAction = support.action(oPage, oButton.data("action"), oPage.list.table.actions);
-      var oItem = this.byId("table").getSelectedItem();
-      var oContext = oItem ? oItem.getBindingContext() : undefined;
+      var aSelected = this.byId("table").getSelectedContexts();
       var that = this;
-      if (!oAction || (!oAction.static && !oContext)) {
+      if (!oAction || (!oAction.static && aSelected.length === 0)) {
         return;
       }
-      support.invoke(this.getView(), oPage, oAction, oContext).then(function (oResult) {
+      // D175: only the rows whose instance feature control allows the action, as SAP Fiori elements
+      // does: the others are left out once the user agrees
+      var aContexts = oAction.dynamic && !oAction.static ? aSelected.filter(function (c) { return c.getProperty("__OperationControl/" + oAction.name) !== false; }) : aSelected;
+      var oApplicable = aContexts.length === aSelected.length ? Promise.resolve(true) : new Promise(function (resolve) {
+        MessageBox.warning(texts("actionNotApplicable", [aSelected.length - aContexts.length, aSelected.length]), {
+          actions: [MessageBox.Action.OK, MessageBox.Action.CANCEL],
+          emphasizedAction: MessageBox.Action.OK,
+          onClose: function (sAction) {
+            resolve(sAction === MessageBox.Action.OK);
+          }
+        });
+      });
+      oApplicable.then(function (bGo) {
+        return bGo && aContexts.length > 0 ? support.invoke(that.getView(), oPage, oAction, oAction.static ? undefined : aContexts) : null;
+      }).then(function (oResult) {
         if (oResult === null) {
           return;
         }
-        MessageToast.show(oAction.label + ": done");
+        MessageToast.show(texts("actionDone", [oAction.label]));
         that.byId("table").getBinding("items").refresh();
-        if ((oAction.factory || oAction.static) && oResult && oAction.returnsEntity) {
+        that.byId("table").removeSelections(true);
+        that.onSelectionChange();
+        if ((oAction.factory || oAction.static) && aContexts.length <= 1 && oResult && oAction.returnsEntity) {
           that.getOwnerComponent().getRouter().navTo(that._sSet + "Object", { key: support.keyPredicate(oPage, oResult.getObject()) });
         }
       }, function (oError) {
@@ -3828,19 +3883,17 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
     onDelete: function () {
       var oContext = this.getView().getBindingContext();
       var that = this;
-      MessageBox.confirm(texts("deleteObject"), {
-        onClose: function (sAction) {
-          if (sAction !== MessageBox.Action.OK) {
-            return;
-          }
-          oContext.delete("$auto").then(function () {
-            that.getOwnerComponent().markStale();
-            MessageToast.show(texts("objectDeleted"));
-            that._back();
-          }, function (oError) {
-            MessageBox.error(support.errorText(oError));
-          });
+      support.confirmDelete(1).then(function (bConfirmed) {
+        if (!bConfirmed) {
+          return;
         }
+        oContext.delete("$auto").then(function () {
+          that.getOwnerComponent().markStale();
+          MessageToast.show(texts("objectDeleted"));
+          that._back();
+        }, function (oError) {
+          MessageBox.error(support.errorText(oError));
+        });
       });
     },
 
@@ -3856,7 +3909,7 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
         if (oResult === null) {
           return;
         }
-        MessageToast.show(oAction.label + ": done");
+        MessageToast.show(texts("actionDone", [oAction.label]));
         that.getOwnerComponent().markStale();
         if (oAction.factory && oResult && oAction.returnsEntity) {
           that.getOwnerComponent().getRouter().navTo(that._sSet + "Object", { key: support.keyPredicate(oPage, oResult.getObject()) });

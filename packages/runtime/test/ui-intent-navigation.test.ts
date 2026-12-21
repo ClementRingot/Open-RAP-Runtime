@@ -101,7 +101,7 @@ describe.skipIf(browserType === undefined)("intent-based navigation in the gener
     await page.locator(button).waitFor({ timeout: 30_000 });
     // requiresContext: disabled without a selected row
     await page.waitForFunction(has(button, "sapMBtnDisabled", true), undefined, { timeout: 30_000 });
-    await page.locator(ROWS).first().locator(".sapMRb").click();
+    await page.locator(ROWS).first().locator(".sapMCb").click();
     await page.waitForFunction(has(button, "sapMBtnDisabled", false), undefined, { timeout: 30_000 });
     const travelId = await page.evaluate(`${control("TravelList--table")}.getSelectedContexts()[0].getProperty("TravelID")`);
     await page.locator(button).click();

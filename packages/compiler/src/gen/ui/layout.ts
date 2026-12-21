@@ -61,6 +61,8 @@ export interface UiField {
   options?: UiOption[];
   /** `criticality` of the line item, identification or data point: the property giving 0 to 3 (D57). */
   criticality?: string;
+  /** D176: `criticalityRepresentation: #WITHOUT_ICON`: the state without its icon (default: with). */
+  criticalityWithoutIcon?: true;
   /** `@ObjectModel.text.element` and `@UI.textArrangement` (D57). */
   text?: { property: string; arrangement: "TextFirst" | "TextLast" | "TextOnly" | "TextSeparate" };
   /** `@UI.multiLineText` (D57). */
@@ -260,6 +262,8 @@ export interface UiPage {
   changeHistory?: true;
   /** Extensions of the list report and of the object page (D126), from rapt/config.json. */
   extensions?: { listReport?: UiPageExtension; objectPage?: UiPageExtension };
+  /** D174: the page settings of rapt/config.json (ui.settings), as in the manifest of SAP Fiori elements. */
+  settings?: { listReport?: { showClearButton?: true } };
 }
 
 /** Where an extension goes (D126). */
@@ -447,6 +451,8 @@ class LayoutBuilder {
     const dataPoint = getAnnotation(annotations, "UI.dataPoint");
     const criticality = str(entry?.["criticality"]) ?? (isObject(dataPoint) ? str(dataPoint["criticality"]) : undefined);
     if (has(criticality)) result.criticality = criticality;
+    const representation = str(entry?.["criticalityRepresentation"]) ?? (isObject(dataPoint) ? str(dataPoint["criticalityRepresentation"]) : undefined);
+    if (has(criticality) && representation?.replace(/^#/, "").toUpperCase() === "WITHOUT_ICON") result.criticalityWithoutIcon = true;
     const textElement = getAnnotation(annotations, "ObjectModel.text.element");
     const textProperty = Array.isArray(textElement) ? str(textElement[0]) : str(textElement);
     if (has(textProperty) && textProperty !== result.property) {
@@ -688,6 +694,9 @@ class LayoutBuilder {
       const listReport = extensions.listReport === undefined || !entity.root ? undefined : pageExtension(extensions.listReport);
       const objectPage = extensions.objectPage === undefined ? undefined : pageExtension(extensions.objectPage);
       page.extensions = { ...(listReport === undefined ? {} : { listReport }), ...(objectPage === undefined ? {} : { objectPage }) };
+    }
+    if (entity.root && this.model.ui?.settings?.[set]?.listReport?.showClearButton === true) {
+      page.settings = { listReport: { showClearButton: true } };
     }
     if (entity.root) {
       const table = this.table(set);
