@@ -228,10 +228,10 @@ describe("ABAP generation of the fixture", () => {
     ].join("\n");
     const { diagnostics, rewritten } = await generate({ [ABP]: (c) => c.replace("    DELETE travels WHERE OverallStatus IS NOT INITIAL.", `${reads}\n    DELETE travels WHERE OverallStatus IS NOT INITIAL.`) });
     expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
-    // the targets abaplint does not type are declared, host components after an alias are expressions
+    // the targets abaplint does not type are declared; host components after an alias stay as written (transpiler 2.15)
     expect(rewritten).toContain("DATA exists TYPE abap_boolean. SELECT SINGLE @abap_true FROM zrt_travel WHERE travel_id = '00000001' INTO @exists.");
     expect(rewritten).toContain("DATA max_id TYPE zrt_travel-travel_id. SELECT SINGLE FROM zrt_travel AS t FIELDS MAX( t~travel_id ) AS max_id INTO @max_id.");
-    expect(rewritten).toContain("WHERE t~TravelUUID = @keys-TravelUUID AND b~BookingID <> @( ls_travel-TravelID ) INTO TABLE @DATA(joined).");
+    expect(rewritten).toContain("WHERE t~TravelUUID = @keys-TravelUUID AND b~BookingID <> @ls_travel-TravelID INTO TABLE @DATA(joined).");
     // D102: aggregates typed, a SELECT loop with a field list read into a table, integer LOOP bounds
     expect(rewritten).toContain("DATA fees TYPE zrt_travel-booking_fee. SELECT SINGLE FROM zrt_travel FIELDS SUM( booking_fee ) INTO @fees.");
     expect(rewritten).toContain("DATA average_fee TYPE f. SELECT AVG( booking_fee ) FROM zrt_travel INTO @average_fee.");

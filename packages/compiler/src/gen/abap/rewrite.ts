@@ -39,6 +39,7 @@ import {
   type FieldSpec,
   type Operand,
 } from "./eml.js";
+import { bareOperandsInExpressions, MATH_FUNCTIONS } from "./bridges.js";
 import { KERNEL_CLASS } from "./framework.js";
 import { adjacent, joinTokens, SourceEdits, toks, type Tok } from "./tokens.js";
 
@@ -480,6 +481,8 @@ export interface RewriteContext {
   selectLoops?: boolean[];
   /** Counter of the variables the rewrite declares. */
   generated?: number;
+  /** Methods the file defines (upper case): a call of one is not a built-in function (D180). */
+  methods?: Set<string>;
 }
 
 /**
@@ -532,6 +535,7 @@ const literal = (s: string): string => `\`${s.toUpperCase()}\``;
 /** Rewrites one ABAP file of a class or interface; returns the new source. */
 export function rewriteAbapFile(file: abaplint.ABAPFile, context: RewriteContext): string {
   const edits = new SourceEdits(file.getRaw());
+  context.methods = definedMethods(file);
   let methodStart: Tok | undefined;
   for (const statement of file.getStatements()) {
     const tokens = toks(statement.getTokens());
@@ -558,6 +562,11 @@ export function rewriteAbapFile(file: abaplint.ABAPFile, context: RewriteContext
     }
     try {
       rewriteStatement(kind, tokens, edits, context);
+      if (!NO_EXPRESSION_BRIDGES.has(kind) && !isEmlStatement(tokens)) {
+        for (const [token, text] of bridgedExpressions(tokens, context)) {
+          edits.replaceRange({ row: token.row, col: token.col }, { row: token.endRow, col: token.endCol }, text);
+        }
+      }
     } catch (error) {
       if (error instanceof RewriteError) {
         const at = error.token ?? tokens[0];
@@ -571,6 +580,66 @@ export function rewriteAbapFile(file: abaplint.ABAPFile, context: RewriteContext
     }
   }
   return edits.size === 0 ? file.getRaw() : edits.apply();
+}
+
+/**
+ * D180: statements whose expressions are not ABAP expressions (ABAP SQL, declarations) or that the
+ * rewrite writes whole; the bridges of expressions leave them as they are.
+ */
+const NO_EXPRESSION_BRIDGES = new Set([
+  "Select",
+  "SelectLoop",
+  "InsertDatabase",
+  "UpdateDatabase",
+  "ModifyDatabase",
+  "DeleteDatabase",
+  "OpenCursor",
+  "With",
+  "WithLoop",
+  "MethodDef",
+  "ClassDefinition",
+  "ClassImplementation",
+  "Comment",
+  "Empty",
+  "Unknown",
+]);
+
+/** Methods defined or implemented in the file, upper case (an interface method by its own name). */
+function definedMethods(file: abaplint.ABAPFile): Set<string> {
+  const methods = new Set<string>();
+  for (const statement of file.getStatements()) {
+    const kind = statement.get().constructor.name;
+    if (kind === "MethodDef" || kind === "MethodImplementation") {
+      const name = statement.getTokens()[1]?.getStr().toUpperCase() ?? "";
+      methods.add(name.slice(name.lastIndexOf("~") + 1));
+    }
+  }
+  return methods;
+}
+
+/**
+ * D180, the bridges in the expressions of a statement abaplint parses: IS NOT INITIAL after a data
+ * object written as a condition of xsdbool( ), boolc( ) or COND (9.19), and the kernel method of a
+ * built-in function of 9.15 and 9.16 (factorial( ), erf( ), …) unless the class defines a method
+ * of that name.
+ */
+function bridgedExpressions(tokens: readonly Tok[], context: RewriteContext): Map<Tok, string> {
+  const result = bareOperandsInExpressions(tokens);
+  tokens.forEach((t, i) => {
+    const next = tokens[i + 1];
+    const previous = tokens[i - 1];
+    if (
+      MATH_FUNCTIONS.has(t.upper) &&
+      next !== undefined &&
+      next.str === "(" &&
+      adjacent(t, next) &&
+      !(previous !== undefined && ["->", "=>", "~", "-"].includes(previous.str) && adjacent(previous, t)) &&
+      context.methods?.has(t.upper) !== true
+    ) {
+      result.set(t, `${KERNEL_CLASS.toLowerCase()}=>math_${t.str.toLowerCase()}${(result.get(t) ?? t.str).slice(t.str.length)}`);
+    }
+  });
+  return result;
 }
 
 /**
@@ -632,7 +701,6 @@ function rewriteStatement(kind: string, tokens: Tok[], edits: SourceEdits, conte
     return;
   }
   if (kind === "SelectLoop") {
-    hostComponentsAsExpressions(tokens, edits);
     const rewritten = !selectsAllFields(tokens);
     if (rewritten) {
       selectLoopAsTable(tokens, edits, context);
@@ -641,7 +709,6 @@ function rewriteStatement(kind: string, tokens: Tok[], edits: SourceEdits, conte
     return;
   }
   if (kind === "Select") {
-    hostComponentsAsExpressions(tokens, edits);
     declareSelectTarget(tokens, edits);
     return;
   }
@@ -673,38 +740,6 @@ function rewriteStatement(kind: string, tokens: Tok[], edits: SourceEdits, conte
     return;
   }
   rewriteDerivedTypes(tokens, edits, context);
-}
-
-/** Host variables that are targets or the table of FOR ALL ENTRIES, not operands. */
-const HOST_TARGETS = new Set(["INTO", "APPENDING", "TABLE", "OF", "IN", "TO", "OFFSET"]);
-
-/**
- * In a SELECT with alias fields (`t~col`), @abaplint/transpiler reads a host variable with a
- * component (`@ls-comp`) as a subtraction (`ls - comp`). The rewrite writes it as the equivalent
- * host expression `@( ls-comp )`, which it translates right. Targets of INTO and the table of
- * FOR ALL ENTRIES are left as they are.
- */
-function hostComponentsAsExpressions(tokens: Tok[], edits: SourceEdits): void {
-  if (!tokens.some((t) => t.str.includes("~"))) {
-    return;
-  }
-  const entries = tokens.findIndex((t, n) => t.upper === "ENTRIES" && tokens[n - 1]?.upper === "ALL" && tokens[n + 1]?.upper === "IN");
-  const driver = entries < 0 ? undefined : tokens[entries + 3]?.upper;
-  for (let i = 0; i < tokens.length; i++) {
-    const at = tokens[i] as Tok;
-    const name = tokens[i + 1];
-    if (at.str !== "@" || name === undefined || !adjacent(at, name) || !/^[A-Za-z_%/]/.test(name.str) || HOST_TARGETS.has(tokens[i - 1]?.upper ?? "") || name.upper === driver) {
-      continue;
-    }
-    let last = i + 1;
-    while (tokens[last + 1]?.str === "-" && adjacent(tokens[last] as Tok, tokens[last + 1] as Tok) && tokens[last + 2] !== undefined && adjacent(tokens[last + 1] as Tok, tokens[last + 2] as Tok)) {
-      last += 2;
-    }
-    if (last > i + 1) {
-      edits.replace(at, tokens[last] as Tok, `@( ${joinTokens(tokens.slice(i + 1, last + 1))} )`);
-    }
-    i = last;
-  }
 }
 
 /**

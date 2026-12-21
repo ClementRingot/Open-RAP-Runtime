@@ -308,5 +308,10 @@
     ]
    ]
   }
+ },
+ "bridges": {
+  "description": "Round 3: the class ZRT_CL_ROUND3_BRIDGES, run in ADT (F9) on the trial: DELETE DUPLICATES, data objects as conditions, Boolean value expressions and the built-in functions of 9.15 and 9.16 (D180), to compare with the values of Open RAP Runtime (round-3.md).",
+  "add": "fixtures/variants/bridges",
+  "files": {}
  }
 }

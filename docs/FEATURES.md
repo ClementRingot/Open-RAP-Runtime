@@ -131,7 +131,7 @@ dependent ETag, remote APIs.
 | Feature | Status | Note |
 |---|---|---|
 | `SELECT` on the tables and CDS entities of the project: `SINGLE`, `INTO TABLE`, `APPENDING`, `CORRESPONDING`, `WHERE` (including `IN` on a range, `LIKE`, `BETWEEN`, `EXISTS`), `ORDER BY` (including `PRIMARY KEY`), `UP TO n ROWS`, `GROUP BY`/`HAVING`, aggregates, joins, `FOR ALL ENTRIES` | ✅ | Views in ABAP format of the `rapt_abap` schema, in the transaction of the LUW (D26). Test `rap-variant-sql.test.ts`. |
-| Existence check `SELECT SINGLE @abap_true … INTO @DATA(x)`, `MAX`/`MIN`/`SUM`/`AVG`/`COUNT` in an inline declaration | ✅ | Declared by the rewriting pass (abaplint does not type them, D80). |
+| Existence check `SELECT SINGLE @abap_true … INTO @DATA(x)`, `MAX`/`MIN`/`SUM`/`AVG`/`COUNT` in an inline declaration | ✅ | Declared by the rewriting pass where abaplint does not type them (D80; the existence check and `COUNT` are typed by abaplint since 2.120.145, docs/ABAPLINT_BRIDGES.md). |
 | Other literals, aggregates or expressions in an inline declaration | ❌ | Diagnostic ABP009: declare the target. |
 | `SELECT … ENDSELECT` | ✅ | With a field list: read into a table, then `LOOP AT` (D80); ABP007 for an inline target, a list of targets, `PACKAGE SIZE`. |
 | Arithmetic of packed numbers (`p`) beyond 15 significant digits | ✅ | `+`, `-`, `*`, `MOD` between `p`, `i` and `int8` exact (abaplint runtime 2.14.41, D117), the division too, rounded half away from zero to the decimals of the target (2.14.46, D152); calculation type `f` with an `f` operand, as on SAP. Test `rap-variant-sql-writes.test.ts`. |
@@ -157,6 +157,19 @@ dependent ETag, remote APIs.
 | Exceptions `cx_http_dest_provider_error`, `cx_web_http_client_error`, `/iwbep/cx_gateway`, `/iwbep/cx_cp_remote` | ✅ | `get_text( )`, `http_status_code`, `http_error_body`. |
 | `$batch`, `$expand`, deep insert, navigation by association, remote actions and functions, value controls | ❌ | See KNOWN_GAPS.md. |
 | Communication targets, SOAP (`cl_soap_destination_provider`), RFC | ❌ | |
+
+## ABAP syntax of the newer releases (D180)
+
+Bridged while `@abaplint/core` does not know them; each bridge goes once it does
+(docs/ABAPLINT_BRIDGES.md).
+
+| Feature | Status | Note |
+|---|---|---|
+| `DELETE DUPLICATES FROM itab [COMPARING …\|ALL FIELDS]` (9.19, 2605) | ✅ | The first row of each value kept, in order; primary key without `COMPARING`. `USING KEY` refused (ABP014). Test `rap-variant-bridges.test.ts`. |
+| A data object as a logical expression: `IF dobj.`, `WHILE`, `CHECK`, `ASSERT`, `xsdbool( dobj )`, `COND … WHEN dobj` (9.19, 2605) | ✅ | Read as `dobj IS NOT INITIAL`. |
+| Boolean value expressions `flag = a > 0.` (9.21, 2611) | 🟡 | For a target typed `c LENGTH 1` (`abap_boolean`); another type or an inline declaration is refused (ABP014), to confirm on the trial (round 3). |
+| Built-in functions `factorial`, `binomial` (9.15), `erf`, `erfc`, `erf_inv`, `erfc_inv`, `gamma`, `log_gamma`, `gamma_lower` (9.16) | 🟡 | Results of type `f` (no `decfloat34` variant); `cx_sy_arithmetic_overflow` at a pole, `cx_sy_arg_out_of_domain` outside the domain. |
+| `MERGE`, recursive structure references, `TYPE ANY STRUCTURE`, `IS COMPATIBLE WITH`, `CASE DATA TYPE OF` | ❌ | ABP004; the classic forms in KNOWN_GAPS.md. |
 
 ## ABAP Cloud utility classes in the ABP (D40)
 
