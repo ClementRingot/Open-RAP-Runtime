@@ -105,6 +105,7 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | ABP011 | warning | `AUTHORITY-CHECK` on an authorization object neither in the sources (SUSO) nor in `rapt/authorizations.json`: no role grants it |
 | ABP012 | error | Forbidden by ABAP for Cloud Development: a system field written (`sy-subrc = 0.`, `CLEAR sy-subrc`; the message of SAP BAIP), `CALL FUNCTION` (no function module is released) (D91) |
 | ABP013 | error | RAP event handler method (`FOR ENTITY EVENT`) outside a local class inheriting from `cl_abap_behavior_event_handler` of a global class `FOR EVENTS OF`, or an event handled twice in a class (D134) |
+| ABP014 | error | ABAP syntax of a newer release in a form the bridge of Open RAP Runtime does not cover: `DELETE DUPLICATES … USING KEY` or with components named dynamically, a Boolean value expression declared inline or whose target is not typed `c LENGTH 1` (D180, docs/ABAPLINT_BRIDGES.md) |
 | DCL001 | error | Unreadable access control (DCL), or circular inheritance |
 | DCL002 | warning | Condition of an access control the application does not evaluate: it grants no row |
 | DCL003 | warning | Unknown element, association or entity in an access control, or not exposed by the projection: the condition grants no row |

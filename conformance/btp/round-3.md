@@ -28,6 +28,7 @@ here (AGENTS.md, rule 4).
 | The release of a view for other software components: the abapGit file of the API state *Use System-Internally (C1)* of `ZRT_R_Travel`; the message when a view of another software component that is not released is read | `<name>.apis.xml`, element `APIS`, rows `API_STATES` with `COMPATIBILITY_CONTRACT` C1 and `RELEASE_STATE` RELEASED, the object named in the header or the file name (read from the sources of abapGit; CMP005 when not understood); else `released` of `rapt/config.json`; CMP001 `… is not released for use in other software components` (D159) | step 7, `results/release-c1.md` |
 | The release of a data element and of a class (API state C1 in ADT): the abapGit files, and the message when another software component uses them before their release | the same `.apis.xml` as for a view, with the object type DTEL or CLAS; CMP001 at the name in a `cast` or a call (D162) | step 7, `results/release-c1.md` |
 | A BO interface (`interface;` BDEF over `ZRT_I_Travel_TP`, provider contract `transactional_interface`): does it activate as written by D160? The message of EML on it for an operation it does not use (`DELETE` without `use delete`), for a field it does not expose, and for `IN LOCAL MODE`; may an interface view rename an element (`Description as Purpose`)? | activates; ABP006 `… has no use delete`, `… has no field …`, `IN LOCAL MODE is not allowed on the BO interface …`; a renamed element is BDEF026 (D160) | step 8, `results/bo-interface.md` |
+| The ABAP of 9.15 to 9.21 that Open RAP Runtime bridges (variant `bridges`, class `ZRT_CL_ROUND3_BRIDGES`, F9 in ADT): `DELETE DUPLICATES` with `COMPARING`, with the primary key (`carrier`), with an empty primary key (warning of the syntax check? rows deleted?) and its `sy-subrc`; `IF dobj`; Boolean value expressions; `factorial`, `binomial` (also `n = -5`, `n = 0 k = 0`), `erf`, `erfc_inv`, `log_gamma`, `gamma_lower` (normalized, inverse); the exception of `factorial( 171 )` and of `gamma( 0 )`. Then, in a scratch method: may the target of a Boolean value expression be typed `i`, `string` or `DATA(…)` inline, and with which value? | `sy-subrc 0, prices 124`; `12`; empty key: `sy-subrc 4, 4 rows` (nothing deleted, as `DELETE ADJACENT DUPLICATES`); `312`; `sy-subrc 4`; `true`; `'X'`; `'', COND f, xsdbool 'X'`; `120`, `10`, `24`; `15`, `0`; `0.5205`; `0.4769`; `12.8018`; `0.2642`; `0.2642`; `1.6783`; `cx_sy_arithmetic_overflow`; `CX_SY_ARG_OUT_OF_DOMAIN`. Other targets than `c LENGTH 1` and inline declarations refused (ABP014) (D180) | step 4, `results/checks.txt` |
 | The release of a BO interface for other software components: the abapGit file of the API state C1 of the BDEF `ZRT_I_Travel_TP` (and of its views); the message of EML from another software component on an interface that is not released | the same `.apis.xml` as for a view, for the BDEF and for each view; CMP001 `… is not released for use in other software components` (D160 step 2) | step 8, `results/bo-interface.md` |
 | `MODIFY ENTITIES` from another software component on the released interface (`EXECUTE deductDiscount`, then an `UPDATE` of `EndDate` before `BeginDate`, then a `CREATE` with `%is_draft` on an interface with `use draft`): does the behavior of the component run its AUTHORITY-CHECK with the roles of the user, and does its failed validation reject the `COMMIT ENTITIES` of the caller? | the action runs with the checks of the component; the validation fails the commit of both (`failed`, the message of the component in `reported`); the draft is the component's (D160 step 3) | step 8, `results/bo-interface.md` |
 | What the business object of a component does when another software component saves it through the released interface (an `UPDATE` of `Description` and `EXECUTE acceptTravel` with the variants `changedocs`, `jobs` and `events`): whose change document is it (the change document object of the component, its change number), does the job of `acceptTravel` run in the component, is the event `DescriptionChanged` raised and consumed after the `COMMIT ENTITIES` of the caller? | the change document and the change number of the component; the job scheduled and run by the component; the event raised in the LUW of the caller, consumed after its commit (D160 step 4) | step 8, `results/bo-interface.md` |
@@ -46,7 +47,7 @@ Use suffixes of your own of 3 letters or digits at most, a different one for eac
 and not those of round 2: they all live on the same trial.
 
 1. **Draft service with the variants of round 3**
-   `node scripts/btp-roundtrip.mjs --suffix <ABF> --variants draft,trial,attachment,events,jobs,mail,changedocs,checks,webapi,fieldaccess --out ../trial-r3`,
+   `node scripts/btp-roundtrip.mjs --suffix <ABF> --variants draft,trial,attachment,events,jobs,mail,changedocs,checks,bridges,webapi,fieldaccess --out ../trial-r3`,
    then follow its `README.md`: push, pull, activate, publish the binding, open the preview. Note
    in `results/activation.md` the result of each object, above all the SAJC, SAJT, SMTG, EVTB and
    CHDO, with the exact texts.
@@ -72,9 +73,12 @@ and not those of round 2: they all live on the same trial.
      `POST …/0001/Travel` with `"BookingFee": "40.00"` (the status and the message); edit an
      active travel, is *Booking Fee* editable, and is its value kept after the save? Empty the
      *Description* of a travel and save. Note everything in `results/fieldaccess.md` (exact texts).
-4. **The class `ZRT_CL_ROUND3_CHECKS<ABF>`**: run it in ADT (F9, *Run as ABAP Application
-   (Console)*) and copy its output to `results/checks.txt`. Set a time zone other than UTC in the
-   settings of the user first, and note it.
+4. **The classes `ZRT_CL_ROUND3_CHECKS<ABF>` and `ZRT_CL_ROUND3_BRIDGES<ABF>`**: run them in ADT
+   (F9, *Run as ABAP Application (Console)*) and copy their output to `results/checks.txt`. Set a
+   time zone other than UTC in the settings of the user first, and note it. Note the warnings of
+   the syntax check of `ZRT_CL_ROUND3_BRIDGES<ABF>` (`DELETE DUPLICATES` on the empty key). Then,
+   in a scratch method, try `DATA n TYPE i. n = 1 > 0.`, the same with a `string` target, and
+   `DATA(b) = 1 > 0.`: the activation message or the value (D180).
 5. **ALPHA, a repository of its own** (the type of a field of the table changes):
    `node scripts/btp-roundtrip.mjs --suffix <ABG> --variants trial,alpha --out ../trial-r3-alpha`,
    pull, activate, publish. Save the answers of

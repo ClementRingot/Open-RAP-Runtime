@@ -571,6 +571,16 @@ views. `CONVERT TIME STAMP … TIME ZONE` follows the rules of the SAP time zone
 daylight saving time of New York). The generated UI shows the dates and times
 (`Edm.DateTimeOffset`) in the time zone of the user; without one, in that of the browser.
 
+**ABAP of the newer releases** ([D180](DECISIONS.md)). The syntax of 9.15 to 9.21 that abaplint
+does not know yet is bridged: `DELETE DUPLICATES FROM itab [COMPARING …]`, a data object as a
+condition (`IF lv_count.`, `xsdbool( lv_count )`), Boolean value expressions
+(`lv_flag = lv_count > 0.`, for a target typed `abap_boolean`) and the built-in functions
+`factorial`, `binomial`, `erf`, `erfc`, `erf_inv`, `erfc_inv`, `gamma`, `log_gamma`,
+`gamma_lower` (computed in type `f`). The forms a bridge does not cover are refused with ABP014
+(`USING KEY`, `DATA(lv_flag) = lv_count > 0.`); `MERGE`, `TYPE ANY STRUCTURE`, `IS COMPATIBLE
+WITH` and `CASE DATA TYPE OF` are not bridged. The bridges and their limits:
+[ABAPLINT_BRIDGES.md](ABAPLINT_BRIDGES.md).
+
 ### The `rapt/` configuration
 
 | File | Content | Decision |

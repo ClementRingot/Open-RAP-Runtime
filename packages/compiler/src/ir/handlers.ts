@@ -7,6 +7,8 @@ import * as abaplint from "@abaplint/core";
 import { same, type BehaviorModel, type EntityBehaviorModel, type EntityModel, type HandlerParamRole, type HandlerRef, type SaverModel } from "@open-rap/model";
 import type { Diagnostics } from "../diagnostics.js";
 import type { Project } from "../input/project.js";
+import { BridgeError, bridgeStatement } from "../gen/abap/bridges.js";
+import { SourceEdits, toks, type Tok } from "../gen/abap/tokens.js";
 
 const ABAP_TYPES = new Set(["CLAS", "INTF", "BDEF", "DDLS", "DDLX", "TABL", "DTEL", "DOMA", "SRVD", "MSAG", "DEVC", "TTYP"]);
 
@@ -25,7 +27,74 @@ export function abaplintRegistry(project: Project): abaplint.Registry {
     }
   }
   registry.parse();
+  bridgeStatements(registry);
   return registry;
+}
+
+/** D180: what the bridges of the statements did in the classes and interfaces of a registry. */
+export interface StatementBridges {
+  /** Per file: the first token of the targets of the Boolean value expressions, checked once typed. */
+  booleanTargets: Map<string, Array<{ row: number; col: number }>>;
+  /** Statements a bridge recognizes in a form it does not cover (ABP014). */
+  errors: Array<{ fileName: string; row: number; col: number; statementRow: number; message: string }>;
+}
+
+const STATEMENT_BRIDGES = new WeakMap<abaplint.Registry, StatementBridges>();
+
+export function statementBridges(registry: abaplint.Registry): StatementBridges {
+  return STATEMENT_BRIDGES.get(registry) ?? { booleanTargets: new Map(), errors: [] };
+}
+
+/**
+ * D180: the statements of a newer ABAP release that abaplint does not parse (DELETE DUPLICATES, a
+ * data object as a condition, a Boolean value expression), written in the ABAP it knows before
+ * anything reads the registry. An unparsed IF would leave its ENDIF unmatched, and abaplint would
+ * lose the structure of the whole class (its methods, the handlers). The bridged statement keeps
+ * its first line and the lines after it keep their number.
+ */
+function bridgeStatements(registry: abaplint.Registry): void {
+  const result: StatementBridges = { booleanTargets: new Map(), errors: [] };
+  let changed = false;
+  for (const object of registry.getObjects()) {
+    if (!(object instanceof abaplint.ABAPObject) || (object.getType() !== "CLAS" && object.getType() !== "INTF")) {
+      continue;
+    }
+    for (const file of object.getABAPFiles()) {
+      // DELETE DUPLICATES FROM itab without COMPARING parses as DELETE itab FROM idx (of a table named duplicates)
+      const candidates = file.getStatements().filter((s) => s.get() instanceof abaplint.Unknown || /^DELETE DUPLICATES FROM$/i.test(s.getTokens().slice(0, 3).map((t) => t.getStr()).join(" ")));
+      if (candidates.length === 0) {
+        continue;
+      }
+      const edits = new SourceEdits(file.getRaw());
+      for (const statement of candidates) {
+        const tokens = toks(statement.getTokens());
+        try {
+          const bridged = bridgeStatement(tokens);
+          if (bridged !== undefined) {
+            edits.replace(tokens[0] as Tok, tokens[tokens.length - 1] as Tok, bridged.text);
+            if (bridged.booleanTarget !== undefined) {
+              const targets = result.booleanTargets.get(file.getFilename()) ?? [];
+              targets.push({ row: bridged.booleanTarget.row, col: bridged.booleanTarget.col });
+              result.booleanTargets.set(file.getFilename(), targets);
+            }
+          }
+        } catch (error) {
+          if (!(error instanceof BridgeError)) {
+            throw error;
+          }
+          result.errors.push({ fileName: file.getFilename(), row: error.token.row, col: error.token.col, statementRow: tokens[0]?.row ?? error.token.row, message: error.message });
+        }
+      }
+      if (edits.size > 0) {
+        registry.updateFile(new abaplint.MemoryFile(file.getFilename(), edits.apply()));
+        changed = true;
+      }
+    }
+  }
+  if (changed) {
+    registry.parse();
+  }
+  STATEMENT_BRIDGES.set(registry, result);
 }
 
 const EML_START = /^\s*(?:(?:READ|MODIFY)\s+ENTIT|(?:COMMIT|ROLLBACK)\s+ENTITIES\b|CONVERT\s+KEY\b)/i;
@@ -38,23 +107,35 @@ const EML_START = /^\s*(?:(?:READ|MODIFY)\s+ENTIT|(?:COMMIT|ROLLBACK)\s+ENTITIES
  */
 export function syntaxCheck(project: Project, registry: abaplint.Registry, classes: string[], diagnostics: Diagnostics): void {
   const wanted = new Set(classes.map((c) => c.toUpperCase()));
+  const checked = (fileName: string): Project["files"][number] | undefined => {
+    const file = project.files.find((f) => f.fileName === fileName);
+    if (file === undefined || (file.type === "CLAS" && !wanted.has(file.name)) || (file.type !== "CLAS" && file.type !== "INTF")) {
+      return undefined;
+    }
+    return file;
+  };
+  const bridges = statementBridges(registry);
+  const refused = new Set<string>();
+  for (const error of bridges.errors) {
+    const file = checked(error.fileName);
+    if (file !== undefined) {
+      refused.add(`${error.fileName}:${error.statementRow}`);
+      diagnostics.error("ABP014", error.message, { file: file.path, line: error.row, column: error.col });
+    }
+  }
   for (const issue of registry.findIssues()) {
     const key = issue.getKey();
     if (key !== "parser_error") {
       continue;
     }
-    const fileName = issue.getFilename();
-    const file = project.files.find((f) => f.fileName === fileName);
-    if (file === undefined || (file.type === "CLAS" && !wanted.has(file.name))) {
-      continue;
-    }
-    if (file.type !== "CLAS" && file.type !== "INTF") {
+    const file = checked(issue.getFilename());
+    if (file === undefined) {
       continue;
     }
     const lines = file.content.split("\n");
     const start = issue.getStart();
     const rest = [(lines[start.getRow() - 1] ?? "").slice(start.getCol() - 1), ...lines.slice(start.getRow(), start.getRow() + 2)].join("\n");
-    if (EML_START.test(rest)) {
+    if (EML_START.test(rest) || refused.has(`${file.fileName}:${start.getRow()}`)) {
       continue;
     }
     diagnostics.error("ABP004", `ABAP ${key === "parser_error" ? "syntax" : "check"} error: ${issue.getMessage()}`, {

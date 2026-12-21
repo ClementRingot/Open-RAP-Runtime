@@ -5654,3 +5654,44 @@ _The issues moved to the repository itself once public: see D74._
   token applies the filter, its removal shows every travel again), `compiler/test/config.test.ts`
   (`liveMode` read in standard mode, CFG003), `compiler/test/ui-extensions.test.ts` (no *Go* in
   live mode).
+
+## D180 — Bridges to the ABAP syntax abaplint does not know yet
+
+- **Context**: SAP ships ABAP syntax in every release of the SAP BTP ABAP environment. 9.15 to
+  9.21 (2505 to 2611) bring `DELETE DUPLICATES FROM itab`, a data object as a logical expression
+  (`IF dobj.`), Boolean value expressions (`flag = a > 0.`) and new built-in functions
+  (`factorial`, `binomial`, `erf`, `erfc`, `erf_inv`, `erfc_inv`, `gamma`, `log_gamma`,
+  `gamma_lower`). `@abaplint/core` 2.120.145 does not parse or type them, so `rapt check` refused a
+  behavior pool that activates on SAP (ABP004). Open RAP Runtime does not patch abaplint (rule 3),
+  and abaplint will learn them in time.
+- **Decision**:
+  - Temporary bridges in our own layers. The statements abaplint does not parse are written in
+    the ABAP it knows **before** it parses the project (`abaplintRegistry`), so that every step
+    reads the same classic ABAP: an unparsed `IF` would leave its `ENDIF` unmatched and hide the
+    handlers of the class. The expressions it parses but does not type are bridged by the rewrite
+    pass (D2). Each bridged statement keeps its first line and the line numbers after it.
+  - `DELETE DUPLICATES` and the functions are methods of the kernel (`ZRAP_EML`): the first row of
+    each value is kept, in place and in order, `sy-subrc` 0 or 4; the functions compute in type
+    `f`, with `cx_sy_arithmetic_overflow` at a pole and `cx_sy_arg_out_of_domain` outside the
+    domain. A data object as a condition becomes `IS NOT INITIAL`; a Boolean value expression
+    becomes `xsdbool( … )`, for a target typed `c LENGTH 1`.
+  - The forms a bridge does not cover are refused with ABP014, at their position: `USING KEY`,
+    components named dynamically, a Boolean value expression declared inline or with a target of
+    another type.
+  - Each bridge, and each older workaround of an abaplint gap (EML forms, untyped `SELECT`
+    targets, `int8` LOOP bounds), has a probe. The probe tests fail on purpose when the pinned
+    abaplint accepts the construct, with the bridge to remove; the monthly review upgrades
+    abaplint, runs them and removes the bridges (docs/ABAPLINT_BRIDGES.md). The probes found that
+    `@abaplint/transpiler` 2.15.2 translates a host component after an alias (`@ls-comp`) right:
+    its rewrite as `@( ls-comp )` is removed.
+- **Why**: SAP behavior first: a behavior pool written for the current SAP release must pass
+  `rapt check` and run the same. A bridge in our layers, watched by a probe, gives the syntax now
+  and goes as soon as abaplint has it, without a fork of abaplint. Where SAP is silent (the
+  target of a Boolean value expression of another type, `DELETE DUPLICATES` with an empty key,
+  the exceptions of the functions), round 3 asks (`ZRT_CL_ROUND3_BRIDGES`, variant `bridges`).
+- **Tests**: `compiler/test/abaplint-bridges.test.ts` (the probes, the statements bridged, a
+  behavior pool with the constructs: no error and the lines kept, ABP014, the kernel calls),
+  `runtime/test/rap-variant-bridges.test.ts` (an action runs them: `DELETE DUPLICATES` with
+  `COMPARING`, the primary key and `table_line`, `IF dobj`, Boolean values, `COND`, `xsdbool`,
+  `factorial`, `binomial`, `gamma`, `erf`, `gamma_lower`, the overflow of `factorial( 171 )`),
+  `runtime/test/abaplint-probes.test.ts` (the `int8` LOOP bound).

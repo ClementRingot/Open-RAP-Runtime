@@ -12,7 +12,7 @@ import { derivedTypesInterfaceName, type Model } from "@open-rap/model";
 import { Diagnostics } from "../../diagnostics.js";
 import { Dictionary } from "../../ir/dictionary.js";
 import type { Project, SourceFile } from "../../input/project.js";
-import { abaplintRegistry } from "../../ir/handlers.js";
+import { abaplintRegistry, statementBridges } from "../../ir/handlers.js";
 import { generateDerivedTypes } from "./derived-types.js";
 import { FRAMEWORK_SOURCES, KERNEL_CLASS } from "./framework.js";
 import { EnumCatalog, enumTextOperands } from "./enum-text.js";
@@ -28,6 +28,8 @@ export interface AbapSource {
   content: string;
   /** Path of the original source in the project, for rewritten files. */
   original?: string;
+  /** D180: the targets of the Boolean value expressions bridged, checked once typed (c LENGTH 1). */
+  booleanTargets?: Array<{ row: number; col: number }>;
 }
 
 export interface AbapOutput {
@@ -150,8 +152,14 @@ export function abapSources(project: Project, model: Model, diagnostics: Diagnos
       }
       const original = project.files.find((f) => f.fileName === file.getFilename());
       const rewritten = rewriteAbapFile(file, { catalog, diagnostics, file: original?.path ?? file.getFilename(), saverClasses, modelProviders, ...(pool === undefined ? {} : { pool }) });
+      const booleanTargets = statementBridges(registry).booleanTargets.get(file.getFilename());
       const content = replaceEnumConstants(rewritten, model.enumTypes ?? []);
-      sources.push({ fileName: file.getFilename(), content, ...(original === undefined ? {} : { original: original.path }) });
+      sources.push({
+        fileName: file.getFilename(),
+        content,
+        ...(original === undefined ? {} : { original: original.path }),
+        ...(booleanTargets === undefined ? {} : { booleanTargets }),
+      });
     }
     for (const xml of project.files.filter((f) => f.type === type && f.name === name && f.extension === "xml")) {
       sources.push({ fileName: xml.fileName, content: xml.content, original: xml.path });
@@ -230,8 +238,59 @@ export function checkAbap(sources: AbapSource[], diagnostics: Diagnostics): abap
   }
   if (!diagnostics.hasErrors()) {
     untypedSelectTargets(registry, byFile, diagnostics);
+    booleanTargetTypes(registry, sources, diagnostics);
   }
   return registry;
+}
+
+/**
+ * D180: a Boolean value expression (9.21) is bridged as xsdbool( ), whose result is `X` or blank.
+ * ABAP gives the target its own representation of true; the bridge keeps the targets typed
+ * c LENGTH 1 (abap_boolean, abap_bool), where both agree, and reports the others (ABP014). A
+ * target abaplint cannot type (an attribute of another object) is left as it is.
+ */
+function booleanTargetTypes(registry: abaplint.Registry, sources: AbapSource[], diagnostics: Diagnostics): void {
+  for (const source of sources.filter((s) => s.booleanTargets !== undefined && s.original !== undefined)) {
+    const [name = "", extension = ""] = source.fileName.split(".");
+    const object = registry.getObject(extension.toUpperCase(), name.replace(/#/g, "/").toUpperCase());
+    if (!(object instanceof abaplint.ABAPObject)) {
+      continue;
+    }
+    const file = object.getABAPFiles().find((f) => f.getFilename() === source.fileName);
+    const { spaghetti } = new abaplint.SyntaxLogic(registry, object).run();
+    for (const target of source.booleanTargets ?? []) {
+      const statement = file?.getStatements().find((s) => s.getStart().getRow() === target.row && s.getStart().getCol() === target.col);
+      const expression = statement?.findDirectExpression(abaplint.Expressions.Target);
+      const scope = spaghetti.lookupPosition(new abaplint.Position(target.row, target.col), source.fileName);
+      if (expression === undefined || scope === undefined) {
+        continue;
+      }
+      const type = targetType(expression, scope);
+      if (type === undefined || type instanceof abaplint.BasicTypes.VoidType || type instanceof abaplint.BasicTypes.UnknownType) {
+        continue;
+      }
+      if (!(type instanceof abaplint.BasicTypes.CharacterType && type.getLength() === 1)) {
+        diagnostics.error(
+          "ABP014",
+          `the target of a Boolean value expression is typed ${type.toABAP()}: the bridge of Open RAP Runtime (D180) writes it as xsdbool( ), for a target typed c LENGTH 1 (abap_boolean); write the conversion explicitly`,
+          { file: source.original as string, line: target.row, column: target.col },
+        );
+      }
+    }
+  }
+}
+
+/** The type of a target written `name`, `me->name`, `<fs>` with components (`-comp`); undefined otherwise. */
+function targetType(expression: abaplint.Nodes.ExpressionNode, scope: abaplint.ISpaghettiScopeNode): AbapTypeOf | undefined {
+  const parts = expression.concatTokens().replace(/\s+/g, "").replace(/^me->/i, "").split("-");
+  if (parts.some((p) => p === "" || /[^\w<>%/]/.test(p))) {
+    return undefined;
+  }
+  let type: AbapTypeOf | undefined = scope.findVariable(parts[0] as string)?.getType();
+  for (const component of parts.slice(1)) {
+    type = type instanceof abaplint.BasicTypes.StructureType ? type.getComponentByName(component) : undefined;
+  }
+  return type;
 }
 
 type AbapTypeOf = ReturnType<abaplint.TypedIdentifier["getType"]>;

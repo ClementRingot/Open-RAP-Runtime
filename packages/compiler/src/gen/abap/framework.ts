@@ -147,6 +147,8 @@ const EXCEPTIONS: Array<[string, string, boolean]> = [
   ["cx_sy_arithmetic_error", "cx_dynamic_check", false],
   ["cx_sy_zerodivide", "cx_sy_arithmetic_error", false],
   ["cx_sy_arithmetic_overflow", "cx_sy_arithmetic_error", false],
+  // D180: the domain of the built-in functions factorial, erf_inv, gamma…
+  ["cx_sy_arg_out_of_domain", "cx_sy_arithmetic_error", false],
   ["cx_sy_conversion_error", "cx_dynamic_check", false],
   ["cx_sy_conversion_no_number", "cx_sy_conversion_error", false],
   ["cx_sy_conversion_overflow", "cx_sy_conversion_error", false],
@@ -474,6 +476,43 @@ const ZRAP_EML = `CLASS zrap_eml DEFINITION PUBLIC ABSTRACT FINAL.
                 table     TYPE string
                 rows      TYPE ANY TABLE OPTIONAL
                 row       TYPE any OPTIONAL.
+    "! DELETE DUPLICATES FROM itab [COMPARING …] (D180, ABAP 9.19): comparing is empty for the
+    "! primary key, * for ALL FIELDS, else the components; the first row of each value stays.
+    CLASS-METHODS delete_duplicates
+      IMPORTING comparing TYPE string
+      CHANGING  table     TYPE ANY TABLE.
+    "! The built-in functions of ABAP 9.15 and 9.16 (D180), in binary floating point.
+    CLASS-METHODS math_factorial
+      IMPORTING n             TYPE simple
+      RETURNING VALUE(result) TYPE f.
+    CLASS-METHODS math_binomial
+      IMPORTING n             TYPE simple
+                k             TYPE simple
+      RETURNING VALUE(result) TYPE f.
+    CLASS-METHODS math_erf
+      IMPORTING arg           TYPE simple
+      RETURNING VALUE(result) TYPE f.
+    CLASS-METHODS math_erfc
+      IMPORTING arg           TYPE simple
+      RETURNING VALUE(result) TYPE f.
+    CLASS-METHODS math_erf_inv
+      IMPORTING arg           TYPE simple
+      RETURNING VALUE(result) TYPE f.
+    CLASS-METHODS math_erfc_inv
+      IMPORTING arg           TYPE simple
+      RETURNING VALUE(result) TYPE f.
+    CLASS-METHODS math_gamma
+      IMPORTING arg           TYPE simple
+      RETURNING VALUE(result) TYPE f.
+    CLASS-METHODS math_log_gamma
+      IMPORTING arg           TYPE simple
+      RETURNING VALUE(result) TYPE f.
+    CLASS-METHODS math_gamma_lower
+      IMPORTING arg           TYPE simple
+                limit         TYPE simple
+                inverse       TYPE abap_bool DEFAULT abap_false
+                normalized    TYPE abap_bool DEFAULT abap_false
+      RETURNING VALUE(result) TYPE f.
 ${HTTP_KERNEL_DEFINITIONS}${UTILS_KERNEL_DEFINITIONS}${QUERY_KERNEL_DEFINITIONS}ENDCLASS.
 
 CLASS zrap_eml IMPLEMENTATION.
@@ -533,6 +572,36 @@ CLASS zrap_eml IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD enum_text.
+  ENDMETHOD.
+
+  METHOD delete_duplicates.
+  ENDMETHOD.
+
+  METHOD math_factorial.
+  ENDMETHOD.
+
+  METHOD math_binomial.
+  ENDMETHOD.
+
+  METHOD math_erf.
+  ENDMETHOD.
+
+  METHOD math_erfc.
+  ENDMETHOD.
+
+  METHOD math_erf_inv.
+  ENDMETHOD.
+
+  METHOD math_erfc_inv.
+  ENDMETHOD.
+
+  METHOD math_gamma.
+  ENDMETHOD.
+
+  METHOD math_log_gamma.
+  ENDMETHOD.
+
+  METHOD math_gamma_lower.
   ENDMETHOD.
 
 ${HTTP_KERNEL_IMPLEMENTATIONS}

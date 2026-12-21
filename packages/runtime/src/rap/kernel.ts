@@ -13,6 +13,7 @@ import { installHttp } from "../abap/http.js";
 import { installODataClient } from "../abap/odata-client.js";
 import { installRefreshTokenStore } from "../abap/oauth-store.js";
 import { installUtilities } from "../abap/utils.js";
+import { installBridges } from "../abap/bridges.js";
 import { installBackground } from "../abap/background.js";
 import { installMail } from "../abap/mail.js";
 import { installEvents } from "../abap/events.js";
@@ -304,6 +305,8 @@ export function installKernel(runtime: RapRuntime): void {
   installODataClient(kernel);
   // the refresh tokens a provider replaced, kept in the database of the application (D123)
   installRefreshTokenStore(runtime);
+  // D180: DELETE DUPLICATES and the built-in functions abaplint does not know yet
+  installBridges(kernel);
   // utilities of ABAP Cloud: JSON, encodings, number ranges, application log, RTTS… (D40)
   installUtilities(kernel, {
     db: () => runtime.context().tx.db,
