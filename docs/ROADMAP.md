@@ -2,7 +2,8 @@
 
 What is planned, with the design elements already known. The available features are in
 [FEATURES.md](FEATURES.md), the accepted gaps in [KNOWN_GAPS.md](../KNOWN_GAPS.md), the decisions
-taken in [DECISIONS.md](DECISIONS.md).
+taken in [DECISIONS.md](DECISIONS.md). What version 1.0 needs, and which phases come after it, is
+in [ROAD_TO_1.0.md](ROAD_TO_1.0.md).
 
 ## Goal: fidelity to the SAP BAIP, ABAP Environment
 
