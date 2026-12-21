@@ -15,7 +15,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import type { Floorplan, OverviewCardModel, ProjectMode, UiConfigModel } from "@open-rap/model";
+import type { Floorplan, OverviewCardModel, ProjectMode, UiConfigModel, UiPageSettings } from "@open-rap/model";
 import type { Diagnostics } from "../diagnostics.js";
 import type { Project } from "../input/project.js";
 import { readExtensions } from "./ui-extensions.js";
@@ -34,7 +34,7 @@ const FLOORPLANS: readonly Floorplan[] = ["listReport", "worklist", "analyticalL
 const CARD_TYPES = ["list", "table", "chart", "kpi"];
 const AGGREGATIONS = ["sum", "min", "max", "average", "count"];
 
-/** `ui`: { floorplans: { Set: floorplan }, overview: { title, cards: [...] } }. */
+/** `ui`: { floorplans: { Set: floorplan }, overview: { title, cards: [...] }, extensions, changeHistory, settings }. */
 function readUi(value: unknown, diagnostics: Diagnostics, at: { file: string; line: number }): UiConfigModel | undefined {
   const error = (message: string): undefined => {
     diagnostics.error("CFG003", `${CONFIG_FILE}: ui${message}`, at);
@@ -95,11 +95,43 @@ function readUi(value: unknown, diagnostics: Diagnostics, at: { file: string; li
         return error(".changeHistory must be true or false");
       }
       ui.changeHistory = item;
+    } else if (name === "settings") {
+      // D174: the page settings of the manifest of SAP Fiori elements, by entity set
+      const settings = readSettings(item, error);
+      if (settings === undefined) return undefined;
+      ui.settings = settings;
     } else {
       diagnostics.warning("CFG002", `${CONFIG_FILE}: unknown setting ui.${name} ignored`, at);
     }
   }
   return ui;
+}
+
+const PAGE_SETTINGS: Record<string, readonly string[]> = { listReport: ["showClearButton"] };
+
+/** `ui.settings`: { Set: { listReport: { showClearButton } } } (D174), CFG003 for what is malformed. */
+function readSettings(value: unknown, error: (message: string) => undefined): Record<string, UiPageSettings> | undefined {
+  const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+  if (!isObject(value)) return error(".settings must be an object: entity set → { listReport }");
+  const result: Record<string, UiPageSettings> = {};
+  for (const [set, pages] of Object.entries(value)) {
+    if (!isObject(pages)) return error(`.settings.${set} must be an object { listReport }`);
+    const settings: UiPageSettings = {};
+    for (const [kind, page] of Object.entries(pages)) {
+      const keys = PAGE_SETTINGS[kind];
+      if (keys === undefined) return error(`.settings.${set}.${kind} is unknown: ${Object.keys(PAGE_SETTINGS).join(", ")}`);
+      if (!isObject(page)) return error(`.settings.${set}.${kind} must be an object`);
+      const listReport: NonNullable<UiPageSettings["listReport"]> = {};
+      for (const [key, item] of Object.entries(page)) {
+        if (!keys.includes(key)) return error(`.settings.${set}.${kind}.${key} is unknown: ${keys.join(", ")}`);
+        if (typeof item !== "boolean") return error(`.settings.${set}.${kind}.${key} must be true or false`);
+        listReport[key as keyof typeof listReport] = item;
+      }
+      settings.listReport = listReport;
+    }
+    result[set] = settings;
+  }
+  return result;
 }
 
 export function loadConfig(project: Project, diagnostics: Diagnostics, override?: string): ProjectConfig {

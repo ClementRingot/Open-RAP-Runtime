@@ -1,6 +1,7 @@
 import { XMLValidator } from "fast-xml-parser";
 import { describe, expect, it } from "vitest";
 import { buildUiLayout, generateUi, type UiLayout } from "../src/gen/ui/index.js";
+import { views } from "../src/gen/ui/views.js";
 import type { Model } from "@open-rap/model";
 import { loadProject } from "../src/input/project.js";
 import { buildModel } from "../src/ir/builder.js";
@@ -80,8 +81,11 @@ describe("UI files", () => {
     for (const view of files.filter((f) => f.path.endsWith(".xml"))) {
       expect(XMLValidator.validate(view.content), view.path).toBe(true);
     }
-    expect(file("view/TravelList.view.xml")).toContain("items=\"{path: '/Travel', parameters: {$count: true, $orderby: 'TravelID desc'}}\"");
-    expect(file("view/TravelObject.view.xml")).toContain("enabled=\"{= %{__OperationControl/acceptTravel} !== false &amp;&amp; !${ui&gt;/editMode} }\"");
+    // D175: the operation control of the actions of the toolbar is read with the rows
+    expect(file("view/TravelList.view.xml")).toContain("items=\"{path: '/Travel', parameters: {$count: true, $orderby: 'TravelID desc', $select: '__OperationControl/acceptTravel,__OperationControl/copyTravel'}}\"");
+    expect(file("view/TravelList.view.xml")).toContain(`mode="MultiSelect"`);
+    // D175: enabled by the instance feature control, hidden in edit mode
+    expect(file("view/TravelObject.view.xml")).toContain("enabled=\"{= %{__OperationControl/acceptTravel} !== false }\" visible=\"{= !${ui&gt;/editMode} }\"");
   });
 
   it("shows the title of a form section, and leaves the title of a table to its toolbar (D115)", () => {
@@ -141,6 +145,28 @@ describe("filter conditions of the list report (controller/filters.js)", () => {
   const text = { property: "Description", kind: "text" };
   const digits = { property: "TravelID", kind: "digits", maxLength: 8 };
   const amount = { property: "TotalPrice", kind: "amount" };
+
+  it("keeps semantic dates as such and resolves them on the day they are applied (D177)", () => {
+    let semantic: typeof filters & { semantic(value: object): string; semanticValue(text: string): { operator: string; values: unknown[] } | null } = undefined as never;
+    // a stub of sap.m.DynamicDateUtil: TODAY is 2026-12-18, LASTDAYS 7 the week before
+    const day = (y: number, m: number, d: number): Date => new Date(y, m - 1, d);
+    const DynamicDateUtil = {
+      toDates: (v: { operator: string; values: unknown[] }) =>
+        v.operator === "TODAY" ? [day(2026, 12, 18), day(2026, 12, 18)] : v.operator === "FROM" ? [v.values[0]] : v.operator === "LASTDAYS" ? [day(2026, 12, 11), day(2026, 12, 17)] : v.values,
+    };
+    new Function("sap", source)({ ui: { define: (_deps: string[], factory: (...args: unknown[]) => typeof semantic) => (semantic = factory(Filter, FilterOperator, undefined, DynamicDateUtil)) } });
+    const date = { property: "BeginDate", kind: "date" };
+    const today = semantic.semantic({ operator: "TODAY", values: [] });
+    expect(today).toBe('@{"operator":"TODAY","values":[]}');
+    expect(semantic.parse(date, today)).toEqual({ op: "EQ", values: ["2026-12-18"] });
+    expect(semantic.parse(date, semantic.semantic({ operator: "LASTDAYS", values: [7] }))).toEqual({ op: "BT", values: ["2026-12-11", "2026-12-17"] });
+    const range = semantic.semantic({ operator: "DATERANGE", values: [day(2027, 1, 1), day(2027, 1, 31)] });
+    expect(range).toBe('@{"operator":"DATERANGE","values":[{"day":"2027-01-01"},{"day":"2027-01-31"}]}');
+    expect(semantic.parse(date, range)).toEqual({ op: "BT", values: ["2027-01-01", "2027-01-31"] });
+    expect(semantic.parse(date, semantic.semantic({ operator: "FROM", values: [day(2027, 2, 1)] }))).toEqual({ op: "GE", values: ["2027-02-01"] });
+    expect(semantic.semanticValue(range)?.values[0]).toEqual(day(2027, 1, 1));
+    expect(semantic.semanticValue("=2027-01-01")).toBeNull();
+  });
 
   it("reads the conditions written as in SAP Fiori", () => {
     expect(filters.parse(text, "Rome")).toEqual({ op: "Contains", values: ["Rome"] });
@@ -252,5 +278,48 @@ describe("floorplans (D53)", () => {
     for (const view of generateUi(overviewModel).filter((f) => f.path.endsWith(".xml"))) {
       expect(XMLValidator.validate(view.content), view.path).toBe(true);
     }
+  });
+});
+
+describe("display of the values as in SAP Fiori elements (D176)", () => {
+  const model = fixture();
+  const generate = (change: (layout: UiLayout) => void): Record<string, string> => {
+    const layout = buildUiLayout(model);
+    change(layout);
+    return Object.fromEntries(views(layout).map((v) => [v.path, v.content]));
+  };
+
+  it("shows a boolean as Yes or No, a criticality with its icon, an empty value as a dash", () => {
+    const out = generate((layout) => {
+      const columns = layout.pages.find((p) => p.set === "Travel")?.list?.table.columns ?? [];
+      const status = columns.find((c) => c.property === "OverallStatus");
+      const end = columns.find((c) => c.property === "EndDate");
+      if (status === undefined || end === undefined) throw new Error("no column");
+      status.criticality = "BookingFee";
+      Object.assign(end, { kind: "boolean" });
+    });
+    const list = out["view/TravelList.view.xml"] ?? "";
+    expect(list).toContain(`<Text text="{= %{EndDate} === true ? \${i18n&gt;yes} : %{EndDate} === false ? \${i18n&gt;no} : '' }" emptyIndicatorMode="On"/>`);
+    expect(list).not.toContain(`<CheckBox selected="{EndDate}"`);
+    expect(list).toMatch(/<ObjectStatus text="[^"]*" state="[^"]*" icon="\{= %\{BookingFee\} === 1 \? 'sap-icon:\/\/error' : [^"]*" emptyIndicatorMode="On"\/>/);
+    expect(list).toContain(`<Text text="{TravelID}" emptyIndicatorMode="On"/>`);
+    // the empty list: an illustrated message
+    expect(list).toContain(`<noData><IllustratedMessage id="noData" illustrationType="sapIllus-NoSearchResults"`);
+    const without = generate((layout) => {
+      const status = layout.pages.find((p) => p.set === "Travel")?.list?.table.columns.find((c) => c.property === "OverallStatus");
+      if (status === undefined) throw new Error("no column");
+      Object.assign(status, { criticality: "BookingFee", criticalityWithoutIcon: true });
+    });
+    expect(without["view/TravelList.view.xml"]).not.toContain("sap-icon://error");
+  });
+
+  it("titles a new object New Object, and shows the pages above it in the breadcrumbs", () => {
+    const object = generate(() => undefined)["view/TravelObject.view.xml"] ?? "";
+    expect(object).toContain(`<Title text="{= %{TravelID} ? %{TravelID} : \${ui&gt;/createMode} ? \${i18n&gt;newObject} : \${i18n&gt;unnamedObject} }" wrapping="true"/>`);
+    const booking = generate(() => undefined)["view/BookingObject.view.xml"] ?? "";
+    // a child: the list report and its parent, without the current page
+    expect(booking).toContain(`<Breadcrumbs id="breadcrumbs"><Link id="crumbList"`);
+    expect(booking).toContain(`id="crumbParent"`);
+    expect(booking).not.toContain("currentLocationText");
   });
 });

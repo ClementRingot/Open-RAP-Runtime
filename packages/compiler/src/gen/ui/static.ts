@@ -244,7 +244,7 @@ export const COMPONENT = `sap.ui.define([
 
     init: function () {
       UIComponent.prototype.init.apply(this, arguments);
-      var oUi = new JSONModel({ editMode: false, createMode: false, draft: false, busy: false, tableSelected: false, childSelected: false, permissions: {}, user: undefined, collab: { users: [] } });
+      var oUi = new JSONModel({ editMode: false, createMode: false, draft: false, busy: false, tableSelected: false, tableActions: {}, childSelected: false, permissions: {}, user: undefined, collab: { users: [] } });
       var that = this;
       this._aUserCallbacks = [];
       // the parameters of the intent the application was opened with (D128): ?TravelID=2, read
@@ -801,21 +801,47 @@ export const SUPPORT = `sap.ui.define([
       });
     },
 
-    /** Calls an action (or a function); resolves its return value context, or null when cancelled. */
-    invoke: function (oView, oPage, oAction, oContext) {
+    /**
+     * Calls an action (or a function); resolves its return value context, or null when cancelled.
+     * D175: with several contexts (the selected rows), the parameters are asked once and the action
+     * is called for each of them, in one batch; the return value is the one of the first.
+     */
+    invoke: function (oView, oPage, oAction, vContext) {
+      var aContexts = Array.isArray(vContext) ? vContext : [vContext];
       return support.askParameters(oView, oAction).then(function (oValues) {
         if (oValues === null) {
           return null;
         }
         Messaging.removeAllMessages();
         var oModel = oView.getModel();
-        var oOperation = oAction.static
-          ? oModel.bindContext("/" + oPage.set + "/" + oAction.qualified + "(...)")
-          : oModel.bindContext(oAction.qualified + "(...)", oContext, { $$inheritExpandSelect: true });
-        Object.keys(oValues).forEach(function (sName) {
-          oOperation.setParameter(sName, oValues[sName]);
+        return Promise.all((oAction.static ? [undefined] : aContexts).map(function (oContext) {
+          var oOperation = oAction.static
+            ? oModel.bindContext("/" + oPage.set + "/" + oAction.qualified + "(...)")
+            : oModel.bindContext(oAction.qualified + "(...)", oContext, { $$inheritExpandSelect: true });
+          Object.keys(oValues).forEach(function (sName) {
+            oOperation.setParameter(sName, oValues[sName]);
+          });
+          return oOperation.invoke();
+        })).then(function (aResults) {
+          return aResults[0];
         });
-        return oOperation.invoke();
+      });
+    },
+
+    /**
+     * D175: the confirmation of a deletion, as in SAP Fiori elements: its title and its button are
+     * Delete (not OK); resolves true when confirmed.
+     */
+    confirmDelete: function (iCount) {
+      return new Promise(function (resolve) {
+        MessageBox.warning(iCount > 1 ? texts("deleteObjects", [iCount]) : texts("deleteObject"), {
+          title: texts("delete"),
+          actions: [texts("delete"), MessageBox.Action.CANCEL],
+          emphasizedAction: texts("delete"),
+          onClose: function (sAction) {
+            resolve(sAction === texts("delete"));
+          }
+        });
       });
     },
 
@@ -1026,8 +1052,9 @@ export const FILTERS = `sap.ui.define([
   "sap/ui/model/Filter",
   "sap/ui/model/FilterOperator",
   "sap/ui/core/format/DateFormat",
+  "sap/m/DynamicDateUtil",
   "rapt/app/controller/texts"
-], function (Filter, FilterOperator, DateFormat, texts) {
+], function (Filter, FilterOperator, DateFormat, DynamicDateUtil, texts) {
   "use strict";
 
   var NUMERIC = { integer: true, decimal: true, amount: true };
@@ -1116,7 +1143,64 @@ export const FILTERS = `sap.ui.define([
     return true;
   }
 
+  /** A date of the browser as yyyy-MM-dd (its day where the user is). */
+  function isoDay(oDate) {
+    var o = oDate && oDate.getJSDate ? oDate.getJSDate() : oDate;
+    return o.getFullYear() + "-" + pad(o.getMonth() + 1) + "-" + pad(o.getDate());
+  }
+
+  /** D177: the operators of semantic dates that give one day, and those that give a bound. */
+  var SEMANTIC_DAYS = { DATE: true, TODAY: true, YESTERDAY: true, TOMORROW: true };
+  var SEMANTIC_BOUNDS = { FROM: "GE", TO: "LE" };
+
   var filters = {
+    /**
+     * D177: the text of the value of a DynamicDateRange (semantic dates), kept in a variant:
+     * "@" and its operator and values, the dates as yyyy-MM-dd; "Today" stays today.
+     */
+    semantic: function (oValue) {
+      return "@" + JSON.stringify({ operator: oValue.operator, values: (oValue.values || []).map(function (v) { return v instanceof Date ? { day: isoDay(v) } : v; }) });
+    },
+
+    /** D177: the value of a DynamicDateRange from its text; null when it is not one. */
+    semanticValue: function (sText) {
+      if (String(sText).indexOf("@{") !== 0) {
+        return null;
+      }
+      try {
+        var oValue = JSON.parse(String(sText).slice(1));
+        oValue.values = (oValue.values || []).map(function (v) {
+          if (v && typeof v === "object" && typeof v.day === "string") {
+            var a = v.day.split("-");
+            return new Date(Number(a[0]), Number(a[1]) - 1, Number(a[2]));
+          }
+          return v;
+        });
+        return oValue;
+      } catch (e) {
+        return null;
+      }
+    },
+
+    /** D177: the condition of semantic dates, on the day they are applied (today is today). */
+    _semanticCondition: function (oField, sText) {
+      var oValue = filters.semanticValue(sText);
+      if (!oValue || !DynamicDateUtil) {
+        return null;
+      }
+      var aDates = DynamicDateUtil.toDates(oValue) || [];
+      if (aDates.length === 0) {
+        return null;
+      }
+      if (SEMANTIC_DAYS[oValue.operator]) {
+        return { op: "EQ", values: [isoDay(aDates[0])] };
+      }
+      if (SEMANTIC_BOUNDS[oValue.operator]) {
+        return { op: SEMANTIC_BOUNDS[oValue.operator], values: [isoDay(aDates[0])] };
+      }
+      return { op: "BT", values: [isoDay(aDates[0]), isoDay(aDates[aDates.length - 1])] };
+    },
+
     /** The operators allowed for a field: its type, then \`@Consumption.filter.selectionType\` (FilterExpressionRestrictions). */
     operators: function (oField) {
       var aInclude;
@@ -1176,6 +1260,9 @@ export const FILTERS = `sap.ui.define([
 
     /** The condition of a text typed in a filter field (or of a token key); null when it is not valid for the field. */
     parse: function (oField, sText) {
+      if (String(sText).indexOf("@{") === 0) {
+        return filters._semanticCondition(oField, sText);
+      }
       var oRead = filters._read(oField, String(sText).trim());
       return oRead ? filters.condition(oField, oRead.op, oRead.values) : null;
     },
@@ -2075,7 +2162,7 @@ export const LIST_CONTROLLER = `sap.ui.define([
       oPage.list.filterFields.forEach(function (f) {
         oVisible[f.property] = oPage.list.selectionFields.some(function (s) { return s.property === f.property; });
       });
-      this._oLr = new JSONModel({ visible: oVisible, columns: {}, sort: [], active: 0, summary: texts("filteredBy", [texts("none")]), tableTitle: oPage.typeNamePlural, count: undefined, variant: STANDARD, defaultVariant: STANDARD, modified: false, variants: [{ key: STANDARD, title: oPage.typeNamePlural, author: "", changeable: false, favorite: true }], view: "both", chartSelection: "", tab: "all", tabCounts: {} });
+      this._oLr = new JSONModel({ visible: oVisible, columns: {}, sort: [], active: 0, summary: texts("filteredBy", [texts("none")]), tableTitle: oPage.typeNamePlural, count: undefined, variant: STANDARD, defaultVariant: STANDARD, modified: false, variants: [{ key: STANDARD, title: texts("standardVariant"), author: "", changeable: false, favorite: true }], view: "both", chartSelection: "", tab: "all", tabCounts: {} });
       this._aFilters = [];
       this.getView().setModel(this._oLr, "lr");
       this._compactFilterBar();
@@ -2216,7 +2303,7 @@ export const LIST_CONTROLLER = `sap.ui.define([
         this._loadTabCounts();
         this.byId("table").getBinding("items").refresh();
         this.byId("table").removeSelections(true);
-        this.getView().getModel("ui").setProperty("/tableSelected", false);
+        this.onSelectionChange();
       }
     },
 
@@ -2241,9 +2328,9 @@ export const LIST_CONTROLLER = `sap.ui.define([
           if (oControl.getSelectedKey() !== "") {
             oState.filters[oField.property] = oControl.getSelectedKey();
           }
-        } else if (oControl.getTokens().length > 0) {
+        } else if (this._conditionTexts(oControl).length > 0) {
           // the conditions as texts (=x, *x*, a...b, !(…)): the keys of the tokens (D68)
-          oState.filters[oField.property] = oControl.getTokens().map(function (t) { return t.getKey(); });
+          oState.filters[oField.property] = this._conditionTexts(oControl);
         }
       }, this);
       Object.keys(oColumns).forEach(function (sProperty) {
@@ -2274,13 +2361,7 @@ export const LIST_CONTROLLER = `sap.ui.define([
             // a date range of a variant saved before D68: { from, to }
             vValue = vValue.from ? [vValue.to ? vValue.from + "..." + vValue.to : "=" + vValue.from] : [];
           }
-          oControl.setValue("");
-          oControl.setValueState("None");
-          oControl.setTokens((vValue || []).map(function (sText) {
-            var oCondition = filters.parse(oField, sText);
-            return oCondition ? this._token(oField, oCondition) : null;
-          }, this).filter(Boolean));
-          this._describe(oControl, oField);
+          this._setConditionTexts(oField, oControl, vValue || []);
         }
       }, this);
       oState.hidden.forEach(function (sProperty) { oColumns[sProperty] = false; });
@@ -2293,6 +2374,50 @@ export const LIST_CONTROLLER = `sap.ui.define([
       this._applySort();
       this.onSearch();
       this._oLr.setProperty("/modified", false);
+    },
+
+    /**
+     * The conditions of a filter field as texts (=x, a...b, !(…), D68): the keys of the tokens; D177:
+     * the selected values of a drop-down list (=value), the semantic dates of a DynamicDateRange.
+     */
+    _conditionTexts: function (oControl) {
+      if (oControl.isA("sap.m.MultiComboBox")) {
+        return oControl.getSelectedKeys().map(function (k) { return filters.text({ op: "EQ", values: [k] }); });
+      }
+      if (oControl.isA("sap.m.ComboBox")) {
+        return oControl.getSelectedKey() ? [filters.text({ op: "EQ", values: [oControl.getSelectedKey()] })] : [];
+      }
+      if (oControl.isA("sap.m.DynamicDateRange")) {
+        return oControl.getValue() ? [filters.semantic(oControl.getValue())] : [];
+      }
+      return oControl.getTokens().map(function (t) { return t.getKey(); });
+    },
+
+    /** Puts conditions (their texts) in a filter field: a variant, the default values, the intent (D128). */
+    _setConditionTexts: function (oField, oControl, aTexts) {
+      var aConditions = aTexts.map(function (sText) { return { text: sText, condition: filters.parse(oField, sText) }; }).filter(function (c) { return c.condition; });
+      if (oControl.isA("sap.m.MultiComboBox")) {
+        oControl.setSelectedKeys(aConditions.filter(function (c) { return c.condition.op === "EQ"; }).map(function (c) { return c.condition.values[0]; }));
+        return;
+      }
+      if (oControl.isA("sap.m.ComboBox")) {
+        var oFirst = aConditions.find(function (c) { return c.condition.op === "EQ"; });
+        oControl.setSelectedKey(oFirst ? oFirst.condition.values[0] : "");
+        return;
+      }
+      if (oControl.isA("sap.m.DynamicDateRange")) {
+        // the semantic dates of a variant, else a date (=2026-12-01) or a range (a...b) as fixed dates
+        var oSemantic = aTexts.length > 0 ? filters.semanticValue(aTexts[0]) : null;
+        var oCondition = aConditions.length > 0 ? aConditions[0].condition : null;
+        var day = function (s) { var a = s.split("-"); return new Date(Number(a[0]), Number(a[1]) - 1, Number(a[2])); };
+        oControl.setValue(oSemantic || (oCondition && oCondition.op === "EQ" ? { operator: "DATE", values: [day(oCondition.values[0])] }
+          : oCondition && oCondition.op === "BT" ? { operator: "DATERANGE", values: [day(oCondition.values[0]), day(oCondition.values[1])] } : null));
+        return;
+      }
+      oControl.setValue("");
+      oControl.setValueState("None");
+      oControl.setTokens(aConditions.map(function (c) { return this._token(oField, c.condition); }, this));
+      this._describe(oControl, oField);
     },
 
     _applySort: function () {
@@ -2374,7 +2499,7 @@ export const LIST_CONTROLLER = `sap.ui.define([
         var oFilter = null;
         // a mandatory filter (@Consumption.filter.mandatory, D57)
         if (oField.filter && oField.filter.mandatory) {
-          var bEmpty = oControl.getTokens ? oControl.getTokens().length === 0 && oControl.getValue() === "" : oControl.getSelectedKey() === "";
+          var bEmpty = oField.kind === "boolean" || oField.kind === "enum" ? oControl.getSelectedKey() === "" : this._conditionTexts(oControl).length === 0 && !(oControl.isA("sap.m.MultiInput") && oControl.getValue() !== "");
           oControl.setValueState(bEmpty ? "Error" : "None");
           if (bEmpty) {
             oControl.setValueStateText(texts("fillInFilter"));
@@ -2388,8 +2513,10 @@ export const LIST_CONTROLLER = `sap.ui.define([
           var sMember = oControl.getSelectedKey();
           oFilter = sMember === "" ? null : new Filter(oField.property, "EQ", sMember);
         } else {
-          bValid = this._commitText(oControl) && bValid;
-          var aConditions = oControl.getTokens().map(function (t) { return filters.parse(oField, t.getKey()); }).filter(Boolean);
+          if (oControl.isA("sap.m.MultiInput")) {
+            bValid = this._commitText(oControl) && bValid;
+          }
+          var aConditions = this._conditionTexts(oControl).map(function (sText) { return filters.parse(oField, sText); }).filter(Boolean);
           oFilter = filters.fieldFilter(oField, aConditions);
         }
         if (oFilter) {
@@ -2852,7 +2979,13 @@ export const LIST_CONTROLLER = `sap.ui.define([
         if (!oControl) {
           return;
         }
-        var sValue = oControl.getTokens ? oControl.getTokens().map(function (t) { return t.getText(); }).join("; ") : (oControl.getSelectedKey() ? oControl.getSelectedItem().getText() : "");
+        var sValue = oControl.isA("sap.m.MultiInput")
+          ? oControl.getTokens().map(function (t) { return t.getText(); }).join("; ")
+          : oControl.isA("sap.m.MultiComboBox")
+            ? oControl.getSelectedItems().map(function (i) { return i.getText(); }).join("; ")
+            : oControl.isA("sap.m.DynamicDateRange")
+              ? that._conditionTexts(oControl).map(function (sText) { var c = filters.parse(f, sText); return c ? filters.display(f, c) : ""; }).join("; ")
+              : (oControl.getSelectedKey() && oControl.getSelectedItem() ? oControl.getSelectedItem().getText() : "");
         if (sValue) {
           aRows.push({ label: f.label, value: sValue });
         }
@@ -2860,8 +2993,21 @@ export const LIST_CONTROLLER = `sap.ui.define([
       return aRows;
     },
 
+    /**
+     * D175: the selected rows (several, as in SAP Fiori elements) enable the actions of the toolbar;
+     * an action under instance feature control when one of them allows it.
+     */
     onSelectionChange: function () {
-      this.getView().getModel("ui").setProperty("/tableSelected", !!this.byId("table").getSelectedItem());
+      var aContexts = this.byId("table").getSelectedContexts();
+      var oUi = this.getView().getModel("ui");
+      var mActions = {};
+      this._page().list.table.actions.forEach(function (a) {
+        if (a.dynamic && !a.static) {
+          mActions[a.name] = aContexts.some(function (c) { return c.getProperty("__OperationControl/" + a.name) !== false; });
+        }
+      });
+      oUi.setProperty("/tableActions", mActions);
+      oUi.setProperty("/tableSelected", aContexts.length > 0);
     },
 
     /** A custom action of the table toolbar (D126). */
@@ -2912,24 +3058,25 @@ export const LIST_CONTROLLER = `sap.ui.define([
     },
 
     onDelete: function () {
-      var oItem = this.byId("table").getSelectedItem();
-      if (!oItem) {
+      var aContexts = this.byId("table").getSelectedContexts();
+      var that = this;
+      if (aContexts.length === 0) {
         return;
       }
-      var oContext = oItem.getBindingContext();
-      var that = this;
-      MessageBox.confirm(texts("deleteObject"), {
-        onClose: function (sAction) {
-          if (sAction !== MessageBox.Action.OK) {
-            return;
-          }
-          oContext.delete("$auto").then(function () {
-            that.getView().getModel("ui").setProperty("/tableSelected", false);
-            MessageToast.show(texts("objectDeleted"));
-          }, function (oError) {
-            MessageBox.error(support.errorText(oError));
-          });
+      support.confirmDelete(aContexts.length).then(function (bConfirmed) {
+        if (!bConfirmed) {
+          return;
         }
+        Promise.all(aContexts.map(function (oContext) {
+          return oContext.delete("$auto");
+        })).then(function () {
+          that.byId("table").removeSelections(true);
+          that.onSelectionChange();
+          MessageToast.show(texts(aContexts.length > 1 ? "objectsDeleted" : "objectDeleted"));
+        }, function (oError) {
+          that.onSelectionChange();
+          MessageBox.error(support.errorText(oError));
+        });
       });
     },
 
@@ -2937,19 +3084,34 @@ export const LIST_CONTROLLER = `sap.ui.define([
       var oButton = oEvent.getSource();
       var oPage = this._page();
       var oAction = support.action(oPage, oButton.data("action"), oPage.list.table.actions);
-      var oItem = this.byId("table").getSelectedItem();
-      var oContext = oItem ? oItem.getBindingContext() : undefined;
+      var aSelected = this.byId("table").getSelectedContexts();
       var that = this;
-      if (!oAction || (!oAction.static && !oContext)) {
+      if (!oAction || (!oAction.static && aSelected.length === 0)) {
         return;
       }
-      support.invoke(this.getView(), oPage, oAction, oContext).then(function (oResult) {
+      // D175: only the rows whose instance feature control allows the action, as SAP Fiori elements
+      // does: the others are left out once the user agrees
+      var aContexts = oAction.dynamic && !oAction.static ? aSelected.filter(function (c) { return c.getProperty("__OperationControl/" + oAction.name) !== false; }) : aSelected;
+      var oApplicable = aContexts.length === aSelected.length ? Promise.resolve(true) : new Promise(function (resolve) {
+        MessageBox.warning(texts("actionNotApplicable", [aSelected.length - aContexts.length, aSelected.length]), {
+          actions: [MessageBox.Action.OK, MessageBox.Action.CANCEL],
+          emphasizedAction: MessageBox.Action.OK,
+          onClose: function (sAction) {
+            resolve(sAction === MessageBox.Action.OK);
+          }
+        });
+      });
+      oApplicable.then(function (bGo) {
+        return bGo && aContexts.length > 0 ? support.invoke(that.getView(), oPage, oAction, oAction.static ? undefined : aContexts) : null;
+      }).then(function (oResult) {
         if (oResult === null) {
           return;
         }
-        MessageToast.show(oAction.label + ": done");
+        MessageToast.show(texts("actionDone", [oAction.label]));
         that.byId("table").getBinding("items").refresh();
-        if ((oAction.factory || oAction.static) && oResult && oAction.returnsEntity) {
+        that.byId("table").removeSelections(true);
+        that.onSelectionChange();
+        if ((oAction.factory || oAction.static) && aContexts.length <= 1 && oResult && oAction.returnsEntity) {
           that.getOwnerComponent().getRouter().navTo(that._sSet + "Object", { key: support.keyPredicate(oPage, oResult.getObject()) });
         }
       }, function (oError) {
@@ -3811,19 +3973,17 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
     onDelete: function () {
       var oContext = this.getView().getBindingContext();
       var that = this;
-      MessageBox.confirm(texts("deleteObject"), {
-        onClose: function (sAction) {
-          if (sAction !== MessageBox.Action.OK) {
-            return;
-          }
-          oContext.delete("$auto").then(function () {
-            that.getOwnerComponent().markStale();
-            MessageToast.show(texts("objectDeleted"));
-            that._back();
-          }, function (oError) {
-            MessageBox.error(support.errorText(oError));
-          });
+      support.confirmDelete(1).then(function (bConfirmed) {
+        if (!bConfirmed) {
+          return;
         }
+        oContext.delete("$auto").then(function () {
+          that.getOwnerComponent().markStale();
+          MessageToast.show(texts("objectDeleted"));
+          that._back();
+        }, function (oError) {
+          MessageBox.error(support.errorText(oError));
+        });
       });
     },
 
@@ -3839,7 +3999,7 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
         if (oResult === null) {
           return;
         }
-        MessageToast.show(oAction.label + ": done");
+        MessageToast.show(texts("actionDone", [oAction.label]));
         that.getOwnerComponent().markStale();
         if (oAction.factory && oResult && oAction.returnsEntity) {
           that.getOwnerComponent().getRouter().navTo(that._sSet + "Object", { key: support.keyPredicate(oPage, oResult.getObject()) });

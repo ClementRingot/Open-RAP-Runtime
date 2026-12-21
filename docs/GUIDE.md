@@ -575,7 +575,7 @@ daylight saving time of New York). The generated UI shows the dates and times
 
 | File | Content | Decision |
 |---|---|---|
-| `config.json` | `{ "mode": "standard" \| "enhanced", "ui": { "floorplans": …, "overview": …, "extensions": …, "changeHistory": false }, "components": [{ "name": "core", "source": "../core" }], "released": ["ZBOB_I_RESERVATION"] }` | [D45](DECISIONS.md), [D53](DECISIONS.md), [D146](DECISIONS.md), [D159](DECISIONS.md) |
+| `config.json` | `{ "mode": "standard" \| "enhanced", "ui": { "floorplans": …, "overview": …, "extensions": …, "changeHistory": false, "settings": … }, "components": [{ "name": "core", "source": "../core" }], "released": ["ZBOB_I_RESERVATION"] }` | [D45](DECISIONS.md), [D53](DECISIONS.md), [D146](DECISIONS.md), [D159](DECISIONS.md), [D174](DECISIONS.md) |
 | `seed.json` | `{ "table": [ { "field": "value" } ] }`: data loaded on the first start of `rapt dev` (`SEED=auto`); random UUID keys; an `abap_boolean` as `true`/`false` or as ABAP writes it, `"X"`/`""` ([D164](DECISIONS.md)) | [D42](DECISIONS.md) |
 | `seed.sql` | data in SQL | [D42](DECISIONS.md) |
 | `authorizations.json` | roles of the IdP → authorization objects and values (`{claim:agency}`: value read from the token); IAM apps, business catalogs and the catalogs of the roles | [D34](DECISIONS.md), [D139](DECISIONS.md) |
@@ -726,6 +726,20 @@ chosen. Both write `rapt/config.json` (the List Report too, once chosen):
 | `analyticalListPage` | the first `@UI.chart` (dimension, measures, `#COLUMN`, `#BAR`, `#LINE`, `#PIE`, `#DONUT`), read with `$apply` |
 | `formEntry` | the Object Page, for creation only |
 | `overview` | `kpi`, `list`, `table`, `chart` cards of `rapt/config.json` |
+
+### Page settings of the manifest (both modes)
+
+The settings that a SAP Fiori elements application has in its `manifest.json` go in `ui.settings`
+of `rapt/config.json`, by entity set ([D174](DECISIONS.md)). They are allowed in standard mode,
+since the application on SAP has them too.
+
+```json
+{ "ui": { "settings": { "Travel": { "listReport": { "showClearButton": true } } } } }
+```
+
+| Setting | Default | In the manifest of SAP Fiori elements |
+|---|---|---|
+| `listReport.showClearButton` | `false`: no *Clear* button in the filter bar | `controlConfiguration` → `@com.sap.vocabularies.UI.v1.SelectionFields` → `showClearButton` |
 
 ### Extending the generated UI: custom sections, columns and actions (enhanced mode)
 

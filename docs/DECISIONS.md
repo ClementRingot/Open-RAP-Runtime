@@ -5468,6 +5468,143 @@ _The issues moved to the repository itself once public: see D74._
   read-only once the travel is accepted in the draft, still editable on the active instance; the
   draft of an accepted travel; the refusal of the change in the draft).
 
+## D174 — The filter bar of a list report as in SAP Fiori elements
+
+- **Context**: next to SAP Fiori elements for OData V4, the filter bar of a generated list report
+  had four differences. The standard view of the variant management was named after the page
+  (*Réservations* under the title *Réservations*), where SAP Fiori elements names it *Standard*.
+  The search field had a *Search* label above it, where the basic search of Fiori elements has
+  none. Each filter field showed its operators as a placeholder (*=, a…b, \*x\*…*), where a field
+  of Fiori elements is empty. The *Clear* button was always there, where Fiori elements hides it
+  unless the manifest asks for it (`showClearButton`).
+- **Decision**:
+  - the standard view is *Standard* (`standardVariant`, translated in the languages of the UI);
+  - the search field has no label, and the filter fields have no placeholder (the operators stay
+    in the *Define Conditions* dialog, D68);
+  - the *Clear* button is hidden by default. `ui.settings.<EntitySet>.listReport.showClearButton:
+    true` in `rapt/config.json` shows it (*Effacer* in French, as in Fiori elements).
+  - `ui.settings` is new: the page settings of the manifest of SAP Fiori elements, by entity set,
+    in both modes. A Fiori elements application on SAP has them in its `manifest.json`
+    (`controlConfiguration` of `@com.sap.vocabularies.UI.v1.SelectionFields`). This is unlike
+    `ui.extensions` (D126), which are blocks written by hand and refused in standard mode
+    (UIX004). CFG003 reports an unknown entity set, page or key, or a value that is not a boolean.
+- **Why**: SAP behavior first. These were feedback items from a review of a generated application
+  against the SAP Fiori design guidelines. The *Adapt Filters (n)* count was already shown as in
+  Fiori elements (when a filter is set, D51), and the title of the variant management keeps the
+  style of `sap.m.VariantManagement` (the link color of the theme).
+- **Tests**: `compiler/test/config.test.ts` (`ui.settings` read in both modes, CFG003),
+  `compiler/test/ui-extensions.test.ts` (the filter bar of the generated view, with and without
+  `showClearButton`), `runtime/test/ui.test.ts` (the *Standard* view, filters removed without the
+  *Clear* button).
+
+## D175 — The actions of a list report and of an object page as in SAP Fiori elements
+
+- **Context**: a review of a generated application against the SAP Fiori design guidelines found
+  five differences from SAP Fiori elements for OData V4.
+  - The rows of a list report were chosen one at a time (radio buttons). Fiori elements selects
+    several (check boxes).
+  - An action of the table toolbar under instance feature control was enabled with any selected
+    row. Pressed on a row that does not allow it, it ended in the technical error of the service
+    (*The action cancel is not possible for Booking(…)*).
+  - The deletion was confirmed in a box *Confirmation* with *OK*. In Fiori elements the button is
+    *Delete*.
+  - The actions of the header of an object page stayed visible, greyed out, while it was edited or
+    created. Fiori elements hides them.
+  - A text of the UI with an apostrophe and an argument was shown wrong: the MessageFormat of the
+    resource bundle takes an apostrophe as a quotation, so the French *Nom d'utilisateur : {0}*
+    lost its argument.
+- **Decision**:
+  - the table of a list report is `MultiSelect`. *Delete* deletes the selected rows. An action is
+    called for each selected row, with its parameters asked once, in one batch. Intent-based
+    navigation and custom actions (D126) get the selected contexts, as before.
+  - an action under instance feature control (`action ( features : instance )`) is enabled when
+    one of the selected rows allows it. The rows are read with its `__OperationControl/<action>`
+    (in the `$select` of the table). Pressed with rows that do not allow it, a warning says on how
+    many of the selected objects it can't be performed, and once the user agrees, the action is
+    called for the others only, as in Fiori elements.
+  - the deletion is confirmed in a warning box *Delete* with the buttons *Delete* and *Cancel*
+    (*Delete the n selected objects?* for several rows), in the list report and on the object page.
+  - the actions of the header of an object page (actions, intent-based navigation, custom actions)
+    are hidden while it is in edit mode; the instance feature control still enables them.
+  - the arguments of a text of the UI replace `{0}`, `{1}`... as they are, without the
+    MessageFormat of the bundle. The message toast of an action is translated too.
+- **Why**: SAP behavior first. The message of the service is still RAP's when an action is called
+  for an instance that does not allow it (another client, the Web API): the UI no longer calls it.
+- **Tests**: `runtime/test/ui.test.ts` (an accepted travel disables *Accept Travel*, an open one
+  enables it, the action on both runs on the open one after the warning; the confirmation *Delete*;
+  the header actions hidden while a travel is created), `runtime/test/ui-intent-navigation.test.ts`.
+
+## D176 — The display of the values as in SAP Fiori elements
+
+- **Context**: a review of a generated application against the SAP Fiori design guidelines found
+  these differences from SAP Fiori elements for OData V4:
+  - a boolean was shown as a read-only check box, where Fiori elements writes *Yes* or *No*;
+  - a criticality was shown by its color only, without the icon of Fiori elements
+    (`criticalityRepresentation` is `WithIcon` by default);
+  - an empty value was blank, where Fiori elements shows "–";
+  - a list report with no row wrote *No data*, where Fiori elements shows an illustrated message;
+  - the title of an object being created was empty;
+  - the breadcrumbs ended with the current page, and the object page of a root with its own list
+    report had a link to an object that shows it in a table (a *Customer* above a *Booking*
+    opened from its list), which went back in the history.
+- **Decision**:
+  - a boolean in display mode is a `Text`: *Yes* for `true`, *No* for `false` (translated), empty
+    for `null`;
+  - an `ObjectStatus` with a criticality has the icon of its state: *error*, *alert*,
+    *sys-enter-2*, *information* for 1, 2, 3, 5. `criticalityRepresentation: #WITHOUT_ICON` of the
+    line item, identification or data point hides it. The criticality 5 (*Information*) has its
+    state too;
+  - `Text`, `ObjectStatus` and `ObjectNumber` in display mode have `emptyIndicatorMode="On"`;
+  - the table of a list report has an `IllustratedMessage` *NoSearchResults* as its `noData`
+    (*No data found*, *Try changing your search or filter criteria.*). The illustrations are those
+    of OpenUI5 (`sap.m`);
+  - an empty title of the object page is *New Object* while the object is created (a non-draft
+    creation, or a new draft), else *Unnamed Object*;
+  - the breadcrumbs have no current location: they show the list report and, for a child entity
+    only, its parent object.
+- **Why**: SAP behavior first. The texts are those of Fiori elements in English, translated in
+  French.
+- **Tests**: `compiler/test/ui.test.ts` (the controls of a boolean, a criticality with and without
+  icon, an empty value; the title and the breadcrumbs), `runtime/test/ui.test.ts` (the illustrated
+  message of a search without result, *New Object* on creation), `runtime/test/table-entity.test.ts`
+  (the icon of a criticality).
+
+## D177 — Drop-down lists and semantic dates in the filter bar
+
+- **Context**: in the filter bar of a generated list report, every field other than a boolean or
+  an enumeration was a `MultiInput` with a value help dialog and conditions. SAP Fiori elements for
+  OData V4 differs for two kinds of field:
+  - a field whose value help is a fixed value list (`Common.ValueListWithFixedValues`, from
+    `@ObjectModel.resultSet.sizeCategory: #XS`) is a drop-down list of its values (a payment
+    method, a status);
+  - a date filtered on one value or one range (`@Consumption.filter.selectionType: #SINGLE`, or
+    `#INTERVAL` without `multipleSelections`) is a `DynamicDateRange` with semantic dates
+    (*Today*, *This Week*, *Last X Days*, a date, a range...).
+  A review of a generated application against the SAP Fiori design guidelines found both.
+- **Decision**:
+  - a filter field with a fixed value list is a `sap.m.MultiComboBox` (a `ComboBox` for a single
+    value filter). Its items are the rows of the value help, with their description
+    (`showSecondaryValues`) when the value help has one. The selected values are the conditions
+    "equal to" of the field (`=A`, `=X`), in the variants as before;
+  - a date filter field (`Edm.Date`) on one value or one range is a `sap.m.DynamicDateRange`. Its
+    options are the dates of one day (*Date*, *Today*, *Yesterday*, *Tomorrow*) for a single
+    value, and also a range, *From*, *To*, the last and next days, the weeks, months and years for
+    one range. Its value is resolved to a condition (`EQ`, `BT`, `GE`, `LE`) when the filter is
+    applied: *Today* in a saved variant is the day the variant is used. A variant keeps it as
+    `@` and its JSON value (`@{"operator":"TODAY","values":[]}`, the fixed dates as `yyyy-MM-dd`).
+    A default value, an intent parameter or a variant saved before (`=2026-12-01`, `a...b`) is a
+    fixed date or range;
+  - the List controller reads and writes the conditions of a field in one place
+    (`_conditionTexts`, `_setConditionTexts`), for the variants, the defaults (D57), the intent
+    parameters (D128), the mandatory filters, the summary and the export (D143).
+- **Why**: SAP behavior first. `MultiComboBox`, `ComboBox` and `DynamicDateRange` are controls of
+  OpenUI5 (`sap.m`), and `sap.m.DynamicDateUtil` resolves the semantic dates in the time zone of
+  the user, as in Fiori elements.
+- **Tests**: `runtime/test/ui-filter-controls.test.ts` (a variant of the Travel fixture: the
+  status in a drop-down list of several values, the begin date on one range with a range and
+  *Today*, a variant applied again), `compiler/test/ui.test.ts` (the semantic dates kept and
+  resolved by `controller/filters.js`).
+
 ## D178 — The filter bar of a phone, the back button and the help of the shell
 
 - **Context**: on a phone the filter bar of a list report showed every filter field one below
@@ -5497,4 +5634,3 @@ _The issues moved to the repository itself once public: see D74._
   unchanged), `runtime/test/launchpad-ui.test.ts` (help of the launchpad and of an application;
   no back button for an application opened by its address, a back button on its object page and
   from a tile), `compiler/test/launchpad.test.ts` (`help`, LPD017).
-

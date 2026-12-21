@@ -72,4 +72,19 @@ describe("ui settings (D53)", () => {
       expect(codes(dir).filter(([c]) => c === "CFG003")).toHaveLength(1);
     });
   });
+
+  it("reads the page settings of SAP Fiori elements in both modes, and reports what is malformed (D174)", () => {
+    withConfig('{ "ui": { "settings": { "Product": { "listReport": { "showClearButton": true } } } } }', (dir) => {
+      const { model, diagnostics } = buildModel(loadProject(dir), { mode: "enhanced" });
+      expect(diagnostics.items.filter((d) => d.code.startsWith("CFG"))).toEqual([]);
+      expect(model?.ui?.settings).toEqual({ Product: { listReport: { showClearButton: true } } });
+      // standard mode: a setting of the manifest, as on SAP (no UIX004)
+      expect(codes(dir).filter(([c]) => c.startsWith("CFG") || c.startsWith("UIX"))).toEqual([]);
+    });
+    for (const settings of ['{ "Nothing": { "listReport": {} } }', '{ "Product": { "objectPage": {} } }', '{ "Product": { "listReport": { "showClearButton": "yes" } } }', '{ "Product": { "listReport": { "liveMode": true, "colour": 1 } } }', "[]"]) {
+      withConfig(`{ "ui": { "settings": ${settings} } }`, (dir) => {
+        expect(codes(dir).filter(([c]) => c === "CFG003")).toEqual([["CFG003", "error"]]);
+      });
+    }
+  });
 });
