@@ -2328,10 +2328,11 @@ export const LIST_CONTROLLER = `sap.ui.define([
     onFilterChange: function () {
       this._oLr.setProperty("/modified", true);
       this._summarize();
-      // D179: in live mode, the filters apply as they change, without Go
+      // D179: in live mode, the filters apply as they change, without Go; after the change is
+      // done (tokenUpdate comes before the removed tokens are gone)
       var oSettings = this._page().settings;
       if (oSettings && oSettings.listReport && oSettings.listReport.liveMode) {
-        this.onSearch();
+        setTimeout(this.onSearch.bind(this), 0);
       }
     },
 
