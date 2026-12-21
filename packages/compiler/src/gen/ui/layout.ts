@@ -260,6 +260,8 @@ export interface UiPage {
   changeHistory?: true;
   /** Extensions of the list report and of the object page (D126), from rapt/config.json. */
   extensions?: { listReport?: UiPageExtension; objectPage?: UiPageExtension };
+  /** D174: the page settings of rapt/config.json (ui.settings), as in the manifest of SAP Fiori elements. */
+  settings?: { listReport?: { showClearButton?: true } };
 }
 
 /** Where an extension goes (D126). */
@@ -688,6 +690,9 @@ class LayoutBuilder {
       const listReport = extensions.listReport === undefined || !entity.root ? undefined : pageExtension(extensions.listReport);
       const objectPage = extensions.objectPage === undefined ? undefined : pageExtension(extensions.objectPage);
       page.extensions = { ...(listReport === undefined ? {} : { listReport }), ...(objectPage === undefined ? {} : { objectPage }) };
+    }
+    if (entity.root && this.model.ui?.settings?.[set]?.listReport?.showClearButton === true) {
+      page.settings = { listReport: { showClearButton: true } };
     }
     if (entity.root) {
       const table = this.table(set);

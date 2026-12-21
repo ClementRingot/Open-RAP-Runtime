@@ -2044,7 +2044,7 @@ export const LIST_CONTROLLER = `sap.ui.define([
       oPage.list.filterFields.forEach(function (f) {
         oVisible[f.property] = oPage.list.selectionFields.some(function (s) { return s.property === f.property; });
       });
-      this._oLr = new JSONModel({ visible: oVisible, columns: {}, sort: [], active: 0, summary: texts("filteredBy", [texts("none")]), tableTitle: oPage.typeNamePlural, count: undefined, variant: STANDARD, defaultVariant: STANDARD, modified: false, variants: [{ key: STANDARD, title: oPage.typeNamePlural, author: "", changeable: false, favorite: true }], view: "both", chartSelection: "", tab: "all", tabCounts: {} });
+      this._oLr = new JSONModel({ visible: oVisible, columns: {}, sort: [], active: 0, summary: texts("filteredBy", [texts("none")]), tableTitle: oPage.typeNamePlural, count: undefined, variant: STANDARD, defaultVariant: STANDARD, modified: false, variants: [{ key: STANDARD, title: texts("standardVariant"), author: "", changeable: false, favorite: true }], view: "both", chartSelection: "", tab: "all", tabCounts: {} });
       this._aFilters = [];
       this.getView().setModel(this._oLr, "lr");
       this._oStandard = this._state();

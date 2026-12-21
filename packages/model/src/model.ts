@@ -59,6 +59,22 @@ export interface UiConfigModel {
    * masters (default true in enhanced mode; `false` turns it off).
    */
   changeHistory?: boolean;
+  /**
+   * D174: settings of the generated pages, by entity set, as the page settings of the manifest of
+   * SAP Fiori elements for OData V4 (both modes: an application on SAP has them in its manifest).
+   */
+  settings?: Record<string, UiPageSettings>;
+}
+
+/** The settings of the pages of an entity set (D174), as in the manifest of SAP Fiori elements. */
+export interface UiPageSettings {
+  listReport?: {
+    /**
+     * The *Clear* button of the filter bar, hidden by default (`showClearButton` of the
+     * `@com.sap.vocabularies.UI.v1.SelectionFields` control configuration).
+     */
+    showClearButton?: boolean;
+  };
 }
 
 /**
