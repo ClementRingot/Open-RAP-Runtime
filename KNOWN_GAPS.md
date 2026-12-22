@@ -69,7 +69,8 @@ What the project deliberately leaves out; the planned work is in
 |---|---|
 | Test doubles of classes, business objects and functions: `cl_abap_testdouble`, `cl_botd_*`, `cl_abap_behv_test_environment`, `cl_aunit_authority_check`, `cl_function_test_environment`, `cl_amdp_test_environment` | Not yet: the RAP BO doubles (`cl_botd_*`) are the next step of B4 of [ROAD_TO_1.0.md](docs/ROAD_TO_1.0.md). Until then, a local class that implements the interface. |
 | Test doubles of the database (D186): `enable_access_control`, `create_access_control_data`, `null` values (`if_osql_null_values_config`), test data for the currency and unit conversions, parameter values of `create( )` of the test data | Not provided. `disable_access_control` is accepted: ABAP SQL does not apply the access controls here. |
-| CDS entities with parameters, hierarchies and custom entities in a test environment | Not doubled: refused as a dependency. An entity under test that reads one still reads the data of the application through it. |
+| Custom entities in a test environment | Refused: they have no data in the database. |
+| CDS entities with parameters in a test environment | As a dependency. Under test, or between the entity under test and its base tables, they find no row: ABAP SQL gives them no parameter (D107). |
 | Entities of a component (D159) and reference data (`I_Currency`…) in a test environment | As a dependency; not as the entity under test. |
 | Draft tables in a test environment | Doubled empty: `insert_test_data` for a draft table is refused, create the draft with EML (`%is_draft`). The draft administration is not doubled. |
 | EML with a CDS test environment without `enable_double_redirection( )` | Reads the doubles, but writes the table: use `enable_double_redirection( )` or `create_for_multiple_cds( )`, as the RAP tutorials of SAP do (round 3). |

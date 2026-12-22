@@ -26,19 +26,72 @@ define view entity ZRT_I_Booked
       _Same
 }
 `;
-const BOOKED_XML = `<?xml version="1.0" encoding="utf-8"?>
+const ddls = (name: string): string => `<?xml version="1.0" encoding="utf-8"?>
 <abapGit version="v1.0.0" serializer="LCL_OBJECT_DDLS" serializer_version="v1.0.0">
  <asx:abap xmlns:asx="http://www.sap.com/abapxml" version="1.0">
   <asx:values>
    <DDLS>
-    <DDLNAME>ZRT_I_BOOKED</DDLNAME>
+    <DDLNAME>${name}</DDLNAME>
     <DDLANGUAGE>E</DDLANGUAGE>
-    <DDTEXT>Booked travels</DDTEXT>
+    <DDTEXT>Test doubles</DDTEXT>
     <SOURCE_TYPE>W</SOURCE_TYPE>
    </DDLS>
   </asx:values>
  </asx:abap>
 </abapGit>
+`;
+
+/** A hierarchy on a table entity. */
+const TABLE = `@ClientHandling.type: #CLIENT_DEPENDENT
+@AbapCatalog.deliveryClass: #APPLICATION_DATA
+@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'Nodes'
+define table entity ZRT_NODE
+{
+  key NodeId   : abap.char(4);
+      ParentId : abap.char(4);
+      @EndUserText.label: 'Name'
+      Name     : abap.char(40);
+      Seq      : abap.int4;
+}
+`;
+
+const NODE = `@AccessControl.authorizationCheck: #NOT_REQUIRED
+@EndUserText.label: 'Node'
+@OData.hierarchy.recursiveHierarchy: [{ entity.name: 'ZRT_I_NodeHier' }]
+@Search.searchable: true
+define view entity ZRT_I_Node
+  as select from ZRT_NODE
+  association of many to one ZRT_I_Node as _Parent on $projection.ParentId = _Parent.NodeId
+{
+  key NodeId,
+      ParentId,
+      @Search.defaultSearchElement: true
+      Name,
+      Seq,
+      _Parent
+}
+`;
+
+const HIERARCHY = `@EndUserText.label: 'Node hierarchy'
+define hierarchy ZRT_I_NodeHier
+  as parent child hierarchy(
+    source ZRT_I_Node
+    child to parent association _Parent
+    start where ParentId is initial
+    siblings order by Seq ascending
+  )
+{
+  key NodeId,
+      ParentId,
+      Name,
+      $node.hierarchy_level       as HierLevel,
+      $node.hierarchy_rank        as HierRank,
+      $node.hierarchy_tree_size   as TreeSize,
+      $node.hierarchy_parent_rank as ParentRank,
+      $node.node_id               as NodeKey,
+      $node.parent_id             as ParentKey
+}
 `;
 
 const CLASS = `CLASS zrt_cl_cases DEFINITION PUBLIC FINAL CREATE PUBLIC.
@@ -396,6 +449,43 @@ CLASS ltc_tutorial IMPLEMENTATION.
 ENDCLASS.
 
 
+CLASS ltc_entities DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
+  PRIVATE SECTION.
+    METHODS hierarchy FOR TESTING.
+    METHODS hierarchy_doubled FOR TESTING.
+    METHODS table_entity FOR TESTING.
+ENDCLASS.
+CLASS ltc_entities IMPLEMENTATION.
+  METHOD hierarchy.
+    DATA nodes TYPE STANDARD TABLE OF zrt_i_node.
+    DATA(environment) = cl_cds_test_environment=>create( 'ZRT_I_NodeHier' ).
+    nodes = VALUE #( ( nodeid = 'A' name = 'Root' ) ( nodeid = 'B' parentid = 'A' name = 'Child' ) ).
+    environment->insert_test_data( nodes ).
+    SELECT SINGLE FROM zrt_i_nodehier FIELDS hierlevel WHERE nodeid = 'B' INTO @DATA(level).
+    cl_abap_unit_assert=>assert_equals( act = level exp = 2 ).
+    environment->destroy( ).
+  ENDMETHOD.
+  METHOD hierarchy_doubled.
+    DATA nodes TYPE STANDARD TABLE OF zrt_i_nodehier.
+    DATA(environment) = cl_osql_test_environment=>create( VALUE #( ( 'ZRT_I_NODEHIER' ) ) ).
+    nodes = VALUE #( ( nodeid = 'Z' hierlevel = 7 ) ).
+    environment->insert_test_data( nodes ).
+    SELECT SINGLE FROM zrt_i_nodehier FIELDS hierlevel WHERE nodeid = 'Z' INTO @DATA(level).
+    cl_abap_unit_assert=>assert_equals( act = level exp = 7 ).
+    environment->destroy( ).
+  ENDMETHOD.
+  METHOD table_entity.
+    DATA nodes TYPE STANDARD TABLE OF zrt_node.
+    DATA(environment) = cl_osql_test_environment=>create( VALUE #( ( 'ZRT_NODE' ) ) ).
+    nodes = VALUE #( ( nodeid = 'Z' seq = 3 ) ).
+    environment->insert_test_data( nodes ).
+    SELECT SINGLE FROM zrt_node FIELDS seq WHERE nodeid = 'Z' INTO @DATA(seq).
+    cl_abap_unit_assert=>assert_equals( act = seq exp = 3 ).
+    environment->destroy( ).
+  ENDMETHOD.
+ENDCLASS.
+
+
 CLASS ltc_errors DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
   PRIVATE SECTION.
     TYPES tt_travel TYPE STANDARD TABLE OF zrt_travel WITH EMPTY KEY.
@@ -458,9 +548,15 @@ beforeAll(async () => {
     {
       ...VARIANT,
       ...DRAFT_CHANGES,
-      "zrt_ui_travel.srvd.srvdsrv": (c: string) => c.replace(/(expose ZRT_C_Booking as Booking;)/, "$1\n  expose ZRT_I_Booked as Booked;"),
+      "zrt_ui_travel.srvd.srvdsrv": (c: string) => c.replace(/(expose ZRT_C_Booking as Booking;)/, "$1\n  expose ZRT_I_Booked as Booked;\n  expose ZRT_I_Node as Node;"),
       "zrt_i_booked.ddls.asddls": BOOKED_VIEW,
-      "zrt_i_booked.ddls.xml": BOOKED_XML,
+      "zrt_i_booked.ddls.xml": ddls("ZRT_I_BOOKED"),
+      "zrt_node.ddls.asddls": TABLE,
+      "zrt_node.ddls.xml": ddls("ZRT_NODE"),
+      "zrt_i_node.ddls.asddls": NODE,
+      "zrt_i_node.ddls.xml": ddls("ZRT_I_NODE"),
+      "zrt_i_nodehier.ddls.asddls": HIERARCHY,
+      "zrt_i_nodehier.ddls.xml": ddls("ZRT_I_NODEHIER"),
       "zrt_cl_cases.clas.abap": CLASS,
       "zrt_cl_cases.clas.xml": (VARIANT["zrt_cl_round3_doubles.clas.xml"] as string).replace("ZRT_CL_ROUND3_DOUBLES", "ZRT_CL_CASES"),
       "zrt_cl_cases.clas.testclasses.abap": TESTS,
@@ -511,6 +607,10 @@ describe("cl_cds_test_environment", () => {
       ["ASSOCIATION", "passed", []],
       ["WITHOUT_ASSOCIATION", "error", [expect.stringContaining("ZRT_R_BOOKING has no double in this test environment (doubles: ZRT_BOOKING, ZRT_R_TRAVEL)")]],
     ]);
+  });
+
+  it("doubles table entities and hierarchies", () => {
+    passed("ZRT_CL_CASES", "LTC_ENTITIES", 3);
   });
 
   it("runs the template of the RAP tutorials", () => {
