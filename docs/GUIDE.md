@@ -893,7 +893,7 @@ since the application on SAP has them too.
 
 | Setting | Default | In the manifest of SAP Fiori elements |
 |---|---|---|
-| `listReport.showClearButton` | `false`: no *Clear* button in the filter bar | `controlConfiguration` → `@com.sap.vocabularies.UI.v1.SelectionFields` → `showClearButton` |
+| `listReport.showClearButton` | `false`: no *Clear* button in the filter bar; `true` shows it, on a phone in the dialog of the filters ([D201](DECISIONS.md)) | `controlConfiguration` → `@com.sap.vocabularies.UI.v1.SelectionFields` → `showClearButton` |
 | `listReport.liveMode` | `false`: the filters apply with *Go* ([D179](DECISIONS.md)); `true`: no *Go*, they apply as they change | `routing` → `targets` → the list report → `options` → `settings` → `liveMode` |
 
 ### Extending the generated UI: custom sections, columns and actions (enhanced mode)
