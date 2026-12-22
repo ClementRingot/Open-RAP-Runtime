@@ -39,6 +39,8 @@ export interface QueryOptions {
    * whether they have one.
    */
   streamContent?: string;
+  /** Columns a navigation joins on, read beside the selection (never from the URL; D199). */
+  joins?: string[];
 }
 
 /** An aggregate of `$apply`: `Price with sum as Total`, `$count as Count`. */

@@ -26,6 +26,8 @@ export interface TypeInfo {
   /** SQL view of the exposed entity. */
   view: string;
   properties: Map<string, { property: ODataProperty; field: FieldModel }>;
+  /** D199: the columns only joins read (DraftUUID): no property of the type. */
+  internal: Map<string, FieldModel>;
   navigations: Map<string, ODataNavigation>;
 }
 
@@ -59,6 +61,7 @@ export class ServiceRuntime {
         // draft (D54): the view of the active instances and the drafts
         view: entity.draft !== undefined && !("admin" in entity.draft) ? entity.draft.view : (entity.sqlView ?? ""),
         properties,
+        internal: new Map(entity.fields.filter((f) => f.internal === true).map((f) => [f.name, f])),
         navigations: new Map(type.navigations.map((n) => [n.name, n])),
       };
       this.bySet.set(set.name, info);

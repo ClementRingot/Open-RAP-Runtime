@@ -448,6 +448,8 @@ export interface FieldModel {
   semantics?: AdminSemantics;
   /** Draft (D54): IsActiveEntity, HasActiveEntity, HasDraftEntity, DraftUUID — no column of the base. */
   draft?: true;
+  /** D199: only joins read it (the DraftUUID of a draft entity): not a property of the OData service, as on SAP. */
+  internal?: true;
   /**
    * D87: a boolean computed for the user of the request: whether this column holds the user
    * (`DraftIsCreatedByMe`: `CreatedByUser`).
