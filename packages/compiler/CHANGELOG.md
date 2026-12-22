@@ -1,5 +1,12 @@
 # @open-rap/compiler
 
+## 0.12.1
+
+### Patch Changes
+
+- 8ccd2cb: Collaborative draft: when another user saves or discards the draft, the object page leaves the edit mode and shows the active instance, or the list for a new draft, with a message; it stayed on an empty form. The message of an invitation is translated.
+- @open-rap/model@0.12.1
+
 ## 0.12.0
 
 ### Minor Changes
