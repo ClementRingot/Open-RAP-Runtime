@@ -5860,3 +5860,45 @@ _The issues moved to the repository itself once public: see D74._
   in round 3; the LUWs, the fixture, `quit`); `compiler/test/unit-tests.test.ts` (the classes
   found, the production code without them, the command, the lines, a component);
   `runtime/test/background.test.ts` (a determination on modify in a background operation).
+
+## D188 — The end of the lock of a draft, and the total ETag
+
+- **Context**: the lock of a draft had no end for the changes that do not go through *Edit*: a
+  Web API, the EML of another business object (D158) and a direct change were refused as long as the
+  draft existed. A draft left open blocked the active instance for days. And when another user took
+  the instance over after 15 minutes (D54), nothing compared the draft with the active instance.
+  SAP describes two phases (SAP Help, *Pessimistic Concurrency Control (Locking)*, *Total ETag*,
+  *Draft Runtime*; ABAP keyword documentation, `BDL - draft action`):
+  - the exclusive lock *remains for a determined time, even if the ABAP session terminates*;
+  - then the optimistic phase, in which the active instance may be *changed directly without using
+    the draft*, which *invalidates the draft document*; `Resume`, *executed automatically whenever
+    there is a modification on a draft instance whose exclusive lock has expired*, locks the active
+    instance again and compares the total ETags: *only if the values coincide can the draft be
+    resumed*.
+- **Decision**:
+  - **Lock** (`DRAFT_LOCK_MINUTES`, 15 minutes after the last change of the draft): after it, the
+    active instance can be changed and deleted, whatever the way in (`checkNotLocked` of the OData
+    layer, the lock of the lock master in the RAP transaction).
+  - **Total ETag**: the field of `lock master total etag` is in the model (`totalEtag`); a BDEF
+    without one, which SAP refuses, uses its `lastChangedAt` field. `Edit` keeps its value in the
+    column `TotalETag` of `rapt_draft_admin`: the field of the draft itself changes with the draft
+    when it is the ETag master too. A change of a child changes the total ETag of the root, when it
+    is the `@Semantics.systemDateTime.lastChangedAt` field, which the runtime fills.
+  - **Resume**, called by the user or implicitly by a change of the draft, an action on it,
+    `Prepare` and `Activate`: locks the active instance (`FOR UPDATE NOWAIT`), then refuses a draft
+    whose active instance was changed or deleted: `409`, `DRAFT_OUTDATED`. Such a draft can only be
+    discarded. `Edit` with `PreserveChanges` false replaces it by a new draft; with
+    `PreserveChanges` true it answers `409` as for any draft of the user.
+  - `Edit` also takes the lock of the active instance before it copies it: a change under way in
+    another transaction is no longer lost by the activation.
+  - **Administrative data**: `InProcessByUser` (and its description) is empty once the lock has
+    expired: the lists of SAP Fiori elements tell *Locked by Another User* from *Unsaved Changes by
+    Another User* with it. The generated UI has both in *Editing Status*, and the marker
+    *Unsaved Changes by …* beside *Locked by …*.
+- **Why**: the rule of SAP. Without the end of the lock, one forgotten draft stops the processes
+  that change the object; without the total ETag, resuming it would overwrite their changes.
+- **Migration**: the column is added by the migration of the schema (nullable). A draft made before
+  has no value: it is resumed without the comparison.
+- **To confirm on the trial** (round 3): the status and the message of an outdated draft.
+- **Tests**: `runtime/test/draft-lock.test.ts` (Web API, UI service, actions, a child, a deletion,
+  a new draft, the lists), `runtime/test/bo-interface-drafts.test.ts` (EML of another component).

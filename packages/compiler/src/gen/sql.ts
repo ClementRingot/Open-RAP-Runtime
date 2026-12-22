@@ -9,6 +9,7 @@ import {
   ABAP_SQL_SCHEMA,
   baseEntityOf,
   componentRuntimeTable,
+  DRAFT_LOCK_MINUTES,
   componentSchemaPlaceholder,
   baseFieldOf,
   findEntityBehavior,
@@ -818,7 +819,8 @@ CREATE INDEX IF NOT EXISTS "rapt_draft_message_idx" ON "rapt_draft_message" ("Dr
   "LastChangeDateTime" timestamptz(6) NOT NULL DEFAULT now(),
   "LastChangedByUser" varchar(12) NOT NULL DEFAULT '',
   "InProcessByUser" varchar(12) NOT NULL DEFAULT '',
-  "RootEntity" text NOT NULL DEFAULT ''
+  "RootEntity" text NOT NULL DEFAULT '',
+  "TotalETag" text
 );
 CREATE TABLE IF NOT EXISTS "rapt_draft_user" (
   "DraftUUID" uuid NOT NULL,
@@ -866,13 +868,15 @@ FROM ${quoteIdentifier(draft.table)} d${draftWhere(model, entity).length === 0 ?
     const users = model.tables.some((t) => t.name === "rapt_bususer");
     const description = (column: string): string =>
       users ? `COALESCE((SELECT u.fullname FROM "rapt_bususer" u WHERE u.userid = a.${quoteIdentifier(column)}), '')::varchar(80)` : `''::varchar(80)`;
+    // D188: a draft whose lock has expired is in process by nobody
+    const locks = `a."LastChangeDateTime" > now() - interval '${DRAFT_LOCK_MINUTES} minutes'`;
     statements.push(`DROP VIEW IF EXISTS "rapt_draft_admin_v";
 CREATE VIEW "rapt_draft_admin_v" AS
 SELECT a."DraftUUID", upper(a."RootEntity")::varchar(30) AS "DraftEntityType", a."CreationDateTime", a."CreatedByUser",
   a."LastChangeDateTime", a."LastChangedByUser", ''::varchar(1) AS "DraftAccessType", a."CreationDateTime" AS "ProcessingStartDateTime",
-  a."InProcessByUser", FALSE AS "DraftIsKeptByUser", a."LastChangeDateTime" AS "EnqueueStartDateTime",
+  (CASE WHEN ${locks} THEN a."InProcessByUser" ELSE '' END)::varchar(12) AS "InProcessByUser", FALSE AS "DraftIsKeptByUser", a."LastChangeDateTime" AS "EnqueueStartDateTime",
   ${description("CreatedByUser")} AS "CreatedByUserDescription", ${description("LastChangedByUser")} AS "LastChangedByUserDescription",
-  ${description("InProcessByUser")} AS "InProcessByUserDescription"
+  (CASE WHEN ${locks} THEN ${description("InProcessByUser")} ELSE '' END)::varchar(80) AS "InProcessByUserDescription"
 FROM "rapt_draft_admin" a;
 -- D96: the users of the drafts, with their names (value help of the administrative data)
 DROP VIEW IF EXISTS "rapt_draft_user_vh";

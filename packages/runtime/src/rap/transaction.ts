@@ -7,7 +7,7 @@
 
 import { randomUUID } from "node:crypto";
 import { sql, type Kysely } from "kysely";
-import { abapName, componentRuntimeTable, derivedType, getAnnotation, same, storedInDraft, type ActionModel, type DeterminationModel, type EntityModel, type FieldModel, type HandlerRef, type TableModel, type TriggerModel, type ValidationModel } from "@open-rap/model";
+import { abapName, componentRuntimeTable, derivedType, DRAFT_LOCK_MINUTES, getAnnotation, same, storedInDraft, type ActionModel, type DeterminationModel, type EntityModel, type FieldModel, type HandlerRef, type TableModel, type TriggerModel, type ValidationModel } from "@open-rap/model";
 import type { AbapBridge } from "../abap/bridge.js";
 import { appendRow, component, getAbapValue, isFlagOn, rowsOf, setAbapValue, setFlag, type AbapData } from "../abap/convert.js";
 import type { User } from "../auth/user.js";
@@ -110,7 +110,8 @@ export class Transaction {
   private source: string | undefined;
   private saved = false;
   /** ETag masters whose ETag field changes with their `etag dependent` instances (D32). */
-  private readonly etagTouched = new Set<Instance>();
+  /** The ETag fields the runtime sets at save time, by instance (D32, D188). */
+  private readonly etagTouched = new Map<Instance, Set<string>>();
   /** D110: a transaction on the drafts (D81: its buffer holds a draft), whose instances have %is_draft on. */
   public draft = false;
   /** D110: the drafts created by EML (%is_draft on) in a transaction on the active instances, written by the save. */
@@ -384,6 +385,7 @@ export class Transaction {
    * Locks the lock master of an existing instance (`SELECT … FOR UPDATE NOWAIT`). D158: an active
    * instance with a draft is locked by the draft (the durable lock of SAP), for a Web API and the
    * EML that is not IN LOCAL MODE; the activation of the draft and the LUW of the drafts pass.
+   * D188: until the lock of the draft expires, 15 minutes after its last change.
    */
   private async lock(bo: BoEntity, key: Row, mode?: AccessMode): Promise<boolean> {
     let master = bo;
@@ -436,7 +438,7 @@ export class Transaction {
         return false;
       }
     }
-    if (!this.draft && mode !== undefined && !mode.local && mode.keepKeys !== true && master.behavior.draftTable !== undefined && (await this.draftRow(master, masterKey)) !== undefined) {
+    if (!this.draft && mode !== undefined && !mode.local && mode.keepKeys !== true && master.behavior.draftTable !== undefined && (await this.draftLocks(master, masterKey))) {
       return false;
     }
     this.locked.add(id);
@@ -812,6 +814,31 @@ export class Transaction {
     const raw = rows[0];
     if (raw === undefined) return undefined;
     return Object.fromEntries(bo.fields.map((f) => [f.name, !storedInDraft(f) ? initialValue(f.type) : fromSql(f.type, raw[f.name])])) as Row;
+  }
+
+  /** D188: whether a draft of an instance still locks it: changed for the last time less than 15 minutes ago. */
+  private async draftLocks(bo: BoEntity, key: Row): Promise<boolean> {
+    const where = sql.join(bo.keys.map((k) => sql`d.${sql.id(k.name)} = ${toSql(k.type, key[k.name] ?? null)}`), sql` AND `);
+    const admin = componentRuntimeTable("rapt_draft_admin", bo.bdef.component);
+    const { rows } = await sql`SELECT 1 FROM ${sql.table(bo.behavior.draftTable ?? "")} d JOIN ${sql.table(admin)} a ON a."DraftUUID" = d."DraftUUID" WHERE ${where} AND a."LastChangeDateTime" > now() - ${DRAFT_LOCK_MINUTES} * interval '1 minute'`.execute(this.db);
+    return rows.length > 0;
+  }
+
+  /**
+   * D188: the exclusive lock of an active instance for the LUW that puts it, or puts it again, in a
+   * draft (Edit, Resume): false when another LUW is changing it. The draft it has does not count.
+   */
+  public async lockForDraft(bo: BoEntity, key: Row): Promise<boolean> {
+    return this.lock(bo, key);
+  }
+
+  /** D188: the total ETag of an active instance as the database has it, undefined without the instance or the field. */
+  public async totalEtag(bo: BoEntity, key: Row): Promise<string | undefined> {
+    const column = bo.totalEtagField === undefined ? undefined : bo.columns.get(bo.totalEtagField);
+    if (column === undefined) return undefined;
+    const where = sql.join(bo.keys.map((k) => sql`${sql.id(bo.columns.get(k.name) ?? abapName(k.name))} = ${toSql(k.type, key[k.name] ?? null)}`), sql` AND `);
+    const { rows } = await sql<{ value: string | null }>`SELECT ${sql.id(column)}::text AS "value" FROM ${sql.id(bo.table.name)} WHERE ${where}`.execute(this.db);
+    return rows[0] === undefined ? undefined : (rows[0].value ?? "");
   }
 
   /** D110: the drafts created by EML in this transaction: their administrative data and their rows. */
@@ -1536,6 +1563,7 @@ export class Transaction {
     // D109: the late save phase, the final keys of late numbering
     responses.add(await this.adjustNumbers());
     await this.refreshEtagMasters();
+    await this.refreshTotalEtags();
     // D119: the change documents, from the images before the write
     const changeDocuments = await this.changeDocuments();
     await this.write();
@@ -1854,8 +1882,8 @@ export class Transaction {
         await sql`INSERT INTO ${sql.id(bo.table.name)} (${sql.join(names)}) VALUES (${sql.join(values)})`.execute(this.db);
         continue;
       }
-      const touched = this.etagTouched.has(instance) ? bo.etagField : undefined;
-      const changed = columns.filter(([f]) => (instance.changed.has(f) || f === touched) && !bo.keys.some((k) => k.name === f));
+      const touched = this.etagTouched.get(instance);
+      const changed = columns.filter(([f]) => (instance.changed.has(f) || touched?.has(f) === true) && !bo.keys.some((k) => k.name === f));
       if (changed.length === 0 && keyString(bo, instance.persisted) === keyString(bo, key)) {
         continue;
       }
@@ -1950,8 +1978,39 @@ export class Transaction {
       if (field === undefined || master.bo.saving === "unmanaged" || (field !== master.bo.admin.localInstanceLastChangedAt && field !== master.bo.admin.lastChangedAt)) {
         continue;
       }
-      master.row[field] = this.services.now();
-      this.etagTouched.add(master);
+      this.touchEtag(master, field);
+    }
+  }
+
+  private touchEtag(instance: Instance, field: string): void {
+    instance.row[field] = this.services.now();
+    this.etagTouched.set(instance, (this.etagTouched.get(instance) ?? new Set()).add(field));
+  }
+
+  /**
+   * D188: the total ETag of a draft BO is the one of the whole instance tree: a change of a child
+   * changes it on the root, when it is a time stamp the runtime manages (`lastChangedAt`).
+   */
+  private async refreshTotalEtags(): Promise<void> {
+    const roots = new Set<Instance>();
+    for (const instance of [...this.instances.values()]) {
+      if (instance.bo.parent === undefined || instance.bo.bdef.draft !== true) continue;
+      const created = instance.persisted === undefined;
+      if (instance.deleted ? created : !created && instance.changed.size === 0) continue;
+      let current: Instance | undefined = instance;
+      for (let depth = 0; depth < 20 && current?.bo.parent !== undefined; depth++) {
+        const { bo, row } : Instance = current;
+        const values: Row = current.deleted ? (current.persisted ?? row) : row;
+        const association = bo.parent as BoAssociation;
+        const key = Object.fromEntries(association.on.map((p) => [association.target.fields.find((f) => same(f.name, p.target))?.name ?? p.target, values[bo.fields.find((f) => same(f.name, p.source))?.name ?? p.source] ?? null])) as Row;
+        current = await this.instance(association.target, keyOf(association.target, key));
+      }
+      if (current !== undefined && !current.deleted) roots.add(current);
+    }
+    for (const root of roots) {
+      const field = root.bo.totalEtagField;
+      if (field === undefined || root.bo.saving === "unmanaged" || field !== root.bo.admin.lastChangedAt) continue;
+      this.touchEtag(root, field);
     }
   }
 

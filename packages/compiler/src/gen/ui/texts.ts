@@ -77,6 +77,7 @@ export const APP_TEXTS: Record<string, UiText> = {
   all: { en: "All", fr: "Tous" },
   ownDraft: { en: "Own Draft", fr: "Brouillon personnel" },
   lockedByAnotherUser: { en: "Locked by Another User", fr: "Verrouillé par un autre utilisateur" },
+  unsavedByAnotherUser: { en: "Unsaved Changes by Another User", fr: "Modifications non sauvegardées d'un autre utilisateur" },
   noChanges: { en: "No Changes", fr: "Aucune modification" },
   yes: { en: "Yes", fr: "Oui" },
   no: { en: "No", fr: "Non" },

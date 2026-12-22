@@ -852,6 +852,8 @@ export interface EntityBehaviorModel {
   saving?: SavingModel;
   lock?: { kind: "master" } | { kind: "dependent"; by: string };
   etag?: { kind: "master"; field: string } | { kind: "dependent"; by: string };
+  /** D188: `lock master total etag F`: the field compared when a draft whose lock has expired is resumed. */
+  totalEtag?: string;
   authorization?: { kind: "master"; global: boolean; instance: boolean } | { kind: "dependent"; by: string };
   /** `early numbering`: keys are drawn by a FOR NUMBERING handler. */
   earlyNumbering: boolean;

@@ -237,11 +237,15 @@ function buildEntityBehavior(
         break;
       }
       case "totalEtag": {
-        // the ETag of the draft: the change time of the draft, kept by the runtime (D54); in BDL an
+        // D188: compared when a draft whose lock has expired is resumed; in BDL an
         // addition of lock master (lock master [unmanaged] total etag Field), refused by SAP elsewhere (D85)
         const index = ast.options.indexOf(option);
         if (ast.options[index - 1]?.kind !== "lockMaster") {
           diagnostics.error("BDEF031", `${entity.name}: total etag is an addition of lock master: write lock master total etag ${option.field.text}`, at(option.loc));
+        }
+        const total = checkField(option.field.text, option.field.loc, "total etag");
+        if (total !== undefined) {
+          model.totalEtag = total;
         }
         break;
       }

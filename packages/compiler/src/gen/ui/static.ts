@@ -2584,7 +2584,8 @@ export const LIST_CONTROLLER = `sap.ui.define([
     /**
      * The draft condition of the list (D58, D81), as Fiori Elements, with SiblingEntity (the draft of
      * the user): all (the own drafts, and the active instances without an own draft), own drafts,
-     * locked by another user (a draft the user does not see), no changes.
+     * locked by another user (a draft the user does not see), unsaved changes by another user (the
+     * same, its lock expired: D188), no changes.
      */
     _draftClause: function () {
       if (!this._page().draft) {
@@ -2595,8 +2596,8 @@ export const LIST_CONTROLLER = `sap.ui.define([
       if (sStatus === "own") {
         return "IsActiveEntity eq false";
       }
-      if (sStatus === "locked") {
-        return "IsActiveEntity eq true and HasDraftEntity eq true and SiblingEntity/IsActiveEntity eq null";
+      if (sStatus === "locked" || sStatus === "unsaved") {
+        return "IsActiveEntity eq true and HasDraftEntity eq true and SiblingEntity/IsActiveEntity eq null and DraftAdministrativeData/InProcessByUser " + (sStatus === "locked" ? "ne" : "eq") + " ''";
       }
       if (sStatus === "unchanged") {
         return "IsActiveEntity eq true and HasDraftEntity eq false";
