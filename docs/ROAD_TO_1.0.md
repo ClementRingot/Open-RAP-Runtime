@@ -87,7 +87,7 @@ the contract, which its command and its output join.
   the payload or the data of a running application:
   - the conversion exits ISOLA and CUNIT: a language or unit code changes in the payloads
     (`E` becomes `EN`), once the trial has confirmed what SAP sends (round 3);
-  - `DraftUUID` out of the `$metadata` of the draft entities, as on SAP BAIP;
+  - `DraftUUID` out of the `$metadata` of the draft entities, as on SAP BAIP (done: [D199](DECISIONS.md));
   - the drafts nobody resumes, discarded after 28 days as on SAP: the first start of a version that
     does it deletes data.
 - **B4. ABAP Unit** (D96 of the [roadmap](ROADMAP.md), phase 3). The tool that runs the same tests

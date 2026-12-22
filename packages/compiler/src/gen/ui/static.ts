@@ -487,7 +487,7 @@ export const SUPPORT = `sap.ui.define([
   }
 
   /** The draft state of an instance, not a parameter of an intent (D132). */
-  var DRAFT_PROPERTIES = ["IsActiveEntity", "HasActiveEntity", "HasDraftEntity", "DraftUUID"];
+  var DRAFT_PROPERTIES = ["IsActiveEntity", "HasActiveEntity", "HasDraftEntity"];
 
   var support = {
     /**
@@ -3598,7 +3598,7 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
       if (!oContext) {
         return;
       }
-      oContext.requestProperty("DraftUUID").then(function (sUuid) {
+      oContext.requestProperty("DraftAdministrativeData/DraftUUID").then(function (sUuid) {
         if (!sUuid) {
           return undefined;
         }

@@ -81,7 +81,7 @@ describe("collaborative draft", () => {
     expect((await call("DAVE", "GET", travel(false))).status).toBe(404);
     // ALICE invites CAROL
     expect((await call("ALICE", "POST", `${travel(false)}/${NS}.Share`, { Users: [{ UserID: "carol", UserAccessRole: "E" }], ShareAll: false })).status).toBe(204);
-    const draftUuid = (await call("CAROL", "GET", `${travel(false)}?$select=DraftUUID`)).body["DraftUUID"] as string;
+    const draftUuid = (await call("CAROL", "GET", `${travel(false)}/DraftAdministrativeData?$select=DraftUUID`)).body["DraftUUID"] as string;
     const users = await call("CAROL", "GET", `DraftAdministrativeUser?$filter=DraftUUID eq ${draftUuid}&$orderby=UserID`);
     expect(users.status, JSON.stringify(users.body)).toBe(200);
     expect((users.body["value"] as Array<Record<string, unknown>>).map((u) => [u["UserID"], u["UserAccessRole"]])).toEqual([
