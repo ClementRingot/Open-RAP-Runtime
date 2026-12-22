@@ -350,7 +350,8 @@ code, *Save* activates them together. A maintenance object `<name>.smbc.json` li
 
 **Collaborative draft** ([D59](DECISIONS.md)): `with collaborative draft;` and `draft action
 Share;`; several users edit the same draft (*Invite* button, or *Edit* on an instance already in
-draft).
+draft). Each of them can save or discard it: the page of the others then shows the active
+instance, or the list for a new draft that was discarded ([D189](DECISIONS.md)).
 
 **Change documents** ([D119](DECISIONS.md)): as on SAP (ABAP 9.16, SAP BAIP 2508), in strict mode,
 `changedocuments master ( ZMY_CHDO )` on one entity (usually the root), `changedocuments dependent

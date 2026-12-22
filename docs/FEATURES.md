@@ -299,7 +299,7 @@ Bridged while `@abaplint/core` does not know them; each bridge goes once it does
 | Filter bar of a list report on a phone | ✅ | As in SAP Fiori elements: the search and a button *Filters (n)*; the filter fields in a dialog with *Go* and *Adapt Filters* (D178). |
 | Worklist, Analytical List Page, Overview Page, Form entry floorplans | ✅ | `ui` of `rapt/config.json`, written by `rapt floorplan` or the VS Code command (D61), which asks for it before generating the application (D66); `@UI.chart` charts in SVG, `@UI.selectionVariant` tabs (D53). |
 | Draft in the UI: creation and editing in a draft, fields saved, Save / Discard, editing status in the list | ✅ | D54; as in Fiori Elements: *Editing Status* filter (with `SiblingEntity`, D81), draft of the user instead of the active instance, *Locked by X*, `DraftIndicator`, *Keep Draft* / *Discard Draft* (D58); on a phone the text of the `DraftIndicator` is shortened so that *Save* stays in the footer (D172). |
-| Collaborative draft (`with collaborative draft`, `draft action Share`) | ✅ | Users of the draft, invitation, joining with Edit, refresh every 5 s (D59). |
+| Collaborative draft (`with collaborative draft`, `draft action Share`) | ✅ | Users of the draft, invitation, joining with Edit, refresh every 5 s (D59); a draft another user saved or discarded leaves the edit mode (D189). |
 | Values of an enumerated type: labels, choice list in edit mode and in the filter | ✅ | `enhanced` mode (D55). |
 
 ## Launchpad (D37)

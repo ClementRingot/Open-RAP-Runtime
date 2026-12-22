@@ -1,7 +1,8 @@
 /**
  * Collaborative draft (D59): the Travel fixture `with collaborative draft`: a second user joins
  * the draft of an instance (Edit), Share invites other users, every user of the draft changes,
- * reads and activates it; the others are refused.
+ * reads and activates it; the others are refused. When one of them saves or discards it, the page
+ * of the others shows the active instance or the list (D189).
  */
 
 import { PGlite } from "@electric-sql/pglite";
@@ -14,7 +15,7 @@ import { createApp } from "../src/app.js";
 import { chromium, id, ROWS, type Browser } from "./browser.js";
 import { createDatabase, PGLITE_PARSERS, type Database } from "../src/db/database.js";
 import { RapRuntime } from "../src/rap/runtime.js";
-import { DRAFT_CHANGES, edit, generatedVariant, SEED, SERVICE, T1, type GeneratedFixture } from "./helpers.js";
+import { DRAFT_CHANGES, edit, generatedVariant, SEED, SERVICE, T1, variantChanges, type GeneratedFixture } from "./helpers.js";
 
 const NS = "com.sap.gateway.srvd.zrt_ui_travel.v0001";
 const RUNTIME_DIR = fileURLToPath(new URL("..", import.meta.url));
@@ -23,9 +24,11 @@ let fixture: GeneratedFixture;
 let db: Database;
 const apps: Record<string, FastifyInstance> = {};
 
+const SHARE = variantChanges("collaborative") as Record<string, (content: string) => string>;
+/** The variants `draft` and `collaborative` of the fixture. */
 export const COLLABORATIVE_CHANGES: Record<string, (content: string) => string> = {
-  "zrt_r_travel.bdef.asbdef": (c) => edit(DRAFT_CHANGES["zrt_r_travel.bdef.asbdef"]?.(c) ?? c, [["with draft;", "with collaborative draft;"], ["  draft action Resume;", "  draft action Resume;\n  draft action Share;"]]),
-  "zrt_c_travel.bdef.asbdef": (c) => edit(DRAFT_CHANGES["zrt_c_travel.bdef.asbdef"]?.(c) ?? c, [["  use action Resume;", "  use action Resume;\n  use action Share;"]]),
+  ...DRAFT_CHANGES,
+  ...Object.fromEntries(Object.entries(SHARE).map(([file, change]) => [file, (c: string) => change(DRAFT_CHANGES[file]?.(c) ?? c)])),
 };
 
 beforeAll(async () => {
@@ -130,6 +133,28 @@ describe("collaborative draft", () => {
       await page.locator(".sapMDialog button", { hasText: "Invite" }).first().click();
       await page.getByText("FRANK can now edit the draft").first().waitFor({ timeout: 30_000 });
       await expect.poll(async () => page.locator(`${id("TravelObject", "collabUsers")} .sapFAvatar`).count(), { timeout: 15_000 }).toBe(2);
+
+      // D189: another user of the draft saves it: the page shows the active instance
+      const draft = String(await page.evaluate("decodeURIComponent(location.hash)")).replace(/^#\/?/, "");
+      const other = (active: boolean): string => draft.replace("IsActiveEntity=false", `IsActiveEntity=${active}`);
+      expect((await call("BOB", "POST", `${other(true)}/${NS}.Edit`, {})).status).toBe(201);
+      expect((await call("BOB", "PATCH", other(false), { Description: "Saved by Bob" })).status).toBe(200);
+      expect((await call("BOB", "POST", `${other(false)}/${NS}.Activate`, {})).status).toBe(201);
+      await page.getByText("Another user has saved or discarded this draft").first().waitFor({ timeout: 15_000 });
+      await page.waitForFunction("location.hash.includes('IsActiveEntity=true')", undefined, { timeout: 10_000 });
+      await page.locator(".sapMDialog button", { hasText: "OK" }).first().click();
+      await page.getByText("Saved by Bob").first().waitFor({ timeout: 10_000 });
+      await page.locator(id("TravelObject", "edit")).waitFor({ timeout: 10_000 });
+
+      // a new draft that another user discards: back to the list
+      const created = (await call("ERIN", "POST", "Travel", { Description: "New" })).body["TravelUUID"] as string;
+      const fresh = `Travel(TravelUUID=${created},IsActiveEntity=false)`;
+      expect((await call("ERIN", "POST", `${fresh}/${NS}.Share`, { Users: [{ UserID: "BOB", UserAccessRole: "E" }], ShareAll: false })).status).toBe(204);
+      await page.evaluate(`location.hash = ${JSON.stringify(`#/${fresh}`)}`);
+      await page.locator(id("TravelObject", "invite")).waitFor({ timeout: 10_000 });
+      expect((await call("BOB", "POST", `${fresh}/${NS}.Discard`, {})).status).toBe(204);
+      await page.getByText("Another user has discarded this draft").first().waitFor({ timeout: 15_000 });
+      await page.waitForFunction("!location.hash.includes('IsActiveEntity')", undefined, { timeout: 10_000 });
     } finally {
       await browser.close();
     }
