@@ -6271,3 +6271,18 @@ _The issues moved to the repository itself once public: see D74._
 - **Upgrade**: the first start of this version discards the drafts already older than 28 days, and
   writes their number to the log.
 - **Tests**: `runtime/test/draft-lifetime.test.ts`.
+
+## D201 — *Clear* in the filter dialog of a phone
+
+- **Context**: `showClearButton` (D174) shows *Clear* in the filter bar. On a phone, the filter
+  fields are in a dialog (D178) and the button was hidden with *Go*, but the dialog had no *Clear*:
+  the setting did nothing, and each filter had to be emptied by hand.
+- **Decision**: with `showClearButton`, the dialog has *Clear* in its toolbar, before *Adapt
+  Filters*. It does what the button of the filter bar does: every filter, the search and the
+  *Editing Status* are emptied. The dialog stays open. Without the setting, no button, as on a
+  desktop.
+- **Why**: the setting of the manifest of SAP Fiori elements is not limited to a desktop in its
+  documentation (*Adapting the Filter Bar*). That documentation does not say where the button is
+  on a phone: the dialog is the choice of Open RAP, next to the fields it empties.
+- **Tests**: `runtime/test/ui-phone.test.ts` (no *Clear* by default; with the setting, a filter
+  applied then cleared from the dialog).

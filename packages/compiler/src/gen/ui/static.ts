@@ -2710,7 +2710,8 @@ export const LIST_CONTROLLER = `sap.ui.define([
 
     /**
      * D178: the filter bar of a phone, as the one of SAP Fiori elements: the search and a button
-     * *Filters (n)*; the filter fields in a dialog it opens, with *Go* and *Adapt Filters*.
+     * *Filters (n)*; the filter fields in a dialog it opens, with *Go* and *Adapt Filters*, and
+     * *Clear* when the page settings ask for it (D174, D201).
      */
     _compactFilterBar: function () {
       var oBar = this.byId("filterBar");
@@ -2733,10 +2734,14 @@ export const LIST_CONTROLLER = `sap.ui.define([
           that.byId(sId).setVisible(false);
         }
       });
+      var aTools = [new ToolbarSpacer(), new Button(this.createId("filterDialogAdapt"), { text: texts("adaptFilters"), type: "Transparent", press: function () { that._adaptFilters(); } })];
+      if (this.byId("clearFilters")) {
+        aTools.unshift(new Button(this.createId("filterDialogClear"), { text: texts("clear"), type: "Transparent", press: function () { that.onClearFilters(); } }));
+      }
       this._oFilterDialog = new Dialog(this.createId("filterDialog"), {
         title: texts("filters"),
         stretch: true,
-        subHeader: new Toolbar({ content: [new ToolbarSpacer(), new Button(this.createId("filterDialogAdapt"), { text: texts("adaptFilters"), type: "Transparent", press: function () { that._adaptFilters(); } })] }),
+        subHeader: new Toolbar({ content: aTools }),
         content: [oFields],
         beginButton: new Button(this.createId("filterDialogGo"), {
           text: texts("go"),
