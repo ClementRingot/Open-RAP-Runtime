@@ -1,5 +1,18 @@
 # @open-rap/compiler
 
+## 0.14.0
+
+### Minor Changes
+
+- e86d0a6: `DraftUUID` is no longer a property of the draft entities, as on SAP: neither in the `$metadata` nor in the payloads. A client that reads it takes `DraftAdministrativeData/DraftUUID`.
+
+### Patch Changes
+
+- 6fdc353: On a phone, `showClearButton` shows *Clear* in the dialog of the filters. It was hidden with no replacement.
+- Updated dependencies [e86d0a6]
+- Updated dependencies [6eb2d35]
+  - @open-rap/model@0.14.0
+
 ## 0.13.0
 
 ### Minor Changes

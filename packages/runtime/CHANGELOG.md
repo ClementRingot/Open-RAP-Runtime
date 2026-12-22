@@ -1,5 +1,18 @@
 # @open-rap/runtime
 
+## 0.14.0
+
+### Minor Changes
+
+- e86d0a6: `DraftUUID` is no longer a property of the draft entities, as on SAP: neither in the `$metadata` nor in the payloads. A client that reads it takes `DraftAdministrativeData/DraftUUID`.
+- 6eb2d35: A draft not changed for 28 days is discarded, at the start of the application and once a day. **The first start of this version deletes the drafts already older than that**: save the ones to keep before the upgrade. The active instances are not touched.
+
+### Patch Changes
+
+- Updated dependencies [e86d0a6]
+- Updated dependencies [6eb2d35]
+  - @open-rap/model@0.14.0
+
 ## 0.13.0
 
 ### Minor Changes
