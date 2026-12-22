@@ -118,6 +118,7 @@ items in draft, numbering, status, print, export): `rapt new sales --template ma
 | [MCP server](docs/MCP.md) | The service for AI agents |
 | [Deployment](docs/DEPLOYMENT.md) | Docker, SAP BAIP Cloud Foundry, HTTPS, publishing a version (npm, extension) |
 | [Utility classes](docs/UTILITIES.md), [Remote APIs](docs/REMOTE_APIS.md) | The behavior pool beyond RAP |
+| [Public contract](docs/PUBLIC_API.md) | What stays stable from one version to the next, what is internal |
 | [Known gaps](KNOWN_GAPS.md), [Roadmap](docs/ROADMAP.md), [Road to 1.0](docs/ROAD_TO_1.0.md) | What is missing, what is coming, what 1.0 needs |
 | [Decisions](docs/DECISIONS.md), [Plan](PLAN.md) | The technical choices and their reasons |
 

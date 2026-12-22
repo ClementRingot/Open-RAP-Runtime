@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://unpkg.com/@open-rap/compiler/schemas/mcp.schema.json",
+  "title": "Open RAP Runtime: rapt/mcp.json",
+  "type": "object",
+  "description": "The MCP server of the application.",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "The address of this schema, for the editors."
+    },
+    "server": {
+      "type": "object",
+      "description": "The server.",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Its name."
+        },
+        "instructions": {
+          "type": "string",
+          "description": "What the tools are for, and how to use them."
+        }
+      },
+      "additionalProperties": false
+    },
+    "tools": {
+      "type": "object",
+      "description": "The description of each tool; false: the tool is not offered.",
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "enum": [
+              false
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "additionalProperties": false
+}

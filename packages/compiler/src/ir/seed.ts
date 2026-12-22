@@ -50,6 +50,7 @@ export function loadSeed(project: Project, model: Model, diagnostics: Diagnostic
   }
   const result: Record<string, Record<string, unknown>[]> = {};
   for (const [name, rows] of Object.entries(json as Record<string, unknown>)) {
+    if (name === "$schema") continue; // D184: the schema of the file, for the editors
     const table = model.tables.find((t) => t.name === name.toLowerCase());
     if (table === undefined) {
       diagnostics.error("SEED002", `${SEED_JSON}: table ${name} is not a table of the application`, at);

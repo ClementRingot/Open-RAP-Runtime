@@ -47,6 +47,7 @@ export function writeMcpFile(dir: string, options: BuildOptions = {}): McpFileRe
   }
   const removed = Object.keys(previous).filter((name) => !(name in next));
   const config: McpConfig = {
+    ...(current.$schema === undefined ? {} : { $schema: current.$schema }),
     server: {
       name: current.server?.name ?? model.service.name.toLowerCase(),
       instructions:

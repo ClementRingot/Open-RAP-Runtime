@@ -366,5 +366,6 @@ Bridged while `@abaplint/core` does not know them; each bridge goes once it does
 | MCP server of rapt for AI coding agents (`rapt agent`), registered in the agent mode of VS Code | ✅ | Check, objects, floorplans, abapGit, documentation (D64); `$metadata` or model of one entity, comparison with SAP BAIP, OData requests to the application built from the sources (D153). |
 | npm package `@open-rap/cli` (`rapt`, `npx @open-rap/cli`) | ✅ | D65, D112; archives of `pnpm pack` checked on each release before publication. |
 | Releases by Changesets (*Version packages* pull request, changelogs) and trusted publishing to npm, the Marketplace and Open VSX, without stored tokens | ✅ | D77, D78. |
+| Public contract recorded and tested; JSON schemas of the project files, checked by `rapt check` (CFG004, LPD018) and completed by VS Code | ✅ | D184, [PUBLIC_API.md](PUBLIC_API.md). |
 | Website with the documentation | ✅ | D62, D63. |
 | Feedback form (website, *RAP: Report a bug or request a feature…*) to the issues of the repository | ✅ | D71, D74. |

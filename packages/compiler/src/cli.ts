@@ -27,6 +27,42 @@ import { ui5Lint } from "./ui5lint.js";
 import { COMPILER_VERSION } from "./version.js";
 import { compareMetadata, comparisonReport } from "./conformance/metadata.js";
 
+/** The commands of rapt: part of the public contract (docs/PUBLIC_API.md, D184), checked by public-api.test.ts. */
+export const COMMANDS: readonly string[] = ["check", "ir", "build", "launchpad", "dev", "new", "abapgit", "mcp", "generate", "floorplan", "freestyle", "ui5lint", "conformance", "agent"];
+
+/** The options of the commands, part of the public contract as well. */
+export const OPTIONS: Readonly<Record<string, { type: "string" | "boolean"; short?: string }>> = {
+  service: { type: "string" },
+  mode: { type: "string" },
+  binding: { type: "string" },
+  "binding-type": { type: "string" },
+  path: { type: "string" },
+  out: { type: "string" },
+  runtime: { type: "string" },
+  port: { type: "string" },
+  host: { type: "string" },
+  json: { type: "boolean" },
+  "fe-check": { type: "boolean" },
+  prefix: { type: "string" },
+  description: { type: "string" },
+  check: { type: "boolean" },
+  fix: { type: "boolean" },
+  from: { type: "string" },
+  for: { type: "string" },
+  expose: { type: "string" },
+  root: { type: "boolean" },
+  type: { type: "string" },
+  launchpad: { type: "string" },
+  "no-launchpad": { type: "boolean" },
+  "warnings-as-errors": { type: "boolean" },
+  suffix: { type: "string" },
+  sap: { type: "string" },
+  title: { type: "string" },
+  template: { type: "string" },
+  namespace: { type: "string" },
+  help: { type: "boolean", short: "h" },
+};
+
 const USAGE = `rapt ${COMPILER_VERSION}: compiles RAP sources (abapGit format) into a Node.js OData V4 application
 
 Usage:
@@ -132,37 +168,7 @@ export async function main(argv: string[]): Promise<number> {
     parsed = parseArgs({
       args: argv,
       allowPositionals: true,
-      options: {
-        service: { type: "string" },
-        mode: { type: "string" },
-        binding: { type: "string" },
-        "binding-type": { type: "string" },
-        path: { type: "string" },
-        out: { type: "string" },
-        runtime: { type: "string" },
-        port: { type: "string" },
-        host: { type: "string" },
-        json: { type: "boolean" },
-        "fe-check": { type: "boolean" },
-        prefix: { type: "string" },
-        description: { type: "string" },
-        check: { type: "boolean" },
-        fix: { type: "boolean" },
-        from: { type: "string" },
-        for: { type: "string" },
-        expose: { type: "string" },
-        root: { type: "boolean" },
-        type: { type: "string" },
-        launchpad: { type: "string" },
-        "no-launchpad": { type: "boolean" },
-        "warnings-as-errors": { type: "boolean" },
-        suffix: { type: "string" },
-        sap: { type: "string" },
-        title: { type: "string" },
-        template: { type: "string" },
-        namespace: { type: "string" },
-        help: { type: "boolean", short: "h" },
-      },
+      options: OPTIONS,
     });
   } catch (e) {
     process.stderr.write(`${(e as Error).message}\n\n${USAGE}`);
@@ -172,6 +178,10 @@ export async function main(argv: string[]): Promise<number> {
   if (parsed.values["help"] === true || command === undefined) {
     process.stdout.write(USAGE);
     return command === undefined && parsed.values["help"] !== true ? 2 : 0;
+  }
+  if (!COMMANDS.includes(command)) {
+    process.stderr.write(`unknown command ${command}\n\n${USAGE}`);
+    return 2;
   }
   if (command === "agent") {
     return serveAgent(source ?? ".");

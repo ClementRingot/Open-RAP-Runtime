@@ -97,4 +97,9 @@ statSync(cli);
 for (const doc of ["README.md", "GUIDE.md", "DECISIONS.md"]) {
   statSync(path.join(stage, "node_modules", "@open-rap", "compiler", "docs", doc));
 }
+// the JSON schemas VS Code completes the files of the projects with (contributes.jsonValidation, D184)
+const contributes = JSON.parse(readFileSync(path.join(extension, "package.json"), "utf8")).contributes;
+for (const { url } of contributes.jsonValidation) {
+  statSync(path.join(extension, url));
+}
 process.stdout.write(`rapt staged in ${stage} (${removed} files pruned)\n`);

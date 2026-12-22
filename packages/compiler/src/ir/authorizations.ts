@@ -75,6 +75,10 @@ export function loadAuthorizations(project: Project, diagnostics: Diagnostics, o
     diagnostics.error("AUTH001", `${AUTHORIZATIONS_FILE} is not valid JSON: ${(error as Error).message}`, at);
     return undefined;
   }
+  if (typeof json !== "object" || json === null || Array.isArray(json)) {
+    diagnostics.error("AUTH001", `${AUTHORIZATIONS_FILE} must be an object: { "roles": { … } }`, at);
+    return undefined;
+  }
   const root = json as { objects?: unknown; roles?: unknown };
   // objects declared in the file (authorization objects that are not in the sources)
   for (const [name, value] of Object.entries((root.objects ?? {}) as Record<string, unknown>)) {

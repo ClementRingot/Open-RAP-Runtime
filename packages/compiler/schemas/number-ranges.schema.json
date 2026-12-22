@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://unpkg.com/@open-rap/compiler/schemas/number-ranges.schema.json",
+  "title": "Open RAP Runtime: rapt/number-ranges.json",
+  "type": "object",
+  "description": "The intervals of the number range objects.",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "The address of this schema, for the editors."
+    }
+  },
+  "additionalProperties": {
+    "type": "object",
+    "description": "A number range object: its intervals, by number (01).",
+    "additionalProperties": {
+      "type": "object",
+      "description": "An interval.",
+      "properties": {
+        "from": {
+          "type": [
+            "string",
+            "integer"
+          ],
+          "description": "The first number (default 1)."
+        },
+        "to": {
+          "type": [
+            "string",
+            "integer"
+          ],
+          "description": "The last number."
+        },
+        "subobject": {
+          "type": "string",
+          "description": "The subobject."
+        },
+        "toyear": {
+          "type": [
+            "string",
+            "integer"
+          ],
+          "description": "The year the interval is valid to."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "to"
+      ]
+    }
+  }
+}

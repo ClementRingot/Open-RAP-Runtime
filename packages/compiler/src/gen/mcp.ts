@@ -26,6 +26,8 @@ export const MCP_FILE = "rapt/mcp.json";
 
 /** `rapt/mcp.json`: the server and, per tool, a description (or false: the tool is not offered). */
 export interface McpConfig {
+  /** The schema of the file (D184), for the editors. */
+  $schema?: string;
   server?: { name?: string; instructions?: string };
   tools?: Record<string, string | false>;
 }

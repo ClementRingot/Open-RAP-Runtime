@@ -76,6 +76,7 @@ Agreement (not a permissive license).
 |---|---|---|---|
 | `typescript` | 7.0.2 | Apache-2.0 | Compilation and typecheck |
 | `vitest` | 5.1.2 | MIT | Tests (required by the specification) |
+| `ajv` | 8.20.0 | MIT | Tests: the JSON schemas of the project files and the verdicts of their validator (D184) |
 | `@types/node` | 22.20.8 | MIT | Node.js types |
 | `@electric-sql/pglite` | 0.6.3 | Apache-2.0 | In-process PostgreSQL (WASM) for the tests (D18) |
 | `@types/pg` | 8.x | MIT | Types of `pg` |
