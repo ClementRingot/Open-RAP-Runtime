@@ -136,6 +136,41 @@ describe("rapt test", () => {
     expect(err.join("")).toContain("no test matches --filter nothing");
   });
 
+  it("--filter several times: the tests whose name contains one of the texts", async () => {
+    expect(await main(["test", variant.dir, "--json", "--filter", "ltc_travel->dates_refused", "--filter", "LTC_INHERITING->own"]), err.join("")).toBe(0);
+    expect((JSON.parse(out.join("")) as { tests: UnitTestResult[] }).tests.map((t) => t.method)).toEqual(["DATES_REFUSED", "OWN"]);
+  });
+
+  it("--list: the test classes and their methods with their places, nothing runs (D195)", async () => {
+    const listed = unitVariant();
+    try {
+      expect(await main(["test", listed.dir, "--list", "--json"]), err.join("")).toBe(0);
+      const list = JSON.parse(out.join("")) as { ok: boolean; classes: Array<{ class: string; path: string; line: number; methods: Array<{ name: string; path: string; line: number }> }> };
+      expect(existsSync(path.join(listed.dir, ".rapt"))).toBe(false);
+      expect(list.classes.map((c) => c.class)).toEqual(["LTC_TRAVEL", "LTC_INHERITING", "LTC_ASSERTIONS", "LTC_OUTCOMES", "LTC_SETUP_FAILS", "LTC_ISOLATION", "LTC_QUIT_CLASS"]);
+      const file = path.join(listed.dir, "src", TESTS);
+      expect(list.classes[1]).toMatchObject({ object: "ZRT_CL_ROUND3_UNIT", path: file, line: lineOf(TESTS, "CLASS ltc_inheriting DEFINITION") });
+      expect(list.classes[1]?.methods[2]).toEqual({ name: "OWN", file: `src/${TESTS}`, path: file, line: lineOf(TESTS, "METHOD own.") });
+      out.length = 0;
+      expect(await main(["test", listed.dir, "--list", "--filter", "ltc_travel->dates"])).toBe(0);
+      expect(out.join("")).toMatch(/^ZBP_RT_R_TRAVEL=>LTC_TRAVEL\n {2}DATES_REFUSED \(src\/zbp_rt_r_travel\.clas\.testclasses\.abap:\d+\)\n {2}DATES_ACCEPTED \(.*\)\n2 test\(s\)\n$/);
+    } finally {
+      listed.cleanup();
+    }
+  });
+
+  it("--list: names the syntax error of a test include, and lists the others", async () => {
+    const wrong = unitVariant({ [TESTS]: source(TESTS).replace("  METHOD own.", "  METHOD own.\n    IF 1 = 1.") });
+    try {
+      expect(await main(["test", wrong.dir, "--list", "--json"])).toBe(1);
+      const list = JSON.parse(out.join("")) as { classes: Array<{ class: string }>; diagnostics: Array<{ code: string; file: string }> };
+      expect(list.classes.map((c) => c.class)).toEqual(["LTC_TRAVEL"]);
+      expect(list.diagnostics[0]).toMatchObject({ code: "ABP004", file: `src/${TESTS}` });
+    } finally {
+      wrong.cleanup();
+    }
+  });
+
   it("without a test class: says how to write one", async () => {
     const plain = fixtureVariant({});
     try {

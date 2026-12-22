@@ -13,6 +13,9 @@ Source code, issues and releases: [GitHub](https://github.com/ClementRingot/Open
   behavior definitions (`.asbdef`).
 - **Problems**: the diagnostics of `rapt check` (BDEF, CDS, behavior pool…) on each save,
   underlined in the code.
+- **Testing** view: the ABAP Unit tests of the projects (test includes `.clas.testclasses.abap` and
+  global test classes), run all together, by class or one by one, also from the margin of the
+  editor; a failure is shown at the line of its assertion, with the expected and actual values.
 - **RAP Objects** view: the objects of the project grouped as in the project explorer of ADT
   (dictionary, data definitions, behavior definitions, services…); each service binding shows
   its kind, `UI` or `Web API`.
@@ -58,7 +61,7 @@ Source code, issues and releases: [GitHub](https://github.com/ClementRingot/Open
 - **`rapt` in the terminal**: the integrated terminals have the `rapt` command of the extension
   (`rapt check .`, `rapt dev .`…), for you and for the AI agents that run commands.
 - **AI agents**: the agent mode of VS Code finds the MCP server of rapt (`rapt agent`): check the
-  project, create objects, set the floorplan, test the behavior with OData requests to the
+  project, create objects, set the floorplan, run the ABAP Unit tests, test the behavior with OData requests to the
   application built from the sources, search the documentation of Open RAP Runtime. For
   Claude Code in the terminal: `claude mcp add rapt -- rapt agent .`.
 - **RAP: Report a bug or request a feature…**: the feedback form of the website, with the

@@ -718,7 +718,10 @@ ZBP_RT_R_TRAVEL=>LTC_TRAVEL
   zrt_travel FROM TABLE @…`) to prepare its data, and commit several times.
 - The user is the one of `rapt dev`: `DEV_USER`, `DEV_ROLES` (§12).
 - `--filter ltc_travel` runs the tests whose name (`ZBP_RT_R_TRAVEL=>LTC_TRAVEL->DATES_REFUSED`)
-  contains the text. A failure gives the line of the assertion, the values and their differences.
+  contains the text; give it several times for several tests. A failure gives the line of the
+  assertion, the values and their differences. `--list` gives the tests without running them.
+- In VS Code, the *Testing* view shows the test classes and their methods and runs what you select,
+  also from the margin of the test include; a failure is shown at its line ([D195](DECISIONS.md)).
 - The exit code is 1 when a test does not pass: `rapt test` fits in the CI of the project.
 
 **Test doubles of the database** ([D186](DECISIONS.md)). A test that needs its own data doubles the
@@ -1356,7 +1359,7 @@ Dockerfile, docker-compose.yml, keycloak/, manifest.yml   container, PostgreSQL,
 |---|---|
 | `rapt check <src>` | diagnostics (`file:line:column: severity CODE message`), exit code 1 on error |
 | `rapt build <src> --out <dir>` | generated application |
-| `rapt test <src> [--filter text]` | runs the ABAP Unit tests (§5), exit code 1 when one does not pass |
+| `rapt test <src> [--filter text]… [--list]` | runs the ABAP Unit tests (§5), exit code 1 when one does not pass; `--list`: names them, runs nothing |
 | `rapt dev <src> [--fe-check]` | development loop; `--fe-check`: where to point an SAP Fiori elements application (§7) |
 | `rapt new <src> <Entity> [--prefix ZRT] [--description …] [--binding-type webapi]` | complete BO, added to the launchpad of the workspace; with `--binding-type webapi`, a Web API (no UI, not in the launchpad) |
 | `rapt new <src> --template management [--prefix ZMG] [--mode enhanced]` | a sales management application to start from (D148), added to the launchpad of the workspace |
@@ -1486,6 +1489,7 @@ An agent uses rapt in either of two ways ([D64](DECISIONS.md)):
 | `rapt_projects` | the RAP projects of the workspace |
 | `rapt_check` | diagnostics of a project (compiled, nothing written): errors first, errors and warnings by default (`severity`), at most 50 (`limit`); `counts` has them all |
 | `rapt_metadata` | the `$metadata` (or, `format: "ir"`, the model) the sources give; `entity`: only what is about one entity or entity set ([D153](DECISIONS.md)) |
+| `rapt_test` | `rapt test`: the totals, and the tests that did not pass with the values and the line ([D195](DECISIONS.md)) |
 | `rapt_conformance` | `rapt conformance compare`: the `$metadata` against the one of SAP BAIP, a file of the workspace |
 | `rapt_request` | an HTTP request to the application built from the sources, with its own development database: status, headers, body, logs ([D153](DECISIONS.md)) |
 | `rapt_object_types` | the object types of `rapt_generate` and the floorplans |

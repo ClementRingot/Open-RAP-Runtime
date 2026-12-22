@@ -23,7 +23,7 @@ import { loadProject } from "./input/project.js";
 import { buildModel, type BuildOptions } from "./ir/builder.js";
 import { LaunchpadDevSession, type LaunchpadDevOptions } from "./launchpad/dev.js";
 import { registerApp, type RegisterResult } from "./launchpad/workspace.js";
-import { countTests, formatTests, runTests, type TestOptions } from "./test.js";
+import { countTests, formatTestList, formatTests, listTests, runTests, type TestOptions } from "./test.js";
 import { ui5Lint } from "./ui5lint.js";
 import { COMPILER_VERSION } from "./version.js";
 import { compareMetadata, comparisonReport } from "./conformance/metadata.js";
@@ -32,7 +32,7 @@ import { compareMetadata, comparisonReport } from "./conformance/metadata.js";
 export const COMMANDS: readonly string[] = ["check", "ir", "build", "launchpad", "dev", "test", "new", "abapgit", "mcp", "generate", "floorplan", "freestyle", "ui5lint", "conformance", "agent"];
 
 /** The options of the commands, part of the public contract as well. */
-export const OPTIONS: Readonly<Record<string, { type: "string" | "boolean"; short?: string }>> = {
+export const OPTIONS: Readonly<Record<string, { type: "string" | "boolean"; short?: string; multiple?: boolean }>> = {
   service: { type: "string" },
   mode: { type: "string" },
   binding: { type: "string" },
@@ -55,7 +55,8 @@ export const OPTIONS: Readonly<Record<string, { type: "string" | "boolean"; shor
   type: { type: "string" },
   launchpad: { type: "string" },
   "no-launchpad": { type: "boolean" },
-  filter: { type: "string" },
+  filter: { type: "string", multiple: true },
+  list: { type: "boolean" },
   "warnings-as-errors": { type: "boolean" },
   suffix: { type: "string" },
   sap: { type: "string" },
@@ -82,8 +83,9 @@ Usage:
   rapt dev   <src> [--port <n>] [--out <dir>]    build, run with an embedded database, rebuild on change;
                                                  --fe-check: where to point an SAP Fiori elements application,
                                                  run locally under your own SAP license (D79)
-  rapt test  <src> [--filter <text>]             run the ABAP Unit tests (test classes FOR TESTING) on a fresh
-                                                 database in memory; exit code 1 when a test does not pass
+  rapt test  <src> [--filter <text>]…            run the ABAP Unit tests (test classes FOR TESTING) on a fresh
+                                                 database in memory; exit code 1 when a test does not pass;
+                                                 --list: their names and places, nothing runs
   rapt new   <src> <Entity> [--prefix Z…]        write the sources of a new business object (and their XML),
                                                  and add the application to the launchpad of the workspace;
                                                  --binding-type webapi: an API for other systems, without UI,
@@ -129,7 +131,9 @@ Options:
   --host <address>   interface of rapt dev, rapt launchpad dev (default 127.0.0.1; 0.0.0.0: the network)
   --json             machine-readable output (rapt check, rapt build, rapt test, rapt new…: one JSON
                      object; rapt dev, rapt launchpad dev: one JSON event per line)
-  --filter <text>    rapt test: only the tests whose CLASS_POOL=>TEST_CLASS->METHOD contains the text
+  --filter <text>    rapt test: only the tests whose CLASS_POOL=>TEST_CLASS->METHOD contains the text; several
+                     times: one of the texts
+  --list             rapt test: the test classes and their methods, without running them
   --prefix <Z…>      prefix of the object names (rapt new, default Z): ZRT → zrt_travel, ZRT_R_Travel…
   --description <t>  description of the business object (rapt new)
   --from <name>      rapt generate: the object the new one derives from (view ← table, projection ← view,
@@ -168,7 +172,7 @@ function report(diagnostics: Diagnostics, toStderr = false): void {
 }
 
 export async function main(argv: string[]): Promise<number> {
-  let parsed: ReturnType<typeof parseArgs<{ options: Record<string, { type: "string" | "boolean"; short?: string }>; allowPositionals: true }>>;
+  let parsed: ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: true }>>;
   try {
     parsed = parseArgs({
       args: argv,
@@ -262,7 +266,8 @@ export async function main(argv: string[]): Promise<number> {
   }
   const json = parsed.values["json"] === true;
   if (command === "test") {
-    return testCommand(source, { ...options, ...(typeof parsed.values["filter"] === "string" ? { filter: parsed.values["filter"] } : {}) }, json);
+    const filter = (parsed.values["filter"] ?? []) as string[];
+    return parsed.values["list"] === true ? testListCommand(source, filter, json) : testCommand(source, { ...options, filter }, json);
   }
   const project = loadProject(source);
   if (command === "build") {
@@ -326,14 +331,32 @@ export async function main(argv: string[]): Promise<number> {
   }
 }
 
+/** `rapt test <src> --list` (D195): 1 when a test include has syntax errors, its tests are missing. */
+function testListCommand(source: string, filter: string[], json: boolean): number {
+  const { root, classes, diagnostics } = listTests(source, filter);
+  const ok = !diagnostics.hasErrors();
+  if (json) {
+    const at = (p: { file: string; line: number }): { file: string; path: string; line: number } => ({ file: p.file, path: path.join(root, ...p.file.split("/")), line: p.line });
+    writeJson("test", root, diagnostics, ok, {
+      classes: classes.map((c) => ({ object: c.object, class: c.class, ...at(c), methods: c.methods.map((m) => ({ name: m.name, ...at(m) })) })),
+    });
+    return ok ? 0 : 1;
+  }
+  for (const d of diagnostics.errors()) {
+    process.stderr.write(`${formatDiagnostic(d)}\n`);
+  }
+  process.stdout.write(formatTestList(classes));
+  return ok ? 0 : 1;
+}
+
 /** `rapt test <src> [--filter <text>]` (D185): 1 when a test does not pass, or when no test matches the filter. */
 async function testCommand(source: string, options: TestOptions, json: boolean): Promise<number> {
   const result = await runTests(source, options);
   const tests = result.tests ?? [];
   const counts = countTests(tests);
-  const filter = options.filter ?? "";
-  const unmatched = result.tests !== undefined && tests.length === 0 && filter !== "";
-  const error = result.error ?? (unmatched ? `no test matches --filter ${filter}` : undefined);
+  const filter = typeof options.filter === "string" ? [options.filter] : (options.filter ?? []);
+  const unmatched = result.tests !== undefined && tests.length === 0 && filter.some((f) => f !== "");
+  const error = result.error ?? (unmatched ? `no test matches --filter ${filter.join(", ")}` : undefined);
   const ok = result.tests !== undefined && error === undefined && counts.failed === 0 && counts.error === 0;
   if (json) {
     const located = tests.map((t) => ({ ...t, path: path.join(result.root, ...t.file.split("/")) }));
