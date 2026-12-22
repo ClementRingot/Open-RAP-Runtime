@@ -89,7 +89,7 @@ the contract, which its command and its output join.
     (`E` becomes `EN`), once the trial has confirmed what SAP sends (round 3);
   - `DraftUUID` out of the `$metadata` of the draft entities, as on SAP BAIP (done: [D199](DECISIONS.md));
   - the drafts nobody resumes, discarded after 28 days as on SAP: the first start of a version that
-    does it deletes data.
+    does it deletes data (done: [D200](DECISIONS.md)).
 - **B4. ABAP Unit** (D96 of the [roadmap](ROADMAP.md), phase 3). The tool that runs the same tests
   on SAP and here, and the first thing an ABAP developer looks for; the maintainer decided to have
   it in 1.0. The test classes (`.testclasses.abap`) are transpiled with a clean-room
