@@ -2137,8 +2137,9 @@ export const LIST_CONTROLLER = `sap.ui.define([
   "sap/m/Button",
   "sap/m/VBox",
   "sap/m/Toolbar",
-  "sap/m/ToolbarSpacer"
-], function (Controller, Filter, Sorter, JSONModel, MessageBox, MessageToast, Token, SelectDialog, StandardListItem, P13nPopup, SelectionPanel, SortPanel, support, filters, conditions, variants, exporter, texts, Device, Dialog, Button, VBox, Toolbar, ToolbarSpacer) {
+  "sap/m/ToolbarSpacer",
+  "sap/base/Log"
+], function (Controller, Filter, Sorter, JSONModel, MessageBox, MessageToast, Token, SelectDialog, StandardListItem, P13nPopup, SelectionPanel, SortPanel, support, filters, conditions, variants, exporter, texts, Device, Dialog, Button, VBox, Toolbar, ToolbarSpacer, Log) {
   "use strict";
 
   function id(sName) {
@@ -2160,11 +2161,13 @@ export const LIST_CONTROLLER = `sap.ui.define([
       var oPage = this._page();
       var oVisible = {};
       oPage.list.filterFields.forEach(function (f) {
-        oVisible[f.property] = oPage.list.selectionFields.some(function (s) { return s.property === f.property; });
+        // a mandatory filter is always shown (D203)
+        oVisible[f.property] = !!(f.filter && f.filter.mandatory) || oPage.list.selectionFields.some(function (s) { return s.property === f.property; });
       });
       this._oLr = new JSONModel({ visible: oVisible, columns: {}, sort: [], active: 0, summary: texts("filteredBy", [texts("none")]), tableTitle: oPage.typeNamePlural, count: undefined, variant: STANDARD, defaultVariant: STANDARD, modified: false, variants: [{ key: STANDARD, title: texts("standardVariant"), author: "", changeable: false, favorite: true }], view: "both", chartSelection: "", tab: "all", tabCounts: {} });
       this._aFilters = [];
       this.getView().setModel(this._oLr, "lr");
+      this._resumeValueLists();
       this._compactFilterBar();
       this._oStandard = this._state();
       if (oPage.draft) {
@@ -2266,13 +2269,19 @@ export const LIST_CONTROLLER = `sap.ui.define([
         });
     },
 
-    /** The parameters of the intent that are filter fields, in the filter bar (D128). */
+    /**
+     * The parameters of the intent that are filter fields, in the filter bar (D128): a field that is
+     * not shown yet is brought into it. The others are ignored, with a warning in the log of UI5 (D203).
+     */
     _startupFilters: function (mParams) {
       var oState = this._state();
       var bAny = false;
       Object.keys(mParams).forEach(function (sName) {
         var oField = this._field(sName);
-        if (!oField) {
+        if (!oField || !this.byId("filter_" + id(sName))) {
+          if (sName !== "IsActiveEntity") {
+            Log.warning("The parameter " + sName + " of the intent is no filter field of " + this._sSet + ": it is ignored");
+          }
           return;
         }
         bAny = true;
@@ -2348,7 +2357,7 @@ export const LIST_CONTROLLER = `sap.ui.define([
       var oVisible = {};
       var oColumns = {};
       this._page().list.filterFields.forEach(function (oField) {
-        oVisible[oField.property] = oState.visible.indexOf(oField.property) >= 0;
+        oVisible[oField.property] = !!(oField.filter && oField.filter.mandatory) || oState.visible.indexOf(oField.property) >= 0;
         var oControl = this.byId("filter_" + id(oField.property));
         var vValue = oState.filters[oField.property];
         if (!oControl) {
@@ -2366,6 +2375,7 @@ export const LIST_CONTROLLER = `sap.ui.define([
       }, this);
       oState.hidden.forEach(function (sProperty) { oColumns[sProperty] = false; });
       this._oLr.setProperty("/visible", oVisible);
+      this._resumeValueLists();
       this._oLr.setProperty("/columns", oColumns);
       this._oLr.setProperty("/sort", oState.sort.slice());
       if (this.byId("search")) {
@@ -2374,6 +2384,24 @@ export const LIST_CONTROLLER = `sap.ui.define([
       this._applySort();
       this.onSearch();
       this._oLr.setProperty("/modified", false);
+    },
+
+    /** The values of a drop-down list of the filter bar are read once its field is shown (D203). */
+    _resumeValueLists: function () {
+      var oVisible = this._oLr.getProperty("/visible");
+      var that = this;
+      Object.keys(oVisible).forEach(function (sProperty) {
+        var oControl = oVisible[sProperty] ? that.byId("filter_" + id(sProperty)) : null;
+        var oInfo = oControl && oControl.getBindingInfo("items");
+        if (!oInfo || !oInfo.suspended) {
+          return;
+        }
+        oInfo.suspended = false;
+        var oBinding = oControl.getBinding("items");
+        if (oBinding && oBinding.isSuspended()) {
+          oBinding.resume();
+        }
+      });
     },
 
     /**

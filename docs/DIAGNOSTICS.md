@@ -135,6 +135,7 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | LPD016 | error | Applications linked by components (D159): a component that is no application of the launchpad with sources (`source`), components that read one another (a cycle), or `rapt launchpad dev` without a PostgreSQL `DATABASE_URL` for them |
 | LPD017 | error | `help` of `launchpad.json` that is not the address of a page: an `http(s)` URL or a path of the launchpad (D178) |
 | LPD018 | warning | `launchpad.json` against its JSON schema: an unknown setting, left out (a `role` instead of `roles` shows the tile to everyone), or a value of the wrong type (D184) |
+| LPD019 | warning | `parameters` of a tile that the list report it opens cannot use: neither a key nor a filter field (an unknown or hidden element) (D203) |
 | SEED001 | error | Unreadable or malformed `rapt/seed.json` (object table → array of rows expected) |
 | SEED002 | error | `rapt/seed.json`: table or field unknown to the application |
 | NR001 | error | Unreadable or malformed `rapt/number-ranges.json`: object longer than 10 characters, interval longer than 2 characters, non-numeric or inverted bounds |

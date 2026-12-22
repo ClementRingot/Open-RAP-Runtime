@@ -1,7 +1,7 @@
 /**
  * The parameters of an intent (D128): the semantic key in layout.json, the generated UI that reads
  * the parameters once and opens an instance or fills the filter bar, the `parameters` of a tile of
- * launchpad.json given to the application (LPD013).
+ * launchpad.json given to the application (LPD013), and the ones it cannot use (LPD019, D203).
  */
 
 import { writeFileSync } from "node:fs";
@@ -70,5 +70,35 @@ describe("intent parameters (D128)", () => {
     const result = resolveLaunchpad(file, diagnostics, { built: new Map<string, BuiltApp>([["travel", { dir, model: model! }]]) });
     expect(result?.model.groups[0]?.tiles.map((t) => t.target)).toEqual(["/apps/travel/ui/index.html?OverallStatus=O&Mine=true"]);
     expect(diagnostics.items.filter((d) => d.code === "LPD013").map((d) => d.message)).toEqual([expect.stringContaining("tile Bad: parameters is an object"), expect.stringContaining("tile Bad too: parameters")]);
+  });
+
+  it("offers every simple property that is not hidden as a filter field (D203)", () => {
+    const travelOf = (changes: Parameters<typeof fixtureVariant>[0] = {}) => buildUiLayout(buildModel(loadProject(variant(changes))).model!).pages.find((p) => p.set === "Travel");
+    const names = (changes?: Parameters<typeof fixtureVariant>[0]): string[] => travelOf(changes)?.list?.filterFields.map((f) => f.property) ?? [];
+    // the selection fields, the columns, then the others in the order of the entity
+    expect(names()).toEqual(["TravelID", "AgencyID", "CustomerID", "OverallStatus", "BeginDate", "EndDate", "TotalPrice", "BookingFee", "CurrencyCode", "Description", "CreatedBy", "CreatedAt", "LastChangedBy", "LastChangedAt"]);
+    // the filter bar shows the selection fields only
+    expect(travelOf()?.list?.selectionFields.map((f) => f.property)).toEqual(["TravelID", "AgencyID", "CustomerID", "OverallStatus"]);
+    // @Consumption.filter.hidden leaves out a column and a selection field too
+    const hidden = names({ "zrt_c_travel.ddls.asddls": (c) => c.replace("      EndDate,", "      @Consumption.filter.hidden: true\n      EndDate,").replace("      Description,", "      @Consumption.filter.hidden: true\n      Description,") });
+    expect(hidden).not.toContain("EndDate");
+    expect(hidden).not.toContain("Description");
+    expect(hidden).toContain("BeginDate");
+  });
+
+  it("warns about the parameters of a tile that the list report cannot use (LPD019)", () => {
+    const dir = variant({ "zrt_c_travel.ddls.asddls": SEMANTIC_KEY });
+    const { model } = buildModel(loadProject(dir));
+    const file = path.join(dir, "launchpad.json");
+    const tiles = [
+      { title: "Good", app: "travel", intent: "Travel-a", parameters: { Description: "Ski holidays", TravelUUID: "x", IsActiveEntity: true, "sap-ui-language": "de" } },
+      { title: "Bad", app: "travel", intent: "Travel-b", parameters: { Status: "O", OverallStatus: "O", LocalLastChangedAt: "x" } },
+      { title: "Elsewhere", url: "https://example.com/", parameters: { Status: "O" } },
+    ];
+    writeFileSync(file, JSON.stringify({ apps: [{ id: "travel", source: ".", url: "http://localhost:8081/" }], groups: [{ title: "Apps", tiles }] }));
+    const diagnostics = new Diagnostics();
+    const result = resolveLaunchpad(file, diagnostics, { built: new Map<string, BuiltApp>([["travel", { dir, model: model! }]]) });
+    expect(result?.model.groups[0]?.tiles).toHaveLength(3);
+    expect(diagnostics.items.filter((d) => d.code === "LPD019")).toMatchObject([{ severity: "warning", message: expect.stringContaining("tile Bad: Status, LocalLastChangedAt of its parameters") }]);
   });
 });

@@ -239,7 +239,10 @@ export interface UiPage {
     table: UiTable;
     /** Filters shown by default (`@UI.selectionField`). */
     selectionFields: UiField[];
-    /** Every field the user may filter by ("Adapt Filters"): the selection fields, then the columns. */
+    /**
+     * Every field the user may filter by ("Adapt Filters"): the selection fields, the columns, then
+     * the other properties of the entity (D203).
+     */
     filterFields: UiField[];
     searchable: boolean;
   };
@@ -706,10 +709,9 @@ class LayoutBuilder {
       if (table !== undefined) {
         const selectionFields = this.dataFields(type, entity, "UI.selectionField").fields;
         const filterFields = [...selectionFields];
-        for (const column of table.columns) {
-          // (an attachment is no filter, D133)
-          if (column.kind !== "stream" && !filterFields.some((f) => f.property === column.property)) {
-            filterFields.push(column);
+        for (const candidate of [...table.columns, ...this.adaptableFields(type, entity)]) {
+          if (this.filterable(entity, candidate) && !filterFields.some((f) => f.property === candidate.property)) {
+            filterFields.push(candidate);
           }
         }
         page.list = {
@@ -721,6 +723,23 @@ class LayoutBuilder {
       }
     }
     return page;
+  }
+
+  /**
+   * D203: the fields of *Adapt Filters* that are neither selection fields nor columns: every simple
+   * property of the entity, but the hidden ones (`@UI.hidden`), as SAP Fiori elements.
+   */
+  private adaptableFields(type: ODataEntityType, entity: EntityModel): UiField[] {
+    return entity.fields
+      .filter((f) => getAnnotation(f.annotations, "UI.hidden") !== true)
+      .map((f) => this.field(type, entity, f.name))
+      .filter((f): f is UiField => f !== undefined);
+  }
+
+  /** A field of the filter bar: no attachment (D133), no binary value, not `@Consumption.filter.hidden` (D203). */
+  private filterable(entity: EntityModel, field: UiField): boolean {
+    const annotations = entity.fields.find((f) => f.name === field.property)?.annotations;
+    return field.kind !== "stream" && field.edm !== "Edm.Binary" && getAnnotation(annotations, "Consumption.filter.hidden") !== true;
   }
 
   /** `@UI.chart`: the first dimension and the measures, aggregated as `@Aggregation.default` says (sum). */
