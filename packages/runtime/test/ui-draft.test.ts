@@ -153,8 +153,16 @@ describe.skipIf(browserType === undefined)("draft in the UI", () => {
       INSERT INTO zrt_d_travel ("TravelUUID", "TravelID", "DraftUUID", "HasActiveEntity") VALUES ('${T2}', '00000002', '${other}', true)`);
     try {
       const filtered = async (page: Page, status: string): Promise<void> => {
-        await page.locator(id("TravelList", "filter_EditingStatus")).click();
-        await page.locator("li.sapMSelectListItemBase", { hasText: status }).first().click();
+        // the list of the select closes with an animation, and a click during it does not open it
+        const option = page.locator("li.sapMSelectListItemBase", { hasText: status }).first();
+        await expect
+          .poll(async () => {
+            if (!(await option.isVisible())) await page.locator(id("TravelList", "filter_EditingStatus")).click();
+            return option.waitFor({ state: "visible", timeout: 2_000 }).then(() => true, () => false);
+          }, { timeout: 20_000 })
+          .toBe(true);
+        await option.click();
+        await option.waitFor({ state: "hidden", timeout: 10_000 });
         await page.locator(id("TravelList", "go")).click();
       };
       const rows = (page: Page) => expect.poll(async () => page.locator(`${id("TravelList", "table")} ${ROWS}`, { hasText: "70002" }).count(), { timeout: 15_000 });
