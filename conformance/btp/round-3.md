@@ -38,6 +38,7 @@ here (AGENTS.md, rule 4).
 | The activation of a draft that made a field editable (variant `featuresdraft`, a repository of its own): Description read-only by instance feature control while the booking fee is under 50; in the draft of a travel with a fee of 10, raise the fee to 60, change Description, *Save*. Is the activation refused (*Description is read-only*, the control of the active instance) or applied? | applied: the activation applies the draft without the feature control of the active instance, which the draft passed (D173, D182; an assumption where SAP is silent) | step 5b, `results/featuresdraft.md` |
 | The actions of the header of an object page while a draft is edited (variant `draft`): are *Accept Travel* and *Copy Travel* shown in edit mode, in the draft of an active travel and in a new draft? *Accept Travel* on the draft: does the page stay in edit mode, is the button then disabled, and is the status (a read-only field) *Accepted* after *Save*? | shown, enabled by the instance feature control of the draft; the page stays in edit mode, the button is disabled, and the activation keeps the read-only field the action changed (D187; assumptions where SAP is silent) | step 5c, `results/header-actions-draft.md` |
 | ABAP Unit (variant `unit`, a repository of its own): do the test classes of the behavior pool and of `ZRT_CL_ROUND3_UNIT` activate as written? How does each test end: does `CATCH cx_root` catch an assertion, does the method go on after `quit-no`, does `teardown` run after a `setup` that fails, does `quit-class` keep the other method from running, does `assert_text_matches` need the whole text, does the second test of `ltc_isolation` see the travel the first one inserted without a commit? Does an EML create of a consumer give the status of the determination on modify (`saved`)? The texts of the failures (values, differences of tables) | activate; 28 tests, 18 pass, 7 fail, 1 ends in error, 2 not executed: `CATCH cx_root` does not catch it, the method goes on, `teardown` runs, the other method is not executed, the whole text, undone after each test method; status `O` (D185; assumptions where SAP is silent) | step 9c, `results/unit.md` |
+| Test doubles of the database (variant `doubles`, a repository of its own): do the test classes of `ZRT_CL_ROUND3_DOUBLES` activate as written (names and types of the parameters)? Does a CDS view read the table or the double when `cl_osql_test_environment` doubles its table (`view_reads_the_table`)? Do the test data stay after `ROLLBACK ENTITIES` and for the next method (`survives_a_rollback`, `ltc_sql_view`)? Does ABAP SQL on a dependency of a CDS test environment read the double before `enable_double_redirection( )` (`redirection`)? Does `COMMIT ENTITIES` of a managed BO write the double of its table (`modify_and_commit`), and without redirection? | activate; 13 tests, 13 pass: the table; they stay; the data of the application; the double, and the table without redirection (D186) | step 9d, `results/doubles.md` |
 
 Not on the trial, and why: notifications (D137, SAP Build Work Zone), print forms (D145, the
 Forms service by Adobe), intent-based navigation (D132, a launchpad), business catalogs and IAM
@@ -171,6 +172,14 @@ and not those of round 2: they all live on the same trial.
    *Failure Trace*), above all `ltc_outcomes`, `ltc_setup_fails`, `ltc_isolation` and
    `ltc_quit_class`; compare with `rapt test ../trial-r3-unit`. If a travel 999999xx stays in
    `ZRT_TRAVEL<ABU>` after the run, note it and delete it.
+9d. **Test doubles of the database, a repository of its own** ([D186](../../docs/DECISIONS.md)):
+   `node scripts/btp-roundtrip.mjs --suffix <ABT> --variants trial,doubles --out ../trial-r3-doubles`,
+   pull, activate, then in ADT *Run As → ABAP Unit Test* on `ZRT_CL_ROUND3_DOUBLES<ABT>`. Copy into
+   `results/doubles.md` the errors of the activation if any (exact texts), how each method ends and
+   the text of each failure; compare with `rapt test ../trial-r3-doubles`. Then, in
+   `ltc_eml=>class_setup`, replace the environment by `cl_cds_test_environment=>create(
+   i_for_entity = 'ZRT_R_Travel<ABT>' i_select_base_dependencies = abap_true )` without
+   redirection, keep `modify_and_commit` alone, and note how it ends.
 10. **Bring back** the `results/` folders to `conformance/btp/<release>/round-3/` (exact texts, no
    user name, key or host).
 

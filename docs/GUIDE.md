@@ -719,8 +719,45 @@ ZBP_RT_R_TRAVEL=>LTC_TRAVEL
 - `--filter ltc_travel` runs the tests whose name (`ZBP_RT_R_TRAVEL=>LTC_TRAVEL->DATES_REFUSED`)
   contains the text. A failure gives the line of the assertion, the values and their differences.
 - The exit code is 1 when a test does not pass: `rapt test` fits in the CI of the project.
-- The test doubles (`cl_cds_test_environment`…) are not provided yet
-  ([KNOWN_GAPS.md](../KNOWN_GAPS.md#abap-unit-d185)).
+
+**Test doubles of the database** ([D186](DECISIONS.md)). A test that needs its own data doubles the
+tables and CDS entities the code reads: they are empty until the test fills them, and the data of
+the application stay out of the test. `cl_osql_test_environment` doubles the names ABAP SQL reads
+and writes; `cl_cds_test_environment` tests a CDS entity, or a business object through EML, over
+doubles of what the entity reads:
+
+```abap
+METHOD class_setup.
+  environment = cl_cds_test_environment=>create( i_for_entity = 'ZRT_R_Travel' ).
+  environment->enable_double_redirection( ).  " ABAP SQL and COMMIT ENTITIES on ZRT_TRAVEL too
+ENDMETHOD.
+
+METHOD class_teardown.
+  environment->destroy( ).
+ENDMETHOD.
+
+METHOD setup.
+  environment->clear_doubles( ).
+ENDMETHOD.
+
+METHOD teardown.
+  ROLLBACK ENTITIES.
+ENDMETHOD.
+
+METHOD accept.
+  DATA travels TYPE STANDARD TABLE OF zrt_travel.
+  travels = VALUE #( ( travel_uuid = 'F1000000000000000000000000000001' overall_status = 'O' ) ).
+  environment->insert_test_data( travels ).  " the double of the line type
+  ...
+```
+
+- `i_dependency_list` names the dependencies to double instead of the first level (the views
+  between them and the entity stay); `i_select_base_dependencies = abap_true` doubles the base
+  tables. `create_for_multiple_cds( )` tests several entities, a root and its children for example.
+- The test data stay until `clear_doubles( )`, also after `ROLLBACK ENTITIES` and from one method to
+  the next.
+- The doubles of classes and business objects are not provided yet
+  ([KNOWN_GAPS.md](../KNOWN_GAPS.md#abap-unit-d185-d186)).
 
 ## 6. The generated UI
 

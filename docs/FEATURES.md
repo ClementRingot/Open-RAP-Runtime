@@ -368,6 +368,7 @@ Bridged while `@abaplint/core` does not know them; each bridge goes once it does
 | npm package `@open-rap/cli` (`rapt`, `npx @open-rap/cli`) | ✅ | D65, D112; archives of `pnpm pack` checked on each release before publication. |
 | Releases by Changesets (*Version packages* pull request, changelogs) and trusted publishing to npm, the Marketplace and Open VSX, without stored tokens | ✅ | D77, D78. |
 | Public contract recorded and tested; JSON schemas of the project files, checked by `rapt check` (CFG004, LPD018) and completed by VS Code | ✅ | D184, [PUBLIC_API.md](PUBLIC_API.md). |
-| ABAP Unit: `rapt test [--filter] [--json]`, test includes and global test classes, `cl_abap_unit_assert`, `if_constraint`, EML with several LUWs in a test | 🟡 | D185: step 1; the test doubles follow. Rolled back after each test, on a database in memory. |
+| ABAP Unit: `rapt test [--filter] [--json]`, test includes and global test classes, `cl_abap_unit_assert`, `if_constraint`, EML with several LUWs in a test | 🟡 | D185. Rolled back after each test, on a database in memory. |
+| Test doubles of the database: `cl_osql_test_environment`, `cl_cds_test_environment` (unit and hierarchy tests, redirection), EML on the doubles | 🟡 | D186: the RAP BO doubles (`cl_botd_*`) and `cl_abap_testdouble` follow. |
 | Website with the documentation | ✅ | D62, D63. |
 | Feedback form (website, *RAP: Report a bug or request a feature…*) to the issues of the repository | ✅ | D71, D74. |
