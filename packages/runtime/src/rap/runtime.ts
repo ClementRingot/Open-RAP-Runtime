@@ -233,6 +233,7 @@ export class RapRuntime {
     const current = this.context();
     const tx = this.newTransaction(db, user);
     tx.draft = true;
+    tx.doubles = current.tx.doubles;
     return this.storage.run({ ...current, tx }, () => fn(tx));
   }
 

@@ -169,14 +169,13 @@ export class TestEnvironments {
   /** insert_test_data( ): into the double of the line type of the table, or into the named one. */
   public async insert(id: number, data: AbapData, name?: string): Promise<void> {
     const environment = this.get(id);
-    const lineType = String(data?.getRowType?.()?.getQualifiedName?.() ?? "").toLowerCase();
-    const target = name === undefined ? lineType : nameOf(name);
+    const target = name === undefined ? this.lineType(environment, data) : nameOf(name);
     if (!environment.doubles.has(target)) {
       const doubles = [...environment.doubles].map((d) => d.toUpperCase()).join(", ");
       throw new RapRuntimeError(
-        target === ""
-          ? `test data: the line type of the table is not a table or a CDS entity (doubles: ${doubles})`
-          : `test data: ${target.toUpperCase()} has no double in this test environment (doubles: ${doubles})`,
+        this.relations?.has(target) === true || name !== undefined
+          ? `test data: ${target.toUpperCase()} has no double in this test environment (doubles: ${doubles})`
+          : `test data: the line type ${target.toUpperCase()} of the table is not a table or a CDS entity (doubles: ${doubles})`,
       );
     }
     const columns = this.columns(target);
@@ -260,6 +259,29 @@ export class TestEnvironments {
   private environment(redirection: boolean): Environment {
     const id = ++this.lastId;
     return { id, schema: `rapt_double_${id}`, doubles: new Set(), underTest: new Map(), redirection };
+  }
+
+  /**
+   * The table or CDS entity the lines of an internal table are typed with. A type of the program
+   * for it (`TYPES ty TYPE ztable`) has its own name here: found by its components.
+   */
+  private lineType(environment: Environment, data: AbapData): string {
+    const type = data?.getRowType?.();
+    const name = String(type?.getQualifiedName?.() ?? "").toLowerCase();
+    const structure = type?.get?.();
+    if (environment.doubles.has(name) || this.relations?.has(name) === true || structure === null || typeof structure !== "object") {
+      return name;
+    }
+    const components = Object.keys(structure).sort().join();
+    const same = [...environment.doubles].filter((double) => this.components(double).sort().join() === components);
+    return same.length === 1 ? (same[0] as string) : name;
+  }
+
+  /** The components of the ABAP type of a table or CDS entity: without the client (D9). */
+  private components(name: string): string[] {
+    const table = this.model.tables.find((t) => t.name === name);
+    const entity = this.model.entities.find((e) => e.name.toLowerCase() === name);
+    return table?.columns.filter((c) => !c.client).map((c) => c.name.toLowerCase()) ?? entity?.fields.filter((f) => f.draft !== true).map((f) => f.name.toLowerCase()) ?? [];
   }
 
   private get(id: number): Environment {

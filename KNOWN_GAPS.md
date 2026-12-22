@@ -63,11 +63,17 @@ What the project deliberately leaves out; the planned work is in
 | Seventh decimal of the generated `TIMESTAMPL`s | The runtime generates them to the microsecond (D8). |
 | Copy action of an instance hierarchy (D118) | An instance-bound factory action of one instance, as SAP describes it; to confirm on SAP BAIP 2508+: the cardinality, `Hierarchy.RecursiveHierarchyActions` in the `$metadata` (namespace of the service). `external`, `lock : none` and `authorization : …` are ignored (BDEF003); the source of the CDS hierarchy must be the entity (BDEF033). Whether the descendants are copied is up to the handler. No tree table in the generated UI: the action is a button only when annotated `#FOR_ACTION`. |
 
-## ABAP Unit (D185)
+## ABAP Unit (D185, D186)
 
 | Gap | Status |
 |---|---|
-| Test doubles: `cl_abap_testdouble`, `cl_osql_test_environment`, `cl_cds_test_environment`, `cl_botd_*` | Not yet: the next steps of B4 of [ROAD_TO_1.0.md](docs/ROAD_TO_1.0.md). Until then, a local class that implements the interface, and test data written in `class_setup` or `setup` (undone after the tests). |
+| Test doubles of classes, business objects and functions: `cl_abap_testdouble`, `cl_botd_*`, `cl_abap_behv_test_environment`, `cl_aunit_authority_check`, `cl_function_test_environment`, `cl_amdp_test_environment` | Not yet: the RAP BO doubles (`cl_botd_*`) are the next step of B4 of [ROAD_TO_1.0.md](docs/ROAD_TO_1.0.md). Until then, a local class that implements the interface. |
+| Test doubles of the database (D186): `enable_access_control`, `create_access_control_data`, `null` values (`if_osql_null_values_config`), test data for the currency and unit conversions, parameter values of `create( )` of the test data | Not provided. `disable_access_control` is accepted: ABAP SQL does not apply the access controls here. |
+| CDS entities with parameters, hierarchies and custom entities in a test environment | Not doubled: refused as a dependency. An entity under test that reads one still reads the data of the application through it. |
+| Entities of a component (D159) and reference data (`I_Currency`…) in a test environment | As a dependency; not as the entity under test. |
+| Draft tables in a test environment | Doubled empty: `insert_test_data` for a draft table is refused, create the draft with EML (`%is_draft`). The draft administration is not doubled. |
+| EML with a CDS test environment without `enable_double_redirection( )` | Reads the doubles, but writes the table: use `enable_double_redirection( )` or `create_for_multiple_cds( )`, as the RAP tutorials of SAP do (round 3). |
+| A CDS view entity that only ABAP reads (not exposed, not reached from the service) | Unknown to the ABAP check, in the tests as in the application: `Database table or view not found`. Expose it, or release it. |
 | `cl_aunit_constraints` | Not provided: write a class that implements `if_constraint` for `assert_that`. |
 | What follows a commit in a test | bgPF processes, events, e-mails and jobs do not start. |
 | Transactional buffer of `class_setup` | Lost before the first test unless `class_setup` commits it (`COMMIT ENTITIES`); each test starts with an empty buffer. |

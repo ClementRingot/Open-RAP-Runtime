@@ -125,6 +125,8 @@ export class Transaction {
   public inSaver = false;
   /** D134: the late save phase (adjust_numbers, save_modified): RAISE ENTITY EVENT is allowed. */
   public lateSave = false;
+  /** D186: the test doubles of the ABAP Unit test that runs. */
+  public doubles: TestEnvironments | undefined;
 
   public constructor(
     private readonly services: TransactionServices,
@@ -627,8 +629,6 @@ export class Transaction {
   }
 
   /** Calls a handler with the parameter names of its definition. */
-  /** D186: the test doubles of the ABAP Unit test that runs. */
-  public doubles: TestEnvironments | undefined;
   /** The handler methods running, one inside another. */
   private handling = 0;
 

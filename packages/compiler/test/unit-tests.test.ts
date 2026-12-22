@@ -166,12 +166,17 @@ describe("the components of the workspace (D159)", () => {
       writeFileSync(path.join(src, "zst_cl_travels.clas.xml"), source("zrt_cl_round3_unit.clas.xml").replace("ZRT_CL_ROUND3_UNIT", "ZST_CL_TRAVELS"));
       writeFileSync(
         path.join(src, "zst_cl_travels.clas.testclasses.abap"),
-        "CLASS ltc_travels DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.\n  PRIVATE SECTION.\n    METHODS count FOR TESTING.\nENDCLASS.\nCLASS ltc_travels IMPLEMENTATION.\n  METHOD count.\n    cl_abap_unit_assert=>assert_not_initial( NEW zst_cl_travels( )->count( ) ).\n  ENDMETHOD.\nENDCLASS.\n",
+        "CLASS ltc_travels DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.\n  PRIVATE SECTION.\n    METHODS count FOR TESTING.\n    METHODS doubled FOR TESTING.\nENDCLASS.\nCLASS ltc_travels IMPLEMENTATION.\n  METHOD count.\n    cl_abap_unit_assert=>assert_not_initial( NEW zst_cl_travels( )->count( ) ).\n  ENDMETHOD.\n" +
+          "  METHOD doubled.\n    DATA(environment) = cl_osql_test_environment=>create( VALUE #( ( 'ZRT_R_TRAVEL' ) ) ).\n    cl_abap_unit_assert=>assert_equals( act = NEW zst_cl_travels( )->count( ) exp = 0 ).\n    environment->destroy( ).\n    cl_abap_unit_assert=>assert_not_initial( NEW zst_cl_travels( )->count( ) ).\n  ENDMETHOD.\nENDCLASS.\n",
       );
       const { tests, error, diagnostics } = await runTests(stocks, { env: { RAPT_COMPONENT_CORE_SCHEMA: "elsewhere" } });
       expect(diagnostics.errors()).toEqual([]);
       expect(error).toBeUndefined();
-      expect(tests).toMatchObject([{ class: "LTC_TRAVELS", method: "COUNT", status: "passed", alerts: [] }]);
+      expect(tests).toMatchObject([
+        { class: "LTC_TRAVELS", method: "COUNT", status: "passed", alerts: [] },
+        // D186: the double of an entity of the component
+        { class: "LTC_TRAVELS", method: "DOUBLED", status: "passed", alerts: [] },
+      ]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

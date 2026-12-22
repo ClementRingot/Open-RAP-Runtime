@@ -5855,8 +5855,47 @@ _The issues moved to the repository itself once public: see D74._
   the command. Rolling back is faster than a new database per test, and gives each one the same
   data. Assumed until round 3 settles it: the rollback after each test method, `teardown` after a
   `setup` that fails, `assert_text_matches` on the whole text.
-- **Limits**: [KNOWN_GAPS.md](../KNOWN_GAPS.md#abap-unit-d185).
+- **Limits**: [KNOWN_GAPS.md](../KNOWN_GAPS.md#abap-unit-d185-d186).
 - **Tests**: `runtime/test/unit.test.ts` (the variant `unit` of the fixture, also run on the trial
   in round 3; the LUWs, the fixture, `quit`); `compiler/test/unit-tests.test.ts` (the classes
   found, the production code without them, the command, the lines, a component);
   `runtime/test/background.test.ts` (a determination on modify in a background operation).
+
+## D186 — ABAP Unit, step 2: the test doubles of the database
+
+- **Context**: code that reads the database is tested on SAP with `cl_osql_test_environment` (ABAP
+  SQL) and `cl_cds_test_environment` (CDS, EML), both released for ABAP Cloud. The templates of ADT
+  and the RAP tutorials of SAP use them. Step 2 of B4 ([ROAD_TO_1.0.md](ROAD_TO_1.0.md)), after D185.
+- **Decision**:
+  - A double is a real, empty table with the columns and the key of the table or CDS entity (no
+    foreign key), in a PostgreSQL schema of its environment (`rapt_double_<n>`), made in the
+    transaction of the test class: nothing is left of it after the class.
+  - `cl_osql_test_environment=>create( )`: the ABAP SQL (reads and writes) on the names of
+    `i_dependency_list` goes to the doubles. A CDS entity that reads a doubled table still reads
+    the table: only the names written in ABAP are redirected.
+  - `cl_cds_test_environment=>create( )`: the entity under test is a copy of its view over the
+    doubles: of its first-level data sources (unit test), of `i_dependency_list` (hierarchy test:
+    the views between them and the entity stay), and with `i_select_base_dependencies` of the base
+    tables the list does not cover. `test_associations` also doubles the targets of the
+    associations. ABAP SQL on a dependency itself goes to its double after
+    `enable_double_redirection( )`, which `create_for_multiple_cds( )` includes.
+  - EML follows the same names: the managed runtime reads the CDS entity of the BO and writes its
+    persistent and draft tables, so `READ ENTITIES` sees the doubles of the entity under test, and
+    `COMMIT ENTITIES` writes the double of the table when it is redirected.
+  - The newest environment that doubles a name wins; `destroy( )` gives the data back.
+  - The test data stay after `ROLLBACK ENTITIES`, `ROLLBACK WORK` and the end of a test method, until
+    `clear_doubles( )`; what the code under test wrote is undone as the rest (D185).
+  - `insert_test_data( )` finds the double from the line type of the table; a type of the program
+    for a table (`TYPES ty TYPE ztable`) by its components. A wrong name, a double that does not
+    exist or a duplicate key ends the test in error, with the names.
+- **Why**: real tables keep the semantics of the SQL (joins, aggregates, types, keys) that a
+  mocked answer would lose, and PostgreSQL undoes their creation with the transaction. The views are
+  copied from the catalog of the database (`pg_get_viewdef`), so the doubles need no second
+  generator. The operations of the environments are done again after a rollback to a savepoint,
+  as the rollback undoes them too.
+- **Assumed** until round 3 settles it: the test data after the end of a method, a view over a table
+  doubled for ABAP SQL, the EML without redirection.
+- **Limits**: [KNOWN_GAPS.md](../KNOWN_GAPS.md#abap-unit-d185-d186).
+- **Tests**: `runtime/test/test-doubles.test.ts` (the variant `doubles` of the fixture, also run on
+  the trial in round 3; line types, writes, rollbacks, hierarchies, the template of the RAP
+  tutorials, the errors); `compiler/test/unit-tests.test.ts` (an entity of a component).

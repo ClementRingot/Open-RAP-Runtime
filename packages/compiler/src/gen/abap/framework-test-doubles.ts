@@ -76,7 +76,11 @@ CLASS zrap_cl_${name}_double IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD if_${name}_stub~insert.
-    zrap_eml=>unit_environment( id = mv_id operation = \`INSERT_TEST_DATA\` name = mv_name data = i_test_data->id ).
+    DATA test_data TYPE i.
+    IF i_test_data IS BOUND.
+      test_data = i_test_data->id.
+    ENDIF.
+    zrap_eml=>unit_environment( id = mv_id operation = \`INSERT_TEST_DATA\` name = mv_name data = test_data ).
   ENDMETHOD.
 
   METHOD zrap_if_access_control_double~disable_access_control.
