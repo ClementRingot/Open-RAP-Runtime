@@ -19,6 +19,8 @@ export interface JsonSchema {
   $defs?: Record<string, JsonSchema>;
   title?: string;
   description?: string;
+  /** D192: still read, gone in the next major version; the description says what to use instead. */
+  deprecated?: boolean;
   type?: string | string[];
   enum?: unknown[];
   pattern?: string;
@@ -39,6 +41,7 @@ export const KEYWORDS: ReadonlySet<string> = new Set([
   "$defs",
   "title",
   "description",
+  "deprecated",
   "type",
   "enum",
   "pattern",
@@ -151,6 +154,8 @@ export interface SchemaProblem extends Position {
   message: string;
   /** The problem is a setting the schema does not know. */
   unknown?: true;
+  /** The setting is deprecated (D192): the file is valid. */
+  deprecated?: true;
 }
 
 const typeOf = (value: unknown): string => (value === null ? "null" : Array.isArray(value) ? "array" : typeof value);
@@ -172,7 +177,10 @@ function check(node: Node, given: JsonSchema, root: JsonSchema, where: string, p
       check(node, option, root, where, found);
       return found;
     });
-    if (!attempts.some((found) => found.length === 0)) {
+    const valid = attempts.find((found) => found.every((p) => p.deprecated === true));
+    if (valid !== undefined) {
+      problems.push(...valid);
+    } else {
       // the problems inside the value, when a form of its type is allowed; else the forms
       const inside = attempts.find((found) => found.every((p) => p.path !== where || p.unknown === true || p.message.startsWith("needs ")));
       if (inside !== undefined) problems.push(...inside);
@@ -204,6 +212,9 @@ function check(node: Node, given: JsonSchema, root: JsonSchema, where: string, p
       const inner = where === "" ? name : `${where}.${name}`;
       const known = Object.hasOwn(schema.properties ?? {}, name) ? schema.properties?.[name] : undefined;
       if (known !== undefined) {
+        if (known.deprecated === true) {
+          problems.push({ path: inner, message: `is deprecated and goes in the next major version: ${known.description ?? ""}`, deprecated: true, ...member.at });
+        }
         check(member.node, known, root, inner, problems);
       } else if (typeof schema.additionalProperties === "object") {
         check(member.node, schema.additionalProperties, root, inner, problems);
@@ -220,7 +231,7 @@ function check(node: Node, given: JsonSchema, root: JsonSchema, where: string, p
   }
 }
 
-/** What a schema refuses in a JSON text, with its position; throws when the text is not JSON. */
+/** What a schema refuses in a JSON text (and the deprecated settings), with its position; throws when the text is not JSON. */
 export function validateJson(text: string, schema: JsonSchema): SchemaProblem[] {
   const problems: SchemaProblem[] = [];
   check(parsePositions(text), schema, schema, "", problems);

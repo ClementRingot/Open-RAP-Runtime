@@ -14,6 +14,18 @@ import { resolveLaunchpad } from "../src/launchpad/config.js";
 
 const TABLE_ENTITY = fileURLToPath(new URL("../../../fixtures/table-entity", import.meta.url));
 
+it("a deprecated setting is reported where it is, and the file stays valid (D192)", () => {
+  const schema: JsonSchema = {
+    type: "object",
+    properties: { color: { type: "string", description: "The colour." }, colour: { type: "string", deprecated: true, description: "Use color." } },
+    additionalProperties: false,
+  };
+  const found = [{ path: "colour", message: "is deprecated and goes in the next major version: Use color.", deprecated: true, line: 2, column: 3 }];
+  expect(validateJson('{\n  "colour": "red"\n}', schema)).toEqual(found);
+  expect(validateJson('{\n  "colour": "red"\n}', { anyOf: [{ type: "string" }, schema] })).toEqual(found);
+  expect(validateJson('{ "color": "red" }', schema)).toEqual([]);
+});
+
 const SAMPLES: Record<string, unknown[]> = {
   "config.schema.json": [
     {},

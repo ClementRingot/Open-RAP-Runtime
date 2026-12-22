@@ -26,6 +26,7 @@ import { authFromEnvironment } from "./auth/environment.js";
 import { Authorizations, authorizationsFromJson } from "./auth/authorizations.js";
 import { resolveAbapSqlSchema } from "./db/abap-schema.js";
 import { componentReads, viewRecovery } from "./db/component-schema.js";
+import { logSupport } from "./support.js";
 import { applySchema, createSearchPathSchema, createPostgresDatabase, embeddedDatabase, type Database } from "./db/database.js";
 import { applySeed } from "./db/seed.js";
 import { identityEnvironment, identityFromEnvironment } from "./identity/environment.js";
@@ -86,6 +87,7 @@ export async function start(options: StartOptions): Promise<RunningServer> {
       : new Authorizations(authorizationsFromJson(JSON.parse(readFileSync(path.resolve(file), "utf8")), model.authorizations?.objects ?? []));
   const auth = authFromEnvironment(env, publicUrl, authorizations.claims());
   const db = options.db ?? (await databaseFromEnvironment(env));
+  await logSupport(platform, db, (line) => void process.stderr.write(`${line}\n`));
   // SCHEMA: apply (adjusts the tables, refuses a loss of data), convert (also with a loss of data,
   // as a table conversion on SAP), skip (the schema is managed separately) (D140)
   const schemaMode = env["SCHEMA"] ?? "apply";

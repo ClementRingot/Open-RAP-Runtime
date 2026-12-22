@@ -20,7 +20,7 @@ the servers.
 ## 1. Install
 
 Either the VS Code extension `open-rap-runtime-vscode.vsix` (it contains `rapt`, OpenUI5 and
-PGlite), or Node.js 22 and:
+PGlite), or Node.js 22 or later and:
 
 ```sh
 npm install -g @open-rap/cli

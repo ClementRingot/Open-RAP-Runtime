@@ -30,7 +30,7 @@ library ([LICENSES.md](LICENSES.md)).
 run *RAP: New complete business object…* and *RAP: Start rapt dev* (which asks for the floorplan).
 The browser opens on the development launchpad.
 
-**On the command line** (Node.js 22): `npm install -g @open-rap/cli` (or `npx @open-rap/cli`),
+**On the command line** (Node.js 22 or later, an LTS version): `npm install -g @open-rap/cli` (or `npx @open-rap/cli`),
 or from a clone `pnpm install && pnpm build`, then `node packages/compiler/dist/cli.js` instead of
 `rapt`:
 
@@ -44,6 +44,12 @@ items in draft, numbering, status, print, export): `rapt new sales --template ma
 [From zero to production](docs/TUTORIAL.md) follows it to a server with users, then to SAP.
 
 ![Development launchpad](docs/images/dev-launchpad.png)
+
+## Supported platforms
+
+Node.js 22, 24, 26 (the LTS versions in support) and PostgreSQL 15, 16, 17, 18, 19, each tested by
+the CI; PGlite, the PostgreSQL inside `rapt dev`, comes with its version. The start names another
+version in its log ([what a user may rely on](docs/PUBLIC_API.md)).
 
 ## What you get
 

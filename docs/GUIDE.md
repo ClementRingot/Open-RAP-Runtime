@@ -95,7 +95,7 @@ steps on SAP (number range objects, form template, service binding). [From zero 
 production](TUTORIAL.md) follows it from the first `rapt dev` to a server with users and their
 data, then to SAP.
 
-Install it with `npm install -g @open-rap/cli` (Node.js 22): the package installs the `rapt`
+Install it with `npm install -g @open-rap/cli` (Node.js 22, 24 or 26): the package installs the `rapt`
 command with everything it needs (runtime, OpenUI5, PGlite) ([D65](DECISIONS.md)). Without a
 global installation: `npx @open-rap/cli <command>` (for example `npx @open-rap/cli check
 my-project` in a CI), or `@open-rap/cli` as a `devDependency` of the project and `npx rapt …`.
