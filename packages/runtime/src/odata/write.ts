@@ -889,20 +889,33 @@ export class RapWriteHandler implements WriteHandler {
     if (!wantEntity && !wantOperations && !wantCreates && !wantFields) {
       return;
     }
-    // drafts (D54): edited by their user, actions after the activation
+    // drafts (D54): edited by their user
     const drafts = rows.filter((row) => row["IsActiveEntity"] === false);
     const draftKey = (row: Record<string, unknown>): Row => this.baseKey(set, Object.fromEntries(type.keys.map((k) => [k, (row[k] ?? null) as CanonicalValue])));
-    // D173: the instance feature control of the fields, computed on the draft
-    const draftReadonly =
-      wantFields && drafts.length > 0 && this.drafts !== undefined && set.bo.behavior.instanceFeaturesHandler !== undefined
-        ? await this.rap.transaction(this.db, ctx.user, ctx.language, (tx) => (this.drafts as DraftRuntime).fieldFeatures(tx, set.bo, drafts.map(draftKey), type.fieldControl.map((p) => set.toBase.get(p) ?? p)))
-        : new Map<string, Set<string>>();
+    // D173, D187: the feature control of the fields and of the actions, computed on the draft;
+    // Edit is for the active instance only
+    const boundOperation = (name: string) => this.service.odata.operations.find((o) => o.boundType === type.name && o.name === name);
+    const draftActions = wantOperations ? type.operationControl.filter((name) => boundOperation(name)?.draft !== true) : [];
+    const draftOperation = (name: string): { kind: "action"; name: string } => ({ kind: "action", name: boundOperation(name)?.action ?? name });
+    const draftFields = wantFields && set.bo.behavior.instanceFeaturesHandler !== undefined ? type.fieldControl.map((p) => set.toBase.get(p) ?? p) : [];
+    const draftFeatures =
+      drafts.length > 0 && this.drafts !== undefined && (draftFields.length > 0 || draftActions.length > 0)
+        ? await this.rap.transaction(this.db, ctx.user, ctx.language, (tx) => (this.drafts as DraftRuntime).features(tx, set.bo, drafts.map(draftKey), draftActions.map(draftOperation), draftFields))
+        : undefined;
     for (const row of drafts) {
       if (wantEntity) row[ENTITY_CONTROL] = { Updatable: true, Deletable: true };
-      if (wantOperations) row[OPERATION_CONTROL] = Object.fromEntries(type.operationControl.map((name) => [name, false]));
+      if (wantOperations) {
+        const k = JSON.stringify(set.bo.keys.map((f) => draftKey(row)[f.name] ?? null));
+        row[OPERATION_CONTROL] = Object.fromEntries(
+          type.operationControl.map((name) => {
+            const id = operationId(draftOperation(name));
+            return [name, draftActions.includes(name) && draftFeatures !== undefined && !draftFeatures.global.has(id) && !draftFeatures.disabled.has(`${k}|${id}`)];
+          }),
+        );
+      }
       if (wantCreates) row[CREATE_BY_ASSOCIATION_CONTROL] = Object.fromEntries(type.createByAssociationControl.map((name) => [name, true]));
       if (wantFields) {
-        const readonly = draftReadonly.get(keyString(set.bo, draftKey(row)));
+        const readonly = draftFeatures?.readonly.get(keyString(set.bo, draftKey(row)));
         row[FIELD_CONTROL] = Object.fromEntries(
           type.fieldControl.map((p) => [p, readonly?.has(set.toBase.get(p) ?? p) === true ? 1 : type.properties.find((x) => x.name === p)?.mandatory === true ? 7 : 3]),
         );

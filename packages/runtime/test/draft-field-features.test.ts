@@ -36,6 +36,7 @@ async function call(method: "GET" | "POST" | "PATCH", path: string, body?: unkno
   return { status: response.statusCode, body: response.body === "" ? {} : (JSON.parse(response.body) as Record<string, unknown>) };
 }
 
+const operations = async (path: string): Promise<unknown> => (await call("GET", `${path}?$select=OverallStatus,__OperationControl`)).body["__OperationControl"];
 const control = async (path: string): Promise<unknown> => (await call("GET", `${path}?$select=OverallStatus,__FieldControl`)).body["__FieldControl"];
 
 beforeAll(async () => {
@@ -62,10 +63,14 @@ describe("instance feature control of a field in a draft (D173)", () => {
     expect((await call("POST", `Travel(TravelUUID=${T1},IsActiveEntity=true)/${NS}.Edit`, { PreserveChanges: true })).status).toBe(201);
     const draft = `Travel(TravelUUID=${T1},IsActiveEntity=false)`;
     expect(await control(draft)).toEqual({ Description: 3 });
+    // D187: the feature control of the actions too; Edit is for the active instance
+    expect(await operations(draft)).toMatchObject({ Edit: false, acceptTravel: true, copyTravel: true });
     expect((await call("PATCH", draft, { Description: "Changed in the draft" })).status).toBe(200);
     const accepted = await call("POST", `${draft}/${NS}.acceptTravel`, {});
     expect(accepted.status, JSON.stringify(accepted.body)).toBe(200);
     expect(await control(draft)).toEqual({ Description: 1 });
+    expect(await operations(draft)).toMatchObject({ Edit: false, acceptTravel: false, copyTravel: true });
+    expect(await operations(`Travel(TravelUUID=${T1},IsActiveEntity=true)`)).toMatchObject({ Edit: true, acceptTravel: true });
     // the active instance is still open
     expect(await control(`Travel(TravelUUID=${T1},IsActiveEntity=true)`)).toEqual({ Description: 3 });
     const refused = await call("PATCH", draft, { Description: "Changed once accepted" });

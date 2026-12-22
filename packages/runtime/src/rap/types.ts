@@ -85,7 +85,8 @@ export interface AccessMode {
   keepKeys?: boolean;
   /**
    * D182: the activation of a draft applies the draft as it is: the instance feature control of the
-   * fields was checked on the draft (D173), not again on the active instance it replaces.
+   * fields was checked on the draft (D173), not again on the active instance it replaces. D187: its
+   * read-only fields too, which only the logic of the BO changed in the draft.
    */
   activation?: boolean;
   /** IN LOCAL MODE: no authorization and feature control checks, read-only fields writable. */

@@ -202,20 +202,22 @@ function input(field: UiField, id: string | undefined): string {
 }
 
 /**
- * D175: the actions of the header of an object page are hidden while it is edited (created), as in
- * SAP Fiori elements, not greyed out.
+ * D175, D187: the actions of the header of an object page without draft are hidden while it is
+ * edited (created): the changes are only in the browser until they are saved. With a draft they
+ * stay, and run on the draft.
  */
 const HIDDEN_IN_EDIT = ` visible="${esc("{= !${ui>/editMode} }")}"`;
 
-function actionButton(action: UiAction, owner: string, scope: "object" | "list" | "table"): string {
+function actionButton(action: UiAction, owner: string, scope: "object" | "list" | "table", draft = false): string {
+  const inEdit = draft ? "" : HIDDEN_IN_EDIT;
   const press = `.onAction`;
   // D175: in the list, an action under instance feature control is enabled when one of the
   // selected rows allows it (their __OperationControl, read with the rows)
   const enabled =
     scope === "object" && action.dynamic && !action.static
-      ? ` enabled="${esc(`{= %{__OperationControl/${action.name}} !== false }`)}"${HIDDEN_IN_EDIT}`
+      ? ` enabled="${esc(`{= %{__OperationControl/${action.name}} !== false }`)}"${inEdit}`
       : scope === "object"
-        ? HIDDEN_IN_EDIT
+        ? inEdit
         : action.static
           ? ""
           : action.dynamic
@@ -282,8 +284,8 @@ export function place<T>(items: Array<{ id: string; item: T }>, extensions: Arra
 const fragment = (name: string): string => `<core:Fragment fragmentName="${esc(name)}" type="XML"/>`;
 
 /** A custom action (D126): its handler is read from the layout by its key. */
-function extensionButton(action: NonNullable<UiPageExtension["actions"]>[number], owner: "object" | "table"): string {
-  const enabled = owner === "object" ? HIDDEN_IN_EDIT : action.requiresSelection === true ? ` enabled="{ui>/tableSelected}"` : "";
+function extensionButton(action: NonNullable<UiPageExtension["actions"]>[number], owner: "object" | "table", draft = false): string {
+  const enabled = owner === "object" ? (draft ? "" : HIDDEN_IN_EDIT) : action.requiresSelection === true ? ` enabled="{ui>/tableSelected}"` : "";
   return `<Button id="${esc(`${owner}Ext_${idOf(action.key)}`)}" text="${esc(action.text)}" press=".onExtensionAction"${enabled}${owner === "table" ? ' type="Transparent"' : ""}>
             <customData><core:CustomData key="extension" value="${esc(action.key)}"/></customData>
           </Button>`;
@@ -762,9 +764,9 @@ function objectPage(page: UiPage, layout: UiLayout): string {
         <uxap:actions>
           ${edit}
           ${remove}
-          ${page.actions.map((a) => actionButton(a, "object", "object")).join("\n          ")}
+          ${page.actions.map((a) => actionButton(a, "object", "object", page.draft !== undefined)).join("\n          ")}
           ${(page.intents ?? []).map((i) => intentButton(i, "object")).join("\n          ")}
-          ${(page.extensions?.objectPage?.actions ?? []).map((a) => extensionButton(a, "object")).join("\n          ")}
+          ${(page.extensions?.objectPage?.actions ?? []).map((a) => extensionButton(a, "object", page.draft !== undefined)).join("\n          ")}
         </uxap:actions>
         <uxap:navigationActions>${USER_AVATAR}</uxap:navigationActions>
       </uxap:ObjectPageDynamicHeaderTitle>
