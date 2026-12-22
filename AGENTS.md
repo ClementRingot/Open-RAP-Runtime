@@ -25,6 +25,7 @@ fixtures/custom-entity   custom entity, enhanced mode
 fixtures/table-entity    BO on a table entity, simple and enumerated types, enhanced mode
 fixtures/variants        files the variants of fixtures/variants.json add (tests and the SAP BTP trial)
 conformance/report.json  the indicators of the conformance with SAP (`pnpm conformance`, D193)
+scripts/clean-machine.mjs  follows docs/TUTORIAL.md in an empty home (`pnpm clean-machine`, D198): a command changes in both
 conformance/btp          the rounds on the SAP BTP trial: what is still to settle (round-N.md), the results
 ```
 

@@ -30,7 +30,7 @@ in minor versions after it. 1.0 is about the stability of what exists and the pr
 | B3 | Triage of the known gaps (proposed: [D196](DECISIONS.md)) | Fidelity | yes | Claude, maintainer decides |
 | B4 | ABAP Unit: `rapt test`, test doubles and VS Code (done: [D185, D186, D194, D195](DECISIONS.md); D96 of the roadmap) | Fidelity | yes | Claude |
 | C1 | Security review of what faces the Internet, `SECURITY.md` (done: [D197](DECISIONS.md)) | Quality | yes | Claude |
-| C2 | Getting started tested from a clean machine | Quality | yes | Claude |
+| C2 | Getting started tested from a clean machine (done: [D198](DECISIONS.md)) | Quality | yes | Claude |
 | C3 | Release candidate in production | Release | yes | maintainer |
 | D | Features after 1.0, declared in the roadmap | Scope | no | Claude |
 

@@ -106,6 +106,37 @@ jobs:
       # without Playwright: the browser tests are skipped
       - run: pnpm test
 
+  clean-machine:
+    # docs/TUTORIAL.md as a new user follows it (D198): an empty home and folder, the packages of
+    # this commit installed by npm, docker compose, then the PostgreSQL of the job
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: public.ecr.aws/docker/library/postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: node scripts/clean-machine.mjs --docker
+        env:
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+
   docker:
     # the generated application as delivered: image, docker compose, OData service
     needs: test

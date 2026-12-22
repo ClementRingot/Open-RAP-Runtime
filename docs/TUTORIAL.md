@@ -3,6 +3,7 @@
 This tutorial takes one application from an empty folder to a server with real users and their
 data, then to an SAP system. It uses the sales management application of `rapt new --template
 management` ([D148](DECISIONS.md)), but every step is the same for your own business objects.
+The CI follows steps 1 to 7 on a clean machine at each change ([D198](DECISIONS.md)).
 The [guide](GUIDE.md) is the reference for each command; [DEPLOYMENT.md](DEPLOYMENT.md) details
 the servers.
 
@@ -188,7 +189,7 @@ format. With Docker, `docker compose exec app node server.mjs import …` ([DEPL
 
 ```sh
 npm run backup -- backup.jsonl.gz
-# backup written to backup.jsonl.gz: 19 tables, 779 rows
+# backup written to backup.jsonl.gz: 23 tables, 768 rows
 docker compose exec -T app node server.mjs backup - > backup.jsonl.gz
 ```
 
