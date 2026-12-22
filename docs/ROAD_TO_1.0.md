@@ -26,7 +26,7 @@ in minor versions after it. 1.0 is about the stability of what exists and the pr
 | A3 | A format version in the backups (done: [D191](DECISIONS.md)) | Contract | yes | Claude |
 | A4 | Deprecation policy and supported platforms (done: [D192](DECISIONS.md)) | Contract | yes | Claude |
 | B1 | Round 3 on the SAP BAIP trial | Fidelity | yes | maintainer (trial), Claude (fixes) |
-| B2 | Conformance metrics in the CI (D100 of the roadmap) | Fidelity | yes | Claude |
+| B2 | Conformance metrics in the CI (done: [D193](DECISIONS.md)) | Fidelity | yes | Claude |
 | B3 | Triage of the known gaps | Fidelity | yes | Claude, maintainer decides |
 | B4 | ABAP Unit: `rapt test`, test doubles (started: [D185, D186](DECISIONS.md)) and VS Code (D96 of the roadmap) | Fidelity | yes | Claude |
 | C1 | Security review of what faces the Internet, `SECURITY.md` | Quality | yes | Claude |
@@ -76,10 +76,10 @@ the contract, which its command and its output join.
   Its questions are the behaviors decided since round 2 without an answer from SAP. The
   maintainer runs it on the trial; each answer that differs from Open RAP Runtime becomes a pull
   request, or a known gap when SAP cannot be followed.
-- **B2. Conformance metrics in the CI** (D100 of the [roadmap](ROADMAP.md)). `pnpm conformance`
-  writes `conformance/report.json`: the verdicts of the round trip identical to SAP, the
-  difference of the normalized `$metadata`, the protocol cases of Fiori elements that pass, the
-  number of known gaps per section. The CI fails when an indicator goes back compared to `main`.
+- **B2. Conformance metrics in the CI** (done: D193). `pnpm conformance` writes
+  `conformance/report.json`: the verdicts of the round trip identical to SAP, the difference of the
+  normalized `$metadata`, the protocol cases of Fiori elements that pass; it prints the number of
+  known gaps per section. The CI fails when an indicator goes back compared to `main`.
 - **B3. Triage of the known gaps.** Each line of [KNOWN_GAPS.md](../KNOWN_GAPS.md) gets a status:
   accepted for 1.x (with its reason, as the *Not planned* section does), or planned with its
   version. A gap that would force a breaking change after 1.0 is fixed before it.

@@ -1,0 +1,33 @@
+{
+  "release": "2611",
+  "verdicts": {
+    "cases": 13,
+    "settled": 1,
+    "identical": 1
+  },
+  "metadata": {
+    "same": 314,
+    "onlySap": {
+      "structure": 1,
+      "annotations": 75
+    },
+    "onlyHere": {
+      "structure": 20,
+      "annotations": 39
+    },
+    "different": {
+      "structure": 4,
+      "annotations": 2
+    }
+  },
+  "protocol": {
+    "recorded": {
+      "cases": 9,
+      "failing": 0
+    },
+    "specification": {
+      "cases": 13,
+      "failing": 0
+    }
+  }
+}

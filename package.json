@@ -16,6 +16,7 @@
     "rapt": "node packages/compiler/dist/cli.js",
     "changeset": "changeset",
     "changeset:version": "changeset version && node scripts/sync-versions.mjs && pnpm install --lockfile-only && node scripts/check-version-sync.mjs",
+    "conformance": "node scripts/conformance.mjs",
     "check:version": "node scripts/check-version-sync.mjs",
     "changeset:check": "node scripts/require-changeset.mjs"
   },

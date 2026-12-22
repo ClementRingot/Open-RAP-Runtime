@@ -6072,3 +6072,24 @@ _The issues moved to the repository itself once public: see D74._
   with it.
 - **Tests**: `runtime/test/support.test.ts` (the notes; the lists against the CI and the README),
   `compiler/test/json-schema.test.ts` (a deprecated setting).
+
+## D193 — The conformance indicators, compared in the CI
+
+- **Context**: the comparisons with SAP BAIP (the `$metadata`, the recorded scenarios, the sources
+  it must refuse) each have their test, but updating a snapshot was enough to accept a new
+  difference, and nobody could say whether the distance shrinks (B2 of
+  [ROAD_TO_1.0.md](ROAD_TO_1.0.md), provisional D100 of the roadmap).
+- **Decision**:
+  - `pnpm conformance` writes `conformance/report.json`: the verdicts of the negative cases, the
+    counts of `metadata-diff.md`, the protocol cases. A test keeps the file up to date.
+  - The CI of a pull request compares it with the report of `main` and fails when an indicator goes
+    back. `conformance/accepted.json` accepts one change of one indicator, with its reason.
+  - The known gaps are counted per section and printed, neither recorded nor checked.
+  - After a round trip to another release, its `$metadata` starts a new reference.
+- **Why**: the report reads files that other tests keep true (the snapshot of the comparison, the
+  cases marked `fails`), so it takes no time and needs no build. A CI that refuses one more known gap
+  would teach us to stop writing them down; recorded, two pull requests that each add one would
+  merge into a wrong count.
+- **Limits**: one case of 13 has its verdict of SAP; round 3 settles the others and gives the results
+  of ABAP Unit, which are not counted yet.
+- **Tests**: `scripts/lib/conformance.test.mjs`.
