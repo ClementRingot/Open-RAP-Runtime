@@ -15,7 +15,7 @@ import { createInterface } from "node:readline";
 import { pipeline } from "node:stream/promises";
 import { createGunzip, createGzip } from "node:zlib";
 import { sql, type Kysely } from "kysely";
-import { createRuntimeTables } from "./runtime-tables.js";
+import { migrateRuntimeTables, VERSION_TABLE } from "./runtime-tables.js";
 
 export const BACKUP_FORMAT = "rapt-backup";
 export const BACKUP_VERSION = 1;
@@ -40,12 +40,13 @@ function quote(name: string): string {
   return `"${name.replace(/"/g, '""')}"`;
 }
 
-/** The tables of the schema of the application, the referenced ones first (foreign keys). */
+/** The tables of the schema of the application, the referenced ones first (foreign keys); the version of the runtime tables belongs to the database, not to the data. */
 async function orderedTables<DB>(db: Kysely<DB>): Promise<string[]> {
   const tables = (
     await sql<{ name: string }>`
       SELECT c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE n.nspname = current_schema() AND c.relkind IN ('r', 'p') ORDER BY 1`.execute(db)
+      WHERE n.nspname = current_schema() AND c.relkind IN ('r', 'p')
+        AND c.relname <> ${VERSION_TABLE} ORDER BY 1`.execute(db)
   ).rows.map((r) => r.name);
   const references = (
     await sql<{ child: string; parent: string }>`
@@ -199,8 +200,8 @@ export async function restoreLines<DB>(db: Kysely<DB>, lines: AsyncIterable<stri
     if ((header.version ?? 0) > BACKUP_VERSION) {
       throw new Error(`backup version ${header.version}: this runtime reads version ${BACKUP_VERSION} and earlier`);
     }
-    // the tables the runtime creates at their first use: a new database has them too
-    await createRuntimeTables(trx);
+    // the runtime tables (D190): a new database has them too
+    await migrateRuntimeTables(trx);
     const live = new Set(await orderedTables(trx));
     const restored = (header.tables ?? []).filter((t) => live.has(t));
     // the tables outside the backup that refer to a restored one are emptied with it, and said so

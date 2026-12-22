@@ -195,6 +195,10 @@ one version.
 `pnpm check:version` checks that every file carries the same version (the CI runs it), and
 `release.yml` refuses a tag that is not the committed version.
 
+After the last release of a minor version, keep its database for the upgrade test
+([D190](DECISIONS.md)): `DATABASE_URL=postgres://… node scripts/database-snapshot.mjs <version>`
+writes `fixtures/databases/<version>.sql`, to commit.
+
 ### No token: trusted publishing ([D78](DECISIONS.md))
 
 The repository stores no token for the registries. `release.yml` asks GitHub for an identity

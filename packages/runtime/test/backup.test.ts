@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { runCommand } from "../src/command.js";
 import { backupDatabase, restoreDatabase } from "../src/db/backup.js";
 import { applySchema, createDatabase, PGLITE_PARSERS, type Database } from "../src/db/database.js";
-import { createRuntimeTables } from "../src/db/runtime-tables.js";
+import { migrateRuntimeTables } from "../src/db/runtime-tables.js";
 import { B1, B2, generatedFixture, generatedVariant, T1, T2 } from "./helpers.js";
 
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -105,7 +105,7 @@ describe("backup and restore", () => {
     const changeDocuments = `CREATE SEQUENCE IF NOT EXISTS "rapt_change_number_seq";
       CREATE TABLE IF NOT EXISTS "rapt_change_document" ("objectclas" text NOT NULL, "objectid" text NOT NULL, "changenr" text NOT NULL, PRIMARY KEY ("objectclas", "objectid", "changenr"))`;
     const source = await database(`${schema}\n${changeDocuments};`);
-    await createRuntimeTables(source);
+    await migrateRuntimeTables(source);
     await sql`INSERT INTO rapt_abap_user (idp_id, abap_name) VALUES ('first.user@example.com', 'CB9980000001'), ('second.user@example.com', 'CB9980000002')`.execute(source);
     await sql`INSERT INTO rapt_identity_user (user_id, name) VALUES ('admin', 'Admin')`.execute(source);
     await sql`INSERT INTO rapt_change_document (objectclas, objectid, changenr) VALUES ('ZRT_TRAVEL_CD', 'T1', '0000000001'), ('ZRT_TRAVEL_CD', 'T1', '0000000002')`.execute(source);

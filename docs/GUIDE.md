@@ -1349,7 +1349,7 @@ and `rapt floorplan`: `--launchpad <file>` (another launchpad) and `--no-launchp
 | `RAPT_COMPONENT_<NAME>_SCHEMA` | the schema `<name>`, else `public` | Schema of a component of the workspace the application reads (`RAPT_COMPONENT_CORE_SCHEMA`), on the database of the application ([D159](DECISIONS.md)) |
 | `DEV_CREATE_SCHEMA` | off | `on`: creates the first schema of the `search_path` of `DATABASE_URL` when it does not exist (set by `rapt launchpad dev` for the applications linked by components, [D159](DECISIONS.md)) |
 | `PGLITE_DIR` | — | embedded database (development) |
-| `SCHEMA` | `apply` | `apply`: creates the tables and adjusts those that exist, refusing a loss of data; `convert`: also with a loss of data (a dropped column, a narrowed type); `skip`: schema managed separately (D140) |
+| `SCHEMA` | `apply` | `apply`: creates the tables and adjusts those that exist, refusing a loss of data; `convert`: also with a loss of data (a dropped column, a narrowed type); `skip`: schema managed separately (D140). The start also runs the migrations of the runtime tables, and refuses a database that a later version migrated ([D190](DECISIONS.md)) |
 | `SEED` | — | `auto`: initial data on the first start |
 | `AUTH_MODE` | `none` | `oidc`: bearer tokens and browser sessions |
 | `IDENTITY`, `IDENTITY_ADMIN`, `IDENTITY_ADMIN_PASSWORD`, `IDENTITY_CLIENTS`, `IDENTITY_REDIRECT_ORIGINS` | `off`, `admin` | `on`: the built-in identity provider at `/identity`, its users in the database, the first administrator, the technical clients (JSON), the other origins the browser may come back to; the application signs its users in with it (D142) |

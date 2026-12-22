@@ -1,6 +1,6 @@
 /**
  * The refresh tokens of the destinations that the provider replaced (D123), kept in the database
- * of the application (table `rapt_oauth_refresh_token`, created at the first use, not part of the
+ * of the application (table `rapt_oauth_refresh_token`, a runtime table, not part of the
  * schema of the business objects) so that they survive a restart and are shared by the instances.
  * The column `refresh_token` holds them encrypted (`sealRefreshToken` of http.ts).
  *
@@ -13,13 +13,11 @@
 
 import { sql, type Kysely } from "kysely";
 import { withSavepoint } from "../db/database.js";
-import { REFRESH_TOKEN_DDL } from "../db/runtime-tables.js";
+import { migrateRuntimeTables } from "../db/runtime-tables.js";
 import type { RapRuntime } from "../rap/runtime.js";
 import { setRefreshTokenStore, type RefreshTokenStore } from "./http.js";
 
 export const REFRESH_TOKEN_TABLE = "rapt_oauth_refresh_token";
-
-const CREATE = REFRESH_TOKEN_DDL[0] as string;
 
 const runtimes = new Set<RapRuntime>();
 
@@ -40,7 +38,7 @@ async function write(db: Kysely<unknown>, key: string): Promise<void> {
   if (entry === undefined) {
     return;
   }
-  await sql.raw(CREATE).execute(db);
+  await migrateRuntimeTables(db);
   await sql`INSERT INTO rapt_oauth_refresh_token (destination, initial_sha256, refresh_token, changed_at)
     VALUES (${entry.destination}, ${entry.initial}, ${entry.token}, now())
     ON CONFLICT (destination, initial_sha256) DO UPDATE SET refresh_token = EXCLUDED.refresh_token, changed_at = now()`.execute(db);
@@ -57,7 +55,7 @@ const store: RefreshTokenStore = {
     }
     const db = runtime.context().tx.db;
     return withSavepoint(db, async () => {
-      await sql.raw(CREATE).execute(db);
+      await migrateRuntimeTables(db);
       const { rows } = await sql<{ refresh_token: string }>`SELECT refresh_token FROM rapt_oauth_refresh_token
         WHERE destination = ${destination} AND initial_sha256 = ${initial}`.execute(db);
       return rows[0]?.refresh_token;

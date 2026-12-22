@@ -5,15 +5,15 @@
  * the same ABAP user: their documents, their access controls and the checks of the owner.
  *
  * As the business users of SAP BTP, each identifier gets its own ABAP name, kept in
- * `rapt_abap_user` (created at the first use, it is not part of the schema of the business
- * objects): the identifier itself in upper case when it fits in 12 characters and no one has
- * it, otherwise a generated name `CB` + 10 digits (`CB9980000001`), like the user IDs of SAP BTP.
- * A name, once given, never changes.
+ * `rapt_abap_user` (a runtime table, not part of the schema of the business objects): the
+ * identifier itself in upper case when it fits in 12 characters and no one has it, otherwise a
+ * generated name `CB` + 10 digits (`CB9980000001`), like the user IDs of SAP BTP. A name, once
+ * given, never changes.
  */
 
 import { sql } from "kysely";
 import type { Database } from "../db/database.js";
-import { ABAP_USER_DDL, createRuntimeTables } from "../db/runtime-tables.js";
+import { migrateRuntimeTables } from "../db/runtime-tables.js";
 import type { User } from "./user.js";
 
 export const ABAP_USER_TABLE = "rapt_abap_user";
@@ -29,7 +29,7 @@ export class AbapUsers {
 
   private table(): Promise<void> {
     this.ready ??= (async () => {
-      await createRuntimeTables(this.db(), ABAP_USER_DDL);
+      await migrateRuntimeTables(this.db());
     })().catch((error: unknown) => {
       this.ready = undefined;
       throw error;

@@ -7,7 +7,7 @@
 
 import { createHash, randomBytes, randomInt, scrypt as scryptCallback, timingSafeEqual, type ScryptOptions } from "node:crypto";
 import { sql, type Kysely } from "kysely";
-import { createRuntimeTables, IDENTITY_DDL } from "../db/runtime-tables.js";
+import { migrateRuntimeTables } from "../db/runtime-tables.js";
 import { exportJWK, generateKeyPair, importJWK, type JWK, type SignJWT } from "jose";
 
 const scrypt = (password: string, salt: Buffer, length: number, options: ScryptOptions): Promise<Buffer> =>
@@ -191,7 +191,7 @@ export class IdentityStore {
   /** The tables, created at the first use. */
   public init(): Promise<void> {
     this.ready ??= (async () => {
-      await createRuntimeTables(this.db, IDENTITY_DDL);
+      await migrateRuntimeTables(this.db);
     })();
     this.ready.catch(() => (this.ready = undefined));
     return this.ready;
