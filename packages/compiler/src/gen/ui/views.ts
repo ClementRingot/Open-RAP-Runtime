@@ -557,6 +557,8 @@ function form(section: Extract<UiSection, { kind: "form" }>): string {
 function childTable(section: Extract<UiSection, { kind: "table" }>): string {
   const table = section.table;
   const id = `table_${idOf(section.id)}`;
+  // D202: Insertable of the parent disables the button, as in SAP Fiori elements
+  const creatable = table.insertableDynamic === true ? ` enabled="${esc(`{= %{__CreateByAssociationControl/${table.navigation}} !== false }`)}"` : "";
   return `<Table id="${id}" ${responsive} growing="true" growingThreshold="20" mode="{= \${ui>/editMode} ? 'SingleSelectLeft' : 'None' }" selectionChange=".onChildSelectionChange"
               items="{path: '${esc(table.navigation ?? "")}', parameters: {$$updateGroupId: '${table.draft === true ? "$auto" : "changes"}'${table.orderby === undefined ? "" : `, $orderby: '${esc(table.orderby)}'`}}}">
               <customData><core:CustomData key="set" value="${esc(table.set)}"/></customData>
@@ -564,8 +566,8 @@ function childTable(section: Extract<UiSection, { kind: "table" }>): string {
                 <OverflowToolbar>
                   <Title text="${esc(section.label)}" level="H4"/>
                   <ToolbarSpacer/>
-                  ${table.insertable ? `<Button id="${id}_create" text="{i18n>create}" type="Transparent" press=".onCreateChild" visible="{ui>/editMode}"><customData><core:CustomData key="table" value="${id}"/><core:CustomData key="section" value="${esc(section.id)}"/></customData></Button>` : ""}
-                  ${table.deletable ? `<Button id="${id}_delete" text="{i18n>delete}" type="Transparent" press=".onDeleteChild" visible="{ui>/editMode}" enabled="{ui>/childSelected}"><customData><core:CustomData key="table" value="${id}"/></customData></Button>` : ""}
+                  ${table.insertable ? `<Button id="${id}_create" text="{i18n>create}" type="Transparent" press=".onCreateChild" visible="{ui>/editMode}"${creatable}><customData><core:CustomData key="table" value="${id}"/><core:CustomData key="section" value="${esc(section.id)}"/></customData></Button>` : ""}
+                  ${table.deletable ? `<Button id="${id}_delete" text="{i18n>delete}" type="Transparent" press=".onDeleteChild" visible="{ui>/editMode}" enabled="{ui>/childSelected}"><customData><core:CustomData key="table" value="${id}"/><core:CustomData key="section" value="${esc(section.id)}"/></customData></Button>` : ""}
                   ${exportButton(`${id}_export`, ".onExportChild", ".onExportChildMenu", `visible="{= !\${ui>/editMode} }"`, `<customData><core:CustomData key="table" value="${id}"/><core:CustomData key="section" value="${esc(section.id)}"/></customData>`)}
                 </OverflowToolbar>
               </headerToolbar>

@@ -420,7 +420,7 @@ export class DraftRuntime {
     const draftUuid = randomUUID();
     await this.newDraft(tx.db, set.bo, draftUuid, user);
     await this.insert(tx.db, set.bo, row, draftUuid, false);
-    const created = [{ bo: set.bo, row }, ...(await this.createInline(tx.db, set, row, draftUuid, body))];
+    const created = [{ bo: set.bo, row }, ...(await this.createInline(tx, set, row, draftUuid, body))];
     await this.determineCreated(tx, set, set.bo, draftUuid, created);
     return { set, key: { ...this.writes.projectedKey(set, row), IsActiveEntity: false } };
   }
@@ -437,7 +437,8 @@ export class DraftRuntime {
   }
 
   /** Deep insert in a draft: the children given inline. */
-  private async createInline(db: Kysely<unknown>, set: SetInfo, parentRow: Row, draftUuid: string, body: Record<string, unknown>): Promise<Array<{ bo: BoEntity; row: Row }>> {
+  private async createInline(tx: Transaction, set: SetInfo, parentRow: Row, draftUuid: string, body: Record<string, unknown>): Promise<Array<{ bo: BoEntity; row: Row }>> {
+    const db = tx.db;
     const created: Array<{ bo: BoEntity; row: Row }> = [];
     for (const [name, value] of Object.entries(body)) {
       const nav = set.info.navigations.get(name);
@@ -446,12 +447,13 @@ export class DraftRuntime {
       }
       const childSet = this.writes.sets.get(nav.targetSet) as SetInfo;
       const association = this.writes.associationOf(set, name);
+      await this.checkCreation(tx, set, association, parentRow);
       for (const child of Array.isArray(value) ? value : [value]) {
         const childBody = child as Record<string, unknown>;
         const { values, fields } = this.draftValues(childSet, childBody, false, true, false);
         const row = this.newRow(childSet, { ...values, ...this.foreignKey(association, parentRow) }, new Set([...fields, ...association.on.map((p) => p.target)]));
         await this.insert(db, childSet.bo, row, draftUuid, false);
-        created.push({ bo: childSet.bo, row }, ...(await this.createInline(db, childSet, row, draftUuid, childBody)));
+        created.push({ bo: childSet.bo, row }, ...(await this.createInline(tx, childSet, row, draftUuid, childBody)));
       }
     }
     return created;
@@ -459,6 +461,23 @@ export class DraftRuntime {
 
   private foreignKey(association: BoAssociation, parent: Row): Row {
     return Object.fromEntries(association.on.map((p) => [p.target, parent[p.source] ?? null]));
+  }
+
+  /** D202: a creation by association disabled by the instance feature control, computed on the draft, is refused in it. */
+  private async checkCreation(tx: Transaction, set: SetInfo, association: BoAssociation, parent: Row): Promise<void> {
+    if (association.behavior?.createFeatures !== "instance") {
+      return;
+    }
+    const operation: FailedOperation = { kind: "association", name: association.name };
+    const key = keyOf(set.bo, parent);
+    const { disabled, global } = await this.features(tx, set.bo, [key], [operation], []);
+    const id = operationId(operation);
+    if (global.has(id) || disabled.has(`${keyString(set.bo, key)}|${id}`)) {
+      const responses = new Responses();
+      // the message names the draft (IsActiveEntity=false)
+      responses.failed.push({ entity: set.bo.entity.name, cause: "disabled", key: { ...key, IsActiveEntity: false }, operation });
+      this.writes.failIf(responses, set, { ...this.writes.projectedKey(set, key), IsActiveEntity: false });
+    }
   }
 
   private async createChild(tx: Transaction, parentSet: SetInfo, parentKey: Row, navigation: string, body: Record<string, unknown>, user: string): Promise<{ set: SetInfo; key: Key }> {
@@ -474,6 +493,7 @@ export class DraftRuntime {
     await this.owned(tx, parentSet, parent, user);
     const childSet = this.writes.sets.get(nav.targetSet) as SetInfo;
     const association = this.writes.associationOf(parentSet, navigation);
+    await this.checkCreation(tx, parentSet, association, parent);
     const { values, fields } = this.draftValues(childSet, body, false, true, false);
     const row = this.newRow(childSet, { ...values, ...this.foreignKey(association, parent) }, new Set([...fields, ...association.on.map((p) => p.target)]));
     // D168: a key given by the user (the code of a business configuration) that the draft has already
@@ -481,7 +501,7 @@ export class DraftRuntime {
       throw new ODataError(409, "CONFLICT", `${this.writes.path(childSet, { ...this.writes.projectedKey(childSet, row), IsActiveEntity: false })} already exists`);
     }
     await this.insert(db, childSet.bo, row, parent.DraftUUID, false);
-    const created = [{ bo: childSet.bo, row }, ...(await this.createInline(db, childSet, row, parent.DraftUUID, body))];
+    const created = [{ bo: childSet.bo, row }, ...(await this.createInline(tx, childSet, row, parent.DraftUUID, body))];
     await this.determineCreated(tx, childSet, childSet.bo, parent.DraftUUID, created);
     await this.touchAdmin(db, parent.DraftUUID, user);
     return { set: childSet, key: { ...this.writes.projectedKey(childSet, row), IsActiveEntity: false } };
@@ -519,10 +539,10 @@ export class DraftRuntime {
   // the logic of the BO on a draft (D81)
 
   /**
-   * D173, D187: the feature control of drafts, of their fields (`field ( features : instance )`)
-   * and of the actions, computed on the draft as RAP does: the handler reads the draft (its buffer
-   * holds the draft tree, D81), not the active instance. As Transaction.features, by instance
-   * (keyString of the key).
+   * D173, D187, D202: the feature control of drafts, of their fields (`field ( features : instance )`),
+   * of the actions and of the creations by association, computed on the draft as RAP does: the
+   * handler reads the draft (its buffer holds the draft tree, D81), not the active instance. As
+   * Transaction.features, by instance (keyString of the key).
    */
   public async features(tx: Transaction, bo: BoEntity, keys: Row[], operations: FailedOperation[], fields: string[]): Promise<Awaited<ReturnType<Transaction["features"]>>> {
     const result: Awaited<ReturnType<Transaction["features"]>> = { disabled: new Set(), readonly: new Map(), global: new Set() };

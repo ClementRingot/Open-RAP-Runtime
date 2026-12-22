@@ -6286,3 +6286,33 @@ _The issues moved to the repository itself once public: see D74._
   on a phone: the dialog is the choice of Open RAP, next to the fields it empties.
 - **Tests**: `runtime/test/ui-phone.test.ts` (no *Clear* by default; with the setting, a filter
   applied then cleared from the dialog).
+
+## D202 — The instance feature control of a creation in a draft
+
+- **Context**: `association _Child { create ( features : instance ); }` was not applied in a draft.
+  `__CreateByAssociationControl` of a draft was always `true`, and the creation of a child in the
+  draft did not ask the handler. Two defects followed.
+  - A business configuration limited to one row (`%assoc-_Contact` disabled once there is a row)
+    took a second row in the draft. Only *Save* refused it (`409`), and the user had to find out
+    which row to delete.
+  - The activation asked the handler on the active instance it had just changed: a booking added to
+    the draft of an open travel, then *Accept Travel* in the draft, made *Save* fail when an
+    accepted travel takes no more bookings.
+- **Decision**: as for the fields (D173, D182) and the actions (D187):
+  - the `__CreateByAssociationControl` of a draft is computed by the handler on the draft: it reads
+    the children of the draft, created and deleted ones included;
+  - a creation it disables is refused in the draft (`409`, *The creation of … is not possible for
+    …*), also for the children given inline (deep insert);
+  - the activation applies the children of the draft without asking again. A creation on an active
+    instance (EML, a Web API, a BO without draft) is still checked;
+  - only the feature control counts in the draft. The authorization of a creation by association is
+    that of an update of the parent (D85), which `Edit` or the creation of the draft asked for.
+- **UI**: *Create* of a child table is disabled when the control says so, as SAP Fiori elements does
+  with `Insertable` (*Adding Actions to Tables*: the *enablement* of the *Create* button). It
+  follows the rows created and deleted in the draft without a reload of the page.
+- **Upgrade**: a draft that has a row too many since before this version is activated with it. The
+  row is then deleted in the application.
+- **To confirm on SAP**: the activation (question and step 5b of `conformance/btp/round-3.md`,
+  variant `featuresdraft`).
+- **Tests**: `runtime/test/draft-create-features.test.ts` (a configuration of one row, in the
+  service and in the browser; the variant `featuresdraft`; a new draft with its bookings inline).
