@@ -16,6 +16,7 @@ import { sql, type Kysely } from "kysely";
 import type { Model, UnitTestAlert, UnitTestClass, UnitTestMethod, UnitTestPlan, UnitTestReport, UnitTestResult, UnitTestStatus } from "@open-rap/model";
 import { setSystemFields } from "./abap/bridge.js";
 import { abapGlobal, type AbapData } from "./abap/convert.js";
+import { TestEnvironments, type TestSavepoint } from "./abap/test-doubles.js";
 import { UnitStop, type UnitQuit, type UnitTestRecorder } from "./abap/unit.js";
 import { Authorizations } from "./auth/authorizations.js";
 import { authFromEnvironment } from "./auth/environment.js";
@@ -211,7 +212,7 @@ class UnitTestRunner {
   /** Runs a test class in a transaction of its own; returns whether it ended the program. */
   private async runClass(test: UnitTestClass, results: UnitTestResult[]): Promise<boolean> {
     const recorder: UnitTestRecorder = { alerts: [], position: (error) => this.positions.of(error) };
-    const background: BackgroundLuw = { controlled: false, committed: false, rolledBack: false, unit: { recorder } };
+    const background: BackgroundLuw = { controlled: false, committed: false, rolledBack: false, unit: { recorder, environments: new TestEnvironments(this.rap.model, () => this.rap.context().tx.db) } };
     let quit: UnitQuit | undefined;
     try {
       await this.rap.transaction(
@@ -250,7 +251,7 @@ class UnitTestRunner {
     if (setup.status !== "passed") {
       results.push(...test.methods.map((m) => result(test, m, setup)));
     } else {
-      await this.savepoint("rapt_fixture");
+      await this.savepoint("fixture");
       let stopped = false;
       for (const method of test.methods) {
         if (stopped) {
@@ -261,6 +262,7 @@ class UnitTestRunner {
         const outcome = await this.runMethod(test, testClass, method, recorder);
         results.push(result(test, method, outcome, performance.now() - started));
         await sql`ROLLBACK TO SAVEPOINT rapt_fixture`.execute(this.rap.context().tx.db);
+        await this.rap.context().background?.unit?.environments.rolledBack("fixture");
         stopped = outcome.quit === "class" || outcome.quit === "program";
         quit = stopped ? outcome.quit : quit;
       }
@@ -311,12 +313,14 @@ class UnitTestRunner {
       delete context.background.responses;
     }
     setSystemFields(this.user, context.language);
-    await this.savepoint("rapt_luw");
+    await this.savepoint("luw");
     await run();
   }
 
-  private async savepoint(name: string): Promise<void> {
-    await sql`SAVEPOINT ${sql.raw(name)}`.execute(this.rap.context().tx.db);
+  private async savepoint(name: TestSavepoint): Promise<void> {
+    const context = this.rap.context();
+    await sql`SAVEPOINT ${sql.raw(`rapt_${name}`)}`.execute(context.tx.db);
+    context.background?.unit?.environments.savepoint(name);
   }
 
   private async outcome(recorder: UnitTestRecorder, run: () => Promise<void>): Promise<Outcome> {

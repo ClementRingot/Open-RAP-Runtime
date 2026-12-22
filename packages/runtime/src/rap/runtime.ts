@@ -14,6 +14,7 @@ import { abapSqlSchema } from "../db/abap-schema.js";
 import { AbapBridge, abapLanguage, loadAbap, setSystemFields, timeZoneSettings } from "../abap/bridge.js";
 import { abapGlobal } from "../abap/convert.js";
 import { AbapSqlClient } from "../abap/sql.js";
+import type { TestEnvironments } from "../abap/test-doubles.js";
 import type { UnitTestRecorder } from "../abap/unit.js";
 import { Authorizations } from "../auth/authorizations.js";
 import type { User } from "../auth/user.js";
@@ -49,7 +50,7 @@ export interface BackgroundLuw {
    * D185: an ABAP Unit test runs. COMMIT ENTITIES and ROLLBACK ENTITIES end a LUW as often as the
    * test wants, inside the transaction of the test class (savepoint `rapt_luw`).
    */
-  unit?: { recorder: UnitTestRecorder };
+  unit?: { recorder: UnitTestRecorder; environments: TestEnvironments };
 }
 
 export interface LuwContext {
@@ -117,7 +118,7 @@ export class RapRuntime {
         db: context.tx.db,
         writable: context.tx.inSaver,
         // D185: COMMIT WORK and ROLLBACK WORK of a test, inside the transaction of its class
-        ...(unit === undefined ? {} : { unit: { commit: () => runtime.commitWork(), rollback: () => runtime.rollbackWork() } }),
+        ...(unit === undefined ? {} : { unit: { commit: () => runtime.commitWork(), rollback: () => runtime.rollbackWork(), source: (name) => unit.environments.abapSource(name) } }),
       };
     });
     abap.MSAG = model.messageClasses;
@@ -202,12 +203,14 @@ export class RapRuntime {
     const inSaver = context.tx.inSaver;
     context.tx = this.newTransaction(context.tx.db, context.user);
     context.tx.inSaver = inSaver;
+    context.tx.doubles = context.background?.unit?.environments;
   }
 
   /** D185: ends the LUW of a test: what it wrote stays for the rest of the test. */
   public async commitWork(): Promise<void> {
     const context = this.context();
     await sql`SAVEPOINT rapt_luw`.execute(context.tx.db);
+    context.background?.unit?.environments.savepoint("luw");
     // the work after the commit (background processes, events, e-mails, jobs) does not start
     context.afterCommit.length = 0;
   }
@@ -216,6 +219,7 @@ export class RapRuntime {
   public async rollbackWork(): Promise<void> {
     const context = this.context();
     await sql`ROLLBACK TO SAVEPOINT rapt_luw`.execute(context.tx.db);
+    await context.background?.unit?.environments.rolledBack("luw");
     context.afterCommit.length = 0;
     this.renewTransaction();
   }

@@ -10,6 +10,7 @@ import { sql, type Kysely } from "kysely";
 import { abapName, componentRuntimeTable, derivedType, getAnnotation, same, storedInDraft, type ActionModel, type DeterminationModel, type EntityModel, type FieldModel, type HandlerRef, type TableModel, type TriggerModel, type ValidationModel } from "@open-rap/model";
 import type { AbapBridge } from "../abap/bridge.js";
 import { appendRow, component, getAbapValue, isFlagOn, rowsOf, setAbapValue, setFlag, type AbapData } from "../abap/convert.js";
+import type { TestEnvironments } from "../abap/test-doubles.js";
 import type { User } from "../auth/user.js";
 import { withSavepoint } from "../db/database.js";
 import { fromSql, initialValue, isInitial, toSql, type CanonicalValue } from "../values.js";
@@ -139,6 +140,28 @@ export class Transaction {
     return this.services.bridge;
   }
 
+  /** A table or a view as the framework writes and reads it: its double in a test (D186). */
+  private relation(name: string): ReturnType<typeof sql> {
+    const schema = this.doubles?.source(name);
+    return schema === undefined ? sql`${sql.table(name)}` : sql`${sql.id(schema, name.toLowerCase())}`;
+  }
+
+  /**
+   * Where the instances of an entity are read: its persistent table; in a test that doubles its CDS
+   * entity (D186), the entity, with the columns of the table.
+   */
+  private instancesOf(bo: BoEntity): ReturnType<typeof sql> {
+    const view = bo.entity.sqlView ?? bo.entity.name.toLowerCase();
+    const schema = this.doubles?.source(view);
+    if (schema === undefined) {
+      return sql`${sql.id(bo.table.name)}`;
+    }
+    const table = same(view, bo.table.name);
+    const columns = new Map([...bo.columns].map(([field, column]) => [column, table ? column : field]));
+    const list = [...columns].map(([column, field]) => sql`${sql.id(field)} AS ${sql.id(column)}`);
+    return sql`(SELECT ${sql.join(list)} FROM ${sql.id(schema, view)}) AS "rapt_double"`;
+  }
+
   // -------------------------------------------------------------------------------------------
   // buffer
 
@@ -160,7 +183,7 @@ export class Transaction {
       return (await this.readCustom(bo, bo.keys.map((k) => ({ name: k.name, value: (key[k.name] ?? null) as CanonicalValue }))))[0];
     }
     const conditions = bo.keys.map((k) => sql`${sql.id(bo.columns.get(k.name) ?? abapName(k.name))} = ${toSql(k.type, key[k.name] ?? null)}`);
-    const result = await sql<Record<string, unknown>>`SELECT * FROM ${sql.id(bo.table.name)} WHERE ${sql.join(conditions, sql` AND `)}`.execute(this.db);
+    const result = await sql<Record<string, unknown>>`SELECT * FROM ${this.instancesOf(bo)} WHERE ${sql.join(conditions, sql` AND `)}`.execute(this.db);
     const record = result.rows[0];
     return record === undefined ? undefined : (await this.withCalculated(bo, [this.fromRecord(bo, record)]))[0];
   }
@@ -176,7 +199,7 @@ export class Transaction {
       return rows;
     }
     const byKey = (row: Row): ReturnType<typeof sql> => sql`(${sql.join(bo.keys.map((k) => sql`${sql.id(k.name)} = ${toSql(k.type, row[k.name] ?? null)}`), sql` AND `)})`;
-    const result = await sql<Record<string, unknown>>`SELECT ${sql.join([...bo.keys, ...calculated].map((f) => sql.id(f.name)))} FROM ${sql.id(view)} WHERE ${sql.join(rows.map(byKey), sql` OR `)}`.execute(this.db);
+    const result = await sql<Record<string, unknown>>`SELECT ${sql.join([...bo.keys, ...calculated].map((f) => sql.id(f.name)))} FROM ${this.relation(view)} WHERE ${sql.join(rows.map(byKey), sql` OR `)}`.execute(this.db);
     const records = new Map(result.rows.map((record) => [keyString(bo, Object.fromEntries(bo.keys.map((k) => [k.name, fromSql(k.type, record[k.name])])) as Row), record]));
     for (const row of rows) {
       const record = records.get(keyString(bo, row));
@@ -255,7 +278,7 @@ export class Transaction {
         : await this.withCalculated(
             target,
             (
-              await sql<Record<string, unknown>>`SELECT * FROM ${sql.id(target.table.name)} WHERE ${sql.join(
+              await sql<Record<string, unknown>>`SELECT * FROM ${this.instancesOf(target)} WHERE ${sql.join(
                 conditions.map(({ field, value }) => this.columnCondition(target, field, value)),
                 sql` AND `,
               )}`.execute(this.db)
@@ -294,7 +317,7 @@ export class Transaction {
     const view = bo.entity.sqlView;
     if (column === undefined && field.expression !== undefined && view !== undefined && !same(view, bo.table.name)) {
       const keys = bo.keys.map((k) => sql.id(bo.columns.get(k.name) ?? abapName(k.name)));
-      return sql`(${sql.join(keys)}) IN (SELECT ${sql.join(bo.keys.map((k) => sql.id(k.name)))} FROM ${sql.id(view)} WHERE ${sql.id(field.name)} = ${toSql(field.type, value as CanonicalValue)})`;
+      return sql`(${sql.join(keys)}) IN (SELECT ${sql.join(bo.keys.map((k) => sql.id(k.name)))} FROM ${this.relation(view)} WHERE ${sql.id(field.name)} = ${toSql(field.type, value as CanonicalValue)})`;
     }
     return sql`${sql.id(column ?? abapName(field.name))} = ${toSql(field.type, value as CanonicalValue)}`;
   }
@@ -410,6 +433,11 @@ export class Transaction {
     }
     const buffered = this.instances.get(id);
     if (buffered !== undefined && buffered.persisted === undefined) {
+      this.locked.add(id);
+      return true;
+    }
+    if (this.doubles?.source(master.entity.sqlView ?? master.entity.name) !== undefined) {
+      // D186: the double belongs to the test
       this.locked.add(id);
       return true;
     }
@@ -599,6 +627,8 @@ export class Transaction {
   }
 
   /** Calls a handler with the parameter names of its definition. */
+  /** D186: the test doubles of the ABAP Unit test that runs. */
+  public doubles: TestEnvironments | undefined;
   /** The handler methods running, one inside another. */
   private handling = 0;
 
@@ -808,7 +838,7 @@ export class Transaction {
     const table = bo.behavior.draftTable;
     if (table === undefined) return undefined;
     const where = sql.join(bo.keys.map((k) => sql`${sql.id(k.name)} = ${toSql(k.type, key[k.name] ?? null)}`), sql` AND `);
-    const { rows } = await sql<Record<string, unknown>>`SELECT * FROM ${sql.table(table)} WHERE ${where}`.execute(this.db);
+    const { rows } = await sql<Record<string, unknown>>`SELECT * FROM ${this.relation(table)} WHERE ${where}`.execute(this.db);
     const raw = rows[0];
     if (raw === undefined) return undefined;
     return Object.fromEntries(bo.fields.map((f) => [f.name, !storedInDraft(f) ? initialValue(f.type) : fromSql(f.type, raw[f.name])])) as Row;
@@ -830,7 +860,7 @@ export class Transaction {
       const stored = bo.fields.filter(storedInDraft);
       const columns = [...stored.map((f) => sql.id(f.name)), sql.id("DraftUUID"), sql.id("HasActiveEntity")];
       const values = [...stored.map((f) => sql`${toSql(f.type, row[f.name] ?? initialValue(f.type))}`), sql`${uuid}`, sql`${false}`];
-      await sql`INSERT INTO ${sql.table(bo.behavior.draftTable ?? "")} (${sql.join(columns)}) VALUES (${sql.join(values)})`.execute(this.db);
+      await sql`INSERT INTO ${this.relation(bo.behavior.draftTable ?? "")} (${sql.join(columns)}) VALUES (${sql.join(values)})`.execute(this.db);
     }
   }
 
@@ -1658,7 +1688,7 @@ export class Transaction {
     single: boolean,
     indicators: boolean,
   ): Promise<{ subrc: number; dbcnt: number }> {
-    const table = sql.id(tableName);
+    const table = this.relation(tableName);
     let dbcnt = 0;
     let missing = false;
     for (const { values, control } of rows) {
@@ -1844,14 +1874,14 @@ export class Transaction {
       const where = (row: Row) => sql.join(bo.keys.map((k) => sql`${sql.id(bo.columns.get(k.name) ?? abapName(k.name))} = ${toSql(k.type, row[k.name] ?? null)}`), sql` AND `);
       if (instance.deleted) {
         if (instance.persisted !== undefined) {
-          await sql`DELETE FROM ${sql.id(bo.table.name)} WHERE ${where(instance.persisted)}`.execute(this.db);
+          await sql`DELETE FROM ${this.relation(bo.table.name)} WHERE ${where(instance.persisted)}`.execute(this.db);
         }
         continue;
       }
       if (instance.persisted === undefined) {
         const names = columns.map(([, c]) => sql.id(c));
         const values = columns.map(([f]) => toSql((this.bo.field(bo, f) as FieldModel).type, instance.row[f] ?? null));
-        await sql`INSERT INTO ${sql.id(bo.table.name)} (${sql.join(names)}) VALUES (${sql.join(values)})`.execute(this.db);
+        await sql`INSERT INTO ${this.relation(bo.table.name)} (${sql.join(names)}) VALUES (${sql.join(values)})`.execute(this.db);
         continue;
       }
       const touched = this.etagTouched.has(instance) ? bo.etagField : undefined;
@@ -1863,7 +1893,7 @@ export class Transaction {
         ([f, c]) => sql`${sql.id(c)} = ${toSql((this.bo.field(bo, f) as FieldModel).type, instance.row[f] ?? null)}`,
       );
       if (sets.length > 0) {
-        await sql`UPDATE ${sql.id(bo.table.name)} SET ${sql.join(sets)} WHERE ${where(instance.persisted)}`.execute(this.db);
+        await sql`UPDATE ${this.relation(bo.table.name)} SET ${sql.join(sets)} WHERE ${where(instance.persisted)}`.execute(this.db);
       }
     }
   }
