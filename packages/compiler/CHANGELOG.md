@@ -1,5 +1,19 @@
 # @open-rap/compiler
 
+## 0.13.0
+
+### Minor Changes
+
+- 8587d6b: A CDS table function and an `extend view entity` are refused with CDS002 even when nothing uses them (they were dropped in silence, and an extension replaced the view it extends); an external entity gives a warning. Each known gap has its status for 1.x.
+- a309b3d: ABAP Unit: the RAP BO test doubles. `cl_botd_txbufdbl_bo_test_env` replaces a business object by a transactional buffer (fields handler, configured failures, drafts), `cl_botd_mockemlapi_bo_test_env` by configured EML responses, actions included, and verifies the calls.
+- 5ae1bfb: Supported platforms: Node.js 22, 24 and 26, PostgreSQL 15 to 19, each tested by the CI; the start names another version in its log. PostgreSQL 14, which reached its end of life, leaves the list. Deprecation policy: what goes away in a major version is a warning first (`rapt check`, the log of the start).
+- 97ce719: ABAP Unit in the Testing view of VS Code: the test classes and their methods, a run of a selection, the failures at their line. `rapt test --list` names the tests without running them, and `--filter` may be given several times. `rapt agent` has the tool `rapt_test`.
+
+### Patch Changes
+
+- 9d3ca1e: The distance to SAP BAIP is counted in `conformance/report.json` (verdicts, `$metadata`, scenarios of SAP Fiori elements), and the CI refuses a change that makes it grow without a reason.
+- @open-rap/model@0.13.0
+
 ## 0.12.1
 
 ### Patch Changes
