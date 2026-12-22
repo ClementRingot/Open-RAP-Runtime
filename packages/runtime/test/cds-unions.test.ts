@@ -1,6 +1,6 @@
 /**
  * UNION and UNION ALL of view entities (D106): the branches merged into one result set, typed by
- * the first SELECT.
+ * the first SELECT; SELECT DISTINCT (D204).
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -40,6 +40,15 @@ union select from zrt_booking
 }
 `;
 
+const STATES = `@AccessControl.authorizationCheck: #NOT_REQUIRED
+define view entity ZRT_I_BookingState
+  as select distinct from zrt_booking
+{
+  key currency_code  as CurrencyCode,
+  key booking_status as BookingStatus
+}
+`;
+
 let test: TestApp;
 
 beforeAll(async () => {
@@ -47,8 +56,9 @@ beforeAll(async () => {
     generatedVariant({
       "zrt_i_document.ddls.asddls": DOCUMENTS,
       "zrt_i_carrier.ddls.asddls": CARRIERS,
+      "zrt_i_bookingstate.ddls.asddls": STATES,
       "zrt_ui_travel.srvd.srvdsrv": (c) =>
-        lf(c).replace("  expose ZRT_C_Booking as Booking;", "  expose ZRT_C_Booking as Booking;\n  expose ZRT_I_Document as Document;\n  expose ZRT_I_Carrier as Carrier;"),
+        lf(c).replace("  expose ZRT_C_Booking as Booking;", "  expose ZRT_C_Booking as Booking;\n  expose ZRT_I_Document as Document;\n  expose ZRT_I_Carrier as Carrier;\n  expose ZRT_I_BookingState as BookingState;"),
     }),
   );
 }, 180_000);
@@ -76,5 +86,17 @@ describe("UNION of view entities (D106)", () => {
   it("removes the duplicates without ALL", async () => {
     const bookings = await get("Booking?$select=CarrierID");
     expect(await get("Carrier")).toHaveLength(new Set(bookings.map((b) => b["CarrierID"])).size);
+  });
+});
+
+describe("SELECT DISTINCT of a view entity (D204)", () => {
+  it("removes the duplicates over every element, also from $count", async () => {
+    const bookings = await get("Booking?$select=CurrencyCode,BookingStatus");
+    const pairs = new Set(bookings.map((b) => `${String(b["BookingStatus"])} ${String(b["CurrencyCode"])}`));
+    // the seeds have duplicates
+    expect(pairs.size).toBeLessThan(bookings.length);
+    expect((await get("BookingState")).map((s) => `${String(s["BookingStatus"])} ${String(s["CurrencyCode"])}`).sort()).toEqual([...pairs].sort());
+    const count = await test.app.inject({ method: "GET", url: `${SERVICE}BookingState/$count` });
+    expect(Number(count.body)).toBe(pairs.size);
   });
 });

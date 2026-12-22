@@ -91,6 +91,10 @@ export interface CdsEntityAst {
   hierarchy?: CdsHierarchyAst;
   /** D106: the other branches of a UNION [ALL], in order. */
   unions?: Array<{ all: boolean; branch: CdsEntityAst }>;
+  /** D204: a set operator that is not supported, EXCEPT or INTERSECT. */
+  setOperator?: { name: string; loc: CdsLoc };
+  /** D204: SELECT DISTINCT. */
+  distinct?: true;
   /** D105: the GROUP BY paths and the HAVING condition (or the construct it could not parse). */
   groupBy?: string[][];
   having?: CdsCondAst;
@@ -242,9 +246,11 @@ class AdapterContext {
             .filter((c) => c instanceof abaplint.Nodes.TokenNode)
             .map((c) => c.getFirstToken().getStr().toLowerCase());
           const next = current.findDirectExpression(E.CDSSelect);
+          const unsupported = words.find((w) => w === "except" || w === "intersect");
+          if (next !== undefined && unsupported !== undefined) entity.setOperator = { name: unsupported.toUpperCase(), loc: this.loc(next) };
           if (next === undefined || !words.includes("union")) break;
           const branch: CdsEntityAst = { ...entity, annotations: {}, elements: [], associations: [], hasJoin: false, hasWhere: false, loc: this.loc(next) };
-          for (const key of ["source", "sourceAlias", "joins", "where", "whereError", "whereLoc", "groupBy", "having", "havingError", "unions"] as const) delete branch[key];
+          for (const key of ["source", "sourceAlias", "joins", "where", "whereError", "whereLoc", "groupBy", "having", "havingError", "unions", "distinct", "setOperator"] as const) delete branch[key];
           this.select(branch, next);
           (entity.unions ??= []).push({ all: words.includes("all"), branch });
           current = next;
@@ -499,6 +505,7 @@ class AdapterContext {
         entity.sourceAlias = as.findDirectExpression(E.CDSName)?.concatTokens() ?? "";
       }
     }
+    if (select.findDirectTokenByText("DISTINCT") !== undefined) entity.distinct = true;
     entity.hasJoin = select.findDirectExpressions(E.CDSJoin).length > 0;
     entity.joins = select.findDirectExpressions(E.CDSJoin).map((j) => this.join(j));
     this.where(entity, select.findDirectExpression(E.CDSWhere));

@@ -353,6 +353,31 @@ describe("calculated elements (D67)", () => {
     expect(errors(union("  key booking_uuid as Id,\n  flight_price as Number"))).toEqual(["CDS022 ZRT_I_Union: UNION: branch 2: Number (curr) cannot be merged with numc"]);
   });
 
+  it("reads SELECT DISTINCT, and refuses EXCEPT and INTERSECT (D204)", () => {
+    const view = (source: string) =>
+      build({
+        "zrt_i_distinct.ddls.asddls": source,
+        "zrt_ui_travel.srvd.srvdsrv": (c: string) => lf(c).replace("  expose ZRT_C_Booking as Booking;", "  expose ZRT_C_Booking as Booking;\n  expose ZRT_I_Distinct as Distincts;"),
+      });
+    const errors = (r: ReturnType<typeof view>) => r.diagnostics.filter((d) => d.severity === "error").map((d) => `${d.code} ${d.message}`);
+    const elements = "{\n  key carrier_id as CarrierID\n}\n";
+    const ok = view(`define view entity ZRT_I_Distinct as select distinct from zrt_booking ${elements}`);
+    expect(errors(ok)).toEqual([]);
+    expect(findEntity(ok.model, "ZRT_I_Distinct")?.distinct).toBe(true);
+    expect(findEntity(view(`define view entity ZRT_I_Distinct as select from zrt_booking ${elements}`).model, "ZRT_I_Distinct")?.distinct).toBeUndefined();
+    // each branch of a union has its own DISTINCT
+    const ignore = "@Metadata.ignorePropagatedAnnotations: true\n";
+    const union = findEntity(view(`${ignore}define view entity ZRT_I_Distinct as select distinct from zrt_booking ${elements}union all select from zrt_booking ${elements}`).model, "ZRT_I_Distinct");
+    expect([union?.distinct, union?.union?.[0]?.branch.distinct]).toEqual([true, undefined]);
+    // as on SAP: no STRING
+    expect(errors(view("define view entity ZRT_I_Distinct as select distinct from zrt_booking {\n  key carrier_id as CarrierID,\n  cast( carrier_id as abap.string ) as Text\n}\n"))).toEqual(["CDS022 ZRT_I_Distinct.Text: SELECT DISTINCT does not take an element of type STRING or RAWSTRING"]);
+    for (const operator of ["except", "intersect"]) {
+      const refused = view(`${ignore}define view entity ZRT_I_Distinct as select from zrt_booking ${elements}${operator} select from zrt_booking ${elements}`);
+      expect(errors(refused)).toEqual([`CDS002 ZRT_I_Distinct: ${operator.toUpperCase()} is not supported yet`]);
+      expect(refused.diagnostics.find((d) => d.code === "CDS002")?.line).toBe(5);
+    }
+  });
+
   it("checks the CDS hierarchies as SAP (D108)", () => {
     const SOURCE = `define view entity ZRT_I_Bk as select from zrt_booking
   association of many to one ZRT_I_Bk as _Parent on $projection.ParentId = _Parent.Id

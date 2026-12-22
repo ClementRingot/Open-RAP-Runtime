@@ -453,7 +453,7 @@ function selectSql(model: Model, entity: EntityModel, castTo?: FieldModel[]): st
   // D105: GROUP BY and HAVING of a view entity with aggregates
   const groupBy = entity.groupBy === undefined ? "" : `\nGROUP BY ${entity.groupBy.map((g) => renderExpression(g, sqlType, refs)).join(", ")}`;
   const having = entity.having === undefined ? "" : `\nHAVING ${renderCondition(entity.having, sqlType, refs)}`;
-  return `SELECT\n${columns.join(",\n")}\nFROM ${quoteIdentifier(from)}${joins}${where}${groupBy}${having}`;
+  return `SELECT${entity.distinct === true ? " DISTINCT" : ""}\n${columns.join(",\n")}\nFROM ${quoteIdentifier(from)}${joins}${where}${groupBy}${having}`;
 }
 
 /** D108: raises the exceptions of a CDS hierarchy (cycles, multiple parents, orphans) from its view. */
