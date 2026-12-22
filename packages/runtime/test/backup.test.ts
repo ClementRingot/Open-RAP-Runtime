@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { runCommand } from "../src/command.js";
 import { backupDatabase, restoreDatabase } from "../src/db/backup.js";
 import { applySchema, createDatabase, PGLITE_PARSERS, type Database } from "../src/db/database.js";
-import { migrateRuntimeTables } from "../src/db/runtime-tables.js";
+import { migrateRuntimeTables, RUNTIME_MIGRATIONS } from "../src/db/runtime-tables.js";
 import { B1, B2, generatedFixture, generatedVariant, T1, T2 } from "./helpers.js";
 
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -137,6 +137,32 @@ describe("backup and restore", () => {
     expect(restored.untouched).toContain("other");
     expect(restored.untouched).not.toContain("booking_note");
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM "other"`.execute(target)).rows[0]?.n).toBe(1);
+  }, 120_000);
+
+  it("refuses a backup of a later version and a damaged header, and changes nothing (D191)", async () => {
+    const db = await database((await generatedFixture()).schema);
+    await fill(db);
+    const later = RUNTIME_MIGRATIONS.at(-1)!.version + 1;
+    for (const [header, message] of [
+      ['{"format":"rapt-backup","version":2,"tables":["zrt_travel"]}', "the backup has the format 2, this version of Open RAP Runtime reads the formats up to 1"],
+      [`{"format":"rapt-backup","version":1,"runtimeTables":${later},"tables":["zrt_travel"]}`, `the backup has the version ${later} of the runtime tables`],
+      ['{"format":"rapt-backup","version":1}', "the header of the backup is damaged"],
+      ["travel;description", "not a backup of Open RAP Runtime"],
+    ] as const) {
+      const file = path.join(folder(), "refused.jsonl.gz");
+      writeFileSync(file, gzipSync(`${header}\n{"$table":"zrt_travel","columns":[]}\n`));
+      await expect(restoreDatabase(db, file)).rejects.toThrow(message);
+    }
+    expect(await snapshot(db, "zrt_travel")).toHaveLength(2);
+  }, 120_000);
+
+  it("names the columns of the backup the database does not have (D191)", async () => {
+    const source = await database(`CREATE TABLE "t" ("id" text PRIMARY KEY, "old" text)`);
+    await sql`INSERT INTO "t" VALUES ('A', 'x')`.execute(source);
+    const file = path.join(folder(), "old.jsonl.gz");
+    await backupDatabase(source, file);
+    const target = await database(`CREATE TABLE "t" ("id" text PRIMARY KEY)`);
+    expect((await restoreDatabase(target, file)).lostColumns).toEqual(["t.old"]);
   }, 120_000);
 
   it("refuses a file that is not a backup, and changes nothing", async () => {

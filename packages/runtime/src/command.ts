@@ -83,6 +83,9 @@ export async function runCommand(args: string[], options: CommandOptions): Promi
     for (const table of result.emptied) {
       err(`restore: table ${table} is not in the backup and refers to a restored table: emptied`);
     }
+    if (result.lostColumns.length > 0) {
+      err(`restore: columns of the backup that are not in the database, not restored: ${result.lostColumns.join(", ")}`);
+    }
     out(`backup restored: ${result.tables.length} tables, ${result.tables.reduce((n, t) => n + t.rows, 0)} rows`);
     return 0;
   } catch (error) {
