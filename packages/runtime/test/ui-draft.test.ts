@@ -170,4 +170,42 @@ describe.skipIf(browserType === undefined)("draft in the UI", () => {
     await page.waitForFunction("location.hash.includes('IsActiveEntity=true')", undefined, { timeout: 30_000 });
     expect((await odata(`Travel(TravelUUID=${T2},IsActiveEntity=true)`))["HasDraftEntity"]).toBe(false);
   }, 120_000);
+
+  it("tells the draft another user still locks from the unsaved changes they left (D188)", async () => {
+    const other = "d0000000-0000-4000-8000-0000000000aa";
+    await t.pglite.exec(`INSERT INTO rapt_draft_admin ("DraftUUID", "CreatedByUser", "LastChangedByUser", "InProcessByUser", "RootEntity") VALUES ('${other}', 'ALICE', 'ALICE', 'ALICE', 'ZRT_R_Travel');
+      INSERT INTO zrt_d_travel ("TravelUUID", "TravelID", "DraftUUID", "HasActiveEntity") VALUES ('${T2}', '00000002', '${other}', true)`);
+    try {
+      const filtered = async (page: Page, status: string): Promise<void> => {
+        // the list of the select closes with an animation, and a click during it does not open it
+        const option = page.locator("li.sapMSelectListItemBase", { hasText: status }).first();
+        await expect
+          .poll(async () => {
+            await page.locator(id("TravelList", "filter_EditingStatus")).click();
+            return option.waitFor({ state: "visible", timeout: 2_000 }).then(() => true, () => false);
+          }, { timeout: 20_000 })
+          .toBe(true);
+        await option.click();
+        await option.waitFor({ state: "hidden", timeout: 10_000 });
+        await page.locator(id("TravelList", "go")).click();
+      };
+      const rows = (page: Page) => expect.poll(async () => page.locator(`${id("TravelList", "table")} ${ROWS}`, { hasText: "70002" }).count(), { timeout: 15_000 });
+      const page = await open();
+      await filtered(page, "Locked by Another User");
+      await rows(page).toBe(1);
+      await page.locator(ROWS, { hasText: "Locked by ALICE" }).first().waitFor({ timeout: 10_000 });
+      await t.pglite.exec(`UPDATE rapt_draft_admin SET "LastChangeDateTime" = now() - interval '16 minutes'`);
+      await filtered(page, "Unsaved Changes by Another User");
+      await rows(page).toBe(1);
+      await page.locator(ROWS, { hasText: "Unsaved changes by ALICE" }).first().waitFor({ timeout: 10_000 });
+      await filtered(page, "Locked by Another User");
+      await rows(page).toBe(0);
+      await filtered(page, "Unsaved Changes by Another User");
+      await rows(page).toBe(1);
+      await page.locator(ROWS, { hasText: "70002" }).first().click();
+      await page.locator(id("TravelObject", "lockMarker"), { hasText: "Unsaved changes by ALICE" }).first().waitFor({ timeout: 10_000 });
+    } finally {
+      await t.pglite.exec(`DELETE FROM zrt_d_travel; DELETE FROM rapt_draft_admin`);
+    }
+  }, 120_000);
 });

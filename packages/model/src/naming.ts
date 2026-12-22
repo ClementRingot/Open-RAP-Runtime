@@ -112,6 +112,12 @@ export function componentSchemaPlaceholder(component: string): string {
 }
 
 /**
+ * D54, D188: a draft not changed for this long no longer locks its active instance (SAP: 15
+ * minutes): the others may change it, or edit it in a draft of their own.
+ */
+export const DRAFT_LOCK_MINUTES = 15;
+
+/**
  * D160: the name, in an application, of a runtime table of a component whose business object it
  * runs (its draft administration, its number ranges): `rapt_draft_admin@core`, a view on the table
  * of the component; the table of the application itself without a component.

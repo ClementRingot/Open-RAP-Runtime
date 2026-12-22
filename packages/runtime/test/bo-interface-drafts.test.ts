@@ -87,6 +87,12 @@ describe("business object interfaces across components (D160, step 3): drafts of
       expect(response.statusCode, response.body).toBe(201);
       expect(response.json()).toMatchObject({ Description: "locked" });
       expect((await sql<{ fee: number }>`SELECT booking_fee::float AS fee FROM core.zrt_travel WHERE travel_uuid = ${T1}`.execute(db)).rows[0]?.fee).toBe(20);
+      // D188: 15 minutes after its last change, the draft no longer locks the travel
+      await pglite.exec(`UPDATE core.rapt_draft_admin SET "LastChangeDateTime" = now() - interval '16 minutes'`);
+      const later = await post({ NoteID: "00000001", Description: "discount later" });
+      expect(later.statusCode, later.body).toBe(201);
+      expect(later.json()).toMatchObject({ Description: "discount later" });
+      expect((await sql<{ fee: number }>`SELECT booking_fee::float AS fee FROM core.zrt_travel WHERE travel_uuid = ${T1}`.execute(db)).rows[0]?.fee).toBe(18);
     } finally {
       await pglite.exec(`DELETE FROM core.zrt_d_travel; DELETE FROM core.rapt_draft_admin`);
     }

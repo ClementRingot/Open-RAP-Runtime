@@ -374,7 +374,7 @@ function listReport(page: UiPage): string {
       <f:DynamicPageHeader pinnable="true">
         <FlexBox id="filterBar" wrap="Wrap" alignItems="End" class="raptFilterBar">
           ${search}
-          ${page.draft === undefined ? "" : `<VBox id="filterItem_EditingStatus" class="raptFilterItem" width="12rem"><Label text="{i18n>editingStatus}" labelFor="filter_EditingStatus"/><Select id="filter_EditingStatus" width="100%" change=".onFilterChange"><core:Item key="" text="{i18n>all}"/><core:Item key="own" text="{i18n>ownDraft}"/><core:Item key="locked" text="{i18n>lockedByAnotherUser}"/><core:Item key="unchanged" text="{i18n>noChanges}"/></Select></VBox>`}
+          ${page.draft === undefined ? "" : `<VBox id="filterItem_EditingStatus" class="raptFilterItem" width="12rem"><Label text="{i18n>editingStatus}" labelFor="filter_EditingStatus"/><Select id="filter_EditingStatus" width="100%" change=".onFilterChange"><core:Item key="" text="{i18n>all}"/><core:Item key="own" text="{i18n>ownDraft}"/><core:Item key="locked" text="{i18n>lockedByAnotherUser}"/><core:Item key="unsaved" text="{i18n>unsavedByAnotherUser}"/><core:Item key="unchanged" text="{i18n>noChanges}"/></Select></VBox>`}
           ${filters}
           <HBox id="filterButtons" class="raptFilterItem raptFilterButtons">
             ${page.settings?.listReport?.liveMode === true ? "" : `<Button id="go" text="{i18n>go}" type="Emphasized" press=".onSearch"/>`}
@@ -470,7 +470,7 @@ function listReport(page: UiPage): string {
           <ColumnListItem type="Navigation" press=".onItemPress">
             <cells>
               ${columnsAndCells.map((c) => c.cell).join("\n              ")}
-              ${page.draft === undefined ? "" : `<ObjectMarker type="${esc("{= %{IsActiveEntity} ? 'LockedBy' : 'Draft' }")}" additionalInfo="${esc("{= %{IsActiveEntity} ? %{DraftAdministrativeData/InProcessByUser} : '' }")}" visible="${esc("{= !%{IsActiveEntity} || %{HasDraftEntity} }")}"/>`}
+              ${page.draft === undefined ? "" : `<ObjectMarker type="${esc("{= %{IsActiveEntity} ? (%{DraftAdministrativeData/InProcessByUser} ? 'LockedBy' : 'UnsavedBy') : 'Draft' }")}" additionalInfo="${esc("{= %{IsActiveEntity} ? (%{DraftAdministrativeData/InProcessByUser} || %{DraftAdministrativeData/LastChangedByUser}) : '' }")}" visible="${esc("{= !%{IsActiveEntity} || %{HasDraftEntity} }")}"/>`}
             </cells>
           </ColumnListItem>
         </items>
@@ -730,7 +730,7 @@ function draftHeader(page: UiPage): string {
   if (page.draft === undefined) {
     return "";
   }
-  const markers = `<HBox class="sapUiTinyMarginTop"><ObjectMarker id="draftMarker" type="Draft" visible="{ui>/draft}"/><ObjectMarker id="lockMarker" type="LockedBy" additionalInfo="{DraftAdministrativeData/InProcessByUser}" visible="${esc("{= !${ui>/draft} && %{HasDraftEntity} === true && %{DraftAdministrativeData/InProcessByUser} !== ${ui>/user} }")}"/></HBox>`;
+  const markers = `<HBox class="sapUiTinyMarginTop"><ObjectMarker id="draftMarker" type="Draft" visible="{ui>/draft}"/><ObjectMarker id="lockMarker" type="${esc("{= %{DraftAdministrativeData/InProcessByUser} ? 'LockedBy' : 'UnsavedBy' }")}" additionalInfo="${esc("{= %{DraftAdministrativeData/InProcessByUser} || %{DraftAdministrativeData/LastChangedByUser} }")}" visible="${esc("{= !${ui>/draft} && %{HasDraftEntity} === true && (%{DraftAdministrativeData/InProcessByUser} || %{DraftAdministrativeData/LastChangedByUser}) !== ${ui>/user} }")}"/></HBox>`;
   if (page.draft.collaborative !== true || !page.draft.root) {
     return markers;
   }

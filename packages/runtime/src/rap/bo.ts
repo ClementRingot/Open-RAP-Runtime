@@ -59,6 +59,8 @@ export interface BoEntity {
   admin: Partial<Record<AdminSemantics, string>>;
   /** Own ETag field (`etag master F`). */
   etagField?: string;
+  /** D188: the field of `total etag` (without one, the `lastChangedAt` field), on the lock master. */
+  totalEtagField?: string;
 }
 
 export class BoModel {
@@ -123,6 +125,7 @@ export class BoModel {
           compositions: [],
           admin,
           ...(behavior.etag?.kind === "master" ? { etagField: fieldName(entity, behavior.etag.field) } : {}),
+          ...(bdef.draft === true && behavior.root && (behavior.totalEtag ?? admin.lastChangedAt) !== undefined ? { totalEtagField: fieldName(entity, (behavior.totalEtag ?? admin.lastChangedAt) as string) } : {}),
         };
         this.entities.push(bo);
         this.byName.set(entity.name.toUpperCase(), bo);

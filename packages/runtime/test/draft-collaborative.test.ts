@@ -6,7 +6,7 @@
 
 import { PGlite } from "@electric-sql/pglite";
 import type { FastifyInstance } from "fastify";
-import { PGliteDialect } from "kysely";
+import { PGliteDialect, sql } from "kysely";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -93,6 +93,25 @@ describe("collaborative draft", () => {
     expect((await call("DAVE", "GET", travel(true))).body).toMatchObject({ Description: "Edited by Bob", BookingFee: 42, HasDraftEntity: false });
     const left = await db.selectFrom("rapt_draft_user" as never).selectAll().execute();
     expect(left).toEqual([]);
+  });
+
+  it("compares the total ETag when a user joins a draft whose lock has expired (D188)", async () => {
+    const age = (): Promise<unknown> => sql`UPDATE "rapt_draft_admin" SET "LastChangeDateTime" = now() - interval '16 minutes'`.execute(db);
+    expect((await call("ALICE", "POST", `${travel(true)}/${NS}.Edit`, {})).status).toBe(201);
+    expect((await call("ALICE", "PATCH", travel(false), { Description: "Draft of Alice" })).status).toBe(200);
+    await age();
+    // nothing changed in the meantime: BOB joins the draft
+    expect((await call("BOB", "POST", `${travel(true)}/${NS}.Edit`, {})).status).toBe(201);
+    expect((await call("BOB", "GET", travel(false))).body["Description"]).toBe("Draft of Alice");
+    expect((await call("BOB", "PATCH", travel(false), { BookingFee: 43 })).status).toBe(200);
+    await age();
+    // the active instance changed: the draft of ALICE and BOB would overwrite it, CAROL gets a new one
+    expect((await call("DAVE", "PATCH", travel(true), { Description: "Changed by Dave" })).status).toBe(200);
+    expect((await call("BOB", "PATCH", travel(false), { BookingFee: 44 })).body).toMatchObject({ error: { code: "DRAFT_OUTDATED" } });
+    expect((await call("CAROL", "POST", `${travel(true)}/${NS}.Edit`, {})).status).toBe(201);
+    expect((await call("CAROL", "GET", travel(false))).body["Description"]).toBe("Changed by Dave");
+    expect((await call("ALICE", "GET", travel(false))).status).toBe(404);
+    expect((await call("CAROL", "POST", `${travel(false)}/${NS}.Discard`, {})).status).toBe(204);
   });
 
   it.skipIf(browserType === undefined)("shows the users of the draft and invites one in the UI", async () => {

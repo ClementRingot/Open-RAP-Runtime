@@ -21,7 +21,7 @@
 
 import { randomUUID } from "node:crypto";
 import { sql, type Kysely } from "kysely";
-import { same, storedInDraft, type FieldModel } from "@open-rap/model";
+import { DRAFT_LOCK_MINUTES, same, storedInDraft, type FieldModel } from "@open-rap/model";
 import { keyOf, keyString, type BoAssociation, type BoEntity } from "../rap/bo.js";
 import { operationId, type ActionResult, type Transaction } from "../rap/transaction.js";
 import { ODATA_MODE, Responses, type AccessMode, type FailedOperation, type Row } from "../rap/types.js";
@@ -32,16 +32,16 @@ import { etagValue } from "./json.js";
 import type { Key } from "./service.js";
 import type { Outcome, RapWriteHandler, SetInfo } from "./write.js";
 
-/** A draft not changed for this long may be taken over by another user (SAP: 15 minutes). */
-export const DRAFT_LOCK_MINUTES = 15;
-
 const ACTIVATION: AccessMode = { local: false, privileged: false, external: false, keepKeys: true, activation: true };
 const DRAFT_ACTIONS = new Set(["Edit", "Activate", "Prepare", "Resume", "Discard", "Share"]);
 
 interface Admin {
   DraftUUID: string;
   InProcessByUser: string;
-  LastChangeDateTime: string;
+  /** D188: the draft was not changed for 15 minutes: it no longer locks the active instance. */
+  Expired: boolean;
+  /** D188: the total ETag of the active instance when the draft was made; null: none, or a new draft. */
+  TotalETag: string | null;
 }
 
 export class DraftRuntime {
@@ -108,7 +108,7 @@ export class DraftRuntime {
   }
 
   private async admin(db: Kysely<unknown>, draftUuid: string): Promise<Admin | undefined> {
-    const { rows } = await sql<Admin>`SELECT "DraftUUID", "InProcessByUser", "LastChangeDateTime"::text AS "LastChangeDateTime" FROM "rapt_draft_admin" WHERE "DraftUUID" = ${draftUuid}`.execute(db);
+    const { rows } = await sql<Admin>`SELECT "DraftUUID", "InProcessByUser", "LastChangeDateTime" <= now() - ${DRAFT_LOCK_MINUTES} * interval '1 minute' AS "Expired", "TotalETag" FROM "rapt_draft_admin" WHERE "DraftUUID" = ${draftUuid}`.execute(db);
     return rows[0];
   }
 
@@ -149,25 +149,54 @@ export class DraftRuntime {
   }
 
   /** A new draft: its administrative data, and its owner for a collaborative draft. */
-  private async newDraft(db: Kysely<unknown>, bo: BoEntity, draftUuid: string, user: string): Promise<void> {
-    await sql`INSERT INTO "rapt_draft_admin" ("DraftUUID", "CreatedByUser", "LastChangedByUser", "InProcessByUser", "RootEntity") VALUES (${draftUuid}, ${user}, ${user}, ${user}, ${bo.entity.name})`.execute(db);
+  private async newDraft(db: Kysely<unknown>, bo: BoEntity, draftUuid: string, user: string, totalEtag?: string): Promise<void> {
+    await sql`INSERT INTO "rapt_draft_admin" ("DraftUUID", "CreatedByUser", "LastChangedByUser", "InProcessByUser", "RootEntity", "TotalETag") VALUES (${draftUuid}, ${user}, ${user}, ${user}, ${bo.entity.name}, ${totalEtag ?? null})`.execute(db);
     if (this.collaborative(bo)) {
       await this.addUser(db, draftUuid, user, "O");
     }
   }
 
-  private expired(admin: Admin): boolean {
-    return Date.now() - Date.parse(admin.LastChangeDateTime.replace(" ", "T").replace(/\+00$/, "Z")) > DRAFT_LOCK_MINUTES * 60_000;
+  /** D188: the active instance of an edit draft was changed or deleted since the draft was made. */
+  private async outdated(tx: Transaction, root: { bo: BoEntity; row: Row & { HasActiveEntity: boolean } }, admin: Admin): Promise<boolean> {
+    if (!root.row.HasActiveEntity || admin.TotalETag === null) {
+      return false; // a new draft, or a draft without total ETag
+    }
+    return (await tx.totalEtag(root.bo, keyOf(root.bo, root.row))) !== admin.TotalETag;
   }
 
-  /** The draft must be in process by the user. */
-  private async owned(db: Kysely<unknown>, set: SetInfo, row: Row & { DraftUUID: string }, user: string): Promise<Admin> {
+  /**
+   * D188: resumes a draft whose lock has expired: the active instance is locked again, unless it
+   * changed in the meantime (its total ETag), in which case the draft can only be discarded.
+   */
+  private async resume(tx: Transaction, set: SetInfo, row: Row & { DraftUUID: string }, admin: Admin): Promise<void> {
+    const root = await this.rootOf(tx.db, set.bo, row.DraftUUID);
+    if (root.row.HasActiveEntity) {
+      await this.lockActive(tx, set, root.bo, root.row);
+    }
+    if (await this.outdated(tx, root, admin)) {
+      throw new ODataError(409, "DRAFT_OUTDATED", "The object was changed by another user since this draft was made: discard the draft and edit the object again");
+    }
+    await sql`UPDATE "rapt_draft_admin" SET "LastChangeDateTime" = now() WHERE "DraftUUID" = ${row.DraftUUID}`.execute(tx.db);
+  }
+
+  private async lockActive(tx: Transaction, set: SetInfo, root: BoEntity, key: Row): Promise<void> {
+    if (!(await tx.lockForDraft(root, keyOf(root, key)))) {
+      throw new ODataError(409, "LOCKED", `${set.info.set.name} is being changed by another user: try again`);
+    }
+  }
+
+  /** The draft must be in process by the user; a draft whose lock has expired is resumed first (D188), except to discard it. */
+  private async owned(tx: Transaction, set: SetInfo, row: Row & { DraftUUID: string }, user: string, resume = true): Promise<Admin> {
+    const db = tx.db;
     const admin = await this.admin(db, row.DraftUUID);
     if (admin === undefined) {
       throw notFound(`the draft of ${set.info.set.name}`);
     }
     if (admin.InProcessByUser !== user && !(this.collaborative(set.bo) && (await this.isUser(db, row.DraftUUID, user)))) {
       throw new ODataError(409, "DRAFT_LOCKED", `The draft is in process by ${admin.InProcessByUser}`);
+    }
+    if (admin.Expired && resume) {
+      await this.resume(tx, set, row, admin);
     }
     return admin;
   }
@@ -283,7 +312,7 @@ export class DraftRuntime {
     if (row === undefined) {
       throw notFound(this.writes.path(set, { ...this.writes.projectedKey(set, key.key), IsActiveEntity: false }));
     }
-    await this.owned(db, set, row, user);
+    await this.owned(tx, set, row, user, !(request.method === "DELETE" && set.bo.parent === undefined));
     if (request.method === "PATCH" || request.method === "PUT") {
       this.checkEtag(request, set, row);
       const fields = await this.update(tx, set, row, parseObject(request.body), request.method === "PUT", user);
@@ -309,7 +338,7 @@ export class DraftRuntime {
     throw methodNotAllowed(`${request.method} is not supported`);
   }
 
-  /** An active instance with a draft cannot be changed directly. */
+  /** An active instance with a draft cannot be changed directly, until the lock of the draft expires (D188). */
   private async checkNotLocked(db: Kysely<unknown>, set: SetInfo, key: Row): Promise<void> {
     if (!this.isDraftSet(set) || set.bo.keys.some((k) => key[k.name] === undefined)) {
       return;
@@ -317,6 +346,9 @@ export class DraftRuntime {
     const row = await this.draft(db, set.bo, key);
     if (row !== undefined) {
       const admin = await this.admin(db, row.DraftUUID);
+      if (admin === undefined || admin.Expired) {
+        return; // D188: the change outdates the draft
+      }
       throw new ODataError(409, "DRAFT_LOCKED", `${this.writes.path(set, this.writes.projectedKey(set, key))} has a draft (in process by ${admin?.InProcessByUser ?? "another user"}): edit or discard the draft`);
     }
   }
@@ -439,7 +471,7 @@ export class DraftRuntime {
     if (parent === undefined) {
       throw notFound(`the draft of ${this.writes.path(parentSet, this.writes.projectedKey(parentSet, parentKey))}`);
     }
-    await this.owned(db, parentSet, parent, user);
+    await this.owned(tx, parentSet, parent, user);
     const childSet = this.writes.sets.get(nav.targetSet) as SetInfo;
     const association = this.writes.associationOf(parentSet, navigation);
     const { values, fields } = this.draftValues(childSet, body, false, true, false);
@@ -664,7 +696,7 @@ export class DraftRuntime {
     if (row === undefined) {
       throw notFound(this.writes.path(set, { ...this.writes.projectedKey(set, key), IsActiveEntity: false }));
     }
-    await this.owned(tx.db, set, row, user);
+    await this.owned(tx, set, row, user);
     let results: ActionResult[] = [];
     // D110: a factory action on a draft creates a draft, with the %cid of the call
     const cid = "%ODATA-ACTION";
@@ -792,22 +824,25 @@ export class DraftRuntime {
       const existing = await this.draft(db, set.bo, key);
       if (existing !== undefined) {
         const admin = await this.admin(db, existing.DraftUUID);
-        if (admin?.InProcessByUser === user && body["PreserveChanges"] !== true) {
+        const outdated = admin?.Expired === true && (await this.outdated(tx, { bo: set.bo, row: existing }, admin));
+        if (admin?.InProcessByUser === user && body["PreserveChanges"] !== true && !outdated) {
+          if (admin.Expired) await this.resume(tx, set, existing, admin);
           return edited();
         }
-        if (admin !== undefined && admin.InProcessByUser !== user && this.collaborative(set.bo)) {
+        if (admin !== undefined && admin.InProcessByUser !== user && this.collaborative(set.bo) && !outdated) {
           // collaborative draft (D59): the user joins the draft of the instance
+          if (admin.Expired) await this.resume(tx, set, existing, admin);
           await this.addUser(db, existing.DraftUUID, user, "E");
           await this.touchAdmin(db, existing.DraftUUID, user);
           return edited();
         }
-        if (admin !== undefined && admin.InProcessByUser !== user && !this.expired(admin)) {
+        if (admin !== undefined && admin.InProcessByUser !== user && !admin.Expired) {
           throw new ODataError(409, "DRAFT_LOCKED", `${this.writes.path(set, this.writes.projectedKey(set, key))} is being edited by ${admin.InProcessByUser}`);
         }
-        if (admin?.InProcessByUser === user) {
+        if (admin?.InProcessByUser === user && body["PreserveChanges"] === true) {
           throw new ODataError(409, "DRAFT_EXISTS", "You already have a draft of this instance: resume or discard it");
         }
-        await this.removeDraft(db, set.bo, existing); // the lock of the other user has expired
+        await this.removeDraft(db, set.bo, existing); // the lock of the other user has expired, or the own draft is outdated (D188)
       }
       // the user must be allowed to change the instance (authorization, feature control)
       // D168: and the authorization and feature control of Edit itself (%action-Edit)
@@ -817,13 +852,14 @@ export class DraftRuntime {
       if (operations.some((op) => features.global.has(operationId(op)) || features.disabled.has(`${k}|${operationId(op)}`))) {
         throw new ODataError(403, "FORBIDDEN", `${this.writes.path(set, this.writes.projectedKey(set, key))} cannot be edited`);
       }
+      await this.lockActive(tx, set, set.bo, key);
       const { rows } = await tx.read(set.bo, [{ key }]);
       const active = rows[0];
       if (active === undefined) {
         throw notFound(this.writes.path(set, this.writes.projectedKey(set, key)));
       }
       const draftUuid = randomUUID();
-      await this.newDraft(db, set.bo, draftUuid, user);
+      await this.newDraft(db, set.bo, draftUuid, user, await tx.totalEtag(set.bo, key));
       await this.copy(tx, set.bo, active, draftUuid);
       return edited();
     }
@@ -836,14 +872,15 @@ export class DraftRuntime {
     }
     const admin = await this.admin(db, row.DraftUUID);
     if (name === "Resume") {
-      if (admin !== undefined && admin.InProcessByUser !== user && !this.expired(admin) && !(this.collaborative(set.bo) && (await this.isUser(db, row.DraftUUID, user)))) {
+      if (admin !== undefined && admin.InProcessByUser !== user && !admin.Expired && !(this.collaborative(set.bo) && (await this.isUser(db, row.DraftUUID, user)))) {
         throw new ODataError(409, "DRAFT_LOCKED", `The draft is in process by ${admin.InProcessByUser}`);
       }
+      if (admin?.Expired === true) await this.resume(tx, set, row, admin);
       await sql`UPDATE "rapt_draft_admin" SET "InProcessByUser" = ${user}, "LastChangeDateTime" = now() WHERE "DraftUUID" = ${row.DraftUUID}`.execute(db);
       // D92: Resume returns nothing, as on SAP BTP
       return outcome(204);
     }
-    await this.owned(db, set, row, user);
+    await this.owned(tx, set, row, user, name !== "Discard");
     if (name === "Share") {
       // collaborative draft (D59): the users invited to edit the draft
       if (!this.collaborative(set.bo)) {
