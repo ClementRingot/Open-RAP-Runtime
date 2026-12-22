@@ -1,5 +1,19 @@
 # @open-rap/runtime
 
+## 0.12.0
+
+### Minor Changes
+
+- d7976b5: ABAP Unit: the test doubles of the database. `cl_osql_test_environment` doubles the tables and CDS entities ABAP SQL reads and writes; `cl_cds_test_environment` tests a CDS entity, or a business object through EML, over doubles of its data sources (unit and hierarchy tests, `enable_double_redirection`, `create_for_multiple_cds`).
+- 4d7431a: ABAP Unit: `rapt test <src>` runs the test classes of the project (test includes and global test classes) on a database in memory, with `cl_abap_unit_assert`; `--filter` selects tests, `--json` is for tools. The generated application does not contain the tests. The determinations on modify now also run for the EML of a background operation, a job or an event handler, no longer at the end of an OData request only.
+- 9ccbfbb: On an object page with draft, the actions and the custom actions of the header stay in edit mode and run on the draft, after its pending changes are sent; the active instance changes with *Save*. The operation control of a draft (`__OperationControl`) is computed on the draft. The activation keeps the read-only fields that an action or a determination changed in the draft: they were lost. Without draft, nothing changes.
+- 2f5fb64: The lock of a draft ends 15 minutes after its last change, as on SAP, whatever the way in: a Web API or the EML of another business object can then change the active instance. Going on with a draft whose active instance was changed in the meantime is refused (`409`, `DRAFT_OUTDATED`, by the total ETag): discard it. The list tells *Locked by Another User* from *Unsaved Changes by Another User*. The runtime table `rapt_draft_admin` gets a column, added at the start.
+
+### Patch Changes
+
+- Updated dependencies [2f5fb64]
+  - @open-rap/model@0.12.0
+
 ## 0.11.3
 
 ### Patch Changes
