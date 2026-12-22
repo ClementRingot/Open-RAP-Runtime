@@ -5965,6 +5965,8 @@ _The issues moved to the repository itself once public: see D74._
     whose active instance was changed or deleted: `409`, `DRAFT_OUTDATED`. Such a draft can only be
     discarded. `Edit` with `PreserveChanges` false replaces it by a new draft; with
     `PreserveChanges` true it answers `409` as for any draft of the user.
+    A user who joins a collaborative draft (D59) with `Edit` resumes it in the same way: a draft
+    whose active instance changed is replaced by a new one.
   - `Edit` also takes the lock of the active instance before it copies it: a change under way in
     another transaction is no longer lost by the activation.
   - **Administrative data**: `InProcessByUser` (and its description) is empty once the lock has
@@ -5977,4 +5979,5 @@ _The issues moved to the repository itself once public: see D74._
   has no value: it is resumed without the comparison.
 - **To confirm on the trial** (round 3): the status and the message of an outdated draft.
 - **Tests**: `runtime/test/draft-lock.test.ts` (Web API, UI service, actions, a child, a deletion,
-  a new draft, the lists), `runtime/test/bo-interface-drafts.test.ts` (EML of another component).
+  a new draft, the lists), `runtime/test/bo-interface-drafts.test.ts` (EML of another component),
+  `runtime/test/draft-collaborative.test.ts` (joining an expired draft).

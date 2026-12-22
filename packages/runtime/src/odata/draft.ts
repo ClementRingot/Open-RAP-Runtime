@@ -824,12 +824,14 @@ export class DraftRuntime {
       const existing = await this.draft(db, set.bo, key);
       if (existing !== undefined) {
         const admin = await this.admin(db, existing.DraftUUID);
-        if (admin?.InProcessByUser === user && body["PreserveChanges"] !== true && !(admin.Expired && (await this.outdated(tx, { bo: set.bo, row: existing }, admin)))) {
+        const outdated = admin?.Expired === true && (await this.outdated(tx, { bo: set.bo, row: existing }, admin));
+        if (admin?.InProcessByUser === user && body["PreserveChanges"] !== true && !outdated) {
           if (admin.Expired) await this.resume(tx, set, existing, admin);
           return edited();
         }
-        if (admin !== undefined && admin.InProcessByUser !== user && this.collaborative(set.bo)) {
+        if (admin !== undefined && admin.InProcessByUser !== user && this.collaborative(set.bo) && !outdated) {
           // collaborative draft (D59): the user joins the draft of the instance
+          if (admin.Expired) await this.resume(tx, set, existing, admin);
           await this.addUser(db, existing.DraftUUID, user, "E");
           await this.touchAdmin(db, existing.DraftUUID, user);
           return edited();
