@@ -5509,7 +5509,8 @@ _The issues moved to the repository itself once public: see D74._
   - The deletion was confirmed in a box *Confirmation* with *OK*. In Fiori elements the button is
     *Delete*.
   - The actions of the header of an object page stayed visible, greyed out, while it was edited or
-    created. Fiori elements hides them.
+    created. (This point said that Fiori elements hides them, without a source: D187 corrects it
+    for the objects with draft.)
   - A text of the UI with an apostrophe and an argument was shown wrong: the MessageFormat of the
     resource bundle takes an apostrophe as a quotation, so the French *Nom d'utilisateur : {0}*
     lost its argument.
@@ -5525,7 +5526,8 @@ _The issues moved to the repository itself once public: see D74._
   - the deletion is confirmed in a warning box *Delete* with the buttons *Delete* and *Cancel*
     (*Delete the n selected objects?* for several rows), in the list report and on the object page.
   - the actions of the header of an object page (actions, intent-based navigation, custom actions)
-    are hidden while it is in edit mode; the instance feature control still enables them.
+    are hidden while it is in edit mode; the instance feature control still enables them. D187:
+    only without draft.
   - the arguments of a text of the UI replace `{0}`, `{1}`... as they are, without the
     MessageFormat of the bundle. The message toast of an action is translated too.
 - **Why**: SAP behavior first. The message of the service is still RAP's when an action is called
@@ -5899,3 +5901,38 @@ _The issues moved to the repository itself once public: see D74._
 - **Tests**: `runtime/test/test-doubles.test.ts` (the variant `doubles` of the fixture, also run on
   the trial in round 3; line types, writes, rollbacks, hierarchies, the template of the RAP
   tutorials, the errors); `compiler/test/unit-tests.test.ts` (an entity of a component).
+
+## D187 — The actions of the header of an object page while a draft is edited
+
+- **Context**: D175 hid the actions of the header of an object page in edit mode, and said that
+  SAP Fiori elements does so. Nothing confirms it for an object with draft, and three facts say the
+  opposite. The recording of the preview of SAP Fiori elements on the trial (`trial-action-har`)
+  has an action called on a draft, `Travel(…,IsActiveEntity=false)/….acceptTravel`, from the object
+  page in edit mode. The SAPUI5 documentation of the extension points gives a header action
+  enabled with `{= ${ui>/editMode} === 'Editable'}`, which would be pointless if it were hidden.
+  The guides leave the hiding to `UI.Hidden`. Showing them brought out two defects in the runtime:
+  - the `__OperationControl` of a draft was `false` for every action: the instance feature control
+    of the actions was not computed on a draft, although the action called on it ran (D81);
+  - a read-only field that an action changed in a draft (`acceptTravel` sets `OverallStatus`) was
+    lost at the activation, which copied only the fields a consumer may write.
+- **Decision**:
+  - with draft, the actions of the application and the custom actions (D126) of the header stay in
+    edit mode, also in a new draft. They run on the draft: the pending changes of the fields are
+    sent first, the page stays in edit mode, and the active instance changes with *Save*. Without
+    draft they are still hidden: the changes are only in the browser until they are saved.
+    *Edit*, *Delete* and intent-based navigation, which leaves the page, are still hidden.
+  - the `__OperationControl` of a draft is computed on the draft, as its `__FieldControl` (D173):
+    the handler of the instance features reads it with `%is_draft`, the global features and the
+    authorizations apply. `Edit` is `false`: it is for the active instance. In a list report, the
+    own drafts of the user take part in the actions of the toolbar in the same way.
+  - the activation copies every field of the draft that is stored in the draft table, the
+    read-only ones too, except the administrative fields the runtime sets (`@Semantics.user.*`,
+    `@Semantics.systemDateTime.*`). A consumer cannot change a read-only field in a draft, so
+    its value comes from the logic of the business object.
+- **Why**: SAP behavior first: in RAP an action runs on the instance it is called for, draft or
+  active, and the activation replaces the active data with the draft. SAP documents neither the
+  visibility in edit mode nor the read-only fields in so many words: round 3 asks (step 5c).
+- **Tests**: `runtime/test/ui-draft.test.ts` (*Accept Travel* pressed right after a change of the
+  description, in edit mode: the draft is accepted, the active travel is open until *Save*);
+  `runtime/test/draft-field-features.test.ts` (the `__OperationControl` of a draft follows its
+  values); `runtime/test/ui.test.ts` (without draft, hidden while a travel is created).

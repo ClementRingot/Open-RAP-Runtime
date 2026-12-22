@@ -692,6 +692,10 @@ export class Transaction {
     if (mode.local) {
       return true;
     }
+    // D187: the read-only fields of a draft hold what the logic of the BO gave them (an action)
+    if (mode.activation === true) {
+      return create || !bo.keys.some((k) => k.name === field);
+    }
     const characteristics = this.bo.characteristics(bo, field);
     if (characteristics.includes("readonly") || characteristics.includes("numberingManaged")) {
       return false;

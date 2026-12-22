@@ -4001,7 +4001,11 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
       if (!oAction) {
         return;
       }
-      support.invoke(this.getView(), oPage, oAction, oContext).then(function (oResult) {
+      // D187: in a draft being edited, the action runs on the draft: its last changes are sent first
+      var pSent = this._ui().getProperty("/editMode") ? this.getView().getModel().submitBatch("$auto") : Promise.resolve();
+      pSent.then(function () {
+        return support.invoke(that.getView(), oPage, oAction, oContext);
+      }).then(function (oResult) {
         if (oResult === null) {
           return;
         }
