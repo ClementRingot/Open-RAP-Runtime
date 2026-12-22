@@ -117,6 +117,9 @@ export function componentSchemaPlaceholder(component: string): string {
  */
 export const DRAFT_LOCK_MINUTES = 15;
 
+/** D200: a draft not changed for this long is discarded. */
+export const DRAFT_LIFETIME_DAYS = 28;
+
 /**
  * D160: the name, in an application, of a runtime table of a component whose business object it
  * runs (its draft administration, its number ranges): `rapt_draft_admin@core`, a view on the table
