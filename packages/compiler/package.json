@@ -39,7 +39,8 @@
   "files": [
     "dist",
     "framework",
-    "docs"
+    "docs",
+    "schemas"
   ],
   "engines": {
     "node": ">=22"

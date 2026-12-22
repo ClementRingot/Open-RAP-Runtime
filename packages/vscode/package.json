@@ -37,6 +37,32 @@
     "onView:raptObjects"
   ],
   "contributes": {
+    "jsonValidation": [
+      {
+        "fileMatch": "rapt/config.json",
+        "url": "./rapt/node_modules/@open-rap/compiler/schemas/config.schema.json"
+      },
+      {
+        "fileMatch": "rapt/authorizations.json",
+        "url": "./rapt/node_modules/@open-rap/compiler/schemas/authorizations.schema.json"
+      },
+      {
+        "fileMatch": "rapt/number-ranges.json",
+        "url": "./rapt/node_modules/@open-rap/compiler/schemas/number-ranges.schema.json"
+      },
+      {
+        "fileMatch": "rapt/seed.json",
+        "url": "./rapt/node_modules/@open-rap/compiler/schemas/seed.schema.json"
+      },
+      {
+        "fileMatch": "rapt/mcp.json",
+        "url": "./rapt/node_modules/@open-rap/compiler/schemas/mcp.schema.json"
+      },
+      {
+        "fileMatch": "launchpad.json",
+        "url": "./rapt/node_modules/@open-rap/compiler/schemas/launchpad.schema.json"
+      }
+    ],
     "languages": [
       {
         "id": "abap",

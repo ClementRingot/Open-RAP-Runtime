@@ -5787,3 +5787,34 @@ _The issues moved to the repository itself once public: see D74._
   invalid limit refused; a client with its token no longer waits; an hour later the clients without a
   token are removed and the connected one stays; a connector whose refresh token expired is
   removed; a client in its first hour stays).
+
+## D184 — The public contract, recorded and tested, and the schemas of the project files
+
+- **Context**: version 1.0 promises stability ([ROAD_TO_1.0.md](ROAD_TO_1.0.md), A1), but nothing
+  said what a user may rely on, and nothing noticed when an option or a variable disappeared. The
+  readers of the project files also left out in silence what they did not know: a tile of
+  `launchpad.json` with `"role"` instead of `"roles"` was shown to everyone, without a word.
+- **Decision**:
+  - [PUBLIC_API.md](PUBLIC_API.md) says what is public and what is internal;
+    `docs/public-api.json` records the entries: commands, options, settings of the files (with the
+    values of the enumerations), environment variables, routes, exports, names of the `rapt_*`
+    tables, diagnostic codes, format of the backups. A test compares them with the code. A missing
+    entry fails; a new one fails until it is recorded; the update adds, never removes.
+  - The public exports of `@open-rap/runtime` are those the generated servers use (`start`,
+    `runCommand`, `startLaunchpad`, `prepareUi5`, `RUNTIME_VERSION`); the others stay exported but
+    internal.
+  - Each project file has a JSON schema (`packages/compiler/schemas/`, published with the
+    compiler; VS Code uses them through `contributes.jsonValidation`). `rapt check`, `rapt build`
+    and `rapt dev` report what the schema refuses as **warnings** with their line (CFG004; LPD018
+    for `launchpad.json`), only when the readers report no error in the file: they keep the errors
+    and the checks against the service. `$schema` is accepted in every file.
+  - The validator is ours (`input/json-schema.ts`), limited to the keywords the schemas use.
+  - An unknown command is refused before the sources are read.
+- **Why**: a promise that no test holds is broken without anyone knowing. Freezing every export of
+  the runtime would freeze its internals (the OData parser, the RAP engine) for the whole of 1.x,
+  for no known user. A warning, not an error: a project that builds must still build. Ajv would add
+  five packages to the compiler and gives no line; it checks our validator in the tests instead.
+- **Tests**: `runtime/test/public-api.test.ts` (the record against the code, the usage, the guide
+  and the diagnostics page; the routes of an application and of a launchpad; the exit codes);
+  `compiler/test/json-schema.test.ts` (the same verdicts as Ajv, the positions, CFG004 and LPD018,
+  no repetition of what the readers report, `$schema` in every file).

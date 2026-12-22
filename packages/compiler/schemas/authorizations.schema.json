@@ -1,0 +1,198 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://unpkg.com/@open-rap/compiler/schemas/authorizations.schema.json",
+  "title": "Open RAP Runtime: rapt/authorizations.json",
+  "type": "object",
+  "description": "The roles and their authorizations.",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "The address of this schema, for the editors."
+    },
+    "objects": {
+      "type": "object",
+      "description": "Authorization objects that are not in the sources (SUSO), by name.",
+      "additionalProperties": {
+        "type": "object",
+        "description": "An authorization object.",
+        "properties": {
+          "description": {
+            "type": "string",
+            "description": "A description."
+          },
+          "fields": {
+            "type": "array",
+            "description": "Its fields.",
+            "items": {
+              "type": "string",
+              "description": "The name of a field."
+            }
+          },
+          "activities": {
+            "type": "array",
+            "description": "The activities it permits (ACTVT).",
+            "items": {
+              "type": [
+                "string",
+                "number"
+              ]
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "fields"
+        ]
+      }
+    },
+    "apps": {
+      "type": "object",
+      "description": "The IAM apps, by name.",
+      "additionalProperties": {
+        "type": "object",
+        "description": "An IAM app.",
+        "properties": {
+          "description": {
+            "type": "string",
+            "description": "A description."
+          },
+          "services": {
+            "type": "array",
+            "description": "Its service bindings or definitions.",
+            "items": {
+              "type": "string",
+              "description": "The name of a service."
+            }
+          },
+          "authorizations": {
+            "type": "array",
+            "description": "The authorizations.",
+            "items": {
+              "$ref": "#/$defs/authorization"
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "catalogs": {
+      "type": "object",
+      "description": "The business catalogs, by name.",
+      "additionalProperties": {
+        "type": "object",
+        "description": "A business catalog.",
+        "properties": {
+          "description": {
+            "type": "string",
+            "description": "A description."
+          },
+          "apps": {
+            "type": "array",
+            "description": "Its IAM apps.",
+            "items": {
+              "type": "string",
+              "description": "The name of an IAM app."
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "roles": {
+      "type": "object",
+      "description": "The roles of the identity provider, by name.",
+      "additionalProperties": {
+        "type": "object",
+        "description": "A role: its authorizations, or its business catalogs, or both.",
+        "properties": {
+          "description": {
+            "type": "string",
+            "description": "A description."
+          },
+          "authorizations": {
+            "type": "array",
+            "description": "The authorizations.",
+            "items": {
+              "$ref": "#/$defs/authorization"
+            }
+          },
+          "catalogs": {
+            "type": "array",
+            "description": "Its business catalogs.",
+            "items": {
+              "type": "string",
+              "description": "The name of a business catalog."
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "roles"
+  ],
+  "$defs": {
+    "authorization": {
+      "type": "object",
+      "description": "An authorization: an authorization object and the values of its fields.",
+      "properties": {
+        "object": {
+          "type": "string",
+          "description": "The authorization object."
+        },
+        "fields": {
+          "type": "object",
+          "description": "The values, by field.",
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/value"
+              },
+              {
+                "type": "array",
+                "description": "Several values.",
+                "items": {
+                  "$ref": "#/$defs/value"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "object",
+        "fields"
+      ]
+    },
+    "value": {
+      "anyOf": [
+        {
+          "type": "string",
+          "description": "A value (02), a pattern (07*, *) or a claim of the user ({claim:agency})."
+        },
+        {
+          "type": "object",
+          "description": "A range of values.",
+          "properties": {
+            "from": {
+              "type": "string",
+              "description": "The lowest value."
+            },
+            "to": {
+              "type": "string",
+              "description": "The highest value."
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "from",
+            "to"
+          ]
+        }
+      ]
+    }
+  }
+}

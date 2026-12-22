@@ -12,6 +12,7 @@ import { buildMcpTools, loadMcpConfig } from "./gen/mcp.js";
 import { generateUi } from "./gen/ui/index.js";
 import { usersAppFiles } from "./gen/launchpad/users.js";
 import { i18nFiles, textsModule } from "./gen/ui/texts.js";
+import { checkProjectFiles } from "./input/json-schema.js";
 import type { Project } from "./input/project.js";
 import { buildModel, type BuildOptions } from "./ir/builder.js";
 import { loadSeed } from "./ir/seed.js";
@@ -43,6 +44,13 @@ export interface GenerateOptions extends BuildOptions {
 
 /** Generates the files of the application in memory. */
 export async function generateApplication(project: Project, options: GenerateOptions = {}): Promise<BuildApplicationResult> {
+  const result = await generate(project, options);
+  // D184: what the schemas of rapt/*.json refuse and their readers leave out in silence
+  checkProjectFiles(project.root, result.diagnostics);
+  return result;
+}
+
+async function generate(project: Project, options: GenerateOptions): Promise<BuildApplicationResult> {
   const { model, diagnostics } = buildModel(project, options);
   if (model === undefined || diagnostics.hasErrors()) {
     return model === undefined ? { diagnostics, files: [] } : { diagnostics, model, files: [] };

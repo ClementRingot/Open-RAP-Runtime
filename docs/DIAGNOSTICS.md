@@ -134,6 +134,7 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | LPD015 | error | Malformed `kpi` of a tile: entity set, measure (a numeric property), aggregation, decimals, unit, criticality and its range values, `kpi` with `count`, unknown setting, tile without an application (D147) |
 | LPD016 | error | Applications linked by components (D159): a component that is no application of the launchpad with sources (`source`), components that read one another (a cycle), or `rapt launchpad dev` without a PostgreSQL `DATABASE_URL` for them |
 | LPD017 | error | `help` of `launchpad.json` that is not the address of a page: an `http(s)` URL or a path of the launchpad (D178) |
+| LPD018 | warning | `launchpad.json` against its JSON schema: an unknown setting, left out (a `role` instead of `roles` shows the tile to everyone), or a value of the wrong type (D184) |
 | SEED001 | error | Unreadable or malformed `rapt/seed.json` (object table → array of rows expected) |
 | SEED002 | error | `rapt/seed.json`: table or field unknown to the application |
 | NR001 | error | Unreadable or malformed `rapt/number-ranges.json`: object longer than 10 characters, interval longer than 2 characters, non-numeric or inverted bounds |
@@ -146,6 +147,7 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | CMP005 | warning | An API state of a component (`.apis.xml`) that cannot be read: no element `APIS`, no object of the component that can be released named (a database table never is), no `COMPATIBILITY_CONTRACT` with a `RELEASE_STATE`; the object is not taken as released (D159) |
 | CMP006 | warning | Use of an object of a component whose API state C1 is deprecated (D159) |
 | CFG003 | error | Malformed `ui` of `rapt/config.json`: unknown floorplan, incomplete Overview Page card, entity set missing from the service (D53), `changeHistory` not a boolean (D146), `settings` with an unknown entity set, page or key, or a value that is not a boolean (D174) |
+| CFG004 | warning | A file of `rapt/` (`config.json`, `authorizations.json`, `number-ranges.json`, `seed.json`, `mcp.json`) against its JSON schema: an unknown setting, left out, or a value of the wrong type; reported once the file has no error (D184) |
 | UIX001 | error | Malformed `ui.extensions` of `rapt/config.json` (key, `template`, `press`, `position`, unknown setting), entity set without a page in the service, `listReport` of a child entity set, extensions of a Web API (D126) |
 | UIX002 | error | `ui.extensions`: a fragment (`.fragment.xml`) or a module (`.js`) missing from the `ext/` folder of the project (D126) |
 | UIX003 | warning | `ui.extensions`: unknown `anchor` (no such section, column or extension); placed at the start or the end (D126) |

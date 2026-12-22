@@ -27,6 +27,7 @@ import path from "node:path";
 import { ADMIN_CATALOG_NAMES, adminAreas, authorizationClaims, catalogsByRole, findEntity, KPI_AGGREGATIONS, serviceCatalogs, LAUNCHPAD_RESERVED_PATHS, webappPath, type KpiAggregation, type KpiCriticality, type LaunchpadApp, type LaunchpadConfiguration, type LaunchpadKpi, type LaunchpadGroup, type LaunchpadModel, type LaunchpadPage, type LaunchpadSpace, type LaunchpadTile, type Model } from "@open-rap/model";
 import type { Diagnostics, Location } from "../diagnostics.js";
 import { buildUiLayout } from "../gen/ui/layout.js";
+import { checkJsonFile, LAUNCHPAD_SCHEMA } from "../input/json-schema.js";
 
 interface AppSource {
   id?: unknown;
@@ -533,6 +534,9 @@ export function resolveLaunchpad(file: string, diagnostics: Diagnostics, options
       if (resolved !== undefined) groups.push(resolved);
     }
   }
+
+  // D184: the misspelled settings (a "role" instead of "roles" shows a tile to everyone)
+  checkJsonFile(file, LAUNCHPAD_SCHEMA, "LPD018", "launchpad.json", diagnostics, file);
 
   const extra = Array.isArray(source.claims) ? source.claims.filter((c): c is string => typeof c === "string" && c !== "") : [];
   const claims = [...new Set([...apps.flatMap((a) => authorizationClaims(a.model?.authorizations)), ...extra])].sort();

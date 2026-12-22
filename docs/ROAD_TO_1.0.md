@@ -14,43 +14,45 @@ Until 1.0 (versions `0.x`), any minor version may change what a user relies on. 
   database, without a manual step;
 - the behavior measured against SAP BAIP does not go back from one version to the next.
 
-1.0 is **not** the end of the roadmap: the features left (phases 2 to 7) come in minor versions
-after it. 1.0 is about the stability of what exists and the proof of its fidelity.
+1.0 is **not** the end of the roadmap: the features left (phases 2 to 7, except ABAP Unit: B4) come
+in minor versions after it. 1.0 is about the stability of what exists and the proof of its fidelity.
 
 ## The plan
 
 | # | Item | Stage | Blocks 1.0 | Who |
 |---|---|---|---|---|
-| A1 | The public contract, written down | Contract | yes | Claude |
+| A1 | The public contract, written down (done: [D184](DECISIONS.md)) | Contract | yes | Claude |
 | A2 | Versioned migrations of the runtime tables | Contract | yes | Claude |
 | A3 | A format version in the backups | Contract | yes | Claude |
 | A4 | Deprecation policy and supported platforms | Contract | yes | Claude |
 | B1 | Round 3 on the SAP BAIP trial | Fidelity | yes | maintainer (trial), Claude (fixes) |
 | B2 | Conformance metrics in the CI (D100 of the roadmap) | Fidelity | yes | Claude |
 | B3 | Triage of the known gaps | Fidelity | yes | Claude, maintainer decides |
+| B4 | ABAP Unit: `rapt test` and VS Code (D96 of the roadmap) | Fidelity | yes | Claude |
 | C1 | Security review of what faces the Internet, `SECURITY.md` | Quality | yes | Claude |
 | C2 | Getting started tested from a clean machine | Quality | yes | Claude |
 | C3 | Release candidate in production | Release | yes | maintainer |
 | D | Features after 1.0, declared in the roadmap | Scope | no | Claude |
 
 The order follows the dependencies: the contract (A) says what the metrics (B2) and the tests (C2)
-protect; round 3 (B1) can run in parallel, as it needs only the trial.
+protect; round 3 (B1) can run in parallel, as it needs only the trial. ABAP Unit (B4) comes after
+the contract, which its command and its output join.
 
 ### A. The contract
 
-- **A1. The public contract, written down** (`docs/PUBLIC_API.md`). What a user may rely on,
-  and what may change at any time:
+- **A1. The public contract, written down** ([PUBLIC_API.md](PUBLIC_API.md), done: D184). What a
+  user may rely on, and what may change at any time:
   - public: the commands and options of `rapt` and their exit codes; the files a project writes
     (`rapt/config.json`, `launchpad.json`, `rapt/authorizations.json`, `rapt/mcp.json` and the
     others the GUIDE documents) and their fields; the environment variables of the
     [GUIDE](GUIDE.md); the URLs served (OData services, `/identity`, `/mcp`, `/health`, the Web
-    APIs); the exports of `@open-rap/runtime`; the names of the `rapt_*` tables, for backups and
-    grants; the format of the backups;
+    APIs); the exports of `@open-rap/runtime` the generated servers use; the names of the `rapt_*`
+    tables, for backups and grants; the format of the backups;
   - internal: the generated code and its layout (`dist/`, `.rapt/`), the columns of the `rapt_*`
     tables, the messages of the diagnostics (their codes are public, their text is not).
   - Each public file gets a JSON schema checked by `rapt check`, where it has none yet. A test
-    lists the commands, options and exports, and fails when one disappears without a deprecation
-    (A4).
+    lists the entries of the contract, and fails when one disappears. A4 adds the deprecation
+    that comes before a removal.
 - **A2. Versioned migrations of the runtime tables.** The tables of the applications follow the
   activation of SAP (D140): nothing to do. The runtime tables (`rapt_*`: drafts, identity, jobs,
   messages…) are created with `CREATE TABLE IF NOT EXISTS` and changed with `ADD COLUMN IF NOT
@@ -81,6 +83,12 @@ protect; round 3 (B1) can run in parallel, as it needs only the trial.
 - **B3. Triage of the known gaps.** Each line of [KNOWN_GAPS.md](../KNOWN_GAPS.md) gets a status:
   accepted for 1.x (with its reason, as the *Not planned* section does), or planned with its
   version. A gap that would force a breaking change after 1.0 is fixed before it.
+- **B4. ABAP Unit** (D96 of the [roadmap](ROADMAP.md), phase 3). The tool that runs the same tests
+  on SAP and here, and the first thing an ABAP developer looks for; the maintainer decided to have
+  it in 1.0. The test classes (`.testclasses.abap`) are transpiled with a clean-room
+  `cl_abap_unit_assert`; `rapt test [--json]` runs them on a fresh database; then the test doubles
+  released for ABAP Cloud (SQL, CDS, RAP BO), one pull request each; the Test Explorer of VS Code
+  and a tool of `rapt agent`.
 
 ### C. Quality and release
 
@@ -103,21 +111,15 @@ protect; round 3 (B1) can run in parallel, as it needs only the trial.
 These items of the [roadmap](ROADMAP.md) come in minor versions after 1.0, as additions that break
 nothing; the roadmap says so:
 
-- ABAP Unit, `rapt test` and VS Code (D96 of the roadmap);
 - the generation of Fiori elements applications (D80), ALP and OVP driven by annotations (D84),
   the extended `$apply` (D83b);
 - catchable SQL errors (D91), conversion exits and currencies (D92);
 - ABAP debugging, data preview, SQL trace and runtime errors (D97, D98), ATC-like checks (D101);
 - OData V2 (D85).
 
-**Open question for the maintainer**: ABAP Unit is the tool that runs the same tests on SAP and
-here, and the first thing an ABAP developer looks for. Keeping it after 1.0 makes 1.0 sooner;
-bringing it before makes 1.0 more complete. The plan keeps it after, unless the maintainer
-decides otherwise.
-
 ## Exit criteria of 1.0.0
 
-- A1 to A4, B1 to B3, C1 and C2 merged; their checks are in the CI.
+- A1 to A4, B1 to B4, C1 and C2 merged; their checks are in the CI.
 - The conformance report of B2 has no indicator that goes back, and every difference with SAP
   found by round 3 is fixed or written as a gap.
 - The last release candidate ran in production without a fix for the period agreed with the

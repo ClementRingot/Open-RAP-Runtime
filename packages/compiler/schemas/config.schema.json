@@ -1,0 +1,357 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://unpkg.com/@open-rap/compiler/schemas/config.schema.json",
+  "title": "Open RAP Runtime: rapt/config.json",
+  "type": "object",
+  "description": "The configuration of a project.",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "The address of this schema, for the editors."
+    },
+    "mode": {
+      "enum": [
+        "standard",
+        "enhanced"
+      ],
+      "description": "standard (default): as on SAP; enhanced: with the extensions of Open RAP Runtime."
+    },
+    "ui": {
+      "type": "object",
+      "description": "The generated UI.",
+      "properties": {
+        "floorplans": {
+          "type": "object",
+          "description": "The floorplan of the root entity sets.",
+          "additionalProperties": {
+            "enum": [
+              "listReport",
+              "worklist",
+              "analyticalListPage",
+              "formEntry"
+            ]
+          }
+        },
+        "overview": {
+          "type": "object",
+          "description": "An Overview Page as start page.",
+          "properties": {
+            "title": {
+              "type": "string",
+              "description": "The title of the page."
+            },
+            "cards": {
+              "type": "array",
+              "description": "The cards, in order.",
+              "items": {
+                "type": "object",
+                "description": "A card.",
+                "properties": {
+                  "type": {
+                    "enum": [
+                      "list",
+                      "table",
+                      "chart",
+                      "kpi"
+                    ],
+                    "description": "The kind of card."
+                  },
+                  "entitySet": {
+                    "type": "string",
+                    "description": "The entity set the card reads."
+                  },
+                  "title": {
+                    "type": "string",
+                    "description": "The title of the card."
+                  },
+                  "subtitle": {
+                    "type": "string",
+                    "description": "The subtitle of the card."
+                  },
+                  "filter": {
+                    "type": "string",
+                    "description": "An OData $filter."
+                  },
+                  "orderby": {
+                    "type": "string",
+                    "description": "An OData $orderby."
+                  },
+                  "top": {
+                    "type": "number",
+                    "description": "The number of rows."
+                  },
+                  "chart": {
+                    "type": "string",
+                    "description": "The qualifier of the @UI.chart annotation."
+                  },
+                  "measure": {
+                    "type": "string",
+                    "description": "The property a kpi card aggregates."
+                  },
+                  "aggregation": {
+                    "enum": [
+                      "sum",
+                      "min",
+                      "max",
+                      "average",
+                      "count"
+                    ],
+                    "description": "The aggregation of a kpi card."
+                  }
+                },
+                "additionalProperties": false,
+                "required": [
+                  "type",
+                  "entitySet"
+                ]
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "cards"
+          ]
+        },
+        "extensions": {
+          "type": "object",
+          "description": "The extensions of the pages, by entity set.",
+          "additionalProperties": {
+            "type": "object",
+            "description": "The pages of an entity set.",
+            "properties": {
+              "listReport": {
+                "type": "object",
+                "description": "The list report.",
+                "properties": {
+                  "columns": {
+                    "type": "object",
+                    "description": "Custom columns, by key.",
+                    "additionalProperties": {
+                      "type": "object",
+                      "description": "A custom column.",
+                      "properties": {
+                        "header": {
+                          "type": "string",
+                          "description": "The header of the column."
+                        },
+                        "template": {
+                          "type": "string",
+                          "description": "The path of an XML fragment in ext/, without .fragment.xml."
+                        },
+                        "width": {
+                          "type": "string",
+                          "description": "The width (8rem)."
+                        },
+                        "position": {
+                          "type": "object",
+                          "description": "Where the extension goes.",
+                          "properties": {
+                            "placement": {
+                              "enum": [
+                                "Before",
+                                "After"
+                              ],
+                              "description": "Before or after the anchor."
+                            },
+                            "anchor": {
+                              "type": "string",
+                              "description": "The id of the column, section or facet it is placed next to."
+                            }
+                          },
+                          "additionalProperties": false,
+                          "required": [
+                            "placement"
+                          ]
+                        }
+                      },
+                      "additionalProperties": false,
+                      "required": [
+                        "template"
+                      ]
+                    }
+                  },
+                  "actions": {
+                    "type": "object",
+                    "description": "Custom actions, by key.",
+                    "additionalProperties": {
+                      "type": "object",
+                      "description": "A custom action.",
+                      "properties": {
+                        "text": {
+                          "type": "string",
+                          "description": "The text of the button."
+                        },
+                        "press": {
+                          "type": "string",
+                          "description": "A module of ext/ and its function: ext/controller/Handlers.print."
+                        },
+                        "requiresSelection": {
+                          "type": "boolean",
+                          "description": "List report: the button needs a selected row."
+                        }
+                      },
+                      "additionalProperties": false,
+                      "required": [
+                        "press"
+                      ]
+                    }
+                  },
+                  "controller": {
+                    "type": "string",
+                    "description": "The path of a controller extension in ext/, without .js."
+                  }
+                },
+                "additionalProperties": false
+              },
+              "objectPage": {
+                "type": "object",
+                "description": "The object page.",
+                "properties": {
+                  "sections": {
+                    "type": "object",
+                    "description": "Custom sections, by key.",
+                    "additionalProperties": {
+                      "type": "object",
+                      "description": "A custom section.",
+                      "properties": {
+                        "title": {
+                          "type": "string",
+                          "description": "The title of the section."
+                        },
+                        "template": {
+                          "type": "string",
+                          "description": "The path of an XML fragment in ext/, without .fragment.xml."
+                        },
+                        "position": {
+                          "type": "object",
+                          "description": "Where the extension goes.",
+                          "properties": {
+                            "placement": {
+                              "enum": [
+                                "Before",
+                                "After"
+                              ],
+                              "description": "Before or after the anchor."
+                            },
+                            "anchor": {
+                              "type": "string",
+                              "description": "The id of the column, section or facet it is placed next to."
+                            }
+                          },
+                          "additionalProperties": false,
+                          "required": [
+                            "placement"
+                          ]
+                        }
+                      },
+                      "additionalProperties": false,
+                      "required": [
+                        "template"
+                      ]
+                    }
+                  },
+                  "actions": {
+                    "type": "object",
+                    "description": "Custom actions, by key.",
+                    "additionalProperties": {
+                      "type": "object",
+                      "description": "A custom action.",
+                      "properties": {
+                        "text": {
+                          "type": "string",
+                          "description": "The text of the button."
+                        },
+                        "press": {
+                          "type": "string",
+                          "description": "A module of ext/ and its function: ext/controller/Handlers.print."
+                        },
+                        "requiresSelection": {
+                          "type": "boolean",
+                          "description": "List report: the button needs a selected row."
+                        }
+                      },
+                      "additionalProperties": false,
+                      "required": [
+                        "press"
+                      ]
+                    }
+                  },
+                  "controller": {
+                    "type": "string",
+                    "description": "The path of a controller extension in ext/, without .js."
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "changeHistory": {
+          "type": "boolean",
+          "description": "Enhanced mode: the change history section of the object pages."
+        },
+        "settings": {
+          "type": "object",
+          "description": "The page settings, by entity set.",
+          "additionalProperties": {
+            "type": "object",
+            "description": "The pages of an entity set.",
+            "properties": {
+              "listReport": {
+                "type": "object",
+                "description": "The list report.",
+                "properties": {
+                  "showClearButton": {
+                    "type": "boolean",
+                    "description": "A Clear button in the filter bar."
+                  },
+                  "liveMode": {
+                    "type": "boolean",
+                    "description": "The list follows the filters without Go."
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "components": {
+      "type": "array",
+      "description": "The components of the workspace the project reads.",
+      "items": {
+        "type": "object",
+        "description": "A component.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Its name: letters in lower case, digits, _.",
+            "pattern": "^[a-z][a-z0-9_]{0,29}$"
+          },
+          "source": {
+            "type": "string",
+            "description": "The folder of its sources, relative to the project."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "source"
+        ]
+      }
+    },
+    "released": {
+      "type": "array",
+      "description": "The objects the project releases (C1) to the other components.",
+      "items": {
+        "type": "string",
+        "description": "The name of an object."
+      }
+    }
+  },
+  "additionalProperties": false
+}

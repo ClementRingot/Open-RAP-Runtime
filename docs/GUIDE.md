@@ -592,6 +592,19 @@ WITH` and `CASE DATA TYPE OF` are not bridged. The bridges and their limits:
 | `number-ranges.json` | intervals of `cl_numberrange_runtime` (required in `standard` mode: `cx_nr_object_not_found` otherwise, D97) | [D40](DECISIONS.md) |
 | `mcp.json` | MCP tools and their descriptions | [D47](DECISIONS.md) |
 
+Each file, and `launchpad.json`, has a JSON schema ([D184](DECISIONS.md)). `rapt check` reports a
+setting the schema does not know or a value of the wrong type with its line (CFG004, LPD018 for
+`launchpad.json`), instead of leaving it out in silence. VS Code completes and checks the files
+with the extension; another editor does with the address of the schema in the file:
+
+```json
+{ "$schema": "https://unpkg.com/@open-rap/compiler/schemas/config.schema.json", "mode": "standard" }
+```
+
+The other schemas: `authorizations`, `number-ranges`, `seed`, `mcp` and `launchpad`
+(`<name>.schema.json`). What stays stable from one version to the next, in these files and
+elsewhere: [PUBLIC_API.md](PUBLIC_API.md).
+
 **Components of the workspace** ([D159](DECISIONS.md)). A project can read the
 views of another project of the workspace, as a software component reads on SAP the views
 another one releases for use in the system (contract C1). The project names it in its
@@ -1255,14 +1268,16 @@ and `rapt floorplan`: `--launchpad <file>` (another launchpad) and `--no-launchp
 | `USER_TIME_ZONE` | UTC | time zone of the users whose token has no `zoneinfo` claim (and of the development user): a SAP key of I_TimeZone (`CET`) or an IANA name (`Europe/Paris`) (D131) |
 | `DEV_OAUTH`, `DEV_OAUTH_CLIENTS` | `on` in `rapt dev` | development OAuth 2.0 server under `/oauth` (D60) |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_AUDIENCE`, `OIDC_REQUIRED_ROLE` | — | identity provider |
+| `OIDC_DISCOVERY_URL` | `OIDC_ISSUER` | the address where the server reads the metadata of the identity provider, when it is not the public issuer (an internal URL) |
 | `OIDC_MCP_SCOPES` | — | scopes the MCP clients ask for, in the metadata of `/mcp` (D113) |
 | `OIDC_USER_CLAIM`, `OIDC_ROLES_CLAIM` | `preferred_username`, Keycloak roles | claims of the user and of the roles; the user becomes the ABAP name (`sy-uname`): itself in upper case up to 12 characters, a generated name `CB…` beyond (D114) |
 | `SESSION_SECRET` | — | signature of the sessions (shared with the launchpad) |
+| `APP_<ID>_URL` | the `url` of `launchpad.json` | launchpad: where it reaches an application (`APP_TRAVEL_URL`; the `-` of the id become `_`) |
 | `AUTHORIZATIONS_FILE` | — | roles replacing `rapt/authorizations.json` |
 | `DESTINATION_<NAME>_URL`, `_USER`, `_PASSWORD`, `_TOKEN`, `_HEADERS` | — | remote APIs |
 | `DESTINATION_<NAME>_TOKEN_URL`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_CLIENT_AUTH`, `_SCOPE`, `_TOKEN_PARAMS` | `_CLIENT_AUTH`: `basic` | OAuth 2.0 client credentials of a remote API (D122) |
 | `DESTINATION_<NAME>_CLIENT_CERT`, `_CLIENT_KEY`, `_CLIENT_KEY_PASSPHRASE`, `_CA`, `_CLIENT_KEY_ID` | — | X.509 client certificate, certificate authority of the server, `kid` of a client assertion (D124) |
-| `DESTINATION_<NAME>_OAUTH1_CONSUMER_KEY`, `_CONSUMER_SECRET`, `_TOKEN`, `_TOKEN_SECRET`, `_SIGNATURE_METHOD`, `_REALM` | `HMAC-SHA1` | OAuth 1.0 of a remote API (D124) |
+| `DESTINATION_<NAME>_OAUTH1_CONSUMER_KEY`, `_OAUTH1_CONSUMER_SECRET`, `_OAUTH1_TOKEN`, `_OAUTH1_TOKEN_SECRET`, `_OAUTH1_SIGNATURE_METHOD`, `_OAUTH1_REALM` | `HMAC-SHA1` | OAuth 1.0 of a remote API (D124) |
 | `DESTINATION_ADS_URL` (and the OAuth 2.0 variables of the destination `ADS`) | — | the REST API of the SAP Forms Service by Adobe, which renders the XDP layouts of the print forms (D145) |
 | `DESTINATION_<NAME>_REFRESH_TOKEN` | — | OAuth 2.0 refresh token of a remote API, replaced in the database (encrypted) when the provider rotates it (D123) |
 | `MAIL_SMTP_URL`, `MAIL_FROM` | — | e-mails |

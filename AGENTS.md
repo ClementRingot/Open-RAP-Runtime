@@ -9,7 +9,7 @@ writes an `AGENTS.md` in the projects it creates.
 A TypeScript compiler (pnpm monorepo) that turns the sources of a RAP BO (abapGit format) into a
 Node.js application: OData V4, RAP managed runtime, ABAP transpiled by abaplint, PostgreSQL,
 OpenUI5 UI. Read [README.md](README.md), [docs/GUIDE.md](docs/GUIDE.md) and the list of decisions
-[docs/DECISIONS.md](docs/DECISIONS.md) (D1 to D163) first.
+[docs/DECISIONS.md](docs/DECISIONS.md) first.
 
 ```
 packages/model/      types of the IR (model.json) and shared derivations (OData, value helps, MCP)
@@ -77,6 +77,11 @@ after a change to the compiler.
     (`pnpm changeset`: `patch` for a fix, `minor` for a feature; one line in English for the
     changelog), or `pnpm changeset add --empty` when it must not be released; the CI checks it.
     The *Version packages* pull request bumps the versions, its merge releases.
+
+11. **Public contract** (D184): an option, a setting of a project file, a variable, a route or a
+    diagnostic code is a promise. [docs/PUBLIC_API.md](docs/PUBLIC_API.md) says how to add one
+    (`UPDATE_PUBLIC_API=1`) and when one may go; a setting changes with its JSON schema
+    (`packages/compiler/schemas/`).
 
 ## Adding a feature, in practice
 

@@ -40,6 +40,7 @@ export function loadNumberRanges(project: Project, diagnostics: Diagnostics): Nu
   }
   const intervals: NumberRangeIntervalModel[] = [];
   for (const [object, value] of Object.entries(json as Record<string, unknown>)) {
+    if (object === "$schema") continue; // D184: the schema of the file, for the editors
     if (object.length > 10) {
       diagnostics.error("NR001", `${object}: a number range object has at most 10 characters`, at);
       continue;
