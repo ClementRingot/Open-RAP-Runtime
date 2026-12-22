@@ -492,7 +492,7 @@ async function decode(bytes: Buffer, page: CodePage): Promise<string> {
 // ------------------------------------------------------------------------------ regular expressions
 
 /** An ABAP pattern as a JavaScript one: extended mode (x) strips spaces and comments. */
-function regExp(pattern: string, flags: string, global = true): RegExp {
+export function abapRegExp(pattern: string, flags: string, global = true): RegExp {
   let source = pattern;
   if (flags.includes("x")) {
     let out = "";
@@ -534,7 +534,7 @@ function regExp(pattern: string, flags: string, global = true): RegExp {
 
 async function compile(pattern: string, flags: string): Promise<RegExp> {
   try {
-    return regExp(pattern, flags);
+    return abapRegExp(pattern, flags);
   } catch (e) {
     return raise("cx_sy_regex", `invalid regular expression ${pattern}: ${(e as Error).message}`);
   }

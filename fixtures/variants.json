@@ -334,5 +334,23 @@
     ]
    ]
   }
+ },
+ "unit": {
+  "description": "Round 3 (D185): ABAP Unit. Test classes of the behavior pool (its handler class called directly, EML with COMMIT ENTITIES and ROLLBACK ENTITIES) and the class ZRT_CL_ROUND3_UNIT, whose test classes show how SAP ends each kind of test, to compare with rapt test (round-3.md). Some of its tests fail on purpose.",
+  "add": "fixtures/variants/unit",
+  "files": {
+   "zbp_rt_r_travel.clas.locals_imp.abap": [
+    [
+     "CLASS lhc_travel DEFINITION INHERITING FROM cl_abap_behavior_handler.",
+     "CLASS ltc_travel DEFINITION DEFERRED FOR TESTING.\n\nCLASS lhc_travel DEFINITION INHERITING FROM cl_abap_behavior_handler FRIENDS ltc_travel."
+    ]
+   ],
+   "zbp_rt_r_travel.clas.xml": [
+    [
+     "    <UNICODE>X</UNICODE>",
+     "    <UNICODE>X</UNICODE>\n    <WITH_UNIT_TESTS>X</WITH_UNIT_TESTS>"
+    ]
+   ]
+  }
  }
 }

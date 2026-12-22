@@ -4,7 +4,7 @@
  * (decision D16); the session time zone is UTC.
  */
 
-import { Kysely, PostgresDialect, sql, type Dialect } from "kysely";
+import { Kysely, PGliteDialect, PostgresDialect, sql, type Dialect } from "kysely";
 import pg from "pg";
 import { resolveAbapSqlSchema, withAbapSqlSchema } from "./abap-schema.js";
 import { resolveComponentSchemas, withComponentSchemas } from "./component-schema.js";
@@ -95,6 +95,15 @@ export async function createSearchPathSchema(db: Database): Promise<string | und
 
 export function createDatabase(dialect: Dialect): Database {
   return new Kysely({ dialect });
+}
+
+/** Embedded PostgreSQL (PGlite) for development, an optional dependency: in a folder, or in memory without one. */
+export async function embeddedDatabase(dir?: string): Promise<Database> {
+  const { PGlite } = (await import("@electric-sql/pglite" as string)) as { PGlite: { create(options: unknown): Promise<unknown> } };
+  const pglite = await PGlite.create({ ...(dir === undefined ? {} : { dataDir: dir }), parsers: PGLITE_PARSERS });
+  const db = createDatabase(new PGliteDialect({ pglite: pglite as ConstructorParameters<typeof PGliteDialect>[0]["pglite"] }));
+  await sql.raw("SET TIME ZONE 'UTC'").execute(db);
+  return db;
 }
 
 let savepoints = 0;

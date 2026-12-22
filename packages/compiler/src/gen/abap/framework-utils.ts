@@ -13,6 +13,7 @@
  */
 
 import type { FrameworkSource } from "./framework.js";
+import { UNIT_FRAMEWORK_SOURCES } from "./framework-unit.js";
 
 // ------------------------------------------------------------------------------ DDIC types
 
@@ -4671,6 +4672,7 @@ const intf = (name: string, source: string): FrameworkSource => ({ fileName: `${
 /** The utilities, given to the transpiler only when a project uses them (frameworkClosure). */
 export const UTILS_FRAMEWORK_SOURCES: FrameworkSource[] = [
   ...DDIC,
+  ...UNIT_FRAMEWORK_SOURCES,
   { fileName: "abap.type.abap", source: TYPE_POOL_ABAP },
   ...EXCEPTIONS,
   clas("/ui2/cl_json", UI2_CL_JSON),

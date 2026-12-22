@@ -23,12 +23,13 @@ import { loadProject } from "./input/project.js";
 import { buildModel, type BuildOptions } from "./ir/builder.js";
 import { LaunchpadDevSession, type LaunchpadDevOptions } from "./launchpad/dev.js";
 import { registerApp, type RegisterResult } from "./launchpad/workspace.js";
+import { countTests, formatTests, runTests, type TestOptions } from "./test.js";
 import { ui5Lint } from "./ui5lint.js";
 import { COMPILER_VERSION } from "./version.js";
 import { compareMetadata, comparisonReport } from "./conformance/metadata.js";
 
 /** The commands of rapt: part of the public contract (docs/PUBLIC_API.md, D184), checked by public-api.test.ts. */
-export const COMMANDS: readonly string[] = ["check", "ir", "build", "launchpad", "dev", "new", "abapgit", "mcp", "generate", "floorplan", "freestyle", "ui5lint", "conformance", "agent"];
+export const COMMANDS: readonly string[] = ["check", "ir", "build", "launchpad", "dev", "test", "new", "abapgit", "mcp", "generate", "floorplan", "freestyle", "ui5lint", "conformance", "agent"];
 
 /** The options of the commands, part of the public contract as well. */
 export const OPTIONS: Readonly<Record<string, { type: "string" | "boolean"; short?: string }>> = {
@@ -54,6 +55,7 @@ export const OPTIONS: Readonly<Record<string, { type: "string" | "boolean"; shor
   type: { type: "string" },
   launchpad: { type: "string" },
   "no-launchpad": { type: "boolean" },
+  filter: { type: "string" },
   "warnings-as-errors": { type: "boolean" },
   suffix: { type: "string" },
   sap: { type: "string" },
@@ -80,6 +82,8 @@ Usage:
   rapt dev   <src> [--port <n>] [--out <dir>]    build, run with an embedded database, rebuild on change;
                                                  --fe-check: where to point an SAP Fiori elements application,
                                                  run locally under your own SAP license (D79)
+  rapt test  <src> [--filter <text>]             run the ABAP Unit tests (test classes FOR TESTING) on a fresh
+                                                 database in memory; exit code 1 when a test does not pass
   rapt new   <src> <Entity> [--prefix Z…]        write the sources of a new business object (and their XML),
                                                  and add the application to the launchpad of the workspace;
                                                  --binding-type webapi: an API for other systems, without UI,
@@ -123,8 +127,9 @@ Options:
   --port <n>         port of the application (rapt dev, default: PORT, else 8080), of the launchpad
                      (rapt launchpad dev, default 8090)
   --host <address>   interface of rapt dev, rapt launchpad dev (default 127.0.0.1; 0.0.0.0: the network)
-  --json             machine-readable output (rapt check, rapt build, rapt launchpad, rapt new…: one JSON
+  --json             machine-readable output (rapt check, rapt build, rapt test, rapt new…: one JSON
                      object; rapt dev, rapt launchpad dev: one JSON event per line)
+  --filter <text>    rapt test: only the tests whose CLASS_POOL=>TEST_CLASS->METHOD contains the text
   --prefix <Z…>      prefix of the object names (rapt new, default Z): ZRT → zrt_travel, ZRT_R_Travel…
   --description <t>  description of the business object (rapt new)
   --from <name>      rapt generate: the object the new one derives from (view ← table, projection ← view,
@@ -256,6 +261,9 @@ export async function main(argv: string[]): Promise<number> {
     return dev(source, options, parsed.values["out"], parsed.values["port"], parsed.values["json"] === true, parsed.values["host"], parsed.values["fe-check"] === true);
   }
   const json = parsed.values["json"] === true;
+  if (command === "test") {
+    return testCommand(source, { ...options, ...(typeof parsed.values["filter"] === "string" ? { filter: parsed.values["filter"] } : {}) }, json);
+  }
   const project = loadProject(source);
   if (command === "build") {
     const out = parsed.values["out"];
@@ -316,6 +324,32 @@ export async function main(argv: string[]): Promise<number> {
       process.stderr.write(`unknown command ${command}\n\n${USAGE}`);
       return 2;
   }
+}
+
+/** `rapt test <src> [--filter <text>]` (D185): 1 when a test does not pass, or when no test matches the filter. */
+async function testCommand(source: string, options: TestOptions, json: boolean): Promise<number> {
+  const result = await runTests(source, options);
+  const tests = result.tests ?? [];
+  const counts = countTests(tests);
+  const filter = options.filter ?? "";
+  const unmatched = result.tests !== undefined && tests.length === 0 && filter !== "";
+  const error = result.error ?? (unmatched ? `no test matches --filter ${filter}` : undefined);
+  const ok = result.tests !== undefined && error === undefined && counts.failed === 0 && counts.error === 0;
+  if (json) {
+    const located = tests.map((t) => ({ ...t, path: path.join(result.root, ...t.file.split("/")) }));
+    writeJson("test", result.root, result.diagnostics, ok, { ...(error === undefined ? {} : { error }), totals: counts, tests: located });
+    return ok ? 0 : 1;
+  }
+  // the diagnostics that keep the tests from running; rapt check shows the others
+  for (const d of result.diagnostics.errors()) {
+    process.stderr.write(`${formatDiagnostic(d)}\n`);
+  }
+  if (error !== undefined) {
+    process.stderr.write(`${error}\n`);
+  } else if (result.tests !== undefined) {
+    process.stdout.write(tests.length === 0 ? "no ABAP Unit test: write a class FOR TESTING in <class>.clas.testclasses.abap\n" : formatTests(tests));
+  }
+  return ok ? 0 : 1;
 }
 
 /** `rapt conformance compare <src> --sap <file>` (D90): the $metadata of the service against the one of SAP BTP. */

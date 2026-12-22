@@ -1,0 +1,179 @@
+/**
+ * `rapt test` (decision D185): the test classes the compiler finds, the production code without
+ * them, and the command itself, in the process that runs the tests. The assertions and the LUWs
+ * of the tests are in packages/runtime/test/unit.test.ts.
+ */
+
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { UnitTestPlan, UnitTestResult } from "@open-rap/model";
+import { newBusinessObject } from "../src/authoring/new.js";
+import { generateApplication } from "../src/build.js";
+import { main } from "../src/cli.js";
+import { loadProject } from "../src/input/project.js";
+import { runTests } from "../src/test.js";
+import { FIXTURE_DIR, fixtureVariant, lf } from "./helpers.js";
+
+const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
+const FOLDER = path.join(ROOT, "fixtures", "variants", "unit");
+const TESTS = "zrt_cl_round3_unit.clas.testclasses.abap";
+const source = (name: string): string => lf(readFileSync(path.join(FOLDER, name), "utf8"));
+/** The line of the first occurrence of a text in a file of the variant. */
+const lineOf = (name: string, text: string): number => source(name).split("\n").findIndex((l) => l.includes(text)) + 1;
+
+/** The travel fixture with the variant `unit` of fixtures/variants.json. */
+function unitVariant(changes: Record<string, string> = {}): { dir: string; cleanup: () => void } {
+  const { files } = (JSON.parse(readFileSync(path.join(ROOT, "fixtures", "variants.json"), "utf8")) as Record<string, { files: Record<string, Array<[string, string]>> }>)["unit"] as { files: Record<string, Array<[string, string]>> };
+  return fixtureVariant({
+    ...Object.fromEntries(readdirSync(FOLDER).map((name) => [name, source(name)])),
+    ...Object.fromEntries(Object.entries(files).map(([name, replacements]) => [name, (content: string) => replacements.reduce((text, [from, to]) => text.replace(from, () => to), lf(content))])),
+    ...changes,
+  });
+}
+
+let variant: ReturnType<typeof unitVariant>;
+beforeAll(() => {
+  variant = unitVariant();
+});
+afterAll(() => variant.cleanup());
+
+describe("the test classes of a project (D185)", () => {
+  it("lists the test classes and their methods, those of an abstract test class in its subclasses", async () => {
+    const { files, diagnostics } = await generateApplication(loadProject(variant.dir), { scaffold: false, tests: true });
+    expect(diagnostics.errors()).toEqual([]);
+    const plan = JSON.parse(files.find((f) => f.path === "abap/tests.json")?.content ?? "{}") as UnitTestPlan;
+    // ltc_base is abstract, ltc_between is a constraint without test methods
+    expect(plan.classes.map((c) => c.class)).toEqual(["LTC_TRAVEL", "LTC_INHERITING", "LTC_ASSERTIONS", "LTC_OUTCOMES", "LTC_SETUP_FAILS", "LTC_ISOLATION", "LTC_QUIT_CLASS"]);
+    expect(plan.classes[1]).toMatchObject({
+      object: "ZRT_CL_ROUND3_UNIT",
+      riskLevel: "HARMLESS",
+      duration: "SHORT",
+      file: `src/${TESTS}`,
+      fixture: { classSetup: ["LTC_BASE"], setup: ["LTC_BASE", "LTC_INHERITING"], teardown: [], classTeardown: [] },
+    });
+    expect(plan.classes[1]?.methods.map((m) => [m.name, m.line])).toEqual([
+      ["REDEFINED", lineOf(TESTS, "cl_abap_unit_assert=>assert_equals( act = steps") - 1],
+      ["INHERITED", lineOf(TESTS, "METHOD inherited.")],
+      ["OWN", lineOf(TESTS, "METHOD own.")],
+    ]);
+  });
+
+  it("leaves the tests, the friends and the assertions out of the production code, as on SAP", async () => {
+    const { files, diagnostics } = await generateApplication(loadProject(variant.dir), { scaffold: false });
+    expect(diagnostics.errors()).toEqual([]);
+    const names = files.map((f) => f.path);
+    expect(names.filter((n) => /testclasses|unit_assert|tests\.json|\.map$/.test(n))).toEqual([]);
+    const pool = files.find((f) => f.path === "abap/src/zbp_rt_r_travel.clas.locals_imp.abap")?.content ?? "";
+    expect(pool).not.toMatch(/ltc_travel/i);
+    // the same lines, for the positions of the errors
+    expect(pool.split("\n").findIndex((l) => l.includes("CLASS lhc_travel DEFINITION"))).toBe(2);
+  });
+
+  it("leaves a global test class out of the production code", async () => {
+    const global = unitVariant({
+      "zrt_cl_global.clas.abap": "CLASS zrt_cl_global DEFINITION PUBLIC FINAL CREATE PUBLIC FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.\n  PRIVATE SECTION.\n    METHODS holds FOR TESTING.\nENDCLASS.\nCLASS zrt_cl_global IMPLEMENTATION.\n  METHOD holds.\n    DATA travel TYPE zrt_travel.\n    travel-travel_uuid = 'F0000000000000000000000000000001'.\n    INSERT zrt_travel FROM @travel.\n    cl_abap_unit_assert=>assert_subrc( ).\n  ENDMETHOD.\nENDCLASS.\n",
+      "zrt_cl_global.clas.xml": source("zrt_cl_round3_unit.clas.xml").replace("ZRT_CL_ROUND3_UNIT", "ZRT_CL_GLOBAL"),
+    });
+    try {
+      const production = await generateApplication(loadProject(global.dir), { scaffold: false });
+      expect(production.diagnostics.errors()).toEqual([]);
+      expect(production.files.some((f) => f.path.includes("zrt_cl_global"))).toBe(false);
+      const { tests, error } = await runTests(global.dir, { filter: "zrt_cl_global", env: {} });
+      expect(error).toBeUndefined();
+      expect(tests).toMatchObject([{ object: "ZRT_CL_GLOBAL", class: "ZRT_CL_GLOBAL", method: "HOLDS", status: "passed" }]);
+    } finally {
+      global.cleanup();
+    }
+  });
+
+  it("reports an error of a test class at its place, in rapt test only", async () => {
+    const wrong = unitVariant({ [TESTS]: source(TESTS).replace("cut->total( fee = '10.50'", "cut->totals( fee = '10.50'") });
+    try {
+      const { tests, diagnostics } = await runTests(wrong.dir, { env: {} });
+      expect(tests).toBeUndefined();
+      expect(diagnostics.errors()[0]).toMatchObject({ code: "ABP004", file: `src/${TESTS}`, line: lineOf(TESTS, "cut->total( fee = '10.50'") });
+      expect((await generateApplication(loadProject(wrong.dir), { scaffold: false })).diagnostics.errors()).toEqual([]);
+    } finally {
+      wrong.cleanup();
+    }
+  });
+});
+
+describe("rapt test", () => {
+  let out: string[];
+  let err: string[];
+  beforeEach(() => {
+    out = [];
+    err = [];
+    vi.spyOn(process.stdout, "write").mockImplementation((chunk) => out.push(String(chunk)) > 0);
+    vi.spyOn(process.stderr, "write").mockImplementation((chunk) => err.push(String(chunk)) > 0);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("--json: every test with its result, the failures at their line of the ABAP sources", async () => {
+    expect(await main(["test", variant.dir, "--json"]), err.join("")).toBe(1);
+    const report = JSON.parse(out.join("")) as { command: string; ok: boolean; totals: Record<string, number>; tests: Array<UnitTestResult & { path: string }> };
+    expect(report).toMatchObject({ command: "test", ok: false, totals: { passed: 18, failed: 7, error: 1, skipped: 2 } });
+    const alerts = (method: string): Array<[string, number | undefined]> => (report.tests.find((t) => t.class === "LTC_OUTCOMES" && t.method === method)?.alerts ?? []).map((a) => [a.file ?? "", a.line]);
+    const line = (text: string): [string, number] => [`src/${TESTS}`, lineOf(TESTS, text)];
+    expect(alerts("NOT_CAUGHT")).toEqual([line("'CATCH cx_root does not catch an assertion'")]);
+    expect(alerts("GOES_ON")).toEqual([line("msg = 'first'"), line("msg = 'second")]);
+    expect(alerts("NOT_EXECUTED")).toEqual([line("'not today'")]);
+    // a statement of several lines: its first one
+    expect(alerts("COMPARES_TABLES")).toEqual([line("act = VALUE tt_flight(")]);
+    // an exception: where it was raised
+    expect(alerts("RAISES")).toEqual([["src/zrt_cl_round3_unit.clas.abap", lineOf("zrt_cl_round3_unit.clas.abap", "result = price / persons")]]);
+    expect(report.tests[0]?.path).toBe(path.join(variant.dir, "src", "zbp_rt_r_travel.clas.testclasses.abap"));
+  });
+
+  it("--filter: the tests whose name contains the text; none is an error", async () => {
+    expect(await main(["test", variant.dir, "--filter", "ltc_travel->dates"]), err.join("")).toBe(0);
+    expect(out.join("")).toMatch(/^ZBP_RT_R_TRAVEL=>LTC_TRAVEL\n {2}passed {2}DATES_REFUSED \(\d+ ms\)\n {2}passed {2}DATES_ACCEPTED \(\d+ ms\)\n2 test\(s\): 2 passed, 0 failed, 0 in error, 0 skipped\n$/);
+    expect(await main(["test", variant.dir, "--filter", "nothing"])).toBe(1);
+    expect(err.join("")).toContain("no test matches --filter nothing");
+  });
+
+  it("without a test class: says how to write one", async () => {
+    const plain = fixtureVariant({});
+    try {
+      expect(await main(["test", plain.dir]), err.join("")).toBe(0);
+      expect(out.join("")).toContain("no ABAP Unit test: write a class FOR TESTING in <class>.clas.testclasses.abap");
+      expect(existsSync(path.join(plain.dir, ".rapt", "test", "abap", "tests.json"))).toBe(true);
+    } finally {
+      plain.cleanup();
+    }
+  });
+});
+
+describe("the components of the workspace (D159)", () => {
+  it("creates their schema and seed data in the database of the tests", async () => {
+    const root = mkdtempSync(path.join(tmpdir(), "rapt-unit-"));
+    try {
+      const core = path.join(root, "core");
+      cpSync(FIXTURE_DIR, core, { recursive: true, filter: (from) => !from.includes(".rapt") });
+      writeFileSync(path.join(core, "rapt", "config.json"), JSON.stringify({ released: ["ZRT_R_TRAVEL"] }));
+      writeFileSync(path.join(core, "rapt", "seed.json"), JSON.stringify({ zrt_travel: [{ travel_uuid: "f0000000-0000-0000-0000-000000000001", travel_id: "00000001" }] }));
+      const stocks = path.join(root, "stocks");
+      mkdirSync(stocks);
+      expect(newBusinessObject(stocks, "Stock", { prefix: "ZST" }).error).toBeUndefined();
+      mkdirSync(path.join(stocks, "rapt"), { recursive: true });
+      writeFileSync(path.join(stocks, "rapt", "config.json"), JSON.stringify({ components: [{ name: "core", source: "../core" }] }));
+      const src = path.join(stocks, "src");
+      writeFileSync(path.join(src, "zst_cl_travels.clas.abap"), "CLASS zst_cl_travels DEFINITION PUBLIC FINAL CREATE PUBLIC.\n  PUBLIC SECTION.\n    METHODS count RETURNING VALUE(result) TYPE i.\nENDCLASS.\nCLASS zst_cl_travels IMPLEMENTATION.\n  METHOD count.\n    SELECT COUNT( * ) FROM zrt_r_travel INTO @result.\n  ENDMETHOD.\nENDCLASS.\n");
+      writeFileSync(path.join(src, "zst_cl_travels.clas.xml"), source("zrt_cl_round3_unit.clas.xml").replace("ZRT_CL_ROUND3_UNIT", "ZST_CL_TRAVELS"));
+      writeFileSync(
+        path.join(src, "zst_cl_travels.clas.testclasses.abap"),
+        "CLASS ltc_travels DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.\n  PRIVATE SECTION.\n    METHODS count FOR TESTING.\nENDCLASS.\nCLASS ltc_travels IMPLEMENTATION.\n  METHOD count.\n    cl_abap_unit_assert=>assert_not_initial( NEW zst_cl_travels( )->count( ) ).\n  ENDMETHOD.\nENDCLASS.\n",
+      );
+      const { tests, error, diagnostics } = await runTests(stocks, { env: { RAPT_COMPONENT_CORE_SCHEMA: "elsewhere" } });
+      expect(diagnostics.errors()).toEqual([]);
+      expect(error).toBeUndefined();
+      expect(tests).toMatchObject([{ class: "LTC_TRAVELS", method: "COUNT", status: "passed", alerts: [] }]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});

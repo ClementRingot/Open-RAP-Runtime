@@ -669,6 +669,59 @@ administration app has its catalog: `RAPT_BC_APPLICATION_JOBS`, `RAPT_BC_APPLICA
 `RAPT_BC_SENT_EMAILS`, `RAPT_BC_NOTIFICATIONS`, `RAPT_BC_BUSINESS_EVENTS` (the role `ADMIN_ROLE` has
 them all). Diagnostics AUTH005 to AUTH007, LPD014.
 
+### Tests (ABAP Unit)
+
+The local test classes of a class are in its test include, `<class>.clas.testclasses.abap`, as in
+ADT (*Test Classes* tab). `rapt test <src>` runs them ([D185](DECISIONS.md)); the generated
+application does not contain them, as on SAP. The test class of a behavior pool is a friend of the
+handler class, to call its methods directly:
+
+```abap
+CLASS ltc_travel DEFINITION DEFERRED FOR TESTING.
+CLASS lhc_travel DEFINITION INHERITING FROM cl_abap_behavior_handler FRIENDS ltc_travel.
+```
+
+```abap
+CLASS ltc_travel DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
+  PRIVATE SECTION.
+    METHODS teardown.
+    METHODS dates_refused FOR TESTING.
+ENDCLASS.
+
+CLASS ltc_travel IMPLEMENTATION.
+  METHOD teardown.
+    ROLLBACK ENTITIES.
+  ENDMETHOD.
+
+  METHOD dates_refused.
+    MODIFY ENTITIES OF zrt_r_travel
+      ENTITY Travel
+        CREATE FIELDS ( TravelID AgencyID CustomerID BeginDate EndDate CurrencyCode )
+        WITH VALUE #( ( %cid = 'T1' TravelID = '99999901' AgencyID = '070001' CustomerID = '000001'
+                        BeginDate = '20300110' EndDate = '20300101' CurrencyCode = 'EUR' ) ).
+    COMMIT ENTITIES RESPONSE OF zrt_r_travel FAILED DATA(failed).
+    cl_abap_unit_assert=>assert_not_initial( act = failed-travel msg = 'the end is before the begin' ).
+  ENDMETHOD.
+ENDCLASS.
+```
+
+```text
+ZBP_RT_R_TRAVEL=>LTC_TRAVEL
+  passed  DATES_REFUSED (12 ms)
+1 test(s): 1 passed, 0 failed, 0 in error, 0 skipped
+```
+
+- The database is in memory, with the tables and the seed data (`rapt/seed.json`) of the project
+  and of its components: never the one of `DATABASE_URL`. What a test writes is undone after it;
+  what `class_setup` writes stays for the tests of the class. A test may write the tables (`INSERT
+  zrt_travel FROM TABLE @…`) to prepare its data, and commit several times.
+- The user is the one of `rapt dev`: `DEV_USER`, `DEV_ROLES` (§12).
+- `--filter ltc_travel` runs the tests whose name (`ZBP_RT_R_TRAVEL=>LTC_TRAVEL->DATES_REFUSED`)
+  contains the text. A failure gives the line of the assertion, the values and their differences.
+- The exit code is 1 when a test does not pass: `rapt test` fits in the CI of the project.
+- The test doubles (`cl_cds_test_environment`…) are not provided yet
+  ([KNOWN_GAPS.md](../KNOWN_GAPS.md#abap-unit-d185)).
+
 ## 6. The generated UI
 
 The List Report and the Object Page follow the `@UI` annotations: `headerInfo`, `lineItem`
@@ -1228,6 +1281,7 @@ Dockerfile, docker-compose.yml, keycloak/, manifest.yml   container, PostgreSQL,
 |---|---|
 | `rapt check <src>` | diagnostics (`file:line:column: severity CODE message`), exit code 1 on error |
 | `rapt build <src> --out <dir>` | generated application |
+| `rapt test <src> [--filter text]` | runs the ABAP Unit tests (§5), exit code 1 when one does not pass |
 | `rapt dev <src> [--fe-check]` | development loop; `--fe-check`: where to point an SAP Fiori elements application (§7) |
 | `rapt new <src> <Entity> [--prefix ZRT] [--description …] [--binding-type webapi]` | complete BO, added to the launchpad of the workspace; with `--binding-type webapi`, a Web API (no UI, not in the launchpad) |
 | `rapt new <src> --template management [--prefix ZMG] [--mode enhanced]` | a sales management application to start from (D148), added to the launchpad of the workspace |
@@ -1375,6 +1429,7 @@ Then:
 3. After each change: `rapt check` until there are zero errors; the codes are explained in
    [DIAGNOSTICS.md](DIAGNOSTICS.md); what is not supported is in
    [KNOWN_GAPS.md](../KNOWN_GAPS.md) with the workaround.
+   Write ABAP Unit tests for the logic of the BO, and run them with `rapt test <src> --json` (§5).
 4. Check the behavior: with `rapt agent`, `rapt_request` (`{ "method": "POST", "path": "Travel",
    "body": {…} }`, then the actions and reads; `reset: true` empties the database); otherwise
    `rapt dev <src> --json` (`ready` event), then the OData (`/sap/opu/odata4/…`) or the MCP

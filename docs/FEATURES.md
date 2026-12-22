@@ -87,7 +87,7 @@ dependent ETag, remote APIs.
 
 | Feature | Status | Note |
 |---|---|---|
-| `determination … on modify` (triggers `create`, `field`) | ✅ | D21 semantics, in rounds; an internal action run from a determination. |
+| `determination … on modify` (triggers `create`, `field`) | ✅ | D21 semantics, in rounds; an internal action run from a determination. Also at the end of a `MODIFY ENTITIES` of a consumer: background operation, job, event handler, test (D185). |
 | `update`, `delete` triggers | ✅ | `delete`: the determination receives the keys of the deleted instances (still in the database until the save). |
 | `determination … on save` | ✅ | |
 | `validation … on save` | ✅ | Failure → 400 and rollback of the LUW. |
@@ -367,5 +367,6 @@ Bridged while `@abaplint/core` does not know them; each bridge goes once it does
 | npm package `@open-rap/cli` (`rapt`, `npx @open-rap/cli`) | ✅ | D65, D112; archives of `pnpm pack` checked on each release before publication. |
 | Releases by Changesets (*Version packages* pull request, changelogs) and trusted publishing to npm, the Marketplace and Open VSX, without stored tokens | ✅ | D77, D78. |
 | Public contract recorded and tested; JSON schemas of the project files, checked by `rapt check` (CFG004, LPD018) and completed by VS Code | ✅ | D184, [PUBLIC_API.md](PUBLIC_API.md). |
+| ABAP Unit: `rapt test [--filter] [--json]`, test includes and global test classes, `cl_abap_unit_assert`, `if_constraint`, EML with several LUWs in a test | 🟡 | D185: step 1; the test doubles follow. Rolled back after each test, on a database in memory. |
 | Website with the documentation | ✅ | D62, D63. |
 | Feedback form (website, *RAP: Report a bug or request a feature…*) to the issues of the repository | ✅ | D71, D74. |

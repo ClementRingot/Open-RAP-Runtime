@@ -39,6 +39,9 @@ documents them).
   [codes](DIAGNOSTICS.md) with their meaning. The text of a message is not public.
 - `--json`: the properties of the answers. `rapt check --json`: `command`, `ok`, `root`, `counts`
   and `diagnostics` (`severity`, `code`, `message`, `file`, `path`, `line`, `column`).
+  `rapt test --json` adds `error` (why the tests did not run), `totals` (`passed`, `failed`,
+  `error`, `skipped`) and `tests` (`object`, `class`, `method`, `status`, `duration`, `file`,
+  `path`, `line`, and the `alerts`: `message`, `expected`, `actual`, `differences`, `file`, `line`).
 
 ### The files of a project
 

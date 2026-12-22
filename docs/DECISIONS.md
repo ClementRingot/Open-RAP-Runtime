@@ -5818,3 +5818,45 @@ _The issues moved to the repository itself once public: see D74._
   and the diagnostics page; the routes of an application and of a launchpad; the exit codes);
   `compiler/test/json-schema.test.ts` (the same verdicts as Ajv, the positions, CFG004 and LPD018,
   no repetition of what the readers report, `$schema` in every file).
+
+## D185 — ABAP Unit: `rapt test`, step 1 (the test classes and `cl_abap_unit_assert`)
+
+- **Context**: ABAP Unit is the first thing an ABAP developer looks for, and an oracle: the same
+  tests run on SAP and here (B4 of [ROAD_TO_1.0.md](ROAD_TO_1.0.md), D96 of the roadmap). The test
+  doubles, the Test Explorer of VS Code and the tool of `rapt agent` follow, one pull request each.
+- **Decision**:
+  - `rapt test <src> [--filter text] [--json]` runs the test classes (`FOR TESTING`) of the test
+    includes (`.clas.testclasses.abap`) and the global test classes. Exit code 0: they all pass, or
+    there is none (a message says how to write one); 1: a test failed or ended in error, the
+    sources do not compile, or `--filter` finds nothing.
+  - The production code (`rapt build`, `rapt dev`, `rapt check`) is generated without the tests, as
+    on SAP: `CLASS ltc DEFINITION DEFERRED FOR TESTING` and the test classes among the `FRIENDS` of
+    a handler class are left out. An error in a test class is reported by `rapt test`.
+  - The tests run in a process of their own, in `.rapt/test`, on an empty PostgreSQL in memory
+    (PGlite) with the schema and the seed data of the project and of its components (D159), never on
+    `DATABASE_URL`; the user is the one of `rapt dev` (`DEV_USER`, `DEV_ROLES`…).
+  - Each test class runs in a database transaction, rolled back at its end; the changes of a test
+    method are undone after its `teardown`, those of `class_setup` stay for all of them. In a test,
+    `COMMIT ENTITIES`, `ROLLBACK ENTITIES`, `COMMIT WORK` and `ROLLBACK WORK` end a LUW as often as
+    the test wants (savepoints); a commit that fails keeps the transactional buffer. What follows a
+    commit (bgPF, events, e-mails, jobs) does not start. A test class may write the database (ABAP
+    SQL), which ABP007 refuses elsewhere.
+  - `cl_abap_unit_assert`, `if_abap_unit_constant` and `if_constraint` are ours, written from the
+    SAP documentation. An assertion that fails ends the test (`quit`), and `CATCH cx_root` does not
+    catch it. The report gives the first line of the statement in the ABAP source, the values, and
+    the first differences of structures and tables; an exception is reported where it was raised.
+  - The source maps of the transpiler give the lines; only `rapt test` writes them.
+  - **Determinations on modify for EML consumers** (a fix the first test found): they ran at the
+    end of an OData request only. They now also run at the end of a `MODIFY ENTITIES` made outside
+    the handlers of the business object: a background operation, a job, an event handler, a test.
+    Their `failed` and `reported` are those of the statement. Within a handler, they still run
+    with the request (D21).
+- **Why**: a process of its own keeps the static attributes and the output of the tests away from
+  the command. Rolling back is faster than a new database per test, and gives each one the same
+  data. Assumed until round 3 settles it: the rollback after each test method, `teardown` after a
+  `setup` that fails, `assert_text_matches` on the whole text.
+- **Limits**: [KNOWN_GAPS.md](../KNOWN_GAPS.md#abap-unit-d185).
+- **Tests**: `runtime/test/unit.test.ts` (the variant `unit` of the fixture, also run on the trial
+  in round 3; the LUWs, the fixture, `quit`); `compiler/test/unit-tests.test.ts` (the classes
+  found, the production code without them, the command, the lines, a component);
+  `runtime/test/background.test.ts` (a determination on modify in a background operation).

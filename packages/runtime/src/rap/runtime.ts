@@ -14,6 +14,7 @@ import { abapSqlSchema } from "../db/abap-schema.js";
 import { AbapBridge, abapLanguage, loadAbap, setSystemFields, timeZoneSettings } from "../abap/bridge.js";
 import { abapGlobal } from "../abap/convert.js";
 import { AbapSqlClient } from "../abap/sql.js";
+import type { UnitTestRecorder } from "../abap/unit.js";
 import { Authorizations } from "../auth/authorizations.js";
 import type { User } from "../auth/user.js";
 import { BoModel } from "./bo.js";
@@ -26,6 +27,8 @@ export interface Statement {
   bdef: string;
   mode: AccessMode;
   responses: Responses;
+  /** The statement changes instances (MODIFY ENTITIES). */
+  modifies?: boolean;
 }
 
 /** Work to do once the LUW is committed (background processes, mails, D41). */
@@ -42,6 +45,11 @@ export interface BackgroundLuw {
   responses?: Responses;
   /** D150: between COMMIT ENTITIES BEGIN and COMMIT ENTITIES END (CONVERT KEY is allowed). */
   commitBlock?: boolean;
+  /**
+   * D185: an ABAP Unit test runs. COMMIT ENTITIES and ROLLBACK ENTITIES end a LUW as often as the
+   * test wants, inside the transaction of the test class (savepoint `rapt_luw`).
+   */
+  unit?: { recorder: UnitTestRecorder };
 }
 
 export interface LuwContext {
@@ -104,7 +112,13 @@ export class RapRuntime {
       if (context === undefined) {
         throw new Error("ABAP SQL outside of a RAP transaction");
       }
-      return { db: context.tx.db, writable: context.tx.inSaver };
+      const unit = context.background?.unit;
+      return {
+        db: context.tx.db,
+        writable: context.tx.inSaver,
+        // D185: COMMIT WORK and ROLLBACK WORK of a test, inside the transaction of its class
+        ...(unit === undefined ? {} : { unit: { commit: () => runtime.commitWork(), rollback: () => runtime.rollbackWork() } }),
+      };
     });
     abap.MSAG = model.messageClasses;
     return runtime;
@@ -145,13 +159,9 @@ export class RapRuntime {
     const afterEnd: AfterCommit[] = [];
     const run = async (): Promise<T> =>
       db.transaction().execute(async (trx) => {
-        const services: TransactionServices = { bo: this.bo, bridge: this.bridge, now: () => this.now() };
-        if (this.customRead !== undefined) {
-          services.customRead = this.customRead;
-        }
         // D103, D131: the user, the language and the time zone of the LUW for the views that read $session
         await sql`SELECT set_config('rapt.user', ${user.abapName}, true), set_config('rapt.language', ${abapLanguage(language)}, true), ${sql.join(timeZoneSettings(user))}`.execute(trx);
-        const tx = new Transaction(services, trx as unknown as Kysely<unknown>, user);
+        const tx = this.newTransaction(trx as unknown as Kysely<unknown>, user);
         if (options.background !== undefined && !options.background.controlled) {
           // a transactionally uncontrolled operation may write the database at any time
           tx.inSaver = true;
@@ -178,6 +188,38 @@ export class RapRuntime {
     return value;
   }
 
+  private newTransaction(db: Kysely<unknown>, user: User): Transaction {
+    const services: TransactionServices = { bo: this.bo, bridge: this.bridge, now: () => this.now() };
+    if (this.customRead !== undefined) {
+      services.customRead = this.customRead;
+    }
+    return new Transaction(services, db, user);
+  }
+
+  /** D185: an empty transactional buffer for the running ABAP code, on the same database transaction. */
+  public renewTransaction(): void {
+    const context = this.context();
+    const inSaver = context.tx.inSaver;
+    context.tx = this.newTransaction(context.tx.db, context.user);
+    context.tx.inSaver = inSaver;
+  }
+
+  /** D185: ends the LUW of a test: what it wrote stays for the rest of the test. */
+  public async commitWork(): Promise<void> {
+    const context = this.context();
+    await sql`SAVEPOINT rapt_luw`.execute(context.tx.db);
+    // the work after the commit (background processes, events, e-mails, jobs) does not start
+    context.afterCommit.length = 0;
+  }
+
+  /** D185: undoes the LUW of a test since its last commit, the transactional buffer included. */
+  public async rollbackWork(): Promise<void> {
+    const context = this.context();
+    await sql`ROLLBACK TO SAVEPOINT rapt_luw`.execute(context.tx.db);
+    context.afterCommit.length = 0;
+    this.renewTransaction();
+  }
+
   /**
    * A transaction of its own on the database connection of the running LUW, with an empty buffer
    * (D81): the logic of the BO runs on a draft held in that buffer; it never saves. The handlers
@@ -185,11 +227,7 @@ export class RapRuntime {
    */
   public async shadow<T>(db: Kysely<unknown>, user: User, fn: (tx: Transaction) => Promise<T>): Promise<T> {
     const current = this.context();
-    const services: TransactionServices = { bo: this.bo, bridge: this.bridge, now: () => this.now() };
-    if (this.customRead !== undefined) {
-      services.customRead = this.customRead;
-    }
-    const tx = new Transaction(services, db, user);
+    const tx = this.newTransaction(db, user);
     tx.draft = true;
     return this.storage.run({ ...current, tx }, () => fn(tx));
   }

@@ -61,6 +61,20 @@ export const BRIDGES: readonly Bridge[] = [
     probe: "DATA dobj TYPE i.\nDATA flag TYPE abap_boolean.\nflag = dobj > 0.",
     fails: "parser",
   },
+  {
+    id: "create-object-for-testing",
+    construct: "CREATE OBJECT oref FOR TESTING (an instance of a RAP handler class, in a test class)",
+    release: "7.56",
+    probe: "DATA oref TYPE REF TO zcl_rapt_probe.\nCREATE OBJECT oref FOR TESTING.",
+    fails: "parser",
+  },
+  {
+    id: "class-deferred-for-testing",
+    construct: "CLASS cls DEFINITION DEFERRED FOR TESTING (the test class a handler class names as a friend)",
+    release: "7.56",
+    probe: "CLASS ltc_probe DEFINITION DEFERRED FOR TESTING.",
+    fails: "parser",
+  },
   ...["factorial( 5 )", "binomial( n = 5 k = 2 )"].map((call) => ({
     id: `function-${call.slice(0, call.indexOf("("))}`,
     construct: `Built-in function ${call.slice(0, call.indexOf("("))}( )`,
@@ -283,8 +297,25 @@ export function bridgeStatement(tokens: readonly Tok[], expressions: ReadonlyMap
     return undefined;
   }
   const body = tokens.slice(0, -1);
-  const bridged = deleteDuplicates(body) ?? condition(body, expressions) ?? booleanValue(body, expressions);
+  const bridged = createForTesting(body) ?? deferredForTesting(body) ?? deleteDuplicates(body) ?? condition(body, expressions) ?? booleanValue(body, expressions);
   return bridged !== undefined && parses(bridged.text) ? bridged : undefined;
+}
+
+/** CREATE OBJECT oref FOR TESTING (D185): the handler classes are plain classes here, created as any other. */
+function createForTesting(body: readonly Tok[]): BridgedStatement | undefined {
+  const n = body.length;
+  if (body[0]?.upper !== "CREATE" || body[1]?.upper !== "OBJECT" || body[n - 2]?.upper !== "FOR" || body[n - 1]?.upper !== "TESTING" || n < 5) {
+    return undefined;
+  }
+  return { text: `${joinTokens(body.slice(0, -2))}.` };
+}
+
+/** CLASS cls DEFINITION DEFERRED FOR TESTING (D185): declared as any other local class. */
+function deferredForTesting(body: readonly Tok[]): BridgedStatement | undefined {
+  if (body[0]?.upper !== "CLASS" || body.slice(2).map((t) => t.upper).join(" ") !== "DEFINITION DEFERRED FOR TESTING") {
+    return undefined;
+  }
+  return { text: `${joinTokens(body.slice(0, -2))}.` };
 }
 
 /** DELETE DUPLICATES FROM itab [COMPARING …] (9.19): the kernel keeps the first row of each value, in place. */

@@ -2,9 +2,9 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { Model } from "@open-rap/model";
+import type { Model, UnitTestPlan } from "@open-rap/model";
 import type { Diagnostics } from "./diagnostics.js";
-import { generateAbap } from "./gen/abap/generate.js";
+import { generateAbap, type AbapOutput } from "./gen/abap/generate.js";
 import { findDestinations, generateScaffold } from "./gen/app/index.js";
 import { generateCsdl } from "./gen/csdl.js";
 import { generateSql } from "./gen/sql.js";
@@ -38,6 +38,8 @@ export interface GenerateOptions extends BuildOptions {
   transpile?: boolean;
   /** Write package.json, server.mjs, Docker files and the embedded runtime (default true). */
   scaffold?: boolean;
+  /** D185: compile the ABAP Unit test classes too, listed in `abap/tests.json` (`rapt test`; default false). */
+  tests?: boolean;
   /** Folder of the @open-rap/runtime package to embed (default: next to the compiler). */
   runtimeDir?: string;
 }
@@ -59,7 +61,7 @@ async function generate(project: Project, options: GenerateOptions): Promise<Bui
   if (diagnostics.hasErrors()) {
     return { diagnostics, model, files: [] };
   }
-  const abap = await generateAbap(project, model, diagnostics, options.transpile === false ? { transpile: false } : {});
+  const abap = await generateAbap(project, model, diagnostics, { transpile: options.transpile !== false, tests: options.tests === true });
   if (abap === undefined || diagnostics.hasErrors()) {
     return { diagnostics, model, files: [] };
   }
@@ -68,6 +70,7 @@ async function generate(project: Project, options: GenerateOptions): Promise<Bui
     { path: "db/schema.sql", content: generateSql(model).schema },
     { path: "odata/metadata.xml", content: generateCsdl(model) },
     ...abap.modules.map((m) => ({ path: `abap/${m.path}`, content: m.content })),
+    ...(abap.tests === undefined ? [] : [{ path: "abap/tests.json", content: `${JSON.stringify(unitTestPlan(abap), null, 2)}\n` }]),
     ...abap.sources.map((s) => ({ path: `abap/src/${s.fileName}`, content: s.content })),
     // a Web API (D60) has no UI
     ...(model.service.webApi === true ? [] : generateUi(model).map((f) => ({ path: `ui/${f.path}`, content: f.content }))),
@@ -108,6 +111,15 @@ async function generate(project: Project, options: GenerateOptions): Promise<Bui
     }
   }
   return { diagnostics, model, files };
+}
+
+/** The tests to run and the original path of each compiled source, for the runner of the runtime (D185). */
+function unitTestPlan(abap: AbapOutput): UnitTestPlan {
+  return {
+    sources: Object.fromEntries(abap.sources.flatMap((s) => (s.original === undefined ? [] : [[s.fileName, s.original]]))),
+    statements: abap.tests?.statements ?? {},
+    classes: abap.tests?.classes ?? [],
+  };
 }
 
 export function writeFiles(outDir: string, files: GeneratedFile[]): void {

@@ -88,8 +88,11 @@ describe("background processing (bgPF)", () => {
       { process_name: "uncontrolled", state: "SUCCESSFUL", error_text: "" },
     ]);
     expect(await description(T1)).toBe("set in the background (controlled)");
-    const fee = await app.app.inject({ method: "GET", url: `${SERVICE}Travel(${T1})?$select=BookingFee`, headers: JSON_HEADERS });
-    expect((JSON.parse(fee.body) as Record<string, unknown>)["BookingFee"]).toBe("77.00");
+    const fee = await app.app.inject({ method: "GET", url: `${SERVICE}Travel(${T1})?$select=BookingFee,TotalPrice&$expand=_Booking($select=FlightPrice)`, headers: JSON_HEADERS });
+    const travel = JSON.parse(fee.body) as { BookingFee: string; TotalPrice: string; _Booking: Array<{ FlightPrice: string }> };
+    expect(travel.BookingFee).toBe("77.00");
+    // the determination on modify calculateTotalPrice ran for the EML of the background operation (D185)
+    expect(Number(travel.TotalPrice)).toBeCloseTo(77 + travel._Booking.reduce((sum, b) => sum + Number(b.FlightPrice), 0), 2);
   });
 });
 
