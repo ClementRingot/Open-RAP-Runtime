@@ -103,6 +103,30 @@ export function installBackground(kernel: AbapData, runtime: RapRuntime): void {
     }
   };
 
+  // D185: in an ABAP Unit test, a LUW ends inside the transaction of the test class. A commit that
+  // fails keeps the transactional buffer, until ROLLBACK ENTITIES.
+  const commitInTest = async (simulation: boolean, begin: boolean): Promise<number> => {
+    const context = runtime.context();
+    const background = context.background!;
+    const db = context.tx.db;
+    await sql`SAVEPOINT rapt_commit`.execute(db);
+    const responses = await context.tx.save();
+    background.responses = responses;
+    background.committed = !simulation && !responses.hasFailed;
+    background.commitBlock = begin;
+    if (background.committed) {
+      await runtime.commitWork();
+    } else {
+      await sql`ROLLBACK TO SAVEPOINT rapt_commit`.execute(db);
+      context.afterCommit.length = 0;
+    }
+    // the final keys of late numbering stay until COMMIT ENTITIES END
+    if (!responses.hasFailed && !begin) {
+      runtime.renewTransaction();
+    }
+    return responses.hasFailed ? 4 : 0;
+  };
+
   // COMMIT ENTITIES and ROLLBACK ENTITIES: only in a background operation
   const forbidden = (): never => {
     throw new RapRuntimeError("COMMIT ENTITIES and ROLLBACK ENTITIES are not allowed in a behavior implementation");
@@ -112,6 +136,10 @@ export function installBackground(kernel: AbapData, runtime: RapRuntime): void {
     const background = context.background;
     if (background === undefined) {
       forbidden();
+      return;
+    }
+    if (background.unit !== undefined) {
+      setSubrc(await commitInTest(flag(input?.["simulation"]), flag(input?.["begin"])));
       return;
     }
     if (background.committed) {
@@ -138,6 +166,9 @@ export function installBackground(kernel: AbapData, runtime: RapRuntime): void {
       throw new RapRuntimeError("COMMIT ENTITIES END without COMMIT ENTITIES BEGIN");
     }
     background.commitBlock = false;
+    if (background.unit !== undefined && background.committed) {
+      runtime.renewTransaction();
+    }
   };
   // D150: CONVERT KEY OF entity FROM [TEMPORARY] pre TO key
   kernel.convert_key = async (input: Input): Promise<void> => {
@@ -193,6 +224,10 @@ export function installBackground(kernel: AbapData, runtime: RapRuntime): void {
     const background = runtime.context().background;
     if (background === undefined) {
       forbidden();
+      return;
+    }
+    if (background.unit !== undefined) {
+      await runtime.rollbackWork();
       return;
     }
     background.rolledBack = true;

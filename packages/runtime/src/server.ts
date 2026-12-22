@@ -17,7 +17,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { FastifyInstance } from "fastify";
-import { PGliteDialect, sql } from "kysely";
 import { adminAreas, type LaunchpadModel, type McpToolsModel, type Model } from "@open-rap/model";
 import { registerDevLaunchpad } from "./launchpad/dev.js";
 import { platformEnvironment } from "./platform.js";
@@ -27,7 +26,7 @@ import { authFromEnvironment } from "./auth/environment.js";
 import { Authorizations, authorizationsFromJson } from "./auth/authorizations.js";
 import { resolveAbapSqlSchema } from "./db/abap-schema.js";
 import { componentReads, viewRecovery } from "./db/component-schema.js";
-import { applySchema, createDatabase, createSearchPathSchema, createPostgresDatabase, PGLITE_PARSERS, type Database } from "./db/database.js";
+import { applySchema, createSearchPathSchema, createPostgresDatabase, embeddedDatabase, type Database } from "./db/database.js";
 import { applySeed } from "./db/seed.js";
 import { identityEnvironment, identityFromEnvironment } from "./identity/environment.js";
 import { RapRuntime } from "./rap/runtime.js";
@@ -58,12 +57,7 @@ export async function databaseFromEnvironment(env: Record<string, string | undef
   }
   const dir = env["PGLITE_DIR"];
   if (dir !== undefined && dir !== "") {
-    // embedded PostgreSQL for development: an optional dependency of the application
-    const { PGlite } = (await import("@electric-sql/pglite" as string)) as { PGlite: { create(dir: string, options: unknown): Promise<unknown> } };
-    const pglite = await PGlite.create(path.resolve(dir), { parsers: PGLITE_PARSERS });
-    const db = createDatabase(new PGliteDialect({ pglite: pglite as ConstructorParameters<typeof PGliteDialect>[0]["pglite"] }));
-    await sql.raw("SET TIME ZONE 'UTC'").execute(db);
-    return db;
+    return embeddedDatabase(path.resolve(dir));
   }
   throw new Error("set DATABASE_URL (PostgreSQL) or PGLITE_DIR (embedded database for development)");
 }

@@ -66,7 +66,7 @@ The sections below use the provisional numbers, unless they say "final".
 | D93 | — | Real-time collaborative draft | 7 |
 | D94 | — | Objects not in the project: APIs of SAP (released, not provided, deprecated, not released), namespaces and other repositories, sources of dependencies | 5 |
 | D95 | — | Extended and multilingual standard layer | 5 |
-| D96 | — | ABAP Unit: `rapt test` and VS Code | 3 |
+| D96 | D185 (part) | ABAP Unit: `rapt test` and VS Code | 3 |
 | D97 | — | ABAP debugging in VS Code | 6 |
 | D98 | — | Data preview, SQL trace, runtime errors | 6 |
 | — | D83 | Guided recording of the Fiori elements protocol on the SAP BAIP trial, renamed copy for a shared system | 0 |

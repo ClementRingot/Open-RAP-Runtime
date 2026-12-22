@@ -12,6 +12,7 @@ import { releaseMismatch } from "../db/component-schema.js";
 import { installHttp } from "../abap/http.js";
 import { installODataClient } from "../abap/odata-client.js";
 import { installRefreshTokenStore } from "../abap/oauth-store.js";
+import { installUnit } from "../abap/unit.js";
 import { installUtilities } from "../abap/utils.js";
 import { installBridges } from "../abap/bridges.js";
 import { installBackground } from "../abap/background.js";
@@ -121,6 +122,9 @@ export function installKernel(runtime: RapRuntime): void {
     if (current === undefined) {
       throw new RapRuntimeError("EML: end without begin");
     }
+    if (current.modifies === true) {
+      current.responses.add(await runtime.context().tx.endModify());
+    }
     const any = model.entities.find((e) => same(e.bdef.name, current.bdef));
     if (any !== undefined) {
       await bridge.writeResponses(any, current.responses, input?.["failed"], input?.["reported"], input?.["mapped"]);
@@ -187,6 +191,7 @@ export function installKernel(runtime: RapRuntime): void {
 
   kernel.modify = async (input: Input): Promise<void> => {
     const st = statement();
+    st.modifies = true;
     const bo = entityOf(input);
     const tx = runtime.context().tx;
     const operation = abapString(input?.["operation"]).toUpperCase();
@@ -227,6 +232,7 @@ export function installKernel(runtime: RapRuntime): void {
 
   kernel.create_by_association = async (input: Input): Promise<void> => {
     const st = statement();
+    st.modifies = true;
     const bo = entityOf(input);
     const association = model.association(bo, abapString(input?.["association"]));
     if (association === undefined) {
@@ -245,6 +251,7 @@ export function installKernel(runtime: RapRuntime): void {
 
   kernel.execute = async (input: Input): Promise<void> => {
     const st = statement();
+    st.modifies = true;
     const bo = entityOf(input);
     const action = actionOf(bo, input);
     const parameter = action.parameter === undefined || action.parameter === "$self" ? undefined : model.model.entities.find((e) => same(e.name, action.parameter ?? ""));
@@ -329,6 +336,8 @@ export function installKernel(runtime: RapRuntime): void {
   // print forms: cl_fp_fdp_services, cl_fp_form_reader, cl_fp_ads_util (D145)
   installForms(kernel, runtime);
   installNotifications(kernel, runtime);
+  // the assertions of ABAP Unit (D185)
+  installUnit(kernel, runtime);
 
   // AUTHORITY-CHECK: the transpiler calls the kernel class KERNEL_AUTHORITY_CHECK (D34)
   abap.Classes["KERNEL_AUTHORITY_CHECK"] = {

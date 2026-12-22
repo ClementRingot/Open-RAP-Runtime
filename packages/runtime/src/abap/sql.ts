@@ -198,6 +198,8 @@ const READ_ONLY = "ABAP SQL writes are only possible in save_modified (with addi
 export interface AbapSqlLuw {
   db: Kysely<unknown>;
   writable: boolean;
+  /** An ABAP Unit test runs (D185): it may end its LUW itself. */
+  unit?: { commit(): Promise<void>; rollback(): Promise<void> };
 }
 
 /**
@@ -241,10 +243,18 @@ export class AbapSqlClient {
 
   /** COMMIT WORK: the RAP runtime ends the LUW, a handler cannot (a runtime error in RAP too). */
   public async commit(): Promise<void> {
+    const { unit } = this.luw();
+    if (unit !== undefined) {
+      return unit.commit();
+    }
     throw new AbapSqlError("COMMIT WORK is not allowed in a behavior pool: the RAP runtime ends the LUW");
   }
 
   public async rollback(): Promise<void> {
+    const { unit } = this.luw();
+    if (unit !== undefined) {
+      return unit.rollback();
+    }
     throw new AbapSqlError("ROLLBACK WORK is not allowed in a behavior pool: the RAP runtime ends the LUW");
   }
 

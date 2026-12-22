@@ -599,6 +599,9 @@ export class Transaction {
   }
 
   /** Calls a handler with the parameter names of its definition. */
+  /** The handler methods running, one inside another. */
+  private handling = 0;
+
   private async call(ref: HandlerRef, args: { keys?: AbapData; entities?: AbapData; requested?: AbapData; result?: AbapData; failed?: AbapData; reported?: AbapData; mapped?: AbapData }): Promise<void> {
     const params: Record<string, AbapData> = {};
     for (const [role, value] of Object.entries(args)) {
@@ -606,7 +609,21 @@ export class Transaction {
         params[ref.params[role as keyof HandlerRef["params"]] ?? role] = value;
       }
     }
-    await this.bridge.call(ref, params);
+    this.handling++;
+    try {
+      await this.bridge.call(ref, params);
+    } finally {
+      this.handling--;
+    }
+  }
+
+  /**
+   * The end of a MODIFY ENTITIES: for a consumer (a background operation, a test), the
+   * determinations on modify run now, as at the end of an OData request (D21). Those of the EML of
+   * the handlers of the business object run with the request that called them.
+   */
+  public async endModify(): Promise<Responses> {
+    return this.handling > 0 || this.saved ? new Responses() : this.determineOnModify();
   }
 
   private async precheck(bo: BoEntity, operation: string, entities: AbapData, mode: AccessMode): Promise<Responses> {

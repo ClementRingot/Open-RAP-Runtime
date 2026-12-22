@@ -63,7 +63,7 @@ export function generatedFixture(): Promise<GeneratedFixture> {
  * A variant of the fixture (files of src/ replaced or added, or changed by a function), built and
  * written like generatedFixture. One per test file: the ABAP runtime of a worker is global.
  */
-export async function generatedVariant(changes: Record<string, string | ((content: string) => string)>): Promise<GeneratedFixture> {
+export async function generatedVariant(changes: Record<string, string | ((content: string) => string)>, options: { tests?: boolean } = {}): Promise<GeneratedFixture> {
   const dir = mkdtempSync(path.join(tmpdir(), "rapt-variant-"));
   try {
     mkdirSync(path.join(dir, "src"));
@@ -86,7 +86,7 @@ export async function generatedVariant(changes: Record<string, string | ((conten
     for (const table of missingDraftTables(loadProject(dir))) {
       writeFileSync(path.join(dir, "src", table.fileName), table.content);
     }
-    const result = await generateApplication(loadProject(dir), { scaffold: false });
+    const result = await generateApplication(loadProject(dir), { scaffold: false, ...options });
     if (result.model === undefined || result.diagnostics.hasErrors()) {
       throw new Error(`variant does not build: ${JSON.stringify(result.diagnostics.errors())}`);
     }

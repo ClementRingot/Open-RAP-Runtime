@@ -25,4 +25,5 @@ export { OidcSessions, signSession } from "./auth/session.js";
 export { prepareUi5 } from "./ui/resources.js";
 export { createLaunchpad, launchpadView, startLaunchpad, type LaunchpadOptions, type LaunchpadView, type RunningLaunchpad, type StartLaunchpadOptions } from "./launchpad/server.js";
 export { rewriteLocation } from "./launchpad/proxy.js";
+export { runUnitTests, type UnitTestOptions } from "./unit.js";
 export { boundPostgres, platformEnvironment } from "./platform.js";

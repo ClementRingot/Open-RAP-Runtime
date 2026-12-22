@@ -481,6 +481,13 @@ export interface RewriteContext {
   selectLoops?: boolean[];
   /** Counter of the variables the rewrite declares. */
   generated?: number;
+  /**
+   * D185: the local classes of a test include the generation leaves out (upper case): the
+   * production code only names them as friends (CLASS ltc DEFINITION DEFERRED FOR TESTING).
+   */
+  testClasses?: Set<string>;
+  /** D185: the file is a test include or a global test class: it may write the database. */
+  testCode?: boolean;
   /** Methods the file defines (upper case): a call of one is not a built-in function (D180). */
   methods?: Set<string>;
 }
@@ -677,7 +684,7 @@ function rewriteStatement(kind: string, tokens: Tok[], edits: SourceEdits, conte
   }
   const inSaver = context.current !== undefined && context.saverClasses?.has(context.current.name) === true;
   if (SQL_WRITES.has(kind)) {
-    if (!inSaver || context.current?.part !== "implementation") {
+    if (context.testCode !== true && (!inSaver || context.current?.part !== "implementation")) {
       throw new RewriteError("ABP007", `${tokens[0]?.upper ?? ""} on a database table is only possible in the saver class (save_modified, with additional or unmanaged save): the RAP runtime writes the business object, change it with EML (MODIFY ENTITIES)`, tokens[0]);
     }
     const mapping = tokens.some((t, n) => t.upper === "MAPPING" && tokens[n + 1]?.upper === "FROM" && tokens[n + 2]?.upper === "ENTITY");
@@ -724,7 +731,12 @@ function rewriteStatement(kind: string, tokens: Tok[], edits: SourceEdits, conte
   if (head === "GET PERMISSIONS" || head === "SET LOCKS") {
     throw new RewriteError("ABP007", `${head} is not supported`, tokens[0]);
   }
+  if (kind === "ClassDeferred" && context.testClasses?.has(tokens[1]?.upper ?? "") === true) {
+    edits.replace(tokens[0] as Tok, last, "");
+    return;
+  }
   if (kind === "ClassDefinition") {
+    dropTestFriends(tokens, edits, context);
     // FOR BEHAVIOR OF (behavior pool), FOR EVENTS OF (RAP event handler class, D134)
     const i = tokens.findIndex((t, n) => t.upper === "FOR" && (tokens[n + 1]?.upper === "BEHAVIOR" || tokens[n + 1]?.upper === "EVENTS") && tokens[n + 2]?.upper === "OF");
     if (i >= 0 && tokens[i + 3] !== undefined) {
@@ -740,6 +752,25 @@ function rewriteStatement(kind: string, tokens: Tok[], edits: SourceEdits, conte
     return;
   }
   rewriteDerivedTypes(tokens, edits, context);
+}
+
+/** D185: the test classes left out of the production code, out of the FRIENDS of a class definition. */
+function dropTestFriends(tokens: Tok[], edits: SourceEdits, context: RewriteContext): void {
+  const friends = tokens.findIndex((t) => t.upper === "FRIENDS");
+  if (friends < 0 || context.testClasses === undefined) {
+    return;
+  }
+  const names = tokens.slice(friends + 1, -1);
+  const dropped = names.filter((t) => context.testClasses?.has(t.upper) === true);
+  if (dropped.length === 0) {
+    return;
+  }
+  if (dropped.length < names.length) {
+    dropped.forEach((t) => edits.replace(t, t, ""));
+    return;
+  }
+  const first = tokens[friends - 1]?.upper === "GLOBAL" ? friends - 1 : friends;
+  edits.replace(tokens[first] as Tok, names[names.length - 1] as Tok, "");
 }
 
 /**

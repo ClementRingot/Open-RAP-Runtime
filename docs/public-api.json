@@ -13,6 +13,7 @@
     "launchpad",
     "mcp",
     "new",
+    "test",
     "ui5lint"
   ],
   "options": [
@@ -22,6 +23,7 @@
     "description",
     "expose",
     "fe-check",
+    "filter",
     "fix",
     "for",
     "from",

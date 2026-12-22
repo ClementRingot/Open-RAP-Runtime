@@ -8,7 +8,7 @@
 
 import * as abaplint from "@abaplint/core";
 import { config as transpilerConfig, Transpiler, UnknownTypesEnum } from "@abaplint/transpiler";
-import { derivedTypesInterfaceName, type Model } from "@open-rap/model";
+import { derivedTypesInterfaceName, type Model, type UnitTestPlan } from "@open-rap/model";
 import { Diagnostics } from "../../diagnostics.js";
 import { Dictionary } from "../../ir/dictionary.js";
 import type { Project, SourceFile } from "../../input/project.js";
@@ -22,6 +22,7 @@ import { BdefCatalog, findModelProviders, findSaverClasses, poolBdefOf, rewriteA
 import { frameworkDictionary, shadowDataElement, shadowEntity, shadowTable } from "./shadow.js";
 import { SourceEdits } from "./tokens.js";
 import { replaceEnumConstants } from "./enums.js";
+import { hasTests, isTestCode, TEST_INCLUDE, testIncludeClasses, longStatements, unitTestClasses } from "./unit-tests.js";
 
 export interface AbapSource {
   fileName: string;
@@ -39,13 +40,25 @@ export interface AbapOutput {
   modules: Array<{ path: string; content: string }>;
   /** Module to import at start-up (relative to `abap/`). */
   entry: string;
+  /** D185: the ABAP Unit test classes, with the option `tests`. */
+  tests?: Omit<UnitTestPlan, "sources">;
+}
+
+export interface AbapOptions {
+  /** Run the transpiler (default true). */
+  transpile?: boolean;
+  /**
+   * D185: also compile the test includes and the global test classes (`rapt test`), with source
+   * maps to the ABAP lines. As on SAP, the production code is generated without them.
+   */
+  tests?: boolean;
 }
 
 /** Objects copied as they are into the transpiler's registry. */
 const DDIC_TYPES = new Set(["DTEL", "DOMA", "TTYP", "MSAG"]);
 
 /** Behavior pools of the model and the classes and interfaces of the project they use. */
-function objectsToRewrite(project: Project, model: Model, registry: abaplint.Registry): Set<string> {
+function objectsToRewrite(project: Project, model: Model, registry: abaplint.Registry, tests: boolean): Set<string> {
   const candidates = new Map<string, SourceFile[]>();
   for (const file of project.files.filter((f) => f.type === "CLAS" || f.type === "INTF")) {
     const key = `${file.type}:${file.name}`;
@@ -63,6 +76,8 @@ function objectsToRewrite(project: Project, model: Model, registry: abaplint.Reg
     ...(model.events?.handlers ?? []).map((h) => h.globalClass),
     // the classes of the application jobs (D135)
     ...(model.jobs?.catalogs ?? []).filter((c) => c.component === undefined).map((c) => c.className),
+    // D185: the classes with tests, used by a business object or not
+    ...(tests ? [...registry.getObjects()].filter((o) => o instanceof abaplint.ABAPObject && hasTests(o)).map((o) => o.getName()) : []),
   ].filter((c): c is string => c !== undefined);
   const wanted = new Set<string>(pools.map((p) => `CLAS:${p.toUpperCase()}`).filter((k) => candidates.has(k)));
   const queue = [...wanted];
@@ -73,6 +88,9 @@ function objectsToRewrite(project: Project, model: Model, registry: abaplint.Reg
       continue;
     }
     for (const file of object.getABAPFiles()) {
+      if (!tests && TEST_INCLUDE.test(file.getFilename())) {
+        continue;
+      }
       for (const token of file.getTokens()) {
         const used = names.get(token.getStr().toLowerCase());
         if (used !== undefined && !wanted.has(used)) {
@@ -95,7 +113,8 @@ function transpilerRegistry(sources: AbapSource[]): abaplint.Registry {
 }
 
 /** Rewrites the behavior pools and lists the ABAP given to the transpiler. */
-export function abapSources(project: Project, model: Model, diagnostics: Diagnostics): AbapSource[] {
+export function abapSources(project: Project, model: Model, diagnostics: Diagnostics, options: AbapOptions = {}): AbapSource[] {
+  const tests = options.tests === true;
   const catalog = new BdefCatalog(model);
   const registry = abaplintRegistry(project);
   const sources: AbapSource[] = FRAMEWORK_SOURCES.map((f) => ({ fileName: f.fileName, content: f.source }));
@@ -135,7 +154,7 @@ export function abapSources(project: Project, model: Model, diagnostics: Diagnos
   for (const file of project.files.filter((f) => DDIC_TYPES.has(f.type) && f.extension === "xml")) {
     sources.push({ fileName: file.fileName, content: file.content, original: file.path });
   }
-  for (const key of objectsToRewrite(project, model, registry)) {
+  for (const key of objectsToRewrite(project, model, registry, tests)) {
     const [type = "", name = ""] = [key.slice(0, 4), key.slice(5)];
     const object = registry.getObject(type, name);
     if (!(object instanceof abaplint.ABAPObject)) {
@@ -146,12 +165,13 @@ export function abapSources(project: Project, model: Model, diagnostics: Diagnos
     const pool = poolBdefOf(catalog, name, main);
     const saverClasses = findSaverClasses(files);
     const modelProviders = findModelProviders(files);
+    const testClasses = tests ? new Set<string>() : testIncludeClasses(files);
     for (const file of files) {
-      if (/\.testclasses\.abap$/.test(file.getFilename())) {
+      if (!tests && TEST_INCLUDE.test(file.getFilename())) {
         continue;
       }
       const original = project.files.find((f) => f.fileName === file.getFilename());
-      const rewritten = rewriteAbapFile(file, { catalog, diagnostics, file: original?.path ?? file.getFilename(), saverClasses, modelProviders, ...(pool === undefined ? {} : { pool }) });
+      const rewritten = rewriteAbapFile(file, { catalog, diagnostics, file: original?.path ?? file.getFilename(), saverClasses, modelProviders, testClasses, testCode: tests && isTestCode(file), ...(pool === undefined ? {} : { pool }) });
       const booleanTargets = statementBridges(registry).booleanTargets.get(file.getFilename());
       const content = replaceEnumConstants(rewritten, model.enumTypes ?? []);
       sources.push({
@@ -343,8 +363,8 @@ function safeImports(code: string): string {
 }
 
 /** Rewrite, check and transpile. Returns undefined when there are errors (in `diagnostics`). */
-export async function generateAbap(project: Project, model: Model, diagnostics: Diagnostics, options: { transpile?: boolean } = {}): Promise<AbapOutput | undefined> {
-  const sources = abapSources(project, model, diagnostics);
+export async function generateAbap(project: Project, model: Model, diagnostics: Diagnostics, options: AbapOptions = {}): Promise<AbapOutput | undefined> {
+  const sources = abapSources(project, model, diagnostics, options);
   if (diagnostics.hasErrors()) {
     return undefined;
   }
@@ -360,10 +380,21 @@ export async function generateAbap(project: Project, model: Model, diagnostics: 
     return { sources, modules: [], entry: "init.mjs" };
   }
   try {
-    const output = await new Transpiler({ unknownTypes: UnknownTypesEnum.compileError, ignoreSourceMap: true, addCommonJS: true }).run(registry);
-    const modules = output.objects.map((o) => ({ path: safeModulePath(o.filename), content: safeImports(o.chunk.getCode()) }));
+    const tests = options.tests === true;
+    // before the transpiler, which changes the objects of the registry
+    const plan = tests ? { statements: longStatements(registry, sources), classes: unitTestClasses(registry, sources).map((t) => ({ ...t, module: safeModulePath(t.module) })) } : undefined;
+    const output = await new Transpiler({ unknownTypes: UnknownTypesEnum.compileError, ignoreSourceMap: !tests, addCommonJS: true }).run(registry);
+    const modules = output.objects.flatMap((o) => {
+      const module = { path: safeModulePath(o.filename), content: safeImports(o.chunk.getCode()) };
+      if (!tests) {
+        return [module];
+      }
+      // the source maps name the rewritten sources (`abap/src/`), which keep the lines of the original ones
+      const map = o.chunk.getMap(module.path, { sourcePaths: Object.fromEntries(sources.map((s) => [s.fileName, `src/${s.fileName.replace(/#/g, "%23")}`])) });
+      return [{ ...module, content: `${module.content}\n//# sourceMappingURL=${module.path}.map\n` }, { path: `${module.path}.map`, content: map }];
+    });
     modules.push({ path: "init.mjs", content: safeImports(output.initializationScript) });
-    return { sources, modules, entry: "init.mjs" };
+    return { sources, modules, entry: "init.mjs", ...(plan === undefined ? {} : { tests: plan }) };
   } catch (error) {
     // the transpiler also throws plain strings
     diagnostics.error("ABP008", `transpiler: ${error instanceof Error ? error.message : String(error)}`);
