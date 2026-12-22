@@ -1,5 +1,17 @@
 # open-rap-runtime
 
+## 0.12.0
+
+### Patch Changes
+
+- Updated dependencies [d7976b5]
+- Updated dependencies [4d7431a]
+- Updated dependencies [9ccbfbb]
+- Updated dependencies [2f5fb64]
+- Updated dependencies [5dd1202]
+  - @open-rap/compiler@0.12.0
+  - @open-rap/runtime@0.12.0
+
 ## 0.11.3
 
 ### Patch Changes
