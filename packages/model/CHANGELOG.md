@@ -1,5 +1,11 @@
 # @open-rap/model
 
+## 0.14.1
+
+### Patch Changes
+
+- c35eec4: `SELECT DISTINCT` of a CDS view entity removes the duplicates: the `DISTINCT` was ignored without a message. `EXCEPT` and `INTERSECT`, compiled as their first `SELECT` only, are refused (CDS002).
+
 ## 0.14.0
 
 ### Minor Changes
