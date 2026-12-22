@@ -30,6 +30,7 @@ import { registerLaunchpadMcp } from "./mcp.js";
 import { forward, targetUrl } from "./proxy.js";
 import { MCP_PATH } from "../mcp/server.js";
 import { databaseFromEnvironment } from "../server.js";
+import { logSupport } from "../support.js";
 import { identityEnvironment, identityFromEnvironment } from "../identity/environment.js";
 import { isIdentityPath, type IdentityProvider } from "../identity/provider.js";
 
@@ -322,6 +323,7 @@ export async function startLaunchpad(options: StartLaunchpadOptions): Promise<Ru
   // D142: with IDENTITY=on, the launchpad is the identity provider of its applications (its users in DATABASE_URL or PGLITE_DIR)
   const env = identityEnvironment(platform, publicUrl, port);
   const db = env["IDENTITY"] === "on" ? await databaseFromEnvironment(env) : undefined;
+  await logSupport(platform, db, (line) => void process.stderr.write(`${line}\n`));
   const identity = db === undefined ? undefined : await identityFromEnvironment(env, db, publicUrl, { log: (line) => process.stderr.write(`${line}\n`) });
   const config = JSON.parse(readFileSync(path.join(dir, "launchpad", "config.json"), "utf8")) as LaunchpadModel;
   const appUrls: Record<string, string> = {};

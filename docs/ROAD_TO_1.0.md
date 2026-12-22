@@ -24,7 +24,7 @@ in minor versions after it. 1.0 is about the stability of what exists and the pr
 | A1 | The public contract, written down (done: [D184](DECISIONS.md)) | Contract | yes | Claude |
 | A2 | Versioned migrations of the runtime tables (done: [D190](DECISIONS.md)) | Contract | yes | Claude |
 | A3 | A format version in the backups (done: [D191](DECISIONS.md)) | Contract | yes | Claude |
-| A4 | Deprecation policy and supported platforms | Contract | yes | Claude |
+| A4 | Deprecation policy and supported platforms (done: [D192](DECISIONS.md)) | Contract | yes | Claude |
 | B1 | Round 3 on the SAP BAIP trial | Fidelity | yes | maintainer (trial), Claude (fixes) |
 | B2 | Conformance metrics in the CI (D100 of the roadmap) | Fidelity | yes | Claude |
 | B3 | Triage of the known gaps | Fidelity | yes | Claude, maintainer decides |
@@ -63,7 +63,7 @@ the contract, which its command and its output join.
 - **A3. A format version in the backups** (done: D191). A backup (D141) carries the version of its format;
   `restore` reads the formats of every 1.x and refuses a newer one with a clear message. A test
   restores a backup of the previous minor version.
-- **A4. Deprecation policy and supported platforms.**
+- **A4. Deprecation policy and supported platforms** (done: D192).
   - What becomes obsolete warns (`rapt check`, the log at start-up) during at least one minor
     version before it goes, in a major version only; the changesets of a removal say what to do
     instead.

@@ -21,6 +21,26 @@ records the entries one by one. A test
 (`packages/runtime/test/public-api.test.ts`) compares it with the code: it fails when an entry
 disappears, and when a new one is not recorded.
 
+## What goes away
+
+Before a major version removes an entry, a minor version **deprecates** it ([D192](DECISIONS.md)):
+
+- it still works, for the rest of the major version and at least one minor version;
+- its use is a warning: `rapt check` for a setting of a project file (with its line), the log of the
+  start for an environment variable, the standard error of `rapt` for a command or an option;
+- the changelog of the version that deprecates it, and of the one that removes it, says what to use
+  instead.
+
+Nothing is deprecated today.
+
+## Supported platforms
+
+The LTS versions of Node.js and the major versions of PostgreSQL that their projects still
+support, listed in the [README](https://github.com/ClementRingot/Open-RAP-Runtime#supported-platforms)
+and tested by the CI. A version that reaches its end of life leaves the list in a minor version, and
+its changelog says so: this is not a breaking change. On a version outside the list, the
+application starts and its log says that it is not tested.
+
 ## What is public
 
 ### The sources
@@ -109,5 +129,8 @@ For the contributors:
   records it. Look at the difference: from then on it is a promise.
 - **An entry that goes**: the update never removes one. Take it out of `public-api.json` by hand, in
   a pull request whose changeset says what replaces it; from 1.0, in a major version only.
+- **An entry to deprecate**: `"deprecated": true` in the schema of the file, with a description that
+  says what to use instead; `DEPRECATED_VARIABLES` (`packages/runtime/src/support.ts`) for an
+  environment variable.
 - **A setting of a project file**: change its reader and its schema together
   (`packages/compiler/schemas/`).

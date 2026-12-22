@@ -6031,3 +6031,26 @@ _The issues moved to the repository itself once public: see D74._
 - **Tests**: `runtime/test/upgrade.test.ts` restores the backups of released versions
   (`fixtures/databases/<version>.jsonl.gz`) and compares them with the database they come from;
   `runtime/test/backup.test.ts` (later versions, damaged header, lost columns).
+
+## D192 — Deprecation and supported platforms
+
+- **Context**: 1.0 needs to say how an entry of the public contract (D184) goes away, and on which
+  versions of Node.js and PostgreSQL it holds (A4 of [ROAD_TO_1.0.md](ROAD_TO_1.0.md)). The packages
+  asked for Node.js 22 or later and the guide for PostgreSQL 14 or later, but the CI tested one
+  version of each.
+- **Decision**:
+  - The policy is in [PUBLIC_API.md](PUBLIC_API.md): deprecated in a minor version with a warning,
+    removed in a major version only.
+  - A setting of a project file is deprecated in its JSON schema (`"deprecated": true`, a standard
+    keyword that editors show). `rapt check` reports it with its line (CFG004, LPD018); the file
+    stays valid. An environment variable is listed in `DEPRECATED_VARIABLES`, and the start logs it.
+    Nothing is deprecated today.
+  - Supported: Node.js 22, 24 and 26 (the LTS versions in support), PostgreSQL 15 to 19 (the
+    versions in support; 14 ended in November 2026). The job `platforms` of the CI runs the tests on
+    each of them, without the browser tests, which do not depend on the server.
+  - The start names a version outside the lists in its log, and goes on.
+- **Why**: a refusal would stop an application the day its host upgrades PostgreSQL, although it
+  most likely works. Every pair of versions would be 15 jobs; each version once finds what breaks
+  with it.
+- **Tests**: `runtime/test/support.test.ts` (the notes; the lists against the CI and the README),
+  `compiler/test/json-schema.test.ts` (a deprecated setting).
