@@ -6215,3 +6215,24 @@ _The issues moved to the repository itself once public: see D74._
 - **Limits of the review**: it was done by reading and by tests, by the assistant that wrote much of
   the code: not an audit by somebody else, nor a penetration test.
 - **Tests**: `runtime/test/security.test.ts`, `identity.test.ts`, `mcp.test.ts`.
+
+## D198 — The tutorial followed from a clean machine
+
+- **Context**: C2 of [ROAD_TO_1.0.md](ROAD_TO_1.0.md). The tests run `rapt` from the repository,
+  where every dependency is there; the release installs the packed packages and builds one fixture.
+  Nothing followed the [tutorial](TUTORIAL.md), the first thing a user does.
+- **Decision**: `pnpm clean-machine` (`scripts/clean-machine.mjs`) follows steps 1 to 7 in an empty
+  folder with an empty home, and the CI runs it at each change: install, `rapt new`, `rapt dev` and
+  its change of a field (the customers kept), `rapt check` and `rapt abapgit`, `rapt build`, the
+  application on the embedded database, with docker compose and its own identity provider, then on
+  PostgreSQL, an import and a backup. Through OData: a read, a creation, a change.
+- **The documentation is the source**: the script refuses a command that the tutorial does not
+  print, and takes the lines of the change from it. A command that changes in the code only, or in
+  the tutorial only, fails.
+- **The packages of the commit**: a small registry on the machine serves the four packages, packed
+  as for npm, for the scope `@open-rap` only; the command stays `npm install -g @open-rap/cli` and
+  the other packages come from npm. `--published` follows the tutorial with the version on npm.
+- **Result**: the tutorial was right; only the size of the example backup is brought up to date.
+- **Limits**: the sign-in is followed to the page that asks for the password (`identity.test.ts`
+  goes on from there); the VS Code extension and step 8 (SAP) are not followed.
+- **Tests**: `scripts/lib/tutorial.test.mjs`, the job `clean-machine` of the CI.
