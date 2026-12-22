@@ -249,7 +249,7 @@ Bridged while `@abaplint/core` does not know them; each bridge goes once it does
 | POST, PATCH, PUT, DELETE, deep insert, creation through a navigation | ✅ | `Location`, `Prefer: return=minimal` and `handling=strict` answered in `Preference-Applied`, as SAP does (D88). |
 | Bound and static actions (POST), functions (GET) | ✅ | |
 | Multipart `$batch`: reads and change sets | ✅ | One change set = one LUW, `$<Content-ID>` references, deferred responses (D23). |
-| Instance feature control in the reads | ✅ | `__EntityControl`, `__OperationControl`, `__FieldControl` (D25); the creation by association in `__CreateByAssociationControl`, `Edit` of a draft root in `__OperationControl`, the actions under operation control advertised (`#<namespace>.<action>`) in a full representation, as on SAP BAIP (D89). |
+| Instance feature control in the reads | ✅ | `__EntityControl`, `__OperationControl`, `__FieldControl` (D25); the creation by association in `__CreateByAssociationControl`, `Edit` of a draft root in `__OperationControl`, the actions under operation control advertised (`#<namespace>.<action>`) in a full representation, as on SAP BAIP (D89). In a draft, the creation by association is computed on the draft and refused in it (409), *Create* of the child table is disabled in the UI, and the activation does not check it again (D202). |
 | CSRF token (`X-CSRF-Token: Fetch`) | ✅ | Required for cookie sessions (M6). |
 | Errors in OData V4 format (`@Common.numericSeverity`, `details`, `target`) | ✅ | Status according to the cause of the failure (D22). |
 | `sap-*` parameters | ✅ | Ignored. |

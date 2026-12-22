@@ -154,6 +154,8 @@ export interface UiTable {
   /** Buttons of intent-based navigation of the list report (D132). */
   intents?: UiIntent[];
   insertable: boolean;
+  /** D202: the creation is under instance feature control of the parent (`__CreateByAssociationControl/<navigation>`). */
+  insertableDynamic?: true;
   deletable: boolean;
   orderby?: string;
   /** The rows open an object page. */
@@ -843,6 +845,7 @@ class LayoutBuilder {
             return undefined;
           }
           table.insertable = navigation.insertable;
+          if (navigation.insertableDynamic) table.insertableDynamic = true;
           // D168: the keys the parent sets (the ON condition of the composition) are not asked
           const keys = table.createKeys?.filter((k) => !navigation.on.some((p) => same(p.target, k.property)));
           if (keys !== undefined && keys.length > 0) table.createKeys = keys;

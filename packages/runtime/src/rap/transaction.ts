@@ -1224,7 +1224,8 @@ export class Transaction {
     const keys = targets.map((t) => t.key);
     const denied = await this.globalAuthorization(bo, [operation], mode);
     const deniedInstances = await this.instanceAuthorization(bo, keys, operation, mode);
-    const dynamic = association.behavior?.createFeatures === "instance";
+    // D202: the activation of a draft does not check it again: the draft did, at each creation
+    const dynamic = association.behavior?.createFeatures === "instance" && mode.activation !== true;
     const features = dynamic ? await this.instanceFeatures(bo, keys, { operations: [operation], fields: [] }, mode) : { disabled: new Set<string>(), readonly: new Map<string, Set<string>>() };
     if (association.behavior?.createPrecheck === true && !mode.local) {
       const table = this.bridge.data(bo, derivedType.assocCreate(bo.index, association.index));
@@ -2018,16 +2019,18 @@ export class Transaction {
   /**
    * Instance and global feature control of rows about to be read (GET): __EntityControl… The
    * global and instance authorizations of the user disable the operations they refuse, as RAP
-   * presents both to its consumers (D36).
+   * presents both to its consumers (D36). In a draft, the authorization of a creation by
+   * association is that of the change of the draft (D202): Edit or the creation asked for it.
    */
   public async features(bo: BoEntity, keys: Row[], operations: FailedOperation[], fields: string[]): Promise<{ disabled: Set<string>; readonly: Map<string, Set<string>>; global: Set<string> }> {
     const mode: AccessMode = { local: false, privileged: false, external: true };
     const instance = await this.instanceFeatures(bo, keys, { operations, fields }, mode);
     const global = await this.globalFeatures(bo, operations, mode);
-    for (const id of await this.globalAuthorization(bo, operations, mode)) {
+    const authorized = this.draft ? operations.filter((o) => o.kind !== "association") : operations;
+    for (const id of await this.globalAuthorization(bo, authorized, mode)) {
       global.add(id);
     }
-    for (const operation of operations) {
+    for (const operation of authorized) {
       for (const key of await this.instanceAuthorization(bo, keys, operation, mode)) {
         instance.disabled.add(`${key}|${operationId(operation)}`);
       }

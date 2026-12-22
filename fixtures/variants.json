@@ -315,12 +315,16 @@
   "files": {}
  },
  "featuresdraft": {
-  "description": "Round 3 (D182): Description read-only by instance feature control while the booking fee is under 50, with the variant draft: a draft that raises the fee makes Description editable (D173), and its activation applies the new Description although the active instance still has it read-only.",
+  "description": "Round 3 (D182, D202): Description read-only by instance feature control while the booking fee is under 50, with the variant draft: a draft that raises the fee makes Description editable (D173), and its activation applies the new Description although the active instance still has it read-only. No booking is created for an accepted travel: the control of the creation follows the draft.",
   "files": {
    "zrt_r_travel.bdef.asbdef": [
     [
      "  field ( numbering : managed, readonly ) TravelUUID;",
      "  field ( numbering : managed, readonly ) TravelUUID;\n  field ( features : instance ) Description;"
+    ],
+    [
+     "  association _Booking { create; with draft; }",
+     "  association _Booking { create ( features : instance ); with draft; }"
     ]
    ],
    "zbp_rt_r_travel.clas.locals_imp.abap": [
@@ -330,7 +334,7 @@
     ],
     [
      "                        %action-acceptTravel = COND #( WHEN travel-OverallStatus = travel_status-accepted\n                                                       THEN if_abap_behv=>fc-o-disabled\n                                                       ELSE if_abap_behv=>fc-o-enabled ) ) ).",
-     "                        %action-acceptTravel = COND #( WHEN travel-OverallStatus = travel_status-accepted\n                                                       THEN if_abap_behv=>fc-o-disabled\n                                                       ELSE if_abap_behv=>fc-o-enabled )\n                        %field-Description   = COND #( WHEN travel-BookingFee < 50\n                                                       THEN if_abap_behv=>fc-f-read_only\n                                                       ELSE if_abap_behv=>fc-f-unrestricted ) ) )."
+     "                        %action-acceptTravel = COND #( WHEN travel-OverallStatus = travel_status-accepted\n                                                       THEN if_abap_behv=>fc-o-disabled\n                                                       ELSE if_abap_behv=>fc-o-enabled )\n                        %field-Description   = COND #( WHEN travel-BookingFee < 50\n                                                       THEN if_abap_behv=>fc-f-read_only\n                                                       ELSE if_abap_behv=>fc-f-unrestricted )\n                        %assoc-_Booking      = COND #( WHEN travel-OverallStatus = travel_status-accepted\n                                                       THEN if_abap_behv=>fc-o-disabled\n                                                       ELSE if_abap_behv=>fc-o-enabled ) ) )."
     ]
    ]
   }

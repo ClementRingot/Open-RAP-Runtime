@@ -4082,11 +4082,26 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
       var oButton = oEvent.getSource();
       var oTable = this.byId(oButton.data("table"));
       var oSection = this._section(oButton.data("section"));
+      var that = this;
       // D168: the keys the user gives are asked first (a code of a business configuration)
       support.askKeys(this.getView(), oSection && oSection.table.createKeys).then(function (oKeys) {
         if (oKeys !== null) {
-          oTable.getBinding("items").create(oKeys, true);
+          var oCreated = oTable.getBinding("items").create(oKeys, true);
+          that._refreshCreation(oSection, oCreated.created());
         }
+      });
+    },
+
+    /** D202: a row created in the draft or deleted may allow or forbid the next creation. */
+    _refreshCreation: function (oSection, pChanged) {
+      var oContext = this.getView().getBindingContext();
+      if (!oSection || !oSection.table.insertableDynamic || !this._ui().getProperty("/draft")) {
+        return;
+      }
+      pChanged.then(function () {
+        return oContext.requestSideEffects(["__CreateByAssociationControl"]);
+      }).catch(function () {
+        // the message of the change that failed is shown; the page may have been left
       });
     },
 
@@ -4109,7 +4124,8 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
       var oTable = this.byId(oEvent.getSource().data("table"));
       var oItem = oTable.getSelectedItem();
       if (oItem) {
-        oItem.getBindingContext().delete(this._ui().getProperty("/draft") ? "$auto" : "changes");
+        var oDeleted = oItem.getBindingContext().delete(this._ui().getProperty("/draft") ? "$auto" : "changes");
+        this._refreshCreation(this._section(oEvent.getSource().data("section")), oDeleted);
         this._ui().setProperty("/childSelected", false);
       }
     },
