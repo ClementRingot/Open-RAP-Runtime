@@ -74,6 +74,8 @@ them (`@open-rap/compiler/schemas/`). `rapt check` reports what a schema refuses
 - The **names** of the `rapt_*` tables, for the grants and the backups. Their columns are not
   public: read their content through the released views (`I_Currency`…), the administration
   applications or the classes of ABAP.
+- The upgrade: a later version starts on the database of an earlier one and migrates the `rapt_*`
+  tables by itself ([D190](DECISIONS.md)). The way back is a backup.
 - The format of the backups: `rapt-backup`, version 1.
 
 ### The packages

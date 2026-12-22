@@ -1,12 +1,12 @@
 /**
  * The views (variants) of the list reports, saved per user (`$variants` of the service): the
- * filters, the visible filters and columns, the sort order. Kept in `rapt_ui_variant`, created at
- * the first use (it is not part of the schema of the business objects).
+ * filters, the visible filters and columns, the sort order. Kept in `rapt_ui_variant` (a
+ * runtime table, not part of the schema of the business objects).
  */
 
 import { sql } from "kysely";
 import type { Database } from "../db/database.js";
-import { createRuntimeTables, UI_VARIANT_DDL } from "../db/runtime-tables.js";
+import { migrateRuntimeTables } from "../db/runtime-tables.js";
 
 export interface VariantData {
   defaultKey?: string;
@@ -21,7 +21,7 @@ export class UiVariants {
   public constructor(private readonly db: () => Database) {}
 
   private table(): Promise<void> {
-    this.ready ??= createRuntimeTables(this.db(), UI_VARIANT_DDL)
+    this.ready ??= migrateRuntimeTables(this.db())
       .catch((error: unknown) => {
         this.ready = undefined;
         throw error;

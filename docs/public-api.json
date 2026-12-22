@@ -431,6 +431,7 @@
     "rapt_region",
     "rapt_regiont",
     "rapt_release",
+    "rapt_schema_version",
     "rapt_timezone",
     "rapt_timezonet",
     "rapt_ui_variant",

@@ -8,6 +8,7 @@ import { Kysely, PGliteDialect, PostgresDialect, sql, type Dialect } from "kysel
 import pg from "pg";
 import { resolveAbapSqlSchema, withAbapSqlSchema } from "./abap-schema.js";
 import { resolveComponentSchemas, withComponentSchemas } from "./component-schema.js";
+import { migrateRuntimeTables } from "./runtime-tables.js";
 import { applyMigration, planMigration, type SchemaMigration } from "./migration.js";
 
 export type Database = Kysely<Record<string, Record<string, unknown>>>;
@@ -188,6 +189,8 @@ export async function applySchema(db: Database, script: string, options: { conve
     // D157: the ABAP SQL schema is named after the schema of the application (search_path)
     // D159: the views of the components the application reads are in the schemas of the components
     const schema = withComponentSchemas(withAbapSqlSchema(script, await resolveAbapSqlSchema(trx)), await resolveComponentSchemas(trx, script));
+    // D190: the numbered migrations first: they prepare what the adjustment cannot know
+    await migrateRuntimeTables(trx, { refuseNewer: true });
     const migration = await planMigration(trx, schema);
     await applyMigration(trx, migration, options.convert === undefined ? {} : { convert: options.convert });
     for (const change of migration.changes) {

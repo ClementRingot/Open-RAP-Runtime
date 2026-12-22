@@ -5999,3 +5999,33 @@ _The issues moved to the repository itself once public: see D74._
   end of the draft: round 3 asks (step 5d), with the right to join a draft without an invitation.
 - **Tests**: `runtime/test/draft-collaborative.test.ts` (browser: a draft saved by another user, a
   new draft discarded by another user).
+
+## D190 — Versioned migrations of the runtime tables
+
+- **Context**: 1.0 promises that a project runs with any later 1.x on the same database without a
+  manual step ([ROAD_TO_1.0.md](ROAD_TO_1.0.md), A2). The tables of `db/schema.sql` (business
+  objects, drafts, framework tables) are adjusted by comparison (D140). The tables outside it (ABAP
+  user names, identity provider, UI variants, refresh tokens) were created at their first use by
+  `CREATE TABLE IF NOT EXISTS` and `ADD COLUMN IF NOT EXISTS`, which only add. Neither can rename a
+  column or convert its values.
+- **Decision**:
+  - The changes of the runtime tables are numbered migrations (`runtime/src/db/runtime-tables.ts`).
+    `rapt_schema_version` (version, description, time) keeps those that ran in the schema of the
+    application. Migration 1 creates the tables as they are in 0.12, and is idempotent: it takes
+    over a database written before it.
+  - They run at the start, in the transaction of the schema (D140) and before the comparison: a
+    migration may also prepare a framework table of `db/schema.sql` (`rapt_draft_*`…), so that a
+    renamed column is not seen as a loss of data. All of them run, or none. Applications started
+    together on one schema wait for each other (advisory lock).
+  - Where no schema is applied (the identity provider of the launchpad, `SCHEMA=skip`), they run at
+    the first use of a runtime table, as its creation did. Nothing is written on a database up to
+    date: its user needs no right to create tables.
+  - A database that a later version migrated stops the start with a message that says what to do;
+    `SCHEMA=skip` starts anyway. Most versions add no migration: going back is then possible.
+  - `rapt_schema_version` describes the database, not its data: a backup leaves it out.
+- **Why**: a number per change is the only way to run a change of data exactly once. The comparison
+  of D140 stays for what follows the sources: it needs no list of versions.
+- **Tests**: `runtime/test/upgrade.test.ts` starts the current version on the databases of
+  `fixtures/databases` (the last release of a minor version, written by
+  `scripts/database-snapshot.mjs` with the published packages): saved data, open draft, user views,
+  password of the administrator. Also a renamed column, a failed migration, a later version.

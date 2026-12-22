@@ -22,7 +22,7 @@ in minor versions after it. 1.0 is about the stability of what exists and the pr
 | # | Item | Stage | Blocks 1.0 | Who |
 |---|---|---|---|---|
 | A1 | The public contract, written down (done: [D184](DECISIONS.md)) | Contract | yes | Claude |
-| A2 | Versioned migrations of the runtime tables | Contract | yes | Claude |
+| A2 | Versioned migrations of the runtime tables (done: [D190](DECISIONS.md)) | Contract | yes | Claude |
 | A3 | A format version in the backups | Contract | yes | Claude |
 | A4 | Deprecation policy and supported platforms | Contract | yes | Claude |
 | B1 | Round 3 on the SAP BAIP trial | Fidelity | yes | maintainer (trial), Claude (fixes) |
@@ -53,7 +53,7 @@ the contract, which its command and its output join.
   - Each public file gets a JSON schema checked by `rapt check`, where it has none yet. A test
     lists the entries of the contract, and fails when one disappears. A4 adds the deprecation
     that comes before a removal.
-- **A2. Versioned migrations of the runtime tables.** The tables of the applications follow the
+- **A2. Versioned migrations of the runtime tables** (done: D190). The tables of the applications follow the
   activation of SAP (D140): nothing to do. The runtime tables (`rapt_*`: drafts, identity, jobs,
   messages…) are created with `CREATE TABLE IF NOT EXISTS` and changed with `ADD COLUMN IF NOT
   EXISTS`, which only adds. 1.0 needs:

@@ -9,6 +9,7 @@
 
 import { sql, type Kysely } from "kysely";
 import { splitStatements } from "./database.js";
+import { RUNTIME_TABLES } from "./runtime-tables.js";
 
 /** One change of a table. */
 export interface SchemaChange {
@@ -216,7 +217,8 @@ function columnChanges(table: string, live: Table, next: Table): SchemaChange[] 
 export async function planMigration<DB>(trx: Kysely<DB>, script: string): Promise<SchemaMigration> {
   const current = (await sql<{ schema: string; path: string }>`SELECT current_schema() AS schema, current_setting('search_path') AS path`.execute(trx)).rows[0]!;
   const live = await tablesOf(trx, current.schema);
-  if (live.size === 0) {
+  // a new database has at most the runtime tables (D190)
+  if ([...live.keys()].every((name) => RUNTIME_TABLES.has(name))) {
     return { changes: [], views: [] };
   }
   // D157: a scratch schema per schema of application, for applications started together on one database
