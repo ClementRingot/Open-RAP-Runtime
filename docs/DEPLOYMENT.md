@@ -178,6 +178,8 @@ Before an address is public:
 - **Sign-in**: `AUTH_MODE=oidc`, or `IDENTITY=on` for the built-in identity provider. A server
   whose `PUBLIC_URL` is an `https` address does not start without `AUTH_MODE`; `AUTH_MODE=none`
   there gives everybody every authorization, for a demonstration only.
+- **`SESSION_SECRET`**: a random value (`openssl rand -hex 32`). The one of the generated examples is
+  refused on an `https` address: whoever knows it can sign a session.
 - **`OIDC_AUDIENCE`**: the audience of the tokens meant for the application. Without it, a token
   that the identity provider gave to any of its other clients is accepted too; the start says so.
 - **Limit the requests per address** in the reverse proxy, at least on `/identity/authorize` and

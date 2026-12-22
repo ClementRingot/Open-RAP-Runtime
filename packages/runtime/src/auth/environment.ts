@@ -44,6 +44,10 @@ export function authFromEnvironment(env: Record<string, string | undefined>, pub
   if ((env["AUTH_MODE"] ?? "") === "" && publicUrl.startsWith("https:")) {
     throw new Error(`PUBLIC_URL=${publicUrl} is a public address and AUTH_MODE is not set: set AUTH_MODE=oidc (or IDENTITY=on) for the sign-in, or AUTH_MODE=none to give everybody every authorization (a demonstration)`);
   }
+  // the secret of the generated .env.example and identity.env is known to everybody, who could sign a session with it
+  if (env["AUTH_MODE"] === "oidc" && publicUrl.startsWith("https:") && (env["SESSION_SECRET"] ?? "").startsWith("change-me")) {
+    throw new Error(`SESSION_SECRET is still the example: set a long random value (openssl rand -hex 32) before ${publicUrl} is public`);
+  }
   if ((env["AUTH_MODE"] ?? "") === "" || env["AUTH_MODE"] === "none") {
     const auth: AuthOptions = { mode: "none" };
     const timeZone = timeZoneFromEnvironment(env);

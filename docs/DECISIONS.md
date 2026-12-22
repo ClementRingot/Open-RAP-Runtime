@@ -6203,7 +6203,8 @@ _The issues moved to the repository itself once public: see D74._
   - `X-Content-Type-Options` on every answer; with sign-in, the pages are framed by their own
     origin only.
   - A server whose `PUBLIC_URL` is an `https` address does not start without `AUTH_MODE`: the
-    default is no sign-in, for the development. The start warns of `AUTH_MODE=none` on such an
+    default is no sign-in, for the development; nor with the `SESSION_SECRET` of the generated
+    examples, with which anybody could sign a session. The start warns of `AUTH_MODE=none` on such an
     address, and of a missing `OIDC_AUDIENCE`.
 - **Left**: under *Security* in [KNOWN_GAPS.md](../KNOWN_GAPS.md): no limit per address, no
   revocation of a session, no `__Host-` cookies.

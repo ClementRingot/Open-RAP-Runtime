@@ -157,6 +157,10 @@ describe("the environment", () => {
     expect(() => authFromEnvironment({}, "https://apps.example.test/", [])).toThrow("AUTH_MODE is not set");
     expect(authFromEnvironment({ AUTH_MODE: "none" }, "https://apps.example.test/", []).mode).toBe("none");
     expect(authFromEnvironment({}, "http://localhost:8080/", []).mode).toBe("none");
+    // nor with the secret of the examples, that everybody knows
+    const oidc = { AUTH_MODE: "oidc", OIDC_ISSUER: ISSUER, OIDC_CLIENT_ID: "rapt-app", SESSION_SECRET: "change-me-change-me-change-me-change-me" };
+    expect(() => authFromEnvironment(oidc, "https://apps.example.test/", [])).toThrow("SESSION_SECRET is still the example");
+    expect(authFromEnvironment(oidc, "http://localhost:8080/", []).mode).toBe("oidc");
   });
 
   it("warns of what it leaves open", () => {
