@@ -186,6 +186,11 @@ The sections below use the provisional numbers, unless they say "final".
   the buffer, final keys returned after the commit (D109, without draft); draft, `CONVERT KEY`.
 - **Complete EML (D88).** `MODIFY ENTITIES OPERATIONS`, `GET PERMISSIONS`, `SET LOCKS`, EML on a
   projection BDEF, `AUGMENTING` and `RELATING TO`.
+- **From the triage of the known gaps (D196).** View extensions and external entities, included
+  structures (`.INCLUDE`) in tables, right outer joins, parameterized views in the ABAP SQL of the
+  behavior pools, ABAP SQL functions translated to PostgreSQL, CDS views that only ABAP reads; the
+  work after a commit (background processes, events, e-mails) that survives a stop of the
+  application, with retries.
 - **Events, change documents, extensions, attachments (D89).** `RAISE ENTITY EVENT` published
   after the commit, local event handlers; change documents written by the managed runtime (final
   D119: written at save, read with `cl_chdo_read_tools`; left: `I_ChangeDocument_2`, a real

@@ -39,6 +39,11 @@ const SEMANTICS: Array<[string, AdminSemantics]> = [
   ["semantics.systemdatetime.localinstancelastchangedat", "localInstanceLastChangedAt"],
 ];
 
+/** The abaplint name of `define table function`. */
+const TABLE_FUNCTION = "CDSDefineTableFunction";
+/** The abaplint name of `extend view entity`. */
+const VIEW_EXTENSION = "CDSExtendView";
+
 interface ParsedEntity {
   ast: CdsEntityAst;
   file: SourceFile;
@@ -60,7 +65,11 @@ export class EntityResolver {
       if (!result.ok) {
         diagnostics.error("CDS001", result.message, { file: file.path, ...result.loc });
       } else if ("entity" in result) {
-        this.parsed.set(result.entity.name.toUpperCase(), { ast: result.entity, file });
+        if (result.entity.kind === "other") this.unsupported(result.entity, file);
+        // an extension has the name of the view it extends: it is not its definition
+        if (result.entity.statement !== VIEW_EXTENSION) {
+          this.parsed.set(result.entity.name.toUpperCase(), { ast: result.entity, file });
+        }
       }
     }
     for (const file of filesOfType(project, "DDLX").filter((f) => f.extension === "asddlxs")) {
@@ -80,6 +89,24 @@ export class EntityResolver {
           diagnostics.warning("CDS006", `metadata extension for unknown entity ${ast.entity}`, { file: file.path, ...ast.loc });
         }
       }
+    }
+  }
+
+  /**
+   * D196: a definition that is not compiled says so, used or not. A table function is an error (AMDP
+   * is SQLScript of SAP HANA, KNOWN_GAPS.md), and so is a view extension: the application would miss
+   * its elements. The others are left out of the application.
+   */
+  private unsupported(ast: CdsEntityAst, file: SourceFile): void {
+    if (file.component !== undefined) return;
+    const at = { file: file.path, ...ast.loc };
+    if (ast.statement === TABLE_FUNCTION) {
+      this.diagnostics.error("CDS002", `${ast.name}: table functions are not supported (AMDP runs SQLScript, the language of SAP HANA)`, at);
+    } else if (ast.statement === VIEW_EXTENSION) {
+      this.diagnostics.error("CDS002", `${ast.name}: extend view entity is not supported: add its elements to the view`, at);
+    } else {
+      const words = ast.statement.replace(/^CDS/, "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
+      this.diagnostics.warning("CDS002", `${ast.name}: "${words}" is not supported: this source is ignored`, at);
     }
   }
 
@@ -162,7 +189,10 @@ export class EntityResolver {
         entity = this.hierarchy(parsed);
         break;
       default:
-        this.diagnostics.error("CDS002", `${parsed.ast.name}: ${parsed.ast.statement} is not supported`, { file: parsed.file.path, ...parsed.ast.loc });
+        // D196: a table function is reported when it is read
+        if (parsed.ast.statement !== TABLE_FUNCTION || parsed.file.component !== undefined) {
+          this.diagnostics.error("CDS002", `${parsed.ast.name}: ${parsed.ast.statement} is not supported`, { file: parsed.file.path, ...parsed.ast.loc });
+        }
     }
     this.inProgress.delete(key);
     // D159: an entity of a component of the workspace, read by the application in its schema

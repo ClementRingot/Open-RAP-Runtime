@@ -228,6 +228,21 @@ describe("calculated elements (D67)", () => {
     expect(projection?.fields.find((f) => f.name === "DescriptionUpper")?.type).toEqual({ kind: "char", length: 256 });
   });
 
+  it("reports the CDS definitions it does not compile, used or not (D196)", () => {
+    const { diagnostics, model } = build({
+      "zrt_tf.ddls.asddls": "define table function ZRT_TF returns { key a : abap.char(3); } implemented by method zcl_x=>m;\n",
+      "zrt_x.ddls.asddls": "extend view entity ZRT_R_Travel with { ZRT_TRAVEL.description as Zz }\n",
+      "zrt_ext.ddls.asddls": "define external entity ZRT_EXT { key a : abap.char(3); } with federated data provided at runtime;\n",
+    });
+    expect(diagnostics.filter((d) => d.code !== "ABP003").map((d) => `${d.severity} ${d.file}:${d.line} ${d.code} ${d.message}`).sort()).toEqual([
+      "error src/zrt_tf.ddls.asddls:1 CDS002 ZRT_TF: table functions are not supported (AMDP runs SQLScript, the language of SAP HANA)",
+      "error src/zrt_x.ddls.asddls:1 CDS002 ZRT_R_Travel: extend view entity is not supported: add its elements to the view",
+      'warning src/zrt_ext.ddls.asddls:1 CDS002 ZRT_EXT: "define external entity" is not supported: this source is ignored',
+    ]);
+    // the extension does not replace the view it extends
+    expect(findEntity(model, "ZRT_R_Travel")?.fields.length).toBeGreaterThan(5);
+  });
+
   it("keeps CDS002 for what is not supported, naming the construct", () => {
     const message = (line: string): string[] =>
       build(withElement(line))
