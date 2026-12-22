@@ -38,6 +38,9 @@ jobs:
       - name: A changeset when released content changes (D77)
         if: github.event_name == 'pull_request'
         run: node scripts/require-changeset.mjs "origin/${{ github.base_ref }}"
+      - name: No indicator of the conformance with SAP goes back (D193)
+        if: github.event_name == 'pull_request'
+        run: node scripts/conformance.mjs --against "origin/${{ github.base_ref }}"
       - run: pnpm typecheck
       - run: pnpm build
       - name: Chromium for the UI tests

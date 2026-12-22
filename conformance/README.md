@@ -24,7 +24,30 @@ rapt conformance compare <src> --sap <metadata.xml> [--suffix XYZ] [--out metada
 `conformance.test.ts` keeps `btp/<release>/metadata-diff.md` up to date: a change of Open RAP
 Runtime that removes or adds a difference changes that file (`vitest -u`).
 
-They are the reference Open RAP Runtime is compared with. They come from the SAP BAIP trial of a
+## The indicators
+
+[report.json](report.json) counts what is known of the distance to SAP BAIP (D193). `pnpm
+conformance` writes it, from files the tests keep true, and prints the number of known gaps of
+each section of [KNOWN_GAPS.md](../KNOWN_GAPS.md).
+
+| Indicator | Meaning |
+|---|---|
+| `verdicts` | The sources SAP must accept or refuse (`fixtures/negative/cases.json`): how many there are, how many the trial settled, how many of those have the same outcome here |
+| `metadata` | The facts of the `$metadata` that are the same, only on SAP, only here, or different (`btp/<release>/metadata-diff.md`) |
+| `protocol` | The scenarios of SAP Fiori elements, recorded on the trial or written from its specification, and those that fail |
+
+The CI compares the report with the one of `main` and fails when an indicator goes back. When this
+is meant (a fixture that gains an entity, for example), say why in `conformance/accepted.json`:
+
+```json
+[{ "indicator": "metadata.onlyHere.structure", "from": 20, "to": 22, "reason": "The fixture has a new entity, not yet on the trial" }]
+```
+
+An entry holds for this change only (`from` and `to`): remove it in a later pull request.
+
+## Origin
+
+The files of `btp/` are the reference Open RAP Runtime is compared with. They come from the SAP BAIP trial of a
 contributor, on the sources of this repository; they hold no SAP software, no credentials and no
 host name.
 

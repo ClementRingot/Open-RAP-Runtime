@@ -97,7 +97,7 @@ The sections below use the provisional numbers, unless they say "final".
 | — | D88 | `Prefer` and `Preference-Applied`, the `ETag` of a `204`, `201` and `Location` of `Edit` and `Activate`, `204` of `Prepare`, as on SAP BAIP | 0 |
 | — | D87 | The administrative data of the drafts as on SAP BAIP: `I_DraftAdministrativeData`, `DraftEntityCreationDateTime`, `DraftEntityLastChangeDateTime` | 0 |
 | D99 | D84 (part a), D90 (part b) | Round-trip protocol to an SAP BAIP ABAP trial (a: the repository for the trial, final D84; b: the comparison of the `$metadata`, final D90) | 0 |
-| D100 | — | Conformance metrics in the CI | 0 |
+| D100 | D193 | Conformance metrics in the CI | 0 |
 | D101 | — | ATC-like quality checks and clean-up | 6 |
 | D102 | D80 | abaplint gaps fixed in our layers, without upstream issue | 0 |
 | D159 | D159 (steps 1 to 4) | Software components of a workspace: the released views of an application read by the others, on one database (after D157, D158) | 5 |
@@ -119,10 +119,11 @@ The sections below use the provisional numbers, unless they say "final".
   `fixtures/negative/` holds sources SAP must refuse. The results of SAP (activation messages,
   `$metadata`, responses, ABAP Unit results, export of the released objects) go to
   `conformance/btp/<release>/`; `rapt conformance compare` confronts them with Open RAP Runtime.
-- **Conformance metrics (D100).** `pnpm conformance` writes `conformance/report.json`: verdicts
-  identical to SAP BAIP, normalized `$metadata` difference, green protocol cases, identical
-  ABAP Unit results, number of known gaps per section. The CI fails when an indicator goes back
-  compared to `main`; the website publishes the report and its history.
+- **Conformance metrics (provisional D100, final D193).** `pnpm conformance` writes
+  `conformance/report.json`: verdicts identical to SAP BAIP, normalized `$metadata` difference,
+  green protocol cases; it prints the number of known gaps per section. The CI fails when an
+  indicator goes back compared to `main`. To come: identical ABAP Unit results, once round 3 gives
+  those of SAP; the report on the website.
 - **abaplint gaps (provisional D102, final D80).** Each gap of the transpiler and runtime listed in KNOWN_GAPS.md was
   checked again on the latest versions (2.14.33) and fixed in our layers when possible: exact
   classic SQL writes and `DELETE dbtab FROM @wa` by the kernel, typed aggregates, `SELECT …
