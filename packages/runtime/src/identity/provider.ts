@@ -25,7 +25,7 @@
  * the server was called with, so that the applications reach them over an internal network.
  */
 
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { jwtVerify, createLocalJWKSet, SignJWT, type JWK, type JWTPayload } from "jose";
 import type { User } from "../auth/user.js";
@@ -95,6 +95,8 @@ interface Authorization {
   resource?: string;
 }
 
+/** D197: the largest body of a request without sign-in (a login, a token request, a registration). */
+const BODY_LIMIT = 64 * 1024;
 const CODE_LIFETIME = 60_000;
 const TICKET_LIFETIME = 600_000;
 const USER_NAME = /^[a-z0-9][a-z0-9._@-]{0,63}$/;
@@ -120,6 +122,12 @@ function bodyOf(request: FastifyRequest): Record<string, unknown> {
 }
 
 const text = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
+
+/** Two secrets compared in constant time. */
+function sameSecret(expected: string, given: string | undefined): boolean {
+  const hash = (value: string): Buffer => createHash("sha256").update(value).digest();
+  return given !== undefined && timingSafeEqual(hash(expected), hash(given));
+}
 
 /** A URL on the loopback interface (RFC 8252 §7.3). */
 function isLoopback(url: URL): boolean {
@@ -157,7 +165,7 @@ export class IdentityProvider {
   /**
    * May the browser be sent back to this URI? For a registered client (D169), one of its redirect
    * URIs, the port aside on the loopback (RFC 8252 §7.3: a native client listens on any port);
-   * for the others, an allowed origin.
+   * for the applications and launchpads, their callback (`/auth/callback`) on an allowed origin.
    */
   private redirectAllowed(uri: string, client?: IdentityClient): boolean {
     try {
@@ -171,7 +179,16 @@ export class IdentityProvider {
           return allowed.href === url.href;
         });
       }
-      return this.originAllowed(url);
+      return this.originAllowed(url) && url.pathname.endsWith("/auth/callback");
+    } catch {
+      return false;
+    }
+  }
+
+  /** May the browser come back to this URL after the logout? A page of an allowed origin. */
+  private logoutAllowed(uri: string): boolean {
+    try {
+      return this.originAllowed(new URL(uri));
     } catch {
       return false;
     }
@@ -266,7 +283,7 @@ button{margin-top:1.25rem;width:100%;padding:.6rem;border:0;border-radius:.5rem;
       .join("");
   }
 
-  private loginPage(reply: FastifyReply, authorization: Authorization, client: IdentityClient, error?: string, userName = ""): FastifyReply {
+  private loginPage(reply: FastifyReply, authorization: Authorization, client: IdentityClient, error?: string, userName = "", status = error === undefined ? 200 : 401): FastifyReply {
     // D169: a registered client (an agent) acts with the authorizations of the user: the page says who asks
     const agent =
       client.registered === undefined
@@ -274,7 +291,7 @@ button{margin-top:1.25rem;width:100%;padding:.6rem;border:0;border-radius:.5rem;
         : `<p class="agent" id="agent">${escapeHtml(client.registered.name ?? client.clientId)} (${escapeHtml(new URL(authorization.redirect_uri).host)}) asks to act with your authorizations.</p>`;
     return this.page(
       reply,
-      error === undefined ? 200 : 401,
+      status,
       "Sign in",
       `${agent}<form method="post" action="${IDENTITY_PATH}/authorize">${this.hidden(authorization)}
 <label for="username">User</label><input id="username" name="username" autocomplete="username" autofocus required value="${escapeHtml(userName)}">
@@ -438,14 +455,14 @@ ${error === undefined ? "" : `<div class="error" id="error">${escapeHtml(error)}
     for (const path of IDENTITY_METADATA_PATHS) {
       app.get(path, async (request, reply) => reply.header("Cache-Control", "no-store").send(this.metadata(request)));
     }
-    app.post(`${IDENTITY_PATH}/register`, async (request, reply) => this.registerClient(request, reply));
+    app.post(`${IDENTITY_PATH}/register`, { bodyLimit: BODY_LIMIT }, async (request, reply) => this.registerClient(request, reply));
     app.get(`${IDENTITY_PATH}/jwks`, async (_request, reply) => reply.send({ keys: [(await this.signingKey()).publicJwk] }));
 
     app.get(`${IDENTITY_PATH}/authorize`, async (request, reply) => {
       const checked = await this.authorization(request.query as Record<string, unknown>);
       return typeof checked === "string" ? this.page(reply, 400, "Sign in", `<div class="error" id="error">${escapeHtml(checked)}</div>`) : this.loginPage(reply, checked.authorization, checked.client);
     });
-    app.post(`${IDENTITY_PATH}/authorize`, async (request, reply) => {
+    app.post(`${IDENTITY_PATH}/authorize`, { bodyLimit: BODY_LIMIT }, async (request, reply) => {
       this.clean();
       const body = bodyOf(request);
       const checked = await this.authorization(body);
@@ -456,6 +473,10 @@ ${error === undefined ? "" : `<div class="error" id="error">${escapeHtml(error)}
       const userName = (text(body["username"]) ?? "").trim().toLowerCase();
       const result = await this.options.store.authenticate(userName, text(body["password"]) ?? "");
       if ("error" in result) {
+        if (result.error === "busy") {
+          reply.header("Retry-After", "5");
+          return this.loginPage(reply, authorization, client, "Too many people are signing in. Try again in a few seconds.", userName, 503);
+        }
         return this.loginPage(reply, authorization, client, result.error === "locked" ? "This user is locked. Ask your administrator." : "Wrong user or password.", userName);
       }
       if (result.user.mustChangePassword) {
@@ -465,7 +486,7 @@ ${error === undefined ? "" : `<div class="error" id="error">${escapeHtml(error)}
       }
       return this.issueCode(reply, authorization, result.user.id);
     });
-    app.post(`${IDENTITY_PATH}/password`, async (request, reply) => {
+    app.post(`${IDENTITY_PATH}/password`, { bodyLimit: BODY_LIMIT }, async (request, reply) => {
       this.clean();
       const body = bodyOf(request);
       const ticket = text(body["ticket"]) ?? "";
@@ -483,7 +504,7 @@ ${error === undefined ? "" : `<div class="error" id="error">${escapeHtml(error)}
       return this.issueCode(reply, pending.authorization, pending.user);
     });
 
-    app.post(`${IDENTITY_PATH}/token`, async (request, reply) => {
+    app.post(`${IDENTITY_PATH}/token`, { bodyLimit: BODY_LIMIT }, async (request, reply) => {
       this.clean();
       const body = bodyOf(request);
       let clientId = text(body["client_id"]);
@@ -502,7 +523,7 @@ ${error === undefined ? "" : `<div class="error" id="error">${escapeHtml(error)}
       const client = await this.client(clientId);
       if (
         client === undefined ||
-        (client.clientSecret !== undefined && client.clientSecret !== clientSecret) ||
+        (client.clientSecret !== undefined && !sameSecret(client.clientSecret, clientSecret)) ||
         // D181: a confidential registered client authenticates with its secret
         (client.registered !== undefined && !registeredSecretMatches(client.registered, clientSecret))
       ) {
@@ -518,8 +539,8 @@ ${error === undefined ? "" : `<div class="error" id="error">${escapeHtml(error)}
       }
       if (body["grant_type"] === "refresh_token") {
         // D169: a refresh token is used once; the answer carries the next one (rotation)
-        const grant = client.registered === undefined ? undefined : await this.options.store.useRefreshToken(text(body["refresh_token"]) ?? "");
-        if (grant === undefined || grant.clientId !== client.clientId) {
+        const grant = client.registered === undefined ? undefined : await this.options.store.useRefreshToken(text(body["refresh_token"]) ?? "", client.clientId);
+        if (grant === undefined) {
           return this.tokenError(reply, 400, "invalid_grant", "unknown, used or expired refresh token");
         }
         const user = await this.options.store.get(grant.user);
@@ -577,7 +598,7 @@ ${error === undefined ? "" : `<div class="error" id="error">${escapeHtml(error)}
 
     app.get(`${IDENTITY_PATH}/logout`, async (request, reply) => {
       const target = text((request.query as Record<string, unknown>)["post_logout_redirect_uri"]);
-      if (target !== undefined && this.redirectAllowed(target)) {
+      if (target !== undefined && this.logoutAllowed(target)) {
         return reply.redirect(target);
       }
       return this.page(reply, 200, "Signed out", `<p id="signedOut">You are signed out.</p>`);

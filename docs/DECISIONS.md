@@ -6169,3 +6169,48 @@ _The issues moved to the repository itself once public: see D74._
     (the extension also took the place of the view it extends); an external entity is a warning.
 - **Why**: a gap is a promise too: a user of 1.0 must know which ones stay.
 - **Tests**: `scripts/lib/conformance.test.mjs` (the statuses), `compiler/test/ir.test.ts`.
+
+## D197 — Security review before 1.0
+
+- **Context**: C1 of [ROAD_TO_1.0.md](ROAD_TO_1.0.md). The built-in identity provider, `/mcp`, the
+  proxy of the launchpad, the sessions, the Web APIs and the attachments face the Internet. Each
+  was read, and each suspicion tried on an application of the tests.
+- **Fixed**:
+  - `/mcp` did not check the business catalogs of the service (D139), only the authorizations of
+    the entities: it now offers no tool, and runs none, for a user whom OData refuses.
+  - A key given to a tool could go beyond its predicate and reach an operation that
+    `rapt/mcp.json` leaves out, with the authorizations of the user. A key is a value of its type,
+    and is encoded.
+  - The sign-in was asked by the text of the URL, and the router also accepts a path written with
+    escapes: such a request failed (500) for want of a user. It is asked by the route now.
+  - The cookie of a login in progress, which everybody gets, had the signature of a session: it
+    made a session without a user. The login, the CSRF tokens and the sessions have a key each,
+    derived from `SESSION_SECRET`, and a session needs its user. The open sessions stay.
+  - After the login, `/\host` and `/.//host` led to another site: the page to come back to is read
+    as a browser reads it.
+  - `..` in a path of the launchpad could leave the URL of an application for another path of its
+    server.
+  - A cookie of another application that is not percent-encoded refused every request.
+  - The unexpected errors showed their message (tables, addresses): it goes to the log.
+- **Hardened**:
+  - A refresh token used again 30 seconds or more after its use ends every token of its login (RFC
+    9700 §4.14.2): the used tokens are kept until they expire (migration 2 of the runtime tables,
+    D190). Sooner it is only refused: a client repeats a request whose answer was lost.
+  - Two passwords are checked at a time, 20 wait, the others get 503; a password has 256
+    characters at most; the requests before the sign-in have 64 KB at most; `/mcp` checks the token
+    before it reads the body. A lock set by parallel attempts holds for all of them.
+  - The browser of an application (`rapt-app`) is sent to `/auth/callback` only (RFC 9700 §2.1).
+  - `X-Content-Type-Options` on every answer; with sign-in, the pages are framed by their own
+    origin only.
+  - A server whose `PUBLIC_URL` is an `https` address does not start without `AUTH_MODE`: the
+    default is no sign-in, for the development. The start warns of `AUTH_MODE=none` on such an
+    address, and of a missing `OIDC_AUDIENCE`.
+- **Left**: under *Security* in [KNOWN_GAPS.md](../KNOWN_GAPS.md): no limit per address, no
+  revocation of a session, no `__Host-` cookies.
+- **Checked, nothing to change**: the values of a request are parameters of the SQL; the attachments
+  a browser would run are downloaded, in a sandbox; the files of the UI stay in their folder; the
+  tokens (signature, issuer, `*` never a role); the redirect URIs of the clients that register
+  themselves; the CSRF tokens; no known vulnerability in the dependencies (`pnpm audit --prod`).
+- **Limits of the review**: it was done by reading and by tests, by the assistant that wrote much of
+  the code: not an audit by somebody else, nor a penetration test.
+- **Tests**: `runtime/test/security.test.ts`, `identity.test.ts`, `mcp.test.ts`.

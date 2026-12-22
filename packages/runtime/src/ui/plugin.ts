@@ -139,7 +139,7 @@ class UiServer {
   /** A file of the UI folder `root`, or the `Component-preload.js` of one of its applications. */
   public async sendFile(root: string, relative: string, request: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
     const file = path.join(root, relative);
-    if (!file.startsWith(root)) {
+    if (file !== root && !file.startsWith(root.endsWith(path.sep) ? root : `${root}${path.sep}`)) {
       return reply.status(404).send("Not found");
     }
     try {

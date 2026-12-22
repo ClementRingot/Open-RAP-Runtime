@@ -333,3 +333,17 @@ What the project deliberately leaves out; the planned work is in
 | Gap | Status | For 1.x |
 |---|---|---|
 | Documentation of the website | Rendered at each publication from `docs/`: the website shows the documentation of the `main` branch, not of each version. | Accepted |
+
+## Security (D197)
+
+What the security review found and left as it is. How to report something else:
+[SECURITY.md](SECURITY.md).
+
+| Gap | Status | For 1.x |
+|---|---|---|
+| Guessing passwords (built-in identity provider) | Five wrong passwords lock the user five minutes, so somebody who knows a user name can keep it locked, as on SAP (`login/fails_to_user_lock`). No limit per address: a flood of logins delays the others; to limit in the reverse proxy. | Accepted |
+| End of a session | The session cookie is checked by its signature, not in the database: a user who is locked, or loses a role, keeps an open session until it expires (8 h at most) and an access token one hour. Changing `SESSION_SECRET` ends every session. | Accepted |
+| Audience of the tokens | Without `OIDC_AUDIENCE`, the tokens of every client of the identity provider are accepted, ID tokens too: a warning at the start. | Accepted |
+| Cookies of the domain | The names of the cookies have no `__Host-` prefix: another site of the same parent domain can set them (its own session, never the one of somebody else). `/auth/logout` is a link: another site can sign a user out. | Accepted |
+| Size of the requests | 20 MB for a signed-in user, kept in memory (64 KB before the sign-in); no limit on the number of requests of a `$batch` or of an MCP batch. | Accepted |
+| Policy of the contents of the pages | `frame-ancestors` only: OpenUI5 and its bootstrap need inline scripts and styles. | Accepted |

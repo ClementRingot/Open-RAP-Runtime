@@ -171,6 +171,29 @@ The application speaks HTTP; TLS terminates in front of it (Cloud Foundry router
 ingress, nginx or Caddy reverse proxy, managed service of the cloud). `PUBLIC_URL` gives the
 HTTPS address.
 
+## Security
+
+Before an address is public:
+
+- **Sign-in**: `AUTH_MODE=oidc`, or `IDENTITY=on` for the built-in identity provider. A server
+  whose `PUBLIC_URL` is an `https` address does not start without `AUTH_MODE`; `AUTH_MODE=none`
+  there gives everybody every authorization, for a demonstration only.
+- **`OIDC_AUDIENCE`**: the audience of the tokens meant for the application. Without it, a token
+  that the identity provider gave to any of its other clients is accepted too; the start says so.
+- **Limit the requests per address** in the reverse proxy, at least on `/identity/authorize` and
+  `/identity/token`: the server does not know the address of the browser behind a proxy. It checks
+  two passwords at a time and locks a user five minutes after five wrong ones.
+- **`Strict-Transport-Security`** comes from the reverse proxy, which owns the certificate.
+- **The applications of a launchpad trust each other**: they share `SESSION_SECRET` and receive the
+  session of the user. Keep them on an internal network, behind the launchpad only. The other
+  sites of the same domain (`other.example.com` next to `apps.example.com`) can set cookies for
+  it: do not give them to somebody you do not trust.
+- **Frames**: with sign-in, the pages are only shown in a frame of their own origin. To show them
+  in the page of another site, replace the headers `Content-Security-Policy` and `X-Frame-Options`
+  in the reverse proxy.
+
+How to report a vulnerability, and which versions get fixes: [SECURITY.md](../SECURITY.md).
+
 ## Publishing a version of Open RAP Runtime (maintainers)
 
 The versions are managed by [Changesets](https://github.com/changesets/changesets)

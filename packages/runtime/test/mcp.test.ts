@@ -5,7 +5,7 @@
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildMcpTools, Diagnostics } from "@open-rap/compiler";
-import { generatedFixture, T1, T2, writableApp, type TestApp } from "./helpers.js";
+import { B1, generatedFixture, T1, T2, writableApp, type TestApp } from "./helpers.js";
 
 let t: TestApp;
 
@@ -72,6 +72,13 @@ describe("MCP server", () => {
     expect((await tool("Travel_delete", { TravelUUID: uuid })).isError).toBe(false);
     expect((await tool("Travel_get", { TravelUUID: uuid })).isError).toBe(true);
     expect((await tool("Travel_get", { TravelUUID: T1 })).isError).toBe(false);
+  });
+
+  it("keeps a key inside its predicate: no way to a tool that is left out", async () => {
+    // Booking_delete is not offered: the key of Travel_delete does not lead to a booking
+    const refused = await tool("Travel_delete", { TravelUUID: `${T1})/_Booking(${B1}` });
+    expect(refused).toMatchObject({ isError: true, text: "TravelUUID: not a value of its type" });
+    expect((await tool("Booking_get", { BookingUUID: B1 })).isError).toBe(false);
   });
 
   it("answers protocol errors", async () => {

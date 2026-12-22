@@ -23,8 +23,28 @@ export function timeZoneFromEnvironment(env: Record<string, string | undefined>)
   return zone;
 }
 
+/**
+ * What the authentication of the environment leaves open, for the log of the start (D197): no
+ * sign-in on a public address, or the tokens of every client of the identity provider.
+ */
+export function authWarnings(env: Record<string, string | undefined>, publicUrl: string): string[] {
+  const mode = env["AUTH_MODE"] ?? "";
+  if (mode === "none" && publicUrl.startsWith("https:")) {
+    return [`auth: AUTH_MODE=none on ${publicUrl}: no sign-in, everybody who reaches this address is the development user`];
+  }
+  // the built-in identity provider only gives tokens for its host and the applications of it
+  if (mode === "oidc" && (env["OIDC_AUDIENCE"] ?? "") === "" && env["IDENTITY"] !== "on" && !/\/identity\/?$/.test(env["OIDC_ISSUER"] ?? "")) {
+    return ["auth: OIDC_AUDIENCE is not set: a token the identity provider gave to any other client is accepted"];
+  }
+  return [];
+}
+
 export function authFromEnvironment(env: Record<string, string | undefined>, publicUrl: string, attributeClaims: string[]): AuthOptions {
-  if ((env["AUTH_MODE"] ?? "none") === "none") {
+  // D197: without AUTH_MODE there is no sign-in, for the development; a public address says it
+  if ((env["AUTH_MODE"] ?? "") === "" && publicUrl.startsWith("https:")) {
+    throw new Error(`PUBLIC_URL=${publicUrl} is a public address and AUTH_MODE is not set: set AUTH_MODE=oidc (or IDENTITY=on) for the sign-in, or AUTH_MODE=none to give everybody every authorization (a demonstration)`);
+  }
+  if ((env["AUTH_MODE"] ?? "") === "" || env["AUTH_MODE"] === "none") {
     const auth: AuthOptions = { mode: "none" };
     const timeZone = timeZoneFromEnvironment(env);
     if (timeZone !== undefined) {

@@ -13,6 +13,7 @@ import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { AuthenticationError, type Authenticator, type OidcAuthOptions } from "./auth.js";
 import { ianaTimeZone } from "@open-rap/model";
 import { initials, type User } from "./user.js";
+import { ownPath } from "../security.js";
 
 export const SESSION_COOKIE = "rapt_session";
 const STATE_COOKIE = "rapt_oidc";
@@ -101,7 +102,13 @@ export function parseCookies(header: string | undefined): Record<string, string>
   for (const part of (header ?? "").split(";")) {
     const i = part.indexOf("=");
     if (i > 0) {
-      cookies[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+      const value = part.slice(i + 1).trim();
+      try {
+        cookies[part.slice(0, i).trim()] = decodeURIComponent(value);
+      } catch {
+        // a cookie of another application of the domain, not written as ours: as it is
+        cookies[part.slice(0, i).trim()] = value;
+      }
     }
   }
   return cookies;
@@ -109,6 +116,8 @@ export function parseCookies(header: string | undefined): Record<string, string>
 
 export class OidcSessions {
   private readonly signer: Signer;
+  /** The state of a login has a key of its own: its cookie is given without sign-in, and is no session. */
+  private readonly stateSigner: Signer;
   private metadataPromise: Promise<ProviderMetadata> | undefined;
   private jwks: JWTVerifyGetKey | undefined;
   private readonly secure: boolean;
@@ -119,6 +128,7 @@ export class OidcSessions {
     private readonly options: OidcAuthOptions & { session: NonNullable<OidcAuthOptions["session"]> },
   ) {
     this.signer = new Signer(options.session.secret);
+    this.stateSigner = new Signer(createHmac("sha256", options.session.secret).update("rapt login state").digest("hex"));
     this.secure = options.session.baseUrl.startsWith("https:");
     this.maxAge = options.session.maxAge ?? 8 * 3600;
     if (options.jwks !== undefined) {
@@ -130,7 +140,9 @@ export class OidcSessions {
     this.metadataPromise ??= (async () => {
       const base = this.options.discoveryUrl ?? this.options.issuer;
       const url = base.includes(".well-known") ? base : new URL(".well-known/openid-configuration", base.endsWith("/") ? base : `${base}/`).href;
-      const response = await fetch(url);
+      const response = await fetch(url).catch(() => {
+        throw new AuthenticationError("the identity provider is not reachable", 503);
+      });
       if (!response.ok) {
         throw new AuthenticationError(`OIDC discovery failed (${response.status})`, 503);
       }
@@ -155,7 +167,7 @@ export class OidcSessions {
    */
   public user(request: FastifyRequest): User | undefined {
     const session = this.signer.verify<SessionPayload>(parseCookies(request.headers.cookie)[SESSION_COOKIE]);
-    if (session === undefined) {
+    if (typeof session?.user?.id !== "string" || !Array.isArray(session.user.roles) || typeof session.sid !== "string") {
       return undefined;
     }
     const required = this.options.requiredRole;
@@ -195,7 +207,7 @@ export class OidcSessions {
   private async login(request: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
     const metadata = await this.metadata();
     const query = request.query as { returnTo?: string };
-    const returnTo = typeof query.returnTo === "string" && query.returnTo.startsWith("/") && !query.returnTo.startsWith("//") ? query.returnTo : "/";
+    const returnTo = ownPath(query.returnTo);
     const state = b64(randomBytes(24));
     const nonce = b64(randomBytes(24));
     const verifier = b64(randomBytes(32));
@@ -209,17 +221,19 @@ export class OidcSessions {
     url.searchParams.set("nonce", nonce);
     url.searchParams.set("code_challenge", challenge);
     url.searchParams.set("code_challenge_method", "S256");
-    reply.header("Set-Cookie", this.cookie(STATE_COOKIE, this.signer.sign({ state, nonce, verifier, returnTo, exp: Math.floor(Date.now() / 1000) + 600 }), 600));
+    reply.header("Set-Cookie", this.cookie(STATE_COOKIE, this.stateSigner.sign({ state, nonce, verifier, returnTo, exp: Math.floor(Date.now() / 1000) + 600 }), 600));
     return reply.redirect(url.href);
   }
 
   private async callback(request: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
     const query = request.query as { code?: string; state?: string; error?: string; error_description?: string };
-    const pending = this.signer.verify<{ state: string; nonce: string; verifier: string; returnTo: string }>(parseCookies(request.headers.cookie)[STATE_COOKIE]);
-    if (query.error !== undefined) {
+    const pending = this.stateSigner.verify<{ state: string; nonce: string; verifier: string; returnTo: string }>(parseCookies(request.headers.cookie)[STATE_COOKIE]);
+    // first the state: the text of an error is shown only when it answers a login of this browser
+    const answers = pending !== undefined && query.state === pending.state;
+    if (answers && query.error !== undefined) {
       return reply.status(401).type("text/plain").send(`Login failed: ${query.error_description ?? query.error}`);
     }
-    if (pending === undefined || query.state !== pending.state || typeof query.code !== "string") {
+    if (!answers || typeof query.code !== "string") {
       return reply.status(400).type("text/plain").send("Login failed: invalid or expired state, start again");
     }
     const metadata = await this.metadata();

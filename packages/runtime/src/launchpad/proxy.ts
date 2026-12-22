@@ -43,13 +43,16 @@ export function rewriteLocation(location: string, prefix: string): string {
 
 /**
  * The URL of a path of the application (`/ui/index.html?x=1`): below the URL of the application,
- * whatever the path holds (`/http://other.host/` stays a path: no request to another host).
+ * whatever the path holds (`/http://other.host/` stays a path: no request to another host; `..`
+ * ends at the URL of the application, not above it).
  */
 export function targetUrl(base: URL, pathAndQuery: string): URL {
   const target = new URL(base.href);
   const question = pathAndQuery.indexOf("?");
   const pathname = question < 0 ? pathAndQuery : pathAndQuery.slice(0, question);
-  target.pathname = `${base.pathname.replace(/\/$/, "")}/${pathname.replace(/^\/+/, "")}`;
+  const inside = new URL("http://application.invalid/");
+  inside.pathname = pathname;
+  target.pathname = `${base.pathname.replace(/\/$/, "")}/${inside.pathname.replace(/^\/+/, "")}`;
   target.search = question < 0 ? "" : pathAndQuery.slice(question);
   target.hash = "";
   return target;

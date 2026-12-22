@@ -22,7 +22,7 @@ import path from "node:path";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest, type FastifyServerOptions } from "fastify";
 import { administeredAreas, appUrlVariable, BUSINESS_CONFIGURATIONS_CATALOG, BUSINESS_USERS_CATALOG, DEFAULT_ADMIN_ROLE, tileVisible, userCatalogs, type AdminArea, type LaunchpadApp, type LaunchpadModel, type LaunchpadTile } from "@open-rap/model";
 import { AuthenticationError, Authenticator, type AuthOptions } from "../auth/auth.js";
-import { authFromEnvironment } from "../auth/environment.js";
+import { authFromEnvironment, authWarnings } from "../auth/environment.js";
 import { OidcSessions } from "../auth/session.js";
 import { initials, type User } from "../auth/user.js";
 import { cdnFromEnvironment, registerUi, type UiOptions } from "../ui/plugin.js";
@@ -31,6 +31,7 @@ import { forward, targetUrl } from "./proxy.js";
 import { MCP_PATH } from "../mcp/server.js";
 import { databaseFromEnvironment } from "../server.js";
 import { logSupport } from "../support.js";
+import { registerSecurity } from "../security.js";
 import { identityEnvironment, identityFromEnvironment } from "../identity/environment.js";
 import { isIdentityPath, type IdentityProvider } from "../identity/provider.js";
 
@@ -184,6 +185,7 @@ export async function createLaunchpad(options: LaunchpadOptions): Promise<Fastif
   const app = Fastify({ logger: options.logger ?? false, bodyLimit: 20 * 1024 * 1024, return503OnClosing: true });
   const auth = options.auth ?? { mode: "none" };
   const authenticator = new Authenticator(auth);
+  registerSecurity(app, { ownFrames: auth.mode === "oidc" });
   if (auth.mode === "oidc" && auth.session === undefined) {
     throw new Error("the launchpad needs browser sessions: set OIDC_CLIENT_ID and SESSION_SECRET");
   }
@@ -335,6 +337,7 @@ export async function startLaunchpad(options: StartLaunchpadOptions): Promise<Ru
   }
   // D166: OpenUI5 from its CDN, unless UI5_CDN=off
   const cdn = cdnFromEnvironment(env);
+  authWarnings(env, publicUrl).forEach((line) => process.stderr.write(`${line}\n`));
   const app = await createLaunchpad({
     config,
     auth: authFromEnvironment(env, publicUrl, config.claims),

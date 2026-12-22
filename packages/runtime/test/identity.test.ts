@@ -109,7 +109,7 @@ describe("OpenID Connect endpoints", () => {
     const page = (query: string): Promise<string> => app.inject({ url: `/identity/authorize?${query}` }).then((r) => r.body);
     expect(await page("client_id=other&redirect_uri=https://apps.example.test/x&code_challenge=c")).toContain("unknown client other");
     expect(await page("client_id=rapt-app&redirect_uri=https://evil.example/x&code_challenge=c")).toContain("the redirect URI is not allowed");
-    expect(await page("client_id=rapt-app&redirect_uri=https://apps.example.test/x")).toContain("PKCE");
+    expect(await page("client_id=rapt-app&redirect_uri=https://apps.example.test/auth/callback")).toContain("PKCE");
     const ok = await app.inject({ url: "/identity/authorize?client_id=rapt-app&redirect_uri=https://apps.example.test/auth/callback&code_challenge=c&state=s" });
     expect(ok.statusCode).toBe(200);
     expect(ok.body).toContain('id="signIn"');
@@ -505,5 +505,68 @@ describe("the registered clients that never connect or no longer do (D183)", () 
     const created = (await register()).json<{ client_id: string }>().client_id;
     expect(await ownStore.purgeClients()).toBe(0);
     expect(await ownStore.client(created)).toBeDefined();
+  });
+});
+
+describe("the security review of the identity provider (D197)", () => {
+  let ownDb: Database;
+  let own: IdentityStore;
+
+  beforeAll(async () => {
+    ownDb = createDatabase(new PGliteDialect({ pglite: await PGlite.create({ parsers: PGLITE_PARSERS }) }));
+    own = new IdentityStore(ownDb);
+    await own.create("ada", "ada password 1", { mustChangePassword: false });
+  });
+
+  afterAll(async () => {
+    await ownDb?.destroy();
+  });
+
+  it("end every token of a login when one of them is used again", async () => {
+    const client = await own.registerClient(["https://claude.ai/cb"]);
+    const clientId = "clientId" in client ? client.clientId : "";
+    const first = await own.createRefreshToken({ clientId, user: "ada", scope: "openid" }, 30);
+    const otherLogin = await own.createRefreshToken({ clientId, user: "ada", scope: "openid" }, 30);
+    expect(await own.useRefreshToken(first, "dyn-other")).toBeUndefined();
+    const grant = (await own.useRefreshToken(first, clientId))!;
+    expect(grant).toMatchObject({ clientId, user: "ada", scope: "openid" });
+    const second = await own.createRefreshToken(grant, 30);
+    // the client repeats its request, the answer was lost: refused, the access goes on
+    expect(await own.useRefreshToken(first, clientId)).toBeUndefined();
+    const third = await own.createRefreshToken((await own.useRefreshToken(second, clientId))!, 30);
+    // the first token comes back later: it was copied
+    await sql`UPDATE rapt_identity_refresh SET used_at = now() - interval '1 hour' WHERE used_at IS NOT NULL`.execute(ownDb);
+    expect(await own.useRefreshToken(first, clientId)).toBeUndefined();
+    expect(await own.useRefreshToken(third, clientId)).toBeUndefined();
+    expect(await own.useRefreshToken(otherLogin, clientId)).toMatchObject({ user: "ada" });
+    // a client whose tokens are all used has no access left
+    await sql`UPDATE rapt_identity_client SET created_at = now() - interval '2 hours'`.execute(ownDb);
+    expect(await own.purgeClients()).toBe(1);
+  });
+
+  it("lock a user whose password is guessed in parallel, and bound the passwords checked at once", async () => {
+    await own.create("grace", "grace password 1", { mustChangePassword: false });
+    // the right password arrives behind the wrong ones: the lock holds for it too
+    const attempts = [...Array.from({ length: 10 }, (_, i) => `wrong password ${i}`), "grace password 1"];
+    expect(await Promise.all(attempts.map((p) => own.authenticate("grace", p)))).toEqual(attempts.map(() => ({ error: "invalid" })));
+    const flood = await Promise.all(Array.from({ length: 40 }, () => own.authenticate("nobody", "some password 1")));
+    expect(flood.filter((r) => "error" in r && r.error === "busy").length).toBe(18);
+    // then the others sign in again
+    expect(await own.authenticate("ada", "ada password 1")).toHaveProperty("user");
+  });
+
+  it("refuse what is too large before a sign-in", async () => {
+    expect(passwordProblem(`a1${"x".repeat(255)}`)).toContain("256 characters at most");
+    expect(await own.authenticate("ada", "x".repeat(2000))).toEqual({ error: "invalid" });
+    for (const path of ["authorize", "password", "token", "register"]) {
+      expect((await app.inject({ method: "POST", url: `/identity/${path}`, ...form({ x: "x".repeat(70_000) }) })).statusCode, path).toBe(413);
+    }
+  });
+
+  it("send the browser of an application to its callback only", async () => {
+    const { challenge } = pkce();
+    const page = (redirect: string) => app.inject({ url: `/identity/authorize?client_id=rapt-app&redirect_uri=${encodeURIComponent(redirect)}&code_challenge=${challenge}` });
+    expect((await page(`${PUBLIC}auth/callback`)).statusCode).toBe(200);
+    expect((await page(`${PUBLIC}ui/index.html`)).body).toContain("the redirect URI is not allowed");
   });
 });
