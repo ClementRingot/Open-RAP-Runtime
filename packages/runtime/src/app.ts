@@ -28,6 +28,7 @@ import { BUSINESS_USER_TABLE, BusinessUsers } from "./auth/business-users.js";
 import { AbapUsers } from "./auth/abap-users.js";
 import type { Kysely } from "kysely";
 import { startJobScheduler } from "./abap/jobs.js";
+import { startDraftCleanup } from "./rap/old-drafts.js";
 import { Notifications } from "./abap/notifications.js";
 import { Administration } from "./admin.js";
 import { belowRoot, registerSecurity } from "./security.js";
@@ -123,6 +124,15 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
     let stop: () => void = () => undefined;
     app.addHook("onReady", async () => {
       stop = startJobScheduler(rap, db);
+    });
+    app.addHook("onClose", async () => stop());
+  }
+  // D200: the drafts not changed for 28 days are discarded, at the start and once a day
+  if (options.rap !== undefined && options.db !== undefined) {
+    const db = options.db as unknown as Kysely<unknown>;
+    let stop: () => Promise<void> = async () => undefined;
+    app.addHook("onReady", async () => {
+      stop = startDraftCleanup(options.model, db);
     });
     app.addHook("onClose", async () => stop());
   }

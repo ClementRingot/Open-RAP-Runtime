@@ -6252,3 +6252,22 @@ _The issues moved to the repository itself once public: see D74._
   are accepted for 1.x: none is a property that a client reads.
 - **Tests**: `runtime/test/draft.test.ts`, `draft-collaborative.test.ts` (the users of the draft
   in the browser), `compiler/test/conformance.test.ts`.
+
+## D200 — A draft not changed for 28 days is discarded
+
+- **Context**: *Before 1.0* of the triage (D196). A draft lived until somebody saved or discarded
+  it: the drafts of closed browsers stayed in the lists and in the draft tables for ever.
+- **Decision**: a draft whose last change is 28 days old is discarded with the drafts of its
+  compositions, its messages and its users (`runtime/src/rap/old-drafts.ts`), at the start of the
+  application and once a day. No setting. The active instances are never touched; no
+  determination nor handler runs, as for `Discard`.
+- **Which drafts**: those of the business objects of the application, by the root entity in
+  `rapt_draft_admin`. The drafts of a component (D160) are discarded by its own application; those
+  of a business object the application no longer has are left alone.
+- **Several instances** of the application: the administrative row is locked first
+  (`FOR UPDATE SKIP LOCKED`), so a draft being resumed at that moment stays.
+- **To confirm on SAP**: 28 days is not in the ABAP keyword documentation (question and step 3i of
+  `conformance/btp/round-3.md`).
+- **Upgrade**: the first start of this version discards the drafts already older than 28 days, and
+  writes their number to the log.
+- **Tests**: `runtime/test/draft-lifetime.test.ts`.
