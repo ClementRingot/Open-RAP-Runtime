@@ -357,5 +357,26 @@
   "description": "Round 3 (D186): the test doubles of the database. The class ZRT_CL_ROUND3_DOUBLES reads a table and CDS view entities; its test classes double them with cl_osql_test_environment and cl_cds_test_environment, EML included, to compare with rapt test (round-3.md).",
   "add": "fixtures/variants/doubles",
   "files": {}
+ },
+ "collaborative": {
+  "description": "Round 3 (D59, D189): the draft of the variant draft becomes a collaborative draft: several users edit it, invited by Share.",
+  "files": {
+   "zrt_r_travel.bdef.asbdef": [
+    [
+     "with draft;",
+     "with collaborative draft;"
+    ],
+    [
+     "  draft action Resume;",
+     "  draft action Resume;\n  draft action Share;"
+    ]
+   ],
+   "zrt_c_travel.bdef.asbdef": [
+    [
+     "  use action Resume;",
+     "  use action Resume;\n  use action Share;"
+    ]
+   ]
+  }
  }
 }

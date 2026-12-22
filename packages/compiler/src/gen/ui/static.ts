@@ -3456,18 +3456,65 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
     /** Collaborative draft (D59): the users of the draft, the changes of the others (polling). */
     _startCollab: function () {
       var that = this;
+      this._stopCollab();
       this._loadCollabUsers();
-      this._iCollab = setInterval(function () {
-        var oModel = that.getView().getModel();
-        if (!that._ui().getProperty("/draft") || oModel.hasPendingChanges()) {
+      var iCollab = setInterval(function () {
+        var oContext = that.getView().getBindingContext();
+        if (!that._ui().getProperty("/draft") || !oContext) {
           return;
         }
-        var oBinding = that.getView().getElementBinding();
-        if (oBinding) {
-          oBinding.refresh();
-        }
-        that._loadCollabUsers();
+        var sKey = support.keyOf(oContext.getPath());
+        that._instanceExists(sKey).then(function (bExists) {
+          if (that._iCollab !== iCollab) {
+            return; // the page was left, or the user saves or discards the draft
+          }
+          if (!bExists) {
+            that._draftEnded(sKey);
+            return;
+          }
+          var oBinding = that.getView().getElementBinding();
+          if (oBinding && !that.getView().getModel().hasPendingChanges()) {
+            oBinding.refresh();
+          }
+          that._loadCollabUsers();
+        });
       }, 5000);
+      this._iCollab = iCollab;
+    },
+
+    /** Resolves false when the server says that the instance does not exist (any more). */
+    _instanceExists: function (sKey) {
+      var sService = this.getOwnerComponent().getManifestEntry("/sap.app/dataSources/mainService/uri");
+      return fetch(sService + this._sSet + "(" + sKey + ")?$select=IsActiveEntity", { credentials: "same-origin", headers: { accept: "application/json" } })
+        .then(function (r) { return r.status !== 404; }, function () { return true; });
+    },
+
+    /**
+     * Another user of the collaborative draft saved or discarded it (D189): the page shows the
+     * active instance, or the list when there is none (a new draft was discarded).
+     */
+    _draftEnded: function (sKey) {
+      var that = this;
+      var sActive = sKey.replace("IsActiveEntity=false", "IsActiveEntity=true");
+      this._stopCollab();
+      this._instanceExists(sActive).then(function (bExists) {
+        that.getView().getModel().resetChanges("$auto");
+        that.getOwnerComponent().markStale();
+        var oRouter = that.getOwnerComponent().getRouter();
+        if (bExists) {
+          oRouter.navTo(that._sSet + "Object", { key: sActive }, true);
+        } else {
+          oRouter.navTo(that._homeSet() + "List", {}, true);
+        }
+        MessageBox.information(texts(bExists ? "draftEndedByOther" : "draftDiscardedByOther"), { closeOnNavigation: false });
+      });
+    },
+
+    /** After a save or a discard that failed: the draft is still edited. */
+    _resumeCollab: function () {
+      if (this.byId("collab") && this._ui().getProperty("/draft")) {
+        this._startCollab();
+      }
     },
 
     _stopCollab: function () {
@@ -3582,7 +3629,7 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
               return;
             }
             that._draftAction("Share", { Users: [{ UserID: sUser, UserAccessRole: "E" }], ShareAll: false }).then(function () {
-              MessageToast.show(sUser.toUpperCase() + " can now edit the draft");
+              MessageToast.show(texts("userInvited", [sUser.toUpperCase()]));
               that._loadCollabUsers();
             }, function (oError) {
               MessageBox.error(support.errorText(oError));
@@ -3746,12 +3793,13 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
               that.getOwnerComponent().markStale();
               fnLeave();
             } else if (sAction === texts("discardDraft") && oContext) {
+              that._stopCollab();
               oContext.delete("$auto").then(function () {
-                that._stopCollab();
                 that.getOwnerComponent().markStale();
                 MessageToast.show(texts("draftDiscarded"));
                 fnLeave();
               }, function (oError) {
+                that._resumeCollab();
                 MessageBox.error(support.errorText(oError));
               });
             }
@@ -3919,6 +3967,7 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
       var oUi = this._ui();
       Messaging.removeAllMessages();
       oUi.setProperty("/busy", true);
+      this._stopCollab();
       this.getView().getModel().submitBatch("$auto").then(function () {
         return that._draftAction("Activate");
       }).then(function (oActive) {
@@ -3928,6 +3977,7 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
         that.getOwnerComponent().getRouter().navTo(that._sSet + "Object", { key: support.keyOf(oActive.getPath()) }, true);
       }, function (oError) {
         oUi.setProperty("/busy", false);
+        that._resumeCollab();
         MessageBox.error(support.errorText(oError));
       });
     },
@@ -3958,6 +4008,7 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
                 that._back();
               }
             }, function (oError) {
+              that._resumeCollab();
               MessageBox.error(support.errorText(oError));
             });
           }
