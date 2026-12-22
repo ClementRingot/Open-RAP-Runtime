@@ -24,7 +24,7 @@ import { sql, type Kysely } from "kysely";
 import { DRAFT_LOCK_MINUTES, same, storedInDraft, type FieldModel } from "@open-rap/model";
 import { keyOf, keyString, type BoAssociation, type BoEntity } from "../rap/bo.js";
 import { operationId, type ActionResult, type Transaction } from "../rap/transaction.js";
-import { ODATA_MODE, Responses, type AccessMode, type Row } from "../rap/types.js";
+import { ODATA_MODE, Responses, type AccessMode, type FailedOperation, type Row } from "../rap/types.js";
 import { fromSql, initialValue, isInitial, toSql, type CanonicalValue } from "../values.js";
 import { badRequest, methodNotAllowed, notFound, notImplemented, NUMERIC_SEVERITY, ODataError } from "./errors.js";
 import type { HandlerContext, ODataRequest, Target } from "./handler.js";
@@ -496,7 +496,7 @@ export class DraftRuntime {
     // D173: a field read-only by instance feature control cannot be changed in the draft either
     const dynamic = [...fields].filter((f) => this.writes.rap.bo.characteristics(set.bo, f).includes("featuresInstance"));
     if (dynamic.length > 0) {
-      const readonly = (await this.fieldFeatures(tx, set.bo, [keyOf(set.bo, row)], dynamic)).get(keyString(set.bo, keyOf(set.bo, row)));
+      const readonly = (await this.features(tx, set.bo, [keyOf(set.bo, row)], [], dynamic)).readonly.get(keyString(set.bo, keyOf(set.bo, row)));
       const blocked = dynamic.find((f) => readonly?.has(f) === true);
       if (blocked !== undefined) {
         if (!replace) throw badRequest(`${set.toProperty.get(blocked) ?? blocked} is read-only`, set.toProperty.get(blocked));
@@ -519,14 +519,15 @@ export class DraftRuntime {
   // the logic of the BO on a draft (D81)
 
   /**
-   * D173: the instance feature control of the fields of drafts (`field ( features : instance )`),
-   * computed on the draft as RAP does: the handler reads the draft (its buffer holds the draft tree,
-   * D81), not the active instance. The read-only fields by instance (keyString of the key).
+   * D173, D187: the feature control of drafts, of their fields (`field ( features : instance )`)
+   * and of the actions, computed on the draft as RAP does: the handler reads the draft (its buffer
+   * holds the draft tree, D81), not the active instance. As Transaction.features, by instance
+   * (keyString of the key).
    */
-  public async fieldFeatures(tx: Transaction, bo: BoEntity, keys: Row[], fields: string[]): Promise<Map<string, Set<string>>> {
-    const readonly = new Map<string, Set<string>>();
-    if (fields.length === 0 || keys.length === 0 || bo.behavior.instanceFeaturesHandler === undefined) {
-      return readonly;
+  public async features(tx: Transaction, bo: BoEntity, keys: Row[], operations: FailedOperation[], fields: string[]): Promise<Awaited<ReturnType<Transaction["features"]>>> {
+    const result: Awaited<ReturnType<Transaction["features"]>> = { disabled: new Set(), readonly: new Map(), global: new Set() };
+    if ((fields.length === 0 && operations.length === 0) || keys.length === 0) {
+      return result;
     }
     // the instances of one draft tree are asked together
     const byDraft = new Map<string, Row[]>();
@@ -541,15 +542,17 @@ export class DraftRuntime {
       try {
         await this.writes.rap.shadow(tx.db, tx.user, async (shadow) => {
           await this.materialize(shadow, root.bo, root.row, new Map<string, BoEntity>());
-          const features = await shadow.features(bo, draftKeys, [], fields);
-          for (const [key, set] of features.readonly) readonly.set(key, set);
+          const features = await shadow.features(bo, draftKeys, operations, fields);
+          for (const [key, set] of features.readonly) result.readonly.set(key, set);
+          for (const id of features.disabled) result.disabled.add(id);
+          for (const id of features.global) result.global.add(id);
         });
       } finally {
         await sql`ROLLBACK TO SAVEPOINT rapt_draft_features`.execute(tx.db);
         await sql`RELEASE SAVEPOINT rapt_draft_features`.execute(tx.db);
       }
     }
-    return readonly;
+    return result;
   }
 
   /** The root of the draft an instance belongs to. */
@@ -924,20 +927,19 @@ export class DraftRuntime {
     }
   }
 
-  /** The fields of a draft the activation writes (not those the runtime computes). */
-  private writableFields(bo: BoEntity, create: boolean): string[] {
+  /**
+   * The fields of a draft the activation writes: all but the calculated ones and those the runtime
+   * sets (the administrative fields). D187: the read-only ones too, a consumer cannot change them
+   * in the draft (`draftValues`), so their value comes from an action or a determination of the BO.
+   */
+  private activatedFields(bo: BoEntity, create: boolean): string[] {
     return bo.fields
-      .filter((f) => {
-        const c = this.writes.rap.bo.characteristics(bo, f.name);
-        const isKey = bo.keys.some((k) => k.name === f.name);
-        if (isKey) return create;
-        return !c.includes("readonly") && !c.includes("numberingManaged") && !(c.includes("readonlyUpdate") && !create) && !(c.includes("readonlyCreate") && create) && f.semantics === undefined;
-      })
+      .filter((f) => (bo.keys.some((k) => k.name === f.name) ? create : f.expression === undefined && f.semantics === undefined && storedInDraft(f)))
       .map((f) => f.name);
   }
 
   private changed(bo: BoEntity, draft: Row, active: Row): Set<string> {
-    return new Set(this.writableFields(bo, false).filter((f) => JSON.stringify(draft[f] ?? null) !== JSON.stringify(active[f] ?? null)));
+    return new Set(this.activatedFields(bo, false).filter((f) => JSON.stringify(draft[f] ?? null) !== JSON.stringify(active[f] ?? null)));
   }
 
   /** Applies a draft to the active instances; returns the key of the active root. */
@@ -961,7 +963,7 @@ export class DraftRuntime {
       }
     } else {
       rootCid = "%DRAFT-ROOT";
-      fail(await tx.create(bo, [{ cid: rootCid, values: draft, fields: new Set(this.writableFields(bo, true)) }], ACTIVATION));
+      fail(await tx.create(bo, [{ cid: rootCid, values: draft, fields: new Set(this.activatedFields(bo, true)) }], ACTIVATION));
     }
     await this.activateChildren(tx, bo, draft, active !== undefined ? draft : undefined, rootCid, fail);
     const created = rootCid === undefined ? undefined : tx.createdByCid(rootCid);
@@ -988,7 +990,7 @@ export class DraftRuntime {
           }
         } else {
           cid = `%DRAFT-${child.entity.name}-${n++}`;
-          const target = { cid, values: draft, fields: new Set(this.writableFields(child, true)) };
+          const target = { cid, values: draft, fields: new Set(this.activatedFields(child, true)) };
           const request = parentCid !== undefined && activeParentKey === undefined ? { key: {}, cidRef: parentCid, targets: [target] } : { key: activeParentKey ?? draftParent, targets: [target] };
           fail(await tx.createByAssociation(bo, composition, [request], ACTIVATION));
         }

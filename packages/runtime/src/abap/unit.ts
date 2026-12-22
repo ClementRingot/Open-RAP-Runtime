@@ -7,7 +7,8 @@
 import type { UnitTestAlert } from "@open-rap/model";
 import type { RapRuntime } from "../rap/runtime.js";
 import { RapRuntimeError } from "../rap/types.js";
-import { abapGlobal, abapString, type AbapData } from "./convert.js";
+import { abapGlobal, abapString, component, rowsOf, type AbapData } from "./convert.js";
+import type { TestEnvironments } from "./test-doubles.js";
 import { abapRegExp } from "./utils.js";
 
 type Input = Record<string, AbapData> | undefined;
@@ -262,4 +263,51 @@ export function installUnit(kernel: AbapData, runtime: RapRuntime): void {
     }
     return failed.set("X");
   };
+  installTestEnvironments(kernel, runtime);
+}
+
+/** D186: the kernel of cl_osql_test_environment and cl_cds_test_environment. */
+function installTestEnvironments(kernel: AbapData, runtime: RapRuntime): void {
+  const environments = (): TestEnvironments => {
+    const unit = runtime.context().background?.unit;
+    if (unit === undefined) {
+      throw new RapRuntimeError("the test environments are allowed in ABAP Unit tests only (rapt test)");
+    }
+    return unit.environments;
+  };
+  const integer = (value: number): AbapData => new (abapGlobal().types.Integer)().set(value);
+  const names = (table: AbapData): string[] => rowsOf(pointee(table)).map((row) => abapString(kindOf(row) === "structure" ? component(row, "name") : row));
+  const isSet = (value: AbapData): boolean => abapString(value) !== "";
+  kernel.unit_sql_environment = async (input: Input): Promise<AbapData> => integer(await environments().createSql(names(input?.["dependencies"])));
+  kernel.unit_cds_environment = async (input: Input): Promise<AbapData> => {
+    const entities = rowsOf(pointee(input?.["entities"])).map((row) => ({
+      entity: abapString(component(row, "i_for_entity")),
+      dependencies: names(component(row, "i_dependency_list")),
+      baseDependencies: isSet(component(row, "i_select_base_dependencies")),
+      associations: isSet(component(row, "test_associations")),
+    }));
+    return integer(await environments().createCds(entities, isSet(input?.["redirection"])));
+  };
+  kernel.unit_environment = async (input: Input): Promise<void> => {
+    const id = numberOf(input?.["id"]);
+    const name = abapString(input?.["name"]);
+    const operation = abapString(input?.["operation"]);
+    switch (operation) {
+      case "INSERT":
+        return environments().insert(id, pointee(input?.["data"]), name === "" ? undefined : name);
+      case "INSERT_TEST_DATA":
+        return environments().insert(id, environments().testDataOf(numberOf(input?.["data"])), name);
+      case "CLEAR":
+        return environments().clear(id);
+      case "DESTROY":
+        return environments().destroy(id);
+      case "REDIRECT":
+        return environments().redirect(id, true);
+      case "NO_REDIRECT":
+        return environments().redirect(id, false);
+      default:
+        throw new RapRuntimeError(`unknown operation ${operation} of a test environment`);
+    }
+  };
+  kernel.unit_test_data = async (input: Input): Promise<AbapData> => integer(environments().addTestData(pointee(input?.["data"])));
 }

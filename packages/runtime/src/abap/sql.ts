@@ -72,6 +72,11 @@ function tokenize(text: string): Token[] {
   return tokens;
 }
 
+/** The schema of the test double of a table or CDS entity (D186), undefined without one. */
+export type AbapSqlSource = (name: string) => string | undefined;
+
+const unquoted = (name: string): string => name.replace(/^"|"$/g, "").replace(/""/g, '"');
+
 const COMPARISONS: Record<string, string> = { EQ: "=", NE: "<>", LT: "<", LE: "<=", GT: ">", GE: ">=" };
 const ORDER: Record<string, string> = { ASCENDING: "ASC", DESCENDING: "DESC" };
 
@@ -79,9 +84,10 @@ const ORDER: Record<string, string> = { ASCENDING: "ASC", DESCENDING: "DESC" };
  * Translates the SQL of the transpiler to PostgreSQL: `UP TO n ROWS` → `LIMIT n` (none for 0),
  * `ORDER BY PRIMARY KEY` → the key columns, `ASCENDING`/`DESCENDING`, the comparison keywords,
  * `alias~field`, identifiers in lower case (ABAP is case-insensitive, the views use lower case).
- * Only the views of the ABAP SQL schema can be read.
+ * Only the views of the ABAP SQL schema can be read; `source` replaces that schema for the test
+ * doubles (D186).
  */
-export function translateSelect(text: string, primaryKey: string[] = []): string {
+export function translateSelect(text: string, primaryKey: string[] = [], source: AbapSqlSource = () => undefined): string {
   const tokens = tokenize(text);
   const word = (t: Token | undefined, value: string): boolean => t?.kind === "word" && t.text.toUpperCase() === value;
   const significant = (from: number): number => {
@@ -132,11 +138,15 @@ export function translateSelect(text: string, primaryKey: string[] = []): string
       }
     }
     if (upper === "FROM" || upper === "JOIN") {
-      const source = significant(i + 1);
-      const dot = tokens[source + 1];
-      if (tokens[source]?.text !== quotedAbapSqlSchema() || dot?.text !== ".") {
-        const name = tokens.slice(source, source + 3).map((x) => x.text).join("");
+      const from = significant(i + 1);
+      const dot = tokens[from + 1];
+      if (tokens[from]?.text !== quotedAbapSqlSchema() || dot?.text !== ".") {
+        const name = tokens.slice(from, from + 3).map((x) => x.text).join("");
         throw new AbapSqlError(`ABAP SQL: ${name} is not a table or a CDS entity of the application`);
+      }
+      const double = source(unquoted(tokens[from + 2]?.text ?? ""));
+      if (double !== undefined) {
+        tokens[from] = { kind: "identifier", text: `"${double}"` };
       }
     }
     const replaced = COMPARISONS[upper] ?? ORDER[upper];
@@ -163,13 +173,15 @@ export function translateFragment(text: string): string {
     .trim();
 }
 
-/** The view of a table in the ABAP SQL schema, as `abap.buildDbTableName` gives it. */
-function viewOf(table: string): string {
+/** The view of a table in the ABAP SQL schema, as `abap.buildDbTableName` gives it, or its test double. */
+function viewOf(table: string, source: AbapSqlSource = () => undefined): string {
   const prefix = `${quotedAbapSqlSchema()}.`;
   if (!table.toLowerCase().startsWith(prefix)) {
     throw new AbapSqlError(`ABAP SQL: ${table} is not a table of the application`);
   }
-  return `${prefix}${table.slice(prefix.length).toLowerCase()}`;
+  const name = table.slice(prefix.length).toLowerCase();
+  const double = source(unquoted(name));
+  return double === undefined ? `${prefix}${name}` : `"${double}".${name}`;
 }
 
 /** A value of a result row as @abaplint/runtime sets it into ABAP data objects. */
@@ -199,7 +211,7 @@ export interface AbapSqlLuw {
   db: Kysely<unknown>;
   writable: boolean;
   /** An ABAP Unit test runs (D185): it may end its LUW itself. */
-  unit?: { commit(): Promise<void>; rollback(): Promise<void> };
+  unit?: { commit(): Promise<void>; rollback(): Promise<void>; source: AbapSqlSource };
 }
 
 /**
@@ -214,6 +226,10 @@ export class AbapSqlClient {
 
   private connection(): Kysely<unknown> {
     return this.luw().db;
+  }
+
+  private view(table: string): string {
+    return viewOf(table, this.luw().unit?.source);
   }
 
   /** A write of the saver: sy-subrc 4 when no row is affected or the key exists (INSERT). */
@@ -265,12 +281,12 @@ export class AbapSqlClient {
 
   public async insert(options: { table: string; columns: string[]; values: Array<string | number> }): Promise<{ subrc: number; dbcnt: number }> {
     const columns = options.columns.map((c) => `"${c.toLowerCase().replace(/"/g, '""')}"`).join(", ");
-    return this.write(`INSERT INTO ${viewOf(options.table)} (${columns}) VALUES (${options.values.join(", ")})`);
+    return this.write(`INSERT INTO ${this.view(options.table)} (${columns}) VALUES (${options.values.join(", ")})`);
   }
 
   public async update(options: { table: string; where: string; set: string[] }): Promise<{ subrc: number; dbcnt: number }> {
     const where = options.where.trim() === "" ? "" : ` WHERE ${translateFragment(options.where)}`;
-    return this.write(`UPDATE ${viewOf(options.table)} SET ${options.set.map(translateFragment).join(", ")}${where}`);
+    return this.write(`UPDATE ${this.view(options.table)} SET ${options.set.map(translateFragment).join(", ")}${where}`);
   }
 
   public async delete(options: { table: string; where: string }): Promise<{ subrc: number; dbcnt: number }> {
@@ -278,11 +294,11 @@ export class AbapSqlClient {
       // DELETE dbtab FROM @wa reaches the database without its row (a transpiler defect): refused
       throw new AbapSqlError(`ABAP SQL: DELETE on ${options.table} without a condition is not supported`);
     }
-    return this.write(`DELETE FROM ${viewOf(options.table)} WHERE ${translateFragment(options.where)}`);
+    return this.write(`DELETE FROM ${this.view(options.table)} WHERE ${translateFragment(options.where)}`);
   }
 
   public async select(options: AbapSelectOptions): Promise<{ rows: AbapSqlRow[] }> {
-    const text = translateSelect(options.select, options.primaryKey);
+    const text = translateSelect(options.select, options.primaryKey, this.luw().unit?.source);
     const db = this.connection();
     const result = await withSavepoint(db, () => sql.raw<Record<string, unknown>>(text).execute(db));
     return { rows: result.rows.map((row) => Object.fromEntries(Object.entries(row).map(([name, value]) => [name, abapValue(value)]))) };

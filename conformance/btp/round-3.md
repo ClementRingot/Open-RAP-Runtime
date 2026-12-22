@@ -37,7 +37,9 @@ here (AGENTS.md, rule 4).
 | A business configuration in the singleton pattern (variant `bcconfig`): does it activate as written? Does `Edit` of the singleton need `%action-Edit` in `get_global_authorizations` (the generated pool sets it), is the draft root read although `I_Language.Language = $session.system_language` reads a column the entity does not expose, and does SAP Fiori elements ask the key of a new code in a dialog before it creates the draft child? A status `Z` in the table (instance features of the variant): is *Edit* hidden? Does the maintenance object `ZRT_STATUS` (`skipRootEntity`) open the singleton in *Custom Business Configurations*, and what does activation say of a wrong binding or root entity set? | activates; `%action-Edit` in the authorization and the features of every draft root; the draft root read; the key asked in a dialog; *Edit* hidden, `403`; the object page of the singleton; SMBC002, SMBC003; the objects of the wizard are those of `rapt generate bcobject` (D168; assumptions where SAP is silent) | step 9b, `results/bcconfig.md` |
 | The activation of a draft that made a field editable (variant `featuresdraft`, a repository of its own): Description read-only by instance feature control while the booking fee is under 50; in the draft of a travel with a fee of 10, raise the fee to 60, change Description, *Save*. Is the activation refused (*Description is read-only*, the control of the active instance) or applied? | applied: the activation applies the draft without the feature control of the active instance, which the draft passed (D173, D182; an assumption where SAP is silent) | step 5b, `results/featuresdraft.md` |
 | A draft whose lock has expired (more than 15 minutes without a change) and whose active travel another user changed: the status, the code and the message of a change of the draft, of `Resume` and of `Activate`; does *Edit* offer to discard it? Does a change of a booking alone change `LastChangedAt` of the travel? | `409`, the draft can only be discarded; `LastChangedAt` changes with the booking (D188; the rule is documented, the answer is ours) | step 3h, `results/draft-outdated.md` |
+| The actions of the header of an object page while a draft is edited (variant `draft`): are *Accept Travel* and *Copy Travel* shown in edit mode, in the draft of an active travel and in a new draft? *Accept Travel* on the draft: does the page stay in edit mode, is the button then disabled, and is the status (a read-only field) *Accepted* after *Save*? | shown, enabled by the instance feature control of the draft; the page stays in edit mode, the button is disabled, and the activation keeps the read-only field the action changed (D187; assumptions where SAP is silent) | step 5c, `results/header-actions-draft.md` |
 | ABAP Unit (variant `unit`, a repository of its own): do the test classes of the behavior pool and of `ZRT_CL_ROUND3_UNIT` activate as written? How does each test end: does `CATCH cx_root` catch an assertion, does the method go on after `quit-no`, does `teardown` run after a `setup` that fails, does `quit-class` keep the other method from running, does `assert_text_matches` need the whole text, does the second test of `ltc_isolation` see the travel the first one inserted without a commit? Does an EML create of a consumer give the status of the determination on modify (`saved`)? The texts of the failures (values, differences of tables) | activate; 28 tests, 18 pass, 7 fail, 1 ends in error, 2 not executed: `CATCH cx_root` does not catch it, the method goes on, `teardown` runs, the other method is not executed, the whole text, undone after each test method; status `O` (D185; assumptions where SAP is silent) | step 9c, `results/unit.md` |
+| Test doubles of the database (variant `doubles`, a repository of its own): do the test classes of `ZRT_CL_ROUND3_DOUBLES` activate as written (names and types of the parameters)? Does a CDS view read the table or the double when `cl_osql_test_environment` doubles its table (`view_reads_the_table`)? Do the test data stay after `ROLLBACK ENTITIES` and for the next method (`survives_a_rollback`, `ltc_sql_view`)? Does ABAP SQL on a dependency of a CDS test environment read the double before `enable_double_redirection( )` (`redirection`)? Does `COMMIT ENTITIES` of a managed BO write the double of its table (`modify_and_commit`), and without redirection? | activate; 13 tests, 13 pass: the table; they stay; the data of the application; the double, and the table without redirection (D186) | step 9d, `results/doubles.md` |
 
 Not on the trial, and why: notifications (D137, SAP Build Work Zone), print forms (D145, the
 Forms service by Adobe), intent-based navigation (D132, a launchpad), business catalogs and IAM
@@ -101,6 +103,12 @@ and not those of round 2: they all live on the same trial.
    *Description* read-only? Raise the fee to 60 (is *Description* editable then?), change
    *Description* and *Save*. Note what happens (the message, exact text) and the values after
    the save in `results/featuresdraft.md`.
+5c. **Header actions in edit mode**, in the repository of step 1 (variant `draft`, D187): open an
+   open travel, note the buttons of the header, then *Edit* and note them again. Change
+   *Description* and press *Accept Travel* at once: note the state of the page, of the button and
+   of the travel in the list (another browser session). *Save*, and note the status and the
+   description. Then *Create*, and note the buttons of the header of the new draft. Everything in
+   `results/header-actions-draft.md`.
 6. **The application of `rapt new --template management`**:
    `rapt new ../mgmt --template management`, then
    `node scripts/btp-roundtrip.mjs --fixture ../mgmt --suffix <ABH> --variants "" --out ../trial-r3-mgmt`,
@@ -170,6 +178,14 @@ and not those of round 2: they all live on the same trial.
    *Failure Trace*), above all `ltc_outcomes`, `ltc_setup_fails`, `ltc_isolation` and
    `ltc_quit_class`; compare with `rapt test ../trial-r3-unit`. If a travel 999999xx stays in
    `ZRT_TRAVEL<ABU>` after the run, note it and delete it.
+9d. **Test doubles of the database, a repository of its own** ([D186](../../docs/DECISIONS.md)):
+   `node scripts/btp-roundtrip.mjs --suffix <ABT> --variants trial,doubles --out ../trial-r3-doubles`,
+   pull, activate, then in ADT *Run As → ABAP Unit Test* on `ZRT_CL_ROUND3_DOUBLES<ABT>`. Copy into
+   `results/doubles.md` the errors of the activation if any (exact texts), how each method ends and
+   the text of each failure; compare with `rapt test ../trial-r3-doubles`. Then, in
+   `ltc_eml=>class_setup`, replace the environment by `cl_cds_test_environment=>create(
+   i_for_entity = 'ZRT_R_Travel<ABT>' i_select_base_dependencies = abap_true )` without
+   redirection, keep `modify_and_commit` alone, and note how it ends.
 10. **Bring back** the `results/` folders to `conformance/btp/<release>/round-3/` (exact texts, no
    user name, key or host).
 

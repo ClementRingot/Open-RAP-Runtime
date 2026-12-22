@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { chromium, id, ROWS, type Browser, type Page } from "./browser.js";
-import { DRAFT_CHANGES, generatedVariant, SERVICE, T2, writableApp, type TestApp } from "./helpers.js";
+import { DRAFT_CHANGES, generatedVariant, SERVICE, T1, T2, writableApp, type TestApp } from "./helpers.js";
 
 const browserType = chromium();
 const RUNTIME_DIR = fileURLToPath(new URL("..", import.meta.url));
@@ -124,6 +124,30 @@ describe.skipIf(browserType === undefined)("draft in the UI", () => {
     await page.waitForFunction("location.hash.includes('IsActiveEntity=true')", undefined, { timeout: 30_000 });
     expect((await odata(`Travel(TravelUUID=${T2},IsActiveEntity=true)`))["HasDraftEntity"]).toBe(false);
   }, 120_000);
+
+  it("keeps the header actions in edit mode, and runs them on the draft (D187)", async () => {
+    const status = async (active: boolean): Promise<unknown> => (await odata(`Travel(TravelUUID=${T1},IsActiveEntity=${active})`))["OverallStatus"];
+    const page = await open();
+    await page.goto(`${base}/#/Travel(TravelUUID=${T1},IsActiveEntity=true)`);
+    await page.locator(id("TravelObject", "edit")).click();
+    await page.waitForFunction("location.hash.includes('IsActiveEntity=false')", undefined, { timeout: 30_000 });
+    const accept = page.locator(id("TravelObject", "objectAction_acceptTravel"));
+    await accept.waitFor({ timeout: 30_000 });
+    // a change of a field and the action right after: the action finds the change
+    await page.locator(field("Travel", "Description")).fill("Accepted in the draft");
+    await accept.click();
+    await page.getByText("Accept Travel: done").first().waitFor({ timeout: 30_000 });
+    // still in the draft, whose feature control disables the action; the active instance is unchanged
+    await page.waitForFunction(`document.querySelector('${id("TravelObject", "objectAction_acceptTravel")}').classList.contains('sapMBtnDisabled')`, undefined, { timeout: 30_000 });
+    expect(await page.evaluate("location.hash")).toContain("IsActiveEntity=false");
+    await page.locator(id("TravelObject", "save")).waitFor();
+    expect(await status(false)).toBe("A");
+    expect(await status(true)).toBe("O");
+    await page.locator(id("TravelObject", "save")).click();
+    await page.getByText("Changes saved").first().waitFor({ timeout: 30_000 });
+    expect(await odata(`Travel(TravelUUID=${T1},IsActiveEntity=true)`)).toMatchObject({ OverallStatus: "A", Description: "Accepted in the draft" });
+  }, 120_000);
+
   it("keeps Save in the footer of a phone, the text of the draft indicator gives way (D172)", async () => {
     const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, locale: "fr-FR" });
     await page.goto(`${base}/`);

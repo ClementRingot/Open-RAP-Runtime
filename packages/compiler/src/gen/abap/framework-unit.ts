@@ -6,6 +6,7 @@
  */
 
 import type { FrameworkSource } from "./framework.js";
+import { TEST_DOUBLE_FRAMEWORK_SOURCES, TEST_DOUBLE_KERNEL_DEFINITIONS, TEST_DOUBLE_KERNEL_IMPLEMENTATIONS } from "./framework-test-doubles.js";
 
 const IF_ABAP_UNIT_CONSTANT = `INTERFACE if_abap_unit_constant PUBLIC.
   CONSTANTS:
@@ -142,15 +143,16 @@ export const UNIT_KERNEL_DEFINITIONS = `    "! ABAP Unit (D185): one check of cl
                 level           TYPE i DEFAULT 1
                 quit            TYPE i DEFAULT 1
       RETURNING VALUE(failed)   TYPE abap_bool.
-`;
+${TEST_DOUBLE_KERNEL_DEFINITIONS}`;
 
 export const UNIT_KERNEL_IMPLEMENTATIONS = `  METHOD unit_assert.
   ENDMETHOD.
-`;
+${TEST_DOUBLE_KERNEL_IMPLEMENTATIONS}`;
 
 /** Given to the transpiler when a project uses them, as the other utilities (frameworkClosure). */
 export const UNIT_FRAMEWORK_SOURCES: FrameworkSource[] = [
   { fileName: "if_abap_unit_constant.intf.abap", source: IF_ABAP_UNIT_CONSTANT },
   { fileName: "if_constraint.intf.abap", source: IF_CONSTRAINT },
   { fileName: "cl_abap_unit_assert.clas.abap", source: CL_ABAP_UNIT_ASSERT },
+  ...TEST_DOUBLE_FRAMEWORK_SOURCES,
 ];

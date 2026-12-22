@@ -282,6 +282,7 @@ Bridged while `@abaplint/core` does not know them; each bridge goes once it does
 | Refresh of the list after a change on the Object Page, breadcrumbs | ✅ | D51; the breadcrumbs show the pages above, not the current one, and the parent object of a child entity only (D176). |
 | Non-draft creation from the List Report | ✅ | Object Page in create mode, `POST` on save. |
 | Delete, table actions (`#FOR_ACTION` in `UI.lineItem`) | ✅ | On the selected rows (several, as in SAP Fiori elements); an action under instance feature control enabled when one of them allows it, run on those that allow it; the deletion confirmed with *Delete* (D175). |
+| Header actions of the object page in edit mode | ✅ | With draft, the actions and the custom actions stay and run on the draft (pending changes sent first), enabled by the `__OperationControl` computed on the draft; the active instance changes with *Save* (D187). Without draft, hidden while the object is edited or created (D175). |
 | Object Page: header (`UI.headerInfo`), sections (`UI.facet`: identification, field groups, tables) | ✅ | `sap.uxap.ObjectPageLayout`; the title of a form section shown, the one of a table in its toolbar (D115); an empty title is *New Object* while the object is created, else *Unnamed Object* (D176). |
 | Edit and save (PATCH in a change set, `If-Match`) | ✅ | Cancel with `resetChanges`. |
 | Tables of the compositions, creation and deletion of children in edit mode | ✅ | New row at the top of the table, creation and deletion sent in the same change set on save. |
@@ -367,6 +368,7 @@ Bridged while `@abaplint/core` does not know them; each bridge goes once it does
 | npm package `@open-rap/cli` (`rapt`, `npx @open-rap/cli`) | ✅ | D65, D112; archives of `pnpm pack` checked on each release before publication. |
 | Releases by Changesets (*Version packages* pull request, changelogs) and trusted publishing to npm, the Marketplace and Open VSX, without stored tokens | ✅ | D77, D78. |
 | Public contract recorded and tested; JSON schemas of the project files, checked by `rapt check` (CFG004, LPD018) and completed by VS Code | ✅ | D184, [PUBLIC_API.md](PUBLIC_API.md). |
-| ABAP Unit: `rapt test [--filter] [--json]`, test includes and global test classes, `cl_abap_unit_assert`, `if_constraint`, EML with several LUWs in a test | 🟡 | D185: step 1; the test doubles follow. Rolled back after each test, on a database in memory. |
+| ABAP Unit: `rapt test [--filter] [--json]`, test includes and global test classes, `cl_abap_unit_assert`, `if_constraint`, EML with several LUWs in a test | 🟡 | D185. Rolled back after each test, on a database in memory. |
+| Test doubles of the database: `cl_osql_test_environment`, `cl_cds_test_environment` (unit and hierarchy tests, redirection), EML on the doubles | 🟡 | D186: the RAP BO doubles (`cl_botd_*`) and `cl_abap_testdouble` follow. |
 | Website with the documentation | ✅ | D62, D63. |
 | Feedback form (website, *RAP: Report a bug or request a feature…*) to the issues of the repository | ✅ | D71, D74. |
