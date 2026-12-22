@@ -831,7 +831,7 @@ function applyDraft(model: Model, diagnostics: Diagnostics): void {
       { name: "IsActiveEntity", type: bool, key: true, annotations: { endusertext: { label: "Is active" }, ...unfiltered }, draft: true },
       { name: "HasActiveEntity", type: bool, key: false, annotations: { endusertext: { label: "Has active" }, ...unfiltered }, draft: true },
       { name: "HasDraftEntity", type: bool, key: false, annotations: { endusertext: { label: "Has Draft" }, ...unfiltered }, draft: true },
-      { name: "DraftUUID", type: { kind: "raw", length: 16 }, key: false, annotations: { endusertext: { label: "Draft" }, ...hidden }, draft: true },
+      { name: "DraftUUID", type: { kind: "raw", length: 16 }, key: false, annotations: { endusertext: { label: "Draft" }, ...hidden }, draft: true, internal: true },
       // D87: as on SAP, the creation and last change of the draft instance (none for an active one)
       { name: "DraftEntityCreationDateTime", type: { kind: "timestampl" }, key: false, annotations: { endusertext: { label: "Draft Created On" }, ...dates }, draft: true },
       { name: "DraftEntityLastChangeDateTime", type: { kind: "timestampl" }, key: false, annotations: { endusertext: { label: "Draft Last Changed On" }, ...dates }, draft: true },

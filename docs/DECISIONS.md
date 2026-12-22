@@ -6237,6 +6237,22 @@ _The issues moved to the repository itself once public: see D74._
   goes on from there); the VS Code extension and step 8 (SAP) are not followed.
 - **Tests**: `scripts/lib/tutorial.test.mjs`, the job `clean-machine` of the CI.
 
+## D199 — `DraftUUID` is no property of a draft entity
+
+- **Context**: *Before 1.0* of the triage (D196). The entities of a draft business object had a
+  property `DraftUUID` in the `$metadata` and the payloads. SAP BAIP has none: the identifier of a
+  draft is in `DraftAdministrativeData` only (trial 2611,
+  [metadata-diff.md](../conformance/btp/2611/metadata-diff.md)). A client that reads it here fails on SAP.
+- **Decision**: the element stays in the model with the mark `internal`: a column of the draft
+  tables and views, read to join `DraftAdministrativeData`. It is no property: neither in the
+  `$metadata`, the payloads and the tools of `/mcp`, nor accepted in `$select`, `$filter` and `$orderby` (400).
+- **Migration**: a client that reads it takes `DraftAdministrativeData/DraftUUID`, as on SAP. The
+  data does not change.
+- **Conformance**: 8 differences less with the `$metadata` of the trial (141 → 133). The others
+  are accepted for 1.x: none is a property that a client reads.
+- **Tests**: `runtime/test/draft.test.ts`, `draft-collaborative.test.ts` (the users of the draft
+  in the browser), `compiler/test/conformance.test.ts`.
+
 ## D201 — *Clear* in the filter dialog of a phone
 
 - **Context**: `showClearButton` (D174) shows *Clear* in the filter bar. On a phone, the filter

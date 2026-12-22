@@ -7,7 +7,7 @@ Runtime on normalized names (aliases of the vocabularies, namespace of the servi
 |---|---|---|
 | Same | 314 | |
 | Only on SAP BAIP | 1 | 75 |
-| Only in Open RAP Runtime | 20 | 39 |
+| Only in Open RAP Runtime | 18 | 33 |
 | Different | 4 | 2 |
 
 ## Structure
@@ -17,12 +17,6 @@ Runtime on normalized names (aliases of the vocabularies, namespace of the servi
 | | SAP BAIP | Open RAP Runtime |
 |---|---|---|
 | ReferentialConstraint | `TravelUUID=TravelUUID` | `IsActiveEntity=IsActiveEntity,TravelUUID=TravelUUID` |
-
-### `self.BookingType/DraftUUID`
-
-| | SAP BAIP | Open RAP Runtime |
-|---|---|---|
-| Property | — | `Type=Edm.Guid` |
 
 ### `self.BookingType/FlightPrice`
 
@@ -145,12 +139,6 @@ Runtime on normalized names (aliases of the vocabularies, namespace of the servi
 |---|---|---|
 | Property | `Type=Edm.Decimal Nullable=false Precision=16 Scale=variable` | `Type=Edm.Decimal Nullable=false Precision=16 Scale=2` |
 
-### `self.TravelType/DraftUUID`
-
-| | SAP BAIP | Open RAP Runtime |
-|---|---|---|
-| Property | — | `Type=Edm.Guid` |
-
 ### `self.TravelType/TotalPrice`
 
 | | SAP BAIP | Open RAP Runtime |
@@ -165,14 +153,6 @@ Runtime on normalized names (aliases of the vocabularies, namespace of the servi
 |---|---|---|
 | @Common.Heading | `String=UUID` | — |
 | @Common.QuickInfo | `String=16 Byte UUID in 16 Bytes (Raw Format)` | — |
-
-### `self.BookingType/DraftUUID`
-
-| | SAP BAIP | Open RAP Runtime |
-|---|---|---|
-| @Common.Label | — | `String=Draft` |
-| @Core.Computed | — | `` |
-| @UI.Hidden | — | `` |
 
 ### `self.BookingType/HasActiveEntity`
 
@@ -470,14 +450,6 @@ Runtime on normalized names (aliases of the vocabularies, namespace of the servi
 |---|---|---|
 | @Common.ValueList | — | `Record(CollectionPath: String=I_Currency, Label: String=Currency, Parameters: Collection(Record(LocalDataProperty: PropertyPath=CurrencyCode, Type=Common.ValueListParameterInOut, ValueListProperty: String=Currency), Record(Type=Common.ValueListParameterDisplayOnly, ValueListProperty: String=Decimals), Record(Type=Common.ValueListParameterDisplayOnly, ValueListProperty: String=CurrencyISOCode), Record(Type=Common.ValueListParameterDisplayOnly, ValueListProperty: String=AlternativeCurrencyKey)), SearchSupported: Bool=true)` |
 | @Common.ValueListReferences | `Collection(String("../../../../srvd_f4/sap/i_currency/0001;ps='srvd-zrt_ui_travel-0001';va='self.et-zrt_c_travel.currencycode'/$metadata"))` | — |
-
-### `self.TravelType/DraftUUID`
-
-| | SAP BAIP | Open RAP Runtime |
-|---|---|---|
-| @Common.Label | — | `String=Draft` |
-| @Core.Computed | — | `` |
-| @UI.Hidden | — | `` |
 
 ### `self.TravelType/HasActiveEntity`
 

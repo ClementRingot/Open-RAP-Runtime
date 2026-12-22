@@ -396,7 +396,7 @@ export function buildODataService(model: Model): ODataService {
     const properties: ODataProperty[] = [];
     for (const field of entity.fields) {
       const characteristics = characteristicsOf(model, entity, field);
-      if (characteristics.includes("suppress")) {
+      if (characteristics.includes("suppress") || field.internal === true) {
         continue;
       }
       // @Consumption.hidden: not exposed (D57), unless a key or an element of an association

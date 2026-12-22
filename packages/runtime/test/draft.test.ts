@@ -95,6 +95,28 @@ describe("draft", () => {
     expect(fixture.metadata).toContain('<NavigationProperty Name="DraftAdministrativeData"');
   });
 
+  it("has DraftUUID in the administrative data only, as on SAP (D199)", async () => {
+    for (const type of ["TravelType", "BookingType"]) {
+      expect(new RegExp(`<EntityType Name="${type}">[\\s\\S]*?</EntityType>`).exec(fixture.metadata)?.[0]).not.toContain("DraftUUID");
+    }
+    expect((await call(alice, "POST", `${travel(T1, true)}/${NS}.Edit`, {})).status).toBe(201);
+    const draft = await call(alice, "GET", `${travel(T1, false)}?$expand=DraftAdministrativeData,_Booking($expand=DraftAdministrativeData($select=DraftUUID))`);
+    expect(draft.body).not.toHaveProperty("DraftUUID");
+    const uuid = (draft.body["DraftAdministrativeData"] as Record<string, unknown>)["DraftUUID"];
+    expect(uuid).toMatch(/^[0-9a-f-]{36}$/);
+    // the draft of a child is the one of its root
+    expect((draft.body["_Booking"] as Array<Record<string, unknown>>)[0]).toMatchObject({ DraftAdministrativeData: { DraftUUID: uuid } });
+    // by navigation, from the draft and from the active instance
+    for (const active of [false, true]) {
+      expect((await call(alice, "GET", `${travel(T1, active)}/DraftAdministrativeData`)).body["DraftUUID"]).toBe(uuid);
+    }
+    for (const option of ["$select=DraftUUID", `$filter=DraftUUID eq ${String(uuid)}`, "$orderby=DraftUUID"]) {
+      expect((await call(alice, "GET", `Travel?${option}`)).status, option).toBe(400);
+    }
+    expect(values(await call(alice, "GET", `Travel?$filter=DraftAdministrativeData/DraftUUID eq ${String(uuid)} and IsActiveEntity eq false`))).toHaveLength(1);
+    expect((await call(alice, "POST", `${travel(T1, false)}/${NS}.Discard`, {})).status).toBe(204);
+  });
+
   it("creates a draft, its children, and activates it with the determinations", async () => {
     const created = await call(alice, "POST", "Travel", { TravelID: "00000100", AgencyID: "070001", CustomerID: "000100", Description: "Draft travel", BookingFee: 10, CurrencyCode: "EUR" });
     expect(created.status, JSON.stringify(created.body)).toBe(201);

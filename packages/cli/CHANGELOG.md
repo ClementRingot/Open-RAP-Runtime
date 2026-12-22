@@ -1,5 +1,21 @@
 # open-rap-runtime
 
+## 0.13.0
+
+### Patch Changes
+
+- 459d561: The tutorial is followed by the CI at each change, from `npm install -g @open-rap/cli` in an empty home to an import and a backup on PostgreSQL.
+- Updated dependencies [3c3719c]
+- Updated dependencies [9d3ca1e]
+- Updated dependencies [8587d6b]
+- Updated dependencies [a309b3d]
+- Updated dependencies [77e34cf]
+- Updated dependencies [fd1bfc3]
+- Updated dependencies [5ae1bfb]
+- Updated dependencies [97ce719]
+  - @open-rap/runtime@0.13.0
+  - @open-rap/compiler@0.13.0
+
 ## 0.12.1
 
 ### Patch Changes

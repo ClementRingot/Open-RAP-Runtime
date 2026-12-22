@@ -1,5 +1,11 @@
 # open-rap-runtime-vscode
 
+## 0.13.0
+
+### Minor Changes
+
+- 97ce719: ABAP Unit in the Testing view of VS Code: the test classes and their methods, a run of a selection, the failures at their line. `rapt test --list` names the tests without running them, and `--filter` may be given several times. `rapt agent` has the tool `rapt_test`.
+
 ## 0.12.1
 
 No changes in this release.

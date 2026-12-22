@@ -1,5 +1,27 @@
 # @open-rap/runtime
 
+## 0.13.0
+
+### Minor Changes
+
+- 3c3719c: Backups: the restore refuses a backup written by a later version (format or runtime tables) with what to do, and names the columns the database no longer has. The backups of every earlier version stay readable.
+- a309b3d: ABAP Unit: the RAP BO test doubles. `cl_botd_txbufdbl_bo_test_env` replaces a business object by a transactional buffer (fields handler, configured failures, drafts), `cl_botd_mockemlapi_bo_test_env` by configured EML responses, actions included, and verifies the calls.
+- 77e34cf: Upgrade: the tables of the runtime (users, identity provider, views, refresh tokens) have numbered migrations, run once at the start and kept in `rapt_schema_version`. A database that a later version migrated is refused with a clear message.
+- fd1bfc3: Security review before 1.0: update the applications and launchpads that are on a public address.
+  
+  - `/mcp` checks the business catalogs of the service, as OData does, and a key given to a tool stays a key.
+  - The sessions, the page after the login, the paths of the launchpad and the unexpected errors are stricter; the pages are framed by their own origin only when there is a sign-in.
+  - Built-in identity provider: a refresh token used twice ends its connection, the logins checked at the same time are bounded, a password has 256 characters at most.
+  - **To check when you update**: a server whose `PUBLIC_URL` is an `https` address needs `AUTH_MODE` (`oidc`, or `none` for a demonstration without sign-in) and a `SESSION_SECRET` other than the one of the examples; without `OIDC_AUDIENCE` the start warns that the tokens of the other clients of the identity provider are accepted.
+  
+  `SECURITY.md` says how to report a vulnerability and which versions get fixes.
+- 5ae1bfb: Supported platforms: Node.js 22, 24 and 26, PostgreSQL 15 to 19, each tested by the CI; the start names another version in its log. PostgreSQL 14, which reached its end of life, leaves the list. Deprecation policy: what goes away in a major version is a warning first (`rapt check`, the log of the start).
+- 97ce719: ABAP Unit in the Testing view of VS Code: the test classes and their methods, a run of a selection, the failures at their line. `rapt test --list` names the tests without running them, and `--filter` may be given several times. `rapt agent` has the tool `rapt_test`.
+
+### Patch Changes
+
+- @open-rap/model@0.13.0
+
 ## 0.12.1
 
 ### Patch Changes

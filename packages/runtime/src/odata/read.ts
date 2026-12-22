@@ -572,12 +572,17 @@ export class ReadEngine {
     if (info.type.etag !== undefined) {
       result.add(info.type.etag);
     }
-    return all.filter((p) => result.has(p));
+    return [...all.filter((p) => result.has(p)), ...[...info.internal.keys()].filter((p) => needed.includes(p))];
   }
 
   private rowFrom(info: TypeInfo, raw: Record<string, unknown>, properties: string[]): Row {
     const row: Row = {};
     for (const name of properties) {
+      const internal = info.internal.get(name);
+      if (internal !== undefined) {
+        row[name] = fromSql(internal.type, raw[name]);
+        continue;
+      }
       const { field, property } = this.service.property(info, name);
       // D133: whether a stream has a content (its content: read at its own URL)
       const value = raw[name];
@@ -665,7 +670,7 @@ export class ReadEngine {
       return this.customCollection(info, options, scope, withCount);
     }
     const alias = "t0";
-    const needed = this.neededForExpand(info, options.expand);
+    const needed = [...this.neededForExpand(info, options.expand), ...(options.joins ?? [])];
     const properties = this.selectedProperties(info, options, needed);
     const columns = this.columns(info, alias, properties, options.streamContent);
     const where = this.where(info, alias, options, scope);
@@ -899,7 +904,7 @@ export class ReadEngine {
   /** Scope of a navigation from a source instance: conditions on the target alias t0. */
   public async navigationScope(source: TypeInfo, key: Key, navigation: string): Promise<{ target: TypeInfo; scope: RawBuilder<unknown>[]; collection: boolean } | undefined> {
     const { navigation: nav, target } = this.service.navigationTarget(source, navigation);
-    const parent = await this.readOne(source, key, { select: [...nav.on.map((p) => [p.source]), ...(nav.sibling === true ? [["IsActiveEntity"]] : [])] });
+    const parent = await this.readOne(source, key, { select: nav.sibling === true ? [["IsActiveEntity"]] : [], joins: nav.on.map((p) => p.source) });
     if (parent === undefined) {
       return undefined;
     }
