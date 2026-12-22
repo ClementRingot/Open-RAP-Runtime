@@ -27,7 +27,7 @@ in minor versions after it. 1.0 is about the stability of what exists and the pr
 | A4 | Deprecation policy and supported platforms (done: [D192](DECISIONS.md)) | Contract | yes | Claude |
 | B1 | Round 3 on the SAP BAIP trial | Fidelity | yes | maintainer (trial), Claude (fixes) |
 | B2 | Conformance metrics in the CI (done: [D193](DECISIONS.md)) | Fidelity | yes | Claude |
-| B3 | Triage of the known gaps | Fidelity | yes | Claude, maintainer decides |
+| B3 | Triage of the known gaps (proposed: [D196](DECISIONS.md)) | Fidelity | yes | Claude, maintainer decides |
 | B4 | ABAP Unit: `rapt test`, test doubles and VS Code (done: [D185, D186, D194, D195](DECISIONS.md); D96 of the roadmap) | Fidelity | yes | Claude |
 | C1 | Security review of what faces the Internet, `SECURITY.md` | Quality | yes | Claude |
 | C2 | Getting started tested from a clean machine | Quality | yes | Claude |
@@ -82,7 +82,14 @@ the contract, which its command and its output join.
   known gaps per section. The CI fails when an indicator goes back compared to `main`.
 - **B3. Triage of the known gaps.** Each line of [KNOWN_GAPS.md](../KNOWN_GAPS.md) gets a status:
   accepted for 1.x (with its reason, as the *Not planned* section does), or planned with its
-  version. A gap that would force a breaking change after 1.0 is fixed before it.
+  version. A gap that would force a breaking change after 1.0 is fixed before it. Proposed in D196
+  (the last column of KNOWN_GAPS.md); left to do **before 1.0**, because a later change would alter
+  the payload or the data of a running application:
+  - the conversion exits ISOLA and CUNIT: a language or unit code changes in the payloads
+    (`E` becomes `EN`), once the trial has confirmed what SAP sends (round 3);
+  - `DraftUUID` out of the `$metadata` of the draft entities, as on SAP BAIP;
+  - the drafts nobody resumes, discarded after 28 days as on SAP: the first start of a version that
+    does it deletes data.
 - **B4. ABAP Unit** (D96 of the [roadmap](ROADMAP.md), phase 3). The tool that runs the same tests
   on SAP and here, and the first thing an ABAP developer looks for; the maintainer decided to have
   it in 1.0. The test classes (`.testclasses.abap`) are transpiled with a clean-room

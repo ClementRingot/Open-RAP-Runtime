@@ -6152,3 +6152,20 @@ _The issues moved to the repository itself once public: see D74._
 - **Limits**: no debugging (D97 of the roadmap) and no coverage.
 - **Tests**: `compiler/test/unit-tests.test.ts` (`--list`, several filters),
   `compiler/test/agent.test.ts` (`rapt_test`), `vscode/test/tests.test.ts` (the view, with a double of the API of VS Code and the real command).
+
+## D196 — Triage of the known gaps for 1.x
+
+- **Context**: B3 of [ROAD_TO_1.0.md](ROAD_TO_1.0.md). [KNOWN_GAPS.md](../KNOWN_GAPS.md) said what
+  is missing, not what 1.x does with it.
+- **Decision** (proposed; the maintainer decides each status):
+  - Every line has a status for 1.x: accepted, planned (with its phase of the roadmap), decided by
+    the SAP trial, to do before 1.0, or solved. A test refuses a line without one.
+  - **Before 1.0** only what would change the payload or the data of a running application later:
+    ISOLA and CUNIT, `DraftUUID` in the `$metadata`, the drafts nobody resumes.
+  - The amounts of a currency without two decimals (JPY) are stored as given, for all of 1.x: the
+    shift of SAP (TCURX) would change stored amounts; it can only come as an option.
+  - What was dropped in silence is refused now, since a new error after 1.0 would break a build: a
+    CDS table function and an `extend view entity` are an error CDS002 even when nothing uses them
+    (the extension also took the place of the view it extends); an external entity is a warning.
+- **Why**: a gap is a promise too: a user of 1.0 must know which ones stay.
+- **Tests**: `scripts/lib/conformance.test.mjs` (the statuses), `compiler/test/ir.test.ts`.

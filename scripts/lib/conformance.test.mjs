@@ -19,6 +19,14 @@ describe("conformance indicators (D193)", () => {
     expect(JSON.parse(readFileSync(`${ROOT}/conformance/report.json`, "utf8"))).toEqual(report);
   });
 
+  it("gives every known gap its status for 1.x (D196)", () => {
+    const sections = readFileSync(`${ROOT}/KNOWN_GAPS.md`, "utf8").split(/^## /m).slice(1).filter((s) => !/^(Not planned|Status for 1\.x)/.test(s));
+    const rows = sections.flatMap((s) => s.split("\n").filter((line, i, all) => /^\| /.test(line) && !/^\|\s*-/.test(all[i + 1] ?? "")));
+    const status = /\| (Accepted|SAP trial|Before 1\.0|Planned \((phase \d|D\d+)\)|Solved \([MD]\d+\)) \|$/;
+    expect(rows.length).toBeGreaterThan(150);
+    expect(rows.filter((row) => !status.test(row))).toEqual([]);
+  });
+
   it("counts the lines of the gaps, without the header and the solved ones", () => {
     const markdown = "# Gaps\n\n## CDS (D86)\n\nText.\n\n| Gap | Status |\n|---|---|\n| a | no |\n| b | Solved (M4) |\n| c | Solved for x, not for y | no |\n\n## Draft\n\n- one\n- two\n  - detail\n";
     expect(gapsBySection(markdown)).toEqual({ CDS: 2, Draft: 2 });
