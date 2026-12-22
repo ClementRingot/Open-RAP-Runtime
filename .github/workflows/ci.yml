@@ -63,8 +63,10 @@ jobs:
 
   platforms:
     # the supported versions of Node.js and PostgreSQL (D192, packages/runtime/src/support.ts): each
-    # at least once; `test` has Node.js 22 with PostgreSQL 16 and the browser tests
+    # at least once; `test` has Node.js 22 with PostgreSQL 16 and the browser tests.
+    # Once per change: not for the push of a branch that has a pull request
     needs: test
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     strategy:
       fail-fast: false
       matrix:
