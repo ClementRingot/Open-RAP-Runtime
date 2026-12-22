@@ -609,6 +609,8 @@ export interface EntityModel {
   union?: Array<{ all: boolean; branch: EntityModel }>;
   /** D108: a CDS hierarchy; `source` is its source view entity. */
   hierarchy?: HierarchyModel;
+  /** D204: SELECT DISTINCT of a view entity (or of a branch of its union). */
+  distinct?: true;
   /** D105: the GROUP BY of a view entity with aggregates, and its HAVING condition. */
   groupBy?: CdsExpression[];
   having?: CdsCondition;

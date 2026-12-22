@@ -566,11 +566,21 @@ export class EntityResolver {
       src: this.loc(file, ast.loc),
       ...(where === undefined ? {} : { where }),
       ...(joins === undefined ? {} : { joins }),
+      ...(ast.distinct === true ? { distinct: true as const } : {}),
       ...this.grouping(parsed, fields, scope),
       ...(parameters.length === 0 ? {} : { parameters }),
       ...this.sourceParameters(parsed, sourceEntity, scope),
     };
     entity.associations = this.associationsOf(parsed, entity);
+    if (ast.distinct === true) {
+      // D204: as on SAP
+      for (const field of fields.filter((f) => f.type.kind === "string" || f.type.kind === "rawstring")) {
+        this.diagnostics.error("CDS022", `${ast.name}.${field.name}: SELECT DISTINCT does not take an element of type STRING or RAWSTRING`, this.loc(file, ast.loc));
+      }
+    }
+    if (ast.setOperator !== undefined) {
+      this.diagnostics.error("CDS002", `${ast.name}: ${ast.setOperator.name} is not supported yet`, this.loc(file, ast.setOperator.loc));
+    }
     if (fields.filter((f) => f.key).length === 0) {
       this.diagnostics.error("CDS011", `${ast.name}: no key element`, this.loc(file, ast.loc));
     }

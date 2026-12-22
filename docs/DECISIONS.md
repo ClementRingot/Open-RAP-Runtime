@@ -6349,3 +6349,20 @@ _The issues moved to the repository itself once public: see D74._
 - **Upgrade**: a saved variant is not changed. A list whose entity has a default value or a
   mandatory filter on a property that was neither a column nor a selection field now applies it.
 - **Tests**: `compiler/test/intent-parameters.test.ts`, `runtime/test/ui-filter-fields.test.ts`.
+
+## D204 — SELECT DISTINCT of view entities
+
+- **Context**: `define view entity … as select distinct from …` was compiled without its `DISTINCT`:
+  the view returned the duplicates, without a message. In the same way, a view with `EXCEPT` or
+  `INTERSECT` was compiled as its first SELECT only.
+- **SAP**: the ABAP keyword documentation (`SELECT` of CDS view entities) says that `DISTINCT`
+  removes the duplicates from the result set, that all columns are considered and not just the key
+  fields, and that the elements cannot have the type `STRING` or `RAWSTRING` (among others that Open
+  RAP does not have).
+- **Decision**:
+  - the PostgreSQL view is `SELECT DISTINCT …`; each branch of a union has its own `DISTINCT`;
+  - an element of type `STRING` or `RAWSTRING`: CDS022;
+  - `EXCEPT` and `INTERSECT` are CDS002 until they are supported, instead of a wrong result.
+- **Upgrade**: the view of an application that has a `SELECT DISTINCT` is created again and returns
+  fewer rows. An application with `EXCEPT` or `INTERSECT` no longer builds.
+- **Tests**: `compiler/test/ir.test.ts`, `runtime/test/cds-unions.test.ts`.
