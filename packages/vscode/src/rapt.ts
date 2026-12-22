@@ -537,16 +537,47 @@ function spawnCli(cli: Cli, args: string[], cwd: string): ChildProcess {
   });
 }
 
-/** Runs `rapt <command> … --json` and returns its result. */
-export function runJson<T = RaptResult>(cli: Cli, args: string[], cwd: string): Promise<T> {
+/** A place `rapt test` gives: `path` is absolute. */
+export interface TestPlace {
+  path: string;
+  line: number;
+}
+
+/** `rapt test --list --json` (D195). */
+export interface TestListResult extends RaptResult {
+  classes: Array<TestPlace & { object: string; class: string; methods: Array<TestPlace & { name: string }> }>;
+}
+
+/** `rapt test --json` (D185). */
+export interface TestRunResult extends RaptResult {
+  error?: string;
+  tests: Array<{
+    object: string;
+    class: string;
+    method: string;
+    status: "passed" | "failed" | "error" | "skipped";
+    duration: number;
+    alerts: Array<{ message: string; expected?: string; actual?: string; differences?: string[]; file?: string; line?: number }>;
+  }>;
+}
+
+/** Runs `rapt <command> … --json` and returns its result; `signal` stops it, `onStderr` gets what it writes meanwhile. */
+export function runJson<T = RaptResult>(cli: Cli, args: string[], cwd: string, options: { signal?: AbortSignal; onStderr?: (text: string) => void } = {}): Promise<T> {
   return new Promise((resolve, reject) => {
     const child = spawnCli(cli, [...args, "--json"], cwd);
+    const stop = (): void => void child.kill();
+    options.signal?.addEventListener("abort", stop, { once: true });
+    if (options.signal?.aborted === true) stop();
     let stdout = "";
     let stderr = "";
     child.stdout?.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
-    child.stderr?.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
+    child.stderr?.setEncoding("utf8").on("data", (chunk: string) => {
+      stderr += chunk;
+      options.onStderr?.(chunk);
+    });
     child.on("error", reject);
     child.on("close", (code) => {
+      options.signal?.removeEventListener("abort", stop);
       const line = stdout.trim().split(/\r?\n/).pop() ?? "";
       try {
         resolve(JSON.parse(line) as T);

@@ -32,6 +32,7 @@ describe("rapt agent", () => {
       "rapt_metadata",
       "rapt_conformance",
       "rapt_request",
+      "rapt_test",
       "rapt_object_types",
       "rapt_generate",
       "rapt_new_business_object",
@@ -44,6 +45,29 @@ describe("rapt agent", () => {
       "rapt_docs_read",
     ]);
   });
+
+  it("runs the ABAP Unit tests: the totals, and what did not pass with its place (D195)", async () => {
+    const unit = path.join(path.dirname(FIXTURE_DIR), "variants", "unit");
+    const names = ["zrt_cl_round3_unit.clas.abap", "zrt_cl_round3_unit.clas.testclasses.abap", "zrt_cl_round3_unit.clas.xml"];
+    const project = fixtureVariant(Object.fromEntries(names.map((n) => [n, readFileSync(path.join(unit, n), "utf8")])));
+    try {
+      const server = new AgentServer(project.dir);
+      const passed = await call(server, "rapt_test", { filter: ["ltc_inheriting"] });
+      expect(passed?.structuredContent).toEqual({ project: ".", ok: true, totals: { passed: 3, failed: 0, error: 0, skipped: 0 }, failures: [] });
+      const failed = (await call(server, "rapt_test", { filter: ["ltc_outcomes"], limit: 1 }))?.structuredContent as { ok: boolean; omitted: number; failures: Array<{ test: string; file: string; alerts: Array<{ message: string; line: number }> }> };
+      expect(failed.ok).toBe(false);
+      expect(failed.failures).toHaveLength(1);
+      expect(failed.omitted).toBeGreaterThan(0);
+      expect(failed.failures[0]?.test).toMatch(/^ZRT_CL_ROUND3_UNIT=>LTC_OUTCOMES->/);
+      expect(failed.failures[0]?.file).toBe("src/zrt_cl_round3_unit.clas.testclasses.abap");
+      expect(failed.failures[0]?.alerts[0]?.line).toBeGreaterThan(0);
+      expect((await call(server, "rapt_test", { filter: ["nothing"] }))?.structuredContent).toMatchObject({ ok: false, error: "no test matches the filter" });
+      writeFileSync(path.join(project.dir, "src", names[1] as string), "CLASS ltc_wrong DEFINITION FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.\n  PRIVATE SECTION.\n    METHODS wrong FOR TESTING.\nENDCLASS.\nCLASS ltc_wrong IMPLEMENTATION.\n  METHOD wrong.\n    nowhere( ).\n  ENDMETHOD.\nENDCLASS.\n");
+      expect((await call(server, "rapt_test"))?.structuredContent).toMatchObject({ ok: false, diagnostics: [{ code: "ABP004", file: "src/zrt_cl_round3_unit.clas.testclasses.abap", line: 7 }] });
+    } finally {
+      project.cleanup();
+    }
+  }, 60_000);
 
   it("creates an application from a template (D148)", async () => {
     const server = new AgentServer(workspace);
@@ -214,7 +238,7 @@ describe("rapt agent", () => {
       expect(tool.inputSchema.type).toBe("object");
       expect(tool.annotations.title).not.toBe("");
     }
-    expect(tools.filter((t) => t.annotations.readOnlyHint === true).map((t) => t.name)).toEqual(["rapt_projects", "rapt_check", "rapt_metadata", "rapt_conformance", "rapt_object_types", "rapt_docs_search", "rapt_docs_read"]);
+    expect(tools.filter((t) => t.annotations.readOnlyHint === true).map((t) => t.name)).toEqual(["rapt_projects", "rapt_check", "rapt_metadata", "rapt_conformance", "rapt_test", "rapt_object_types", "rapt_docs_search", "rapt_docs_read"]);
   });
 
   it("searches and reads the documentation of Open RAP Runtime", async () => {

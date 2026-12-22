@@ -6128,3 +6128,27 @@ _The issues moved to the repository itself once public: see D74._
 - **Tests**: `fixtures/variants/bodoubles` (run by `runtime/test/bo-doubles.test.ts`, to compare
   with SAP), `runtime/test/bo-doubles-cases.test.ts` (drafts, BO interface, late numbering, handler
   methods, the messages of the mistakes).
+
+## D195 — ABAP Unit in the Testing view of VS Code and in `rapt agent`
+
+- **Context**: `rapt test` (D185) runs in a terminal. In ADT the tests are a view: the classes and
+  their methods, a run of one of them, the failed assertion a click away (B4 of
+  [ROAD_TO_1.0.md](ROAD_TO_1.0.md)).
+- **Decision**:
+  - `rapt test --list` gives the test classes and their methods with their places, read from the
+    sources: nothing is generated and nothing runs. A test include with a syntax error is reported
+    (ABP004) and its classes are missing. With `--json`: `classes`.
+  - `--filter` may be given several times: a test runs when its name contains one of the texts.
+  - The extension uses the Testing API of VS Code with these two commands, and compiles nothing
+    itself, as for the rest. The tests are listed when VS Code asks for them, then again after a
+    change of a class. The errors of the test classes are in the Problems panel under `rapt test`,
+    since `rapt check` leaves the test classes out.
+  - The runs of one project follow one another: they generate into the same folder. Stopping a run
+    stops the tests.
+  - The tool `rapt_test` of `rapt agent` runs the tests for an AI agent: the totals, and only the
+    tests that did not pass, with their values and lines.
+- **Why**: a list read without compiling is fast enough to follow each save, and shows the tests of
+  a project that does not compile yet.
+- **Limits**: no debugging (D97 of the roadmap) and no coverage.
+- **Tests**: `compiler/test/unit-tests.test.ts` (`--list`, several filters),
+  `compiler/test/agent.test.ts` (`rapt_test`), `vscode/test/tests.test.ts` (the view, with a double of the API of VS Code and the real command).

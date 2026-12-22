@@ -7,19 +7,21 @@ import { spawn } from "node:child_process";
 import { realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import type { UnitTestReport, UnitTestResult, UnitTestStatus } from "@open-rap/model";
+import type { UnitTestClass, UnitTestReport, UnitTestResult, UnitTestStatus } from "@open-rap/model";
 import { generateApplication, writeFiles, type GeneratedFile, type GenerateOptions } from "./build.js";
 import { linkFolder, runtimeDependencies } from "./dev.js";
-import { formatDiagnostic, type Diagnostics } from "./diagnostics.js";
+import { formatDiagnostic, Diagnostics } from "./diagnostics.js";
+import { TEST_INCLUDE, unitTestClasses } from "./gen/abap/unit-tests.js";
 import { packageDir } from "./gen/vendor.js";
 import { loadProject, type Project } from "./input/project.js";
 import { loadSeed } from "./ir/seed.js";
 import { buildModel } from "./ir/builder.js";
+import { abaplintRegistry, syntaxCheck } from "./ir/handlers.js";
 import { generateSql } from "./gen/sql.js";
 
 export interface TestOptions extends GenerateOptions {
-  /** Only the tests whose `CLASS_POOL=>TEST_CLASS->METHOD` contains the text (upper or lower case). */
-  filter?: string;
+  /** Only the tests whose `CLASS_POOL=>TEST_CLASS->METHOD` contains one of the texts (upper or lower case). */
+  filter?: string | readonly string[];
   /** Default: process.env. */
   env?: Record<string, string | undefined>;
   /** Where the output of the tests goes (default: stderr). */
@@ -62,11 +64,51 @@ export async function runTests(source: string, options: TestOptions = {}): Promi
   const script = path.join(outDir, "run-tests.mjs");
   writeFileSync(script, testScript(pathToFileURL(path.join(runtimeDir, "dist", "index.js")).href));
   try {
-    const { tests } = await run(script, filter ?? "", env ?? process.env, log ?? ((text) => process.stderr.write(text)));
+    const { tests } = await run(script, typeof filter === "string" ? [filter] : (filter ?? []), env ?? process.env, log ?? ((text) => process.stderr.write(text)));
     return { root, diagnostics, tests };
   } catch (error) {
     return { root, diagnostics, error: (error as Error).message };
   }
+}
+
+/** The test classes `rapt test` would run, without the methods the filter leaves out. */
+export interface TestList {
+  root: string;
+  classes: UnitTestClass[];
+  /** The syntax errors of the test includes, whose classes are missing from the list. */
+  diagnostics: Diagnostics;
+}
+
+/** `rapt test --list` (D195): the test classes and their methods, read from the sources. Nothing is generated. */
+export function listTests(source: string, filter: readonly string[] = []): TestList {
+  const project = loadProject(source, { components: false });
+  const registry = abaplintRegistry(project);
+  const sources = project.files.filter((f) => f.type === "CLAS" && f.extension.endsWith("abap"));
+  const diagnostics = new Diagnostics();
+  const includes = sources.filter((f) => TEST_INCLUDE.test(f.fileName));
+  if (includes.length > 0) {
+    const found = new Diagnostics();
+    syntaxCheck(project, registry, includes.map((f) => f.name), found);
+    diagnostics.addAll(found.errors().filter((d) => includes.some((f) => f.path === d.file)));
+    // a block that is not closed (IF without ENDIF): no statement is wrong, but the file has no classes
+    for (const issue of registry.findIssues().filter((i) => i.getKey() === "structure")) {
+      const file = includes.find((f) => f.fileName === issue.getFilename());
+      if (file !== undefined && !diagnostics.errors().some((d) => d.file === file.path)) {
+        diagnostics.error("ABP004", `ABAP syntax error: ${issue.getMessage()}`, { file: file.path, line: issue.getStart().getRow(), column: issue.getStart().getCol() });
+      }
+    }
+  }
+  const texts = filter.map((f) => f.toUpperCase());
+  const classes = unitTestClasses(registry, sources.map((f) => ({ fileName: f.fileName, original: f.path })))
+    .map((c) => ({ ...c, methods: c.methods.filter((m) => texts.length === 0 || texts.some((t) => `${c.object}=>${c.class}->${m.name}`.includes(t))) }))
+    .filter((c) => c.methods.length > 0);
+  return { root: project.root, classes, diagnostics };
+}
+
+/** The text of `rapt test --list`. */
+export function formatTestList(classes: readonly UnitTestClass[]): string {
+  const count = classes.reduce((n, c) => n + c.methods.length, 0);
+  return `${[...classes.flatMap((c) => [`${c.object}=>${c.class}`, ...c.methods.map((m) => `  ${m.name} (${m.file}:${m.line})`)]), `${count} test(s)`].join("\n")}\n`;
 }
 
 /**
@@ -141,11 +183,11 @@ export function formatTests(tests: readonly UnitTestResult[]): string {
 }
 
 /** Runs the script; its report comes as a message, what the ABAP code or Node.js writes goes to `log`. */
-function run(script: string, filter: string, env: Record<string, string | undefined>, log: (text: string) => void): Promise<UnitTestReport> {
+function run(script: string, filter: readonly string[], env: Record<string, string | undefined>, log: (text: string) => void): Promise<UnitTestReport> {
   // the components are in the database of the tests, not in the schemas of the environment
   const own = Object.fromEntries(Object.entries(env).filter(([name]) => !name.startsWith("RAPT_COMPONENT_")));
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [script, filter], { cwd: path.dirname(script), env: own, stdio: ["ignore", "pipe", "pipe", "ipc"] });
+    const child = spawn(process.execPath, [script, ...filter], { cwd: path.dirname(script), env: own, stdio: ["ignore", "pipe", "pipe", "ipc"] });
     let answer: { report?: UnitTestReport; error?: string } | undefined;
     for (const stream of [child.stdout, child.stderr]) {
       stream?.setEncoding("utf8");
@@ -170,9 +212,11 @@ function testScript(runtimeUrl: string): string {
 import { fileURLToPath } from "node:url";
 import { runUnitTests } from ${JSON.stringify(runtimeUrl)};
 
+// rapt test was stopped: so are the tests
+process.on("disconnect", () => process.exit(1));
 let answer;
 try {
-  answer = { report: await runUnitTests({ dir: fileURLToPath(new URL(".", import.meta.url)), filter: process.argv[2] ?? "" }) };
+  answer = { report: await runUnitTests({ dir: fileURLToPath(new URL(".", import.meta.url)), filter: process.argv.slice(2) }) };
 } catch (error) {
   answer = { error: error instanceof Error ? error.message : String(error) };
 }

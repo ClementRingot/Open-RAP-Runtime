@@ -62,6 +62,8 @@ documents them).
   `rapt test --json` adds `error` (why the tests did not run), `totals` (`passed`, `failed`,
   `error`, `skipped`) and `tests` (`object`, `class`, `method`, `status`, `duration`, `file`,
   `path`, `line`, and the `alerts`: `message`, `expected`, `actual`, `differences`, `file`, `line`).
+  `rapt test --list --json` adds `classes` (`object`, `class`, `file`, `path`, `line`, and the
+  `methods`: `name`, `file`, `path`, `line`).
 
 ### The files of a project
 

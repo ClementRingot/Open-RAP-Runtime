@@ -28,6 +28,7 @@ import { documentationSources } from "../gen/docs/index.js";
 import { headingId } from "../gen/docs/markdown.js";
 import { loadProject } from "../input/project.js";
 import { registerApp } from "../launchpad/workspace.js";
+import { countTests, runTests } from "../test.js";
 import { ui5Lint } from "../ui5lint.js";
 import { COMPILER_VERSION } from "../version.js";
 import { AgentPreview } from "./preview.js";
@@ -39,6 +40,7 @@ const INSTRUCTIONS = `rapt compiles RAP business objects (ABAP RESTful Applicati
 - Write the sources as in ADT; prefer rapt_generate (or rapt_new_business_object) to create objects: file names and abapGit XML are then right.
 - After each change, run rapt_check until there are no errors; each diagnostic has a code explained by rapt_docs_read({ page: "diagnostics" }).
 - Then test the behavior with rapt_request: OData requests to the application built from the sources, with its own development database (create, update, actions, reads); the determinations, validations and feature control of the behavior pool run as on SAP.
+- Write ABAP Unit test classes for the logic of the business object (the test include <class>.clas.testclasses.abap, as in ADT) and run them with rapt_test.
 - rapt_metadata shows the $metadata (or the model) the sources give, for one entity when you name it.
 - Stay in standard mode (as on SAP) unless the user asks for the enhanced extensions.
 - Read the documentation with rapt_docs_search and rapt_docs_read (guide, features, annotations, known gaps with their workarounds) before guessing.
@@ -380,6 +382,46 @@ export class AgentServer {
           const method = str(args, "method");
           const response = await preview.request({ path: requestPath, ...(method === undefined ? {} : { method }), ...(args["body"] === undefined ? {} : { body: args["body"] }), ...(headers === undefined ? {} : { headers }) });
           return { project: this.relative(root), ok: true, rebuilt: prepared.built, ...response };
+        },
+      },
+      {
+        name: "rapt_test",
+        title: "Run the ABAP Unit tests",
+        description:
+          "Runs the ABAP Unit tests of the project (classes FOR TESTING of the test includes and global test classes) on a fresh database in memory, with the seed data of the project; nothing stays after them. Returns the totals and each test that did not pass: the message of the assertion, the expected and actual values, the file and line. filter: only the tests whose name CLASS_POOL=>TEST_CLASS->METHOD contains one of the texts. An error in the sources keeps the tests from running: it is in diagnostics, test classes included (rapt_check leaves them out).",
+        inputSchema: {
+          type: "object",
+          properties: {
+            project: PROJECT,
+            filter: { type: "array", items: { type: "string" }, description: "e.g. [\"LTC_TRAVEL->DATES_REFUSED\"]; default: every test." },
+            limit: { type: "integer", minimum: 1, maximum: 500, description: "Most tests that did not pass, and diagnostics, listed (default 50)." },
+          },
+        },
+        annotations: { readOnlyHint: true },
+        run: async (args) => {
+          const root = this.project(args);
+          const given = args["filter"];
+          const filter = (Array.isArray(given) ? given : [given]).filter((f): f is string => typeof f === "string" && f !== "");
+          const limit = typeof args["limit"] === "number" ? Math.min(500, Math.max(1, Math.floor(args["limit"]))) : 50;
+          const inWorkspace = <T extends { file?: string }>(place: T): T => (place.file === undefined ? place : { ...place, file: this.relative(path.join(root, ...place.file.split("/"))) });
+          let output = "";
+          const result = await runTests(root, { filter, log: (text) => (output = (output + text).slice(-4000)) });
+          const errors = result.diagnostics.errors();
+          const tests = result.tests ?? [];
+          const failures = tests.filter((t) => t.status !== "passed");
+          const unmatched = result.tests !== undefined && tests.length === 0;
+          const error = result.error ?? (unmatched ? (filter.length > 0 ? "no test matches the filter" : "the project has no ABAP Unit test: write a class FOR TESTING in <class>.clas.testclasses.abap") : undefined);
+          const omitted = Math.max(0, failures.length - limit);
+          return {
+            project: this.relative(root),
+            ok: result.tests !== undefined && error === undefined && failures.every((t) => t.status === "skipped"),
+            ...(error === undefined ? {} : { error }),
+            totals: countTests(tests),
+            failures: failures.slice(0, limit).map((t) => ({ test: `${t.object}=>${t.class}->${t.method}`, status: t.status, ...inWorkspace({ file: t.file }), line: t.line, alerts: t.alerts.map(inWorkspace) })),
+            ...(omitted === 0 ? {} : { omitted }),
+            ...(errors.length === 0 ? {} : { diagnostics: errors.slice(0, limit).map(inWorkspace) }),
+            ...(output === "" ? {} : { output }),
+          };
         },
       },
       {

@@ -49,6 +49,7 @@ import {
   type RaptDiagnostic,
 } from "./rapt.js";
 import { RapObjectsProvider } from "./tree.js";
+import { UnitTests } from "./tests.js";
 import { openWizard } from "./wizard.js";
 
 const SEVERITY: Record<RaptDiagnostic["severity"], vscode.DiagnosticSeverity> = {
@@ -62,6 +63,9 @@ let output: vscode.OutputChannel;
 let diagnostics: vscode.DiagnosticCollection;
 /** The findings of the UI5 linter (D130), apart from those of rapt check. */
 let ui5LintDiagnostics: vscode.DiagnosticCollection;
+/** The errors of the ABAP Unit test classes (D195), which rapt check leaves out. */
+let testDiagnostics: vscode.DiagnosticCollection;
+let unitTests: UnitTests;
 let status: vscode.StatusBarItem;
 let dev:
   | {
@@ -78,6 +82,7 @@ let dev:
 /** Files with diagnostics, by project root (to clear them on the next run). */
 const reported = new Map<string, vscode.Uri[]>();
 const reportedLint = new Map<string, vscode.Uri[]>();
+const reportedTests = new Map<string, vscode.Uri[]>();
 const checkTimers = new Map<string, NodeJS.Timeout>();
 
 function config(): vscode.WorkspaceConfiguration {
@@ -1084,6 +1089,12 @@ export function activate(context: vscode.ExtensionContext): void {
   output = vscode.window.createOutputChannel("Open RAP Runtime");
   diagnostics = vscode.languages.createDiagnosticCollection("rapt");
   ui5LintDiagnostics = vscode.languages.createDiagnosticCollection("ui5lint");
+  testDiagnostics = vscode.languages.createDiagnosticCollection("rapt test");
+  unitTests = new UnitTests({
+    cli,
+    publish: (root, list) => publish(root, list, testDiagnostics, reportedTests, "rapt test"),
+    log: (text) => output.appendLine(text),
+  });
   status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
   showStatus("$(debug-start)", "RAP", "rapt.devStart", "Start rapt dev");
 
@@ -1095,14 +1106,25 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   };
   const watcher = vscode.workspace.createFileSystemWatcher(SOURCE_FILES, false, true, false);
+  const classWatcher = vscode.workspace.createFileSystemWatcher("**/*.clas*.abap");
+  const classChanged = (uri: vscode.Uri): void => {
+    const root = uri.fsPath.includes(`${path.sep}.rapt${path.sep}`) ? undefined : findProjectRoot(uri.fsPath, vscode.workspace.getWorkspaceFolder(uri)?.uri.fsPath);
+    if (root !== undefined) unitTests.changed(root, uri.fsPath);
+  };
   const launchpadWatcher = vscode.workspace.createFileSystemWatcher(`**/${LAUNCHPAD_FILE}`, false, true, false);
   context.subscriptions.push(
     output,
     diagnostics,
+    testDiagnostics,
+    unitTests,
     status,
     watcher,
     watcher.onDidCreate(scheduleMenuContext),
     watcher.onDidDelete(scheduleMenuContext),
+    classWatcher,
+    classWatcher.onDidCreate(classChanged),
+    classWatcher.onDidChange(classChanged),
+    classWatcher.onDidDelete(classChanged),
     launchpadWatcher,
     launchpadWatcher.onDidCreate(scheduleMenuContext),
     launchpadWatcher.onDidDelete(scheduleMenuContext),

@@ -29,8 +29,8 @@ import { RapRuntime, type BackgroundLuw } from "./rap/runtime.js";
 export interface UnitTestOptions {
   /** The generated application, built with its tests. */
   dir: string;
-  /** Only the tests whose `CLASS_POOL=>TEST_CLASS->METHOD` contains the text (upper or lower case). */
-  filter?: string;
+  /** Only the tests whose `CLASS_POOL=>TEST_CLASS->METHOD` contains one of the texts (upper or lower case); none: all of them. */
+  filter?: string | readonly string[];
   /** Default: process.env (DEV_USER, DEV_ROLES, DEV_ATTRIBUTES, USER_TIME_ZONE). */
   env?: Record<string, string | undefined>;
 }
@@ -45,8 +45,8 @@ export async function runUnitTests(options: UnitTestOptions): Promise<UnitTestRe
   const dir = path.resolve(options.dir);
   const env = options.env ?? process.env;
   const plan = JSON.parse(readFileSync(path.join(dir, "abap", "tests.json"), "utf8")) as UnitTestPlan;
-  const filter = (options.filter ?? "").toUpperCase();
-  const classes = plan.classes.map((c) => ({ ...c, methods: c.methods.filter((m) => `${c.object}=>${c.class}->${m.name}`.includes(filter)) })).filter((c) => c.methods.length > 0);
+  const filter = (typeof options.filter === "string" ? [options.filter] : (options.filter ?? [])).map((f) => f.toUpperCase());
+  const classes = plan.classes.map((c) => ({ ...c, methods: c.methods.filter((m) => filter.length === 0 || filter.some((f) => `${c.object}=>${c.class}->${m.name}`.includes(f))) })).filter((c) => c.methods.length > 0);
   if (classes.length === 0) {
     return { tests: [] };
   }
