@@ -3356,7 +3356,8 @@ _The issues moved to the repository itself once public: see D74._
     as one, the active one; no instance or several: the parameters are filters;
   - the other parameters that are filter fields of the page (shown or in *Adapt Filters*) fill
     the filter bar with `=` conditions (the value of a boolean or an enumeration), over the default
-    variant, which shows as modified; the unknown ones are ignored;
+    variant, which shows as modified; the unknown ones are ignored
+    (D203: with a warning in the log of UI5);
   - a tile of `launchpad.json` gives fixed parameters with `parameters` (names and text, number or
     boolean values), added to its target, then followed by those of the intent (LPD013 when
     malformed).
@@ -6316,3 +6317,35 @@ _The issues moved to the repository itself once public: see D74._
   variant `featuresdraft`).
 - **Tests**: `runtime/test/draft-create-features.test.ts` (a configuration of one row, in the
   service and in the browser; the variant `featuresdraft`; a new draft with its bookings inline).
+
+## D203 — Every property that is not hidden is a filter field
+
+- **Context**: the filter fields of a list report were its selection fields and its columns. An
+  intent parameter (D128) or the `parameters` of a tile on another property, shown on the object
+  page only for example, was ignored without a message: the tile opened the list unfiltered.
+- **SAP**: *Adapting the Filter Bar* (SAP Fiori elements for OData V4) says that the filter bar shows
+  the selection fields and that the fields available for adaptation are all direct simple properties
+  of the entity type. *Navigation to an App (Inbound Navigation)* says that an incoming value of a
+  filter field not yet seen in the filter bar brings it into the visible area.
+- **Decision**:
+  - *Adapt Filters* offers the selection fields, the columns, then the other elements of the entity
+    in their order. Left out: `@UI.hidden` (unless it is a column or a selection field),
+    `@Consumption.filter.hidden` (`UI.HiddenFilter`, also for a column and a selection field, which
+    was not applied before), attachments (D133) and binary values. The filter bar still shows the
+    selection fields only;
+  - a parameter of the intent on one of them fills it and shows it, as for a column;
+  - a parameter that is no filter field is still ignored, but no longer silently: the warning
+    LPD019 for the `parameters` of a tile when the application of the tile is known with its
+    sources, and a warning in the log of UI5 (`?sap-ui-log-level=WARNING`). Not an error: the
+    navigation between applications (D132) gives every property read for the context, and the target
+    is not meant to know them all;
+  - `@Consumption.filter.defaultValue` and `mandatory` now apply to these fields too. A mandatory
+    filter is always shown: hidden, it stopped the list with no field to fill in.
+- **Cost**: the view has a control per filter field. The values of a fixed value list (D177) are
+  read once its field is shown, so that a field nobody uses sends no request.
+- **Navigation between applications (D132)**: when the context does not identify one instance of the
+  target, more of its properties can now filter the target list, as on SAP, where every incoming
+  value of a filter field is applied.
+- **Upgrade**: a saved variant is not changed. A list whose entity has a default value or a
+  mandatory filter on a property that was neither a column nor a selection field now applies it.
+- **Tests**: `compiler/test/intent-parameters.test.ts`, `runtime/test/ui-filter-fields.test.ts`.

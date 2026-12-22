@@ -1230,7 +1230,12 @@ the object page of that travel when the parameters give the key of the entity se
 `@ObjectModel.semanticKey`; otherwise the parameters that are filter fields fill the filter bar,
 over the default variant (`?OverallStatus=O&CustomerID=1`). A tile gives fixed ones with
 `parameters`: `{ "title": "Open Travels", "app": "travel", "intent": "Travel-manageOpen",
-"parameters": { "OverallStatus": "O" } }` (LPD013 when malformed). A freestyle application
+"parameters": { "OverallStatus": "O" } }` (LPD013 when malformed). Every simple property of the
+entity set is a filter field, shown or not, unless it is hidden (`@UI.hidden`,
+`@Consumption.filter.hidden`): a parameter brings its field into the filter bar
+([D203](DECISIONS.md)). A parameter that is no filter field is ignored: LPD019 says so for a tile, a
+warning in the log of UI5 for an address (`?sap-ui-log-level=WARNING` shows it in the console of the
+browser). A freestyle application
 (D125) reads them from its own address.
 
 **Several business objects in one service** ([D167](DECISIONS.md)): an application whose service

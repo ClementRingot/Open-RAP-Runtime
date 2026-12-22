@@ -320,7 +320,8 @@ function filterControl(f: UiField): string {
     // of the filter bar, as SAP Fiori elements: several values, or one with a single value filter
     const description = help.columns.slice(1).find((c) => c.string);
     const select = [...new Set([help.element, ...(description === undefined ? [] : [description.property])])].join(",");
-    const items = esc(`{ path: '/${help.set}', templateShareable: false, length: 500, parameters: { $select: '${select}' } }`);
+    // D203: the values are read once the field is shown (_resumeValueLists of the controller)
+    const items = esc(`{ path: '/${help.set}', suspended: true, templateShareable: false, length: 500, parameters: { $select: '${select}' } }`);
     const item = `<core:ListItem key="{${help.element}}" text="{${description?.property ?? help.element}}"${description === undefined ? "" : ` additionalText="{${help.element}}"`}/>`;
     return f.filter?.single === true
       ? `<ComboBox id="${controlId}" width="100%" showSecondaryValues="${description !== undefined}" selectionChange=".onFilterChange" items="${items}">${item}${property}</ComboBox>`

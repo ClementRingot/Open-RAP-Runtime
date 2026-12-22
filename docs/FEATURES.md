@@ -326,7 +326,8 @@ Bridged while `@abaplint/core` does not know them; each bridge goes once it does
 | UI5 linter (`rapt ui5lint`, VS Code, `rapt_ui5lint`) on the freestyle applications and the extensions; manifests of version 2 | ✅ | The linter of the user (not shipped: `@sapui5/types` under the SAP Developer License); UI5L001 to UI5L003; the code rapt writes gives no finding (D130, `ui5lint.test.ts`). |
 | One "Launchpad" per workspace, applications added when they are created (`rapt new`, `rapt floorplan`, `rapt launchpad add`) | ✅ | D69; idempotent, `--launchpad`, `--no-launchpad`. |
 | Applications built with the launchpad from their sources (`source`); deployment of the complete launchpad or of one application alone | ✅ | D69; `out/launchpad/apps/<id>`, LPD009. |
-| Intent parameters: an instance opened by its key or `@ObjectModel.semanticKey`, otherwise the filter bar filled; `parameters` of a tile | ✅ | D128; LPD013. |
+| Intent parameters: an instance opened by its key or `@ObjectModel.semanticKey`, otherwise the filter bar filled; `parameters` of a tile | ✅ | D128; LPD013; LPD019 for the parameters the list report cannot use (D203). |
+| *Adapt Filters* offers every simple property of the entity that is not hidden (`@UI.hidden`, `@Consumption.filter.hidden`); an intent parameter brings its field into the filter bar | ✅ | D203 (`ui-filter-fields.test.ts`). |
 | Several root entity sets in one service: the tile of `<EntitySet>-action` opens the list report of that entity set (`#Closure`), with its parameters and title; breadcrumbs back to the list of the page | ✅ | D167 (`intent-entity-set.test.ts`). |
 | Navigation between applications from the generated UI (intent-based navigation) | ✅ | D132. |
 | Personalization by the user, notifications, navigation services of the launchpad in a freestyle application (`sap.ushell`) | ❌ | See KNOWN_GAPS. |

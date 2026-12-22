@@ -180,23 +180,51 @@ function resolveApp(source: AppSource, base: string, at: Location, diagnostics: 
   return app;
 }
 
-const layouts = new WeakMap<Model, { start: string; lists: Set<string> }>();
+/** The start page of an application and, per list report, the parameters of an intent it reads. */
+interface LaunchLayout {
+  start: string;
+  lists: Map<string, Set<string>>;
+}
 
-/** D167: the route of the list report of an entity set of the UI, when it is not the start page. */
-function listRoute(app: ResolvedApp, semanticObject: string): string | undefined {
-  const model = app.model;
-  if (model === undefined) return undefined;
+const layouts = new WeakMap<Model, LaunchLayout>();
+
+function launchLayout(model: Model): LaunchLayout {
   let layout = layouts.get(model);
   if (layout === undefined) {
+    layout = { start: "", lists: new Map() };
     try {
       const ui = buildUiLayout(model);
-      layout = { start: ui.start, lists: new Set(ui.pages.filter((p) => p.list !== undefined).map((p) => p.set)) };
+      layout.start = ui.start;
+      for (const page of ui.pages) {
+        if (page.list === undefined) continue;
+        // D128: the key or the semantic key opens an instance, the filter fields fill the filter
+        // bar (a worklist has none)
+        const filters = page.floorplan === "worklist" ? [] : page.list.filterFields.map((f) => f.property);
+        layout.lists.set(page.set, new Set([...page.keys, ...(page.semanticKey ?? []), "IsActiveEntity", ...filters]));
+      }
     } catch {
-      layout = { start: "", lists: new Set() };
+      layout = { start: "", lists: new Map() };
     }
     layouts.set(model, layout);
   }
+  return layout;
+}
+
+/** D167: the route of the list report of an entity set of the UI, when it is not the start page. */
+function listRoute(app: ResolvedApp, semanticObject: string): string | undefined {
+  if (app.model === undefined) return undefined;
+  const layout = launchLayout(app.model);
   return semanticObject !== layout.start && layout.lists.has(semanticObject) ? semanticObject : undefined;
+}
+
+/** D203: the parameters of a tile that the list report it opens cannot use. */
+function unusedParameters(app: ResolvedApp, route: string | undefined, names: string[]): { set: string; names: string[] } | undefined {
+  if (app.model === undefined) return undefined;
+  const layout = launchLayout(app.model);
+  const set = route ?? layout.start;
+  const known = layout.lists.get(set);
+  const unused = known === undefined ? [] : names.filter((n) => !n.startsWith("sap-") && !known.has(n));
+  return unused.length === 0 ? undefined : { set, names: unused };
 }
 
 /** `count`: an entity set of the service of the application, or `{ "entitySet": …, "filter": … }`. */
@@ -455,6 +483,10 @@ export function resolveLaunchpad(file: string, diagnostics: Diagnostics, options
       // D167: the intent of a generated application opens the list report of its semantic object
       // when it is another root entity set than the start page (an application per BO on SAP)
       const route = app !== undefined && webapp === undefined && intent !== undefined ? listRoute(app, intent.split("-")[0] as string) : undefined;
+      const unused = app === undefined || webapp !== undefined || parameters === undefined ? undefined : unusedParameters(app, route, Object.keys(parameters as object));
+      if (unused !== undefined) {
+        diagnostics.warning("LPD019", `tile ${name}: ${unused.names.join(", ")} of its parameters is no filter field of ${unused.set}: the application ignores it (an unknown or hidden element)`, at);
+      }
       const target = (query === "" ? base : `${base}${base.includes("?") ? "&" : "?"}${query}`) + (route === undefined ? "" : `#${route}`);
       const resolved: LaunchpadTile = { id, title: tileTitle, target, external: !target.startsWith("/"), roles: tileRoles, ...(tileCatalogs.length === 0 ? {} : { catalogs: tileCatalogs }) };
       const optional: Array<["subtitle" | "info" | "icon", unknown]> = [
