@@ -157,7 +157,7 @@ describe.skipIf(browserType === undefined)("draft in the UI", () => {
         const option = page.locator("li.sapMSelectListItemBase", { hasText: status }).first();
         await expect
           .poll(async () => {
-            if (!(await option.isVisible())) await page.locator(id("TravelList", "filter_EditingStatus")).click();
+            await page.locator(id("TravelList", "filter_EditingStatus")).click();
             return option.waitFor({ state: "visible", timeout: 2_000 }).then(() => true, () => false);
           }, { timeout: 20_000 })
           .toBe(true);
