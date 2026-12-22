@@ -5981,3 +5981,21 @@ _The issues moved to the repository itself once public: see D74._
 - **Tests**: `runtime/test/draft-lock.test.ts` (Web API, UI service, actions, a child, a deletion,
   a new draft, the lists), `runtime/test/bo-interface-drafts.test.ts` (EML of another component),
   `runtime/test/draft-collaborative.test.ts` (joining an expired draft).
+
+## D189 — The end of a collaborative draft, for its other users
+
+- **Context**: every user of a collaborative draft can save or discard it (D59). The object page of
+  the others read the draft again every 5 seconds, did not find it any more, and stayed in edit
+  mode with an empty form. The message of an invitation was also in English in every language.
+- **Decision**:
+  - The page first asks whether the draft still exists. When another user saved or discarded it,
+    the page leaves the edit mode: it shows the active instance, or the list when there is none (a
+    new draft that was discarded), and a message box says that another user ended the draft. What
+    was typed since the last answer of the server is lost with the draft.
+  - The message does not tell a save from a discard: the draft leaves no trace to tell them apart.
+  - The refresh stops while the user saves or discards the draft, and starts again when that fails.
+- **Why**: the draft belongs to all its users, so it ends for all of them. SAP documents that the
+  users see the updates of each other in real time, not what the page of the others shows at the
+  end of the draft: round 3 asks (step 5d), with the right to join a draft without an invitation.
+- **Tests**: `runtime/test/draft-collaborative.test.ts` (browser: a draft saved by another user, a
+  new draft discarded by another user).
