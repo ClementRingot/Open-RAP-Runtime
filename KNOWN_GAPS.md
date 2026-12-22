@@ -63,7 +63,7 @@ What the project deliberately leaves out; the planned work is in
 | Seventh decimal of the generated `TIMESTAMPL`s | The runtime generates them to the microsecond (D8). |
 | Copy action of an instance hierarchy (D118) | An instance-bound factory action of one instance, as SAP describes it; to confirm on SAP BAIP 2508+: the cardinality, `Hierarchy.RecursiveHierarchyActions` in the `$metadata` (namespace of the service). `external`, `lock : none` and `authorization : …` are ignored (BDEF003); the source of the CDS hierarchy must be the entity (BDEF033). Whether the descendants are copied is up to the handler. No tree table in the generated UI: the action is a button only when annotated `#FOR_ACTION`. |
 
-## ABAP Unit (D185, D186, D194)
+## ABAP Unit (D185, D186, D194, D195)
 
 | Gap | Status |
 |---|---|
@@ -84,7 +84,7 @@ What the project deliberately leaves out; the planned work is in
 | Risk level, duration, `level` of an assertion | Read, not enforced nor reported: no time limit ends a test. |
 | `abort` | As `skip`: the test is reported as skipped. |
 | Static attributes | Shared by the test classes of a run: set them in `class_setup`. |
-| Coverage, test seams, test classes of other objects than classes, `rapt agent` and the Test Explorer of VS Code | Not yet. |
+| Coverage, debugging, test seams, test classes of other objects than classes | Not yet. |
 
 ## Remote APIs (D31)
 
