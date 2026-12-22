@@ -6029,3 +6029,23 @@ _The issues moved to the repository itself once public: see D74._
   `fixtures/databases` (the last release of a minor version, written by
   `scripts/database-snapshot.mjs` with the published packages): saved data, open draft, user views,
   password of the administrator. Also a renamed column, a failed migration, a later version.
+
+## D191 — The format of the backups is a promise
+
+- **Context**: a backup had a format version since D141, and a restore refused a later one. Nothing
+  proved that a backup of an earlier release is still readable; the columns the database no longer
+  has were lost without a word; and a backup did not say which runtime tables (D190) it copies.
+- **Decision**:
+  - A later 1.x restores the backups of every earlier version. The format is `rapt-backup`,
+    version 1. A field added to the header does not change it.
+  - The header has `runtimeTables`, the version of D190. A backup with a later format or later
+    runtime tables is refused before anything changes, with what to do; so is a damaged header.
+  - The columns of the backup that the database does not have are named after the restore, as the
+    tables are.
+  - A migration of D190 that renames a column or converts its values must do the same for the rows
+    of an older backup. No migration does so yet: the first one brings the code.
+- **Why**: a backup is read long after the version that wrote it. A restore that loses something
+  must say it.
+- **Tests**: `runtime/test/upgrade.test.ts` restores the backups of released versions
+  (`fixtures/databases/<version>.jsonl.gz`) and compares them with the database they come from;
+  `runtime/test/backup.test.ts` (later versions, damaged header, lost columns).

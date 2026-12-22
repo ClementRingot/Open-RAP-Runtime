@@ -1,14 +1,17 @@
 /**
  * The current version on the database of an earlier one (D190): each dump of fixtures/databases,
  * written by a released version (scripts/database-snapshot.mjs), is loaded, the application of the
- * same sources starts on it without SCHEMA=convert, and works with its data.
+ * same sources starts on it without SCHEMA=convert, and works with its data. Its backup is restored
+ * into a new database (D191).
  */
 
 import { readdirSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
 import { PGliteDialect, sql } from "kysely";
 import { afterEach, describe, expect, it } from "vitest";
 import { applySchema, createDatabase, PGLITE_PARSERS, type Database } from "../src/db/database.js";
+import { restoreDatabase } from "../src/db/backup.js";
 import { migrateRuntimeTables, NewerDatabaseError, RUNTIME_MIGRATIONS, runtimeTablesVersion } from "../src/db/runtime-tables.js";
 import { IdentityStore } from "../src/identity/store.js";
 import { start, type RunningServer } from "../src/server.js";
@@ -87,6 +90,23 @@ describe("an upgrade from a released version", () => {
     const store = new IdentityStore(db);
     expect(await store.authenticate("admin", "snapshot password")).toMatchObject({ user: { id: "admin" } });
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM rapt_identity_client`.execute(db)).rows[0]?.n).toBe(1);
+  }, 180_000);
+});
+
+describe("a backup of a released version", () => {
+  it.each(VERSIONS)("written by %s is restored into a new database, in full", async (version) => {
+    const { schema } = await application();
+    const db = await database();
+    await applySchema(db, schema);
+    const restored = await restoreDatabase(db, fileURLToPath(new URL(`${version}.jsonl.gz`, DUMPS)));
+    expect(restored).toMatchObject({ skipped: [], emptied: [], lostColumns: [] });
+    // the same rows as the dump of the database it was taken from
+    const dump = await database(readFileSync(new URL(`${version}.sql`, DUMPS), "utf8"));
+    for (const { name, rows } of restored.tables) {
+      expect({ name, rows }).toEqual({ name, rows: (await sql<{ n: number }>`SELECT count(*)::int AS n FROM ${sql.table(name)}`.execute(dump)).rows[0]?.n });
+    }
+    expect((await sql<{ description: string }>`SELECT description FROM zrt_travel ORDER BY travel_id`.execute(db)).rows[0]?.description).toBe(`Saved by ${version}`);
+    expect((await sql`SELECT "Description" AS text FROM zrt_d_travel`.execute(db)).rows).toEqual([{ text: `Draft of ${version}` }]);
   }, 180_000);
 });
 

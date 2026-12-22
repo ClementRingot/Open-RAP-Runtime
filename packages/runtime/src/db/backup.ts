@@ -6,8 +6,11 @@
  * into the tables of the current schema (D140): the columns both have, the others with their
  * default.
  *
- * The file: a header line `{"format":"rapt-backup","version":1,…}`, then for each table a line
- * `{"$table":"<name>","columns":[…]}` followed by one line per row.
+ * The file: a header line `{"format":"rapt-backup","version":1,"runtimeTables":…,…}`, then for each
+ * table a line `{"$table":"<name>","columns":[…]}` followed by one line per row.
+ *
+ * D191: this format is public. A later 1.x reads the backups of every earlier one; a backup of a
+ * later version that this one could restore only in part is refused.
  */
 
 import { createReadStream, createWriteStream } from "node:fs";
@@ -15,7 +18,7 @@ import { createInterface } from "node:readline";
 import { pipeline } from "node:stream/promises";
 import { createGunzip, createGzip } from "node:zlib";
 import { sql, type Kysely } from "kysely";
-import { migrateRuntimeTables, VERSION_TABLE } from "./runtime-tables.js";
+import { migrateRuntimeTables, RUNTIME_MIGRATIONS, runtimeTablesVersion, VERSION_TABLE } from "./runtime-tables.js";
 
 export const BACKUP_FORMAT = "rapt-backup";
 export const BACKUP_VERSION = 1;
@@ -28,6 +31,8 @@ export interface BackupHeader {
   format: typeof BACKUP_FORMAT;
   version: number;
   created: string;
+  /** The version of the runtime tables of the database (D190); absent before 1.0: 0 or 1. */
+  runtimeTables?: number;
   service?: string;
   tables: string[];
 }
@@ -94,7 +99,7 @@ export async function writeBackup<DB>(db: Kysely<DB>, write: (line: string) => P
     .execute(async (trx) => {
       await sql.raw("SET TRANSACTION READ ONLY").execute(trx);
       const tables = await orderedTables(trx);
-      const header: BackupHeader = { format: BACKUP_FORMAT, version: BACKUP_VERSION, created: new Date().toISOString(), ...(options.service === undefined ? {} : { service: options.service }), tables };
+      const header: BackupHeader = { format: BACKUP_FORMAT, version: BACKUP_VERSION, created: new Date().toISOString(), runtimeTables: await runtimeTablesVersion(trx), ...(options.service === undefined ? {} : { service: options.service }), tables };
       await write(JSON.stringify(header));
       const result: BackupResult = { tables: [] };
       for (const table of tables) {
@@ -153,6 +158,37 @@ export interface RestoreResult {
    * key) to a restored table: their rows would refer to the replaced rows.
    */
   emptied: string[];
+  /** Columns of the backup the database does not have (`table.column`): their values are lost. */
+  lostColumns: string[];
+}
+
+/** Why this version cannot restore a file with this header, if so. */
+function refusal(header: Partial<BackupHeader> | undefined): string | undefined {
+  if (header?.format !== BACKUP_FORMAT) {
+    return "not a backup of Open RAP Runtime (rapt-backup)";
+  }
+  if (!Number.isInteger(header.version) || !Array.isArray(header.tables)) {
+    return "the header of the backup is damaged (version, tables)";
+  }
+  const later = "restore it with the version of Open RAP Runtime that wrote it, or a later one";
+  if (header.version! > BACKUP_VERSION) {
+    return `the backup has the format ${header.version}, this version of Open RAP Runtime reads the formats up to ${BACKUP_VERSION}: ${later}`;
+  }
+  const known = RUNTIME_MIGRATIONS.at(-1)!.version;
+  if ((header.runtimeTables ?? 0) > known) {
+    return `the backup has the version ${header.runtimeTables} of the runtime tables, this version of Open RAP Runtime knows ${known}: ${later}`;
+  }
+  return undefined;
+}
+
+/** The header of a backup, or undefined when the line is not one. */
+function parseHeader(line: string): Partial<BackupHeader> | undefined {
+  try {
+    const header = JSON.parse(line) as Partial<BackupHeader> | null;
+    return header ?? undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -193,12 +229,10 @@ export async function restoreLines<DB>(db: Kysely<DB>, lines: AsyncIterable<stri
   return db.transaction().execute(async (trx) => {
     const iterator = lines[Symbol.asyncIterator]();
     const first = await iterator.next();
-    const header = first.done === true ? undefined : (JSON.parse(first.value) as Partial<BackupHeader>);
-    if (header?.format !== BACKUP_FORMAT) {
-      throw new Error("not a backup of Open RAP Runtime (rapt-backup)");
-    }
-    if ((header.version ?? 0) > BACKUP_VERSION) {
-      throw new Error(`backup version ${header.version}: this runtime reads version ${BACKUP_VERSION} and earlier`);
+    const header = first.done === true ? undefined : parseHeader(first.value);
+    const refused = refusal(header);
+    if (header === undefined || refused !== undefined) {
+      throw new Error(refused);
     }
     // the runtime tables (D190): a new database has them too
     await migrateRuntimeTables(trx);
@@ -212,6 +246,7 @@ export async function restoreLines<DB>(db: Kysely<DB>, lines: AsyncIterable<stri
       skipped: (header.tables ?? []).filter((t) => !live.has(t)),
       untouched: [...live].filter((t) => !(header.tables ?? []).includes(t) && !emptied.includes(t)),
       emptied,
+      lostColumns: [],
     };
     if (restored.length > 0) {
       await sql.raw(`TRUNCATE ${[...restored, ...emptied].map(quote).join(", ")}`).execute(trx);
@@ -247,6 +282,7 @@ export async function restoreLines<DB>(db: Kysely<DB>, lines: AsyncIterable<stri
         if (table !== undefined) {
           const existing = new Set(await columnsOf(trx, table));
           columns = mark.columns.filter((c) => existing.has(c));
+          result.lostColumns.push(...mark.columns.filter((c) => !existing.has(c)).map((c) => `${mark.$table}.${c}`));
         }
         continue;
       }

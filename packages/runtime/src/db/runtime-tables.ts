@@ -11,7 +11,8 @@
  * To change a table: add a migration at the end, never change one that was released. A migration
  * may also prepare a framework table of db/schema.sql (`rapt_draft_*`, `rapt_event`…) for what the
  * adjustment cannot know (a renamed column, converted values); such a table exists only in the
- * applications that use it (`ALTER TABLE IF EXISTS`).
+ * applications that use it (`ALTER TABLE IF EXISTS`). A migration that renames a column or converts
+ * its values does the same for the rows of an older backup (`runtimeTables` of its header, D191).
  */
 
 import { sql, type Kysely } from "kysely";

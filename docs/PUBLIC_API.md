@@ -76,7 +76,8 @@ them (`@open-rap/compiler/schemas/`). `rapt check` reports what a schema refuses
   applications or the classes of ABAP.
 - The upgrade: a later version starts on the database of an earlier one and migrates the `rapt_*`
   tables by itself ([D190](DECISIONS.md)). The way back is a backup.
-- The format of the backups: `rapt-backup`, version 1.
+- The format of the backups: `rapt-backup`, version 1. A later 1.x restores the backups of every
+  earlier version ([D191](DECISIONS.md)).
 
 ### The packages
 

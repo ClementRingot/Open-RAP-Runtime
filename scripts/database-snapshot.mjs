@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // Writes the database of a released version (D190): the Travel fixture with the variants that use
 // the most framework tables, built and started by the published `@open-rap/cli@<version>` on
-// PostgreSQL, a few requests, then its dump in fixtures/databases/<version>.sql. The test
-// packages/runtime/test/upgrade.test.ts starts the current version on each of them.
+// PostgreSQL, a few requests, then its dump in fixtures/databases/<version>.sql and its backup in
+// <version>.jsonl.gz (D191). The test packages/runtime/test/upgrade.test.ts starts the current
+// version on each of them, and restores each backup.
 //
 //   DATABASE_URL=postgres://… node scripts/database-snapshot.mjs 0.11.3
 //
-// Run it once for the last release of each minor version, and commit the file. The database user
+// Run it once for the last release of each minor version, and commit the files. The database user
 // creates a schema `rapt_snapshot`, dropped at the end; pg_dump is needed.
 
 import { execFileSync, spawn } from "node:child_process";
@@ -104,6 +105,9 @@ try {
 
   // the signing key is a private key: the current version writes a new one
   psql(`DELETE FROM ${SCHEMA}.rapt_identity_key`);
+  const out = path.join(root, "fixtures", "databases");
+  mkdirSync(out, { recursive: true });
+  execFileSync("node", [path.join(work, "dist", "server.mjs"), "backup", path.join(out, `${version}.jsonl.gz`)], { cwd: path.join(work, "dist"), env, stdio: ["ignore", "ignore", "inherit"] });
   const dump = execFileSync("pg_dump", ["-w", "-d", url, "-n", SCHEMA, "--no-owner", "--no-privileges", "--inserts"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   const statements = dump
     .split("\n")
@@ -115,10 +119,8 @@ try {
     .replaceAll(`${SCHEMA}.`, "public.")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
-  const out = path.join(root, "fixtures", "databases");
-  mkdirSync(out, { recursive: true });
   writeFileSync(path.join(out, `${version}.sql`), `-- The database of the Travel fixture (${VARIANTS.join(", ")}) written by Open RAP Runtime ${version}: scripts/database-snapshot.mjs\n\n${statements}\n`);
-  process.stdout.write(`fixtures/databases/${version}.sql written\n`);
+  process.stdout.write(`fixtures/databases/${version}.sql and ${version}.jsonl.gz written\n`);
 } finally {
   server?.kill();
   clean();

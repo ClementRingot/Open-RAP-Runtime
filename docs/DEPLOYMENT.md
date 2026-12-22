@@ -197,7 +197,7 @@ one version.
 
 After the last release of a minor version, keep its database for the upgrade test
 ([D190](DECISIONS.md)): `DATABASE_URL=postgres://… node scripts/database-snapshot.mjs <version>`
-writes `fixtures/databases/<version>.sql`, to commit.
+writes `fixtures/databases/<version>.sql` and `<version>.jsonl.gz` (its backup, D191), to commit.
 
 ### No token: trusted publishing ([D78](DECISIONS.md))
 
