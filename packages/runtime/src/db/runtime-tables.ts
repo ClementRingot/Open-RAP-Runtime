@@ -54,6 +54,13 @@ export const RUNTIME_MIGRATIONS: readonly RuntimeMigration[] = [
     description: "ABAP user names, identity provider, UI variants, refresh tokens",
     statements: [...ABAP_USER_DDL, ...IDENTITY_DDL, ...UI_VARIANT_DDL, ...REFRESH_TOKEN_DDL],
   },
+  {
+    version: 2,
+    // D197: a used refresh token is kept until it expires, with the login it comes from (a token
+    // written before has none: it starts its own family)
+    description: "used refresh tokens of the identity provider",
+    statements: ["ALTER TABLE rapt_identity_refresh ADD COLUMN IF NOT EXISTS family text", "ALTER TABLE rapt_identity_refresh ADD COLUMN IF NOT EXISTS used_at timestamptz"],
+  },
 ];
 
 export const VERSION_TABLE = "rapt_schema_version";

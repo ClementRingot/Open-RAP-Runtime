@@ -41,21 +41,31 @@ export interface McpOptions {
   tools: McpToolsModel;
   handler: ODataHandler;
   authenticator: Authenticator;
+  /** D139: whether the business catalogs of the user give access to the service; default: they do. */
+  allowed?: (user: User) => boolean;
   /** The user with their unique ABAP name (D114); default: the user as authenticated. */
   resolveUser?: (user: User) => Promise<User>;
 }
 
-/** The literal of a key value in a key predicate or a function parameter. */
-function literal(edm: string, value: unknown): string {
+/** The literals of the other types (numbers, dates, UUIDs, booleans): none has a delimiter of a path. */
+const PLAIN_LITERAL = /^[\w.:+-]+$/;
+
+/**
+ * The literal of a key value in a key predicate or a function parameter, encoded for a path: a
+ * value never ends its predicate, or the call would reach an operation that is not a tool (D197).
+ */
+function literal(name: string, edm: string, value: unknown): string {
   if (value === null || value === undefined) {
     return "null";
   }
-  switch (edm) {
-    case "Edm.String":
-      return `'${String(value).replace(/'/g, "''")}'`;
-    default:
-      return String(value);
+  const text = String(value);
+  if (edm === "Edm.String") {
+    return encodeURIComponent(`'${text.replace(/'/g, "''")}'`);
   }
+  if (!PLAIN_LITERAL.test(text)) {
+    throw new ToolInputError(`${name}: not a value of its type`);
+  }
+  return encodeURIComponent(text);
 }
 
 function keyPredicate(tool: McpToolModel, args: Record<string, unknown>): string {
@@ -65,9 +75,9 @@ function keyPredicate(tool: McpToolModel, args: Record<string, unknown>): string
     throw new ToolInputError(`missing key ${missing.map((k) => k.name).join(", ")}`);
   }
   if (keys.length === 1 && keys[0] !== undefined) {
-    return `(${literal(keys[0].edm, args[keys[0].name])})`;
+    return `(${literal(keys[0].name, keys[0].edm, args[keys[0].name])})`;
   }
-  return `(${keys.map((k) => `${k.name}=${literal(k.edm, args[k.name])}`).join(",")})`;
+  return `(${keys.map((k) => `${k.name}=${literal(k.name, k.edm, args[k.name])}`).join(",")})`;
 }
 
 class ToolInputError extends Error {}
@@ -116,7 +126,7 @@ export function odataRequest(tool: McpToolModel, args: Record<string, unknown>):
     }
     case "function": {
       const target = tool.call.collectionBound === true ? set : `${set}${keyPredicate(tool, args)}`;
-      const parameters = (tool.call.fields ?? []).filter((f) => args[f.name] !== undefined).map((f) => `${f.name}=${literal(f.edm, args[f.name])}`);
+      const parameters = (tool.call.fields ?? []).filter((f) => args[f.name] !== undefined).map((f) => `${f.name}=${literal(f.name, f.edm, args[f.name])}`);
       return { method: "GET", path: `${target}/${tool.call.operation ?? ""}(${parameters.join(",")})`, query: "", headers: { accept: "application/json" } };
     }
   }
@@ -195,13 +205,17 @@ export interface McpServerOptions {
 
 export function registerMcp(app: FastifyInstance, options: McpOptions): void {
   const tools = new Map(options.tools.tools.map((t) => [t.name, t]));
+  const allowed = options.allowed ?? ((): boolean => true);
   const backend: McpBackend = {
     info: async () => ({ name: options.tools.server.name, version: options.tools.server.version, ...(options.tools.server.instructions === undefined ? {} : { instructions: options.tools.server.instructions }) }),
-    tools: async () => options.tools.tools.map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, annotations: { title: t.title, ...t.annotations } })),
+    tools: async ({ user: who }) => (allowed(who) ? options.tools.tools : []).map((t) => ({ name: t.name, title: t.title, description: t.description, inputSchema: t.inputSchema, annotations: { title: t.title, ...t.annotations } })),
     call: async ({ user: who }, name, args) => {
       const tool = tools.get(name);
       if (tool === undefined) {
         throw new JsonRpcError(-32602, `unknown tool ${name}`);
+      }
+      if (!allowed(who)) {
+        return { content: [{ type: "text", text: "Failed (HTTP 403): no business catalog of the user gives access to the service" }], isError: true };
       }
       let request: ODataRequest;
       try {
@@ -301,19 +315,25 @@ export function registerMcpServer(app: FastifyInstance, options: McpServerOption
       }
       return message.id === undefined ? undefined : { jsonrpc: "2.0", id, result };
     } catch (error) {
-      const code = error instanceof JsonRpcError ? error.code : -32603;
-      return message.id === undefined ? undefined : { jsonrpc: "2.0", id, error: { code, message: (error as Error).message } };
+      if (!(error instanceof JsonRpcError)) {
+        app.log.error({ err: error, method: message.method }, "MCP request failed");
+      }
+      const answer = error instanceof JsonRpcError ? { code: error.code, message: error.message } : { code: -32603, message: "internal error" };
+      return message.id === undefined ? undefined : { jsonrpc: "2.0", id, error: answer };
     }
   };
 
-  app.post(MCP_PATH, async (request: FastifyRequest, reply: FastifyReply) => {
-    let who: User;
+  // before the body is read: a request without a valid token sends nothing to keep in memory
+  const authenticate = async (request: FastifyRequest, reply: FastifyReply): Promise<FastifyReply | void> => {
     try {
-      who = await user(request);
+      request.user = await user(request);
     } catch (error) {
       const status = error instanceof AuthenticationError ? error.status : 401;
       return reply.status(status).header("WWW-Authenticate", challenge(status, request.headers.authorization !== undefined)).send({ jsonrpc: "2.0", id: null, error: { code: -32001, message: (error as Error).message } });
     }
+  };
+  app.post(MCP_PATH, { onRequest: authenticate }, async (request: FastifyRequest, reply: FastifyReply) => {
+    let who = request.user as User;
     // the ABAP name of the user, unique (D114)
     if (options.resolveUser !== undefined) {
       who = await options.resolveUser(who);

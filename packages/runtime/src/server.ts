@@ -22,7 +22,7 @@ import { registerDevLaunchpad } from "./launchpad/dev.js";
 import { platformEnvironment } from "./platform.js";
 import { createApp } from "./app.js";
 import type { DevOAuthClient } from "./auth/dev-oauth.js";
-import { authFromEnvironment } from "./auth/environment.js";
+import { authFromEnvironment, authWarnings } from "./auth/environment.js";
 import { Authorizations, authorizationsFromJson } from "./auth/authorizations.js";
 import { resolveAbapSqlSchema } from "./db/abap-schema.js";
 import { componentReads, viewRecovery } from "./db/component-schema.js";
@@ -86,6 +86,7 @@ export async function start(options: StartOptions): Promise<RunningServer> {
       ? new Authorizations(model.authorizations)
       : new Authorizations(authorizationsFromJson(JSON.parse(readFileSync(path.resolve(file), "utf8")), model.authorizations?.objects ?? []));
   const auth = authFromEnvironment(env, publicUrl, authorizations.claims());
+  authWarnings(env, publicUrl).forEach((line) => process.stderr.write(`${line}\n`));
   const db = options.db ?? (await databaseFromEnvironment(env));
   await logSupport(platform, db, (line) => void process.stderr.write(`${line}\n`));
   // SCHEMA: apply (adjusts the tables, refuses a loss of data), convert (also with a loss of data,

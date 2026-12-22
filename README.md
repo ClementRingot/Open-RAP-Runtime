@@ -141,6 +141,8 @@ Report a bug or request a feature with the
 pre-filled issue in the [issues](https://github.com/ClementRingot/Open-RAP-Runtime/issues) of this repository), or in VS Code
 with *RAP: Report a bug or request a feature…*.
 
+A vulnerability is reported in private: [SECURITY.md](SECURITY.md).
+
 ## Contributing
 
 ```sh

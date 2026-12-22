@@ -10,8 +10,9 @@ import type { User } from "../auth/user.js";
 export class CsrfTokens {
   private readonly secret: Buffer;
 
+  /** `secret` also signs the sessions: the tokens have a key of their own, derived from it. */
   public constructor(secret?: string) {
-    this.secret = secret === undefined ? randomBytes(32) : Buffer.from(secret);
+    this.secret = secret === undefined ? randomBytes(32) : createHmac("sha256", secret).update("rapt csrf").digest();
   }
 
   public token(user: User, session = ""): string {

@@ -1269,7 +1269,9 @@ identity up --build` starts it all. Technical clients (client credentials) are l
 An MCP client (Claude, Claude Code) connects to the MCP server of the launchpad with it by itself
 ([D169](DECISIONS.md)): it reads the metadata of the provider, registers itself and keeps its
 access with a refresh token; give the origin of its callback in `IDENTITY_REDIRECT_ORIGINS`
-(`https://claude.ai` for Claude; Claude Code calls back on the loopback, always allowed).
+(`https://claude.ai` for Claude; Claude Code calls back on the loopback, always allowed). A refresh
+token used a second time ends the access of its connection: the user connects the client again
+([D197](DECISIONS.md)).
 
 **Custom Business Configurations** ([D168](DECISIONS.md)): an application with a business
 configuration maintenance object (`<name>.smbc.json`, the format of abap-file-formats that ADT
@@ -1392,7 +1394,7 @@ and `rapt floorplan`: `--launchpad <file>` (another launchpad) and `--no-launchp
 | `PGLITE_DIR` | — | embedded database (development) |
 | `SCHEMA` | `apply` | `apply`: creates the tables and adjusts those that exist, refusing a loss of data; `convert`: also with a loss of data (a dropped column, a narrowed type); `skip`: schema managed separately (D140). The start also runs the migrations of the runtime tables, and refuses a database that a later version migrated ([D190](DECISIONS.md)) |
 | `SEED` | — | `auto`: initial data on the first start |
-| `AUTH_MODE` | `none` | `oidc`: bearer tokens and browser sessions |
+| `AUTH_MODE` | `none`; required when `PUBLIC_URL` is an `https` address | `oidc`: bearer tokens and browser sessions; `none`: no sign-in, every request is the development user ([D197](DECISIONS.md)) |
 | `IDENTITY`, `IDENTITY_ADMIN`, `IDENTITY_ADMIN_PASSWORD`, `IDENTITY_CLIENTS`, `IDENTITY_REDIRECT_ORIGINS` | `off`, `admin` | `on`: the built-in identity provider at `/identity`, its users in the database, the first administrator, the technical clients (JSON), the other origins the browser may come back to; the application signs its users in with it (D142) |
 | `IDENTITY_MAX_CLIENTS`, `IDENTITY_MAX_PENDING_CLIENTS`, `IDENTITY_CLIENT_GRACE_MINUTES` | `500`, `20`, `60` | The clients that register themselves (MCP clients): all of them, those waiting for their first token, the minutes they have to get it before they are removed (D183) |
 | `DEV_USER`, `DEV_ROLES`, `DEV_ATTRIBUTES` | — | development user |

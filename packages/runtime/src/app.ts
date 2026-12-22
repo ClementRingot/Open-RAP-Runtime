@@ -30,6 +30,7 @@ import type { Kysely } from "kysely";
 import { startJobScheduler } from "./abap/jobs.js";
 import { Notifications } from "./abap/notifications.js";
 import { Administration } from "./admin.js";
+import { belowRoot, registerSecurity } from "./security.js";
 
 export interface AppOptions {
   model: Model;
@@ -105,6 +106,7 @@ function send(reply: FastifyReply, response: ODataResponse): FastifyReply {
 
 export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({ logger: options.logger ?? false, bodyLimit: 20 * 1024 * 1024, return503OnClosing: true });
+  registerSecurity(app, { ownFrames: options.auth?.mode === "oidc" });
   const service = new ServiceRuntime(options.model);
   const authorizations = options.authorizations ?? options.rap?.authorizations ?? new Authorizations(options.model.authorizations);
   // the access controls (DCL) of the reads, for the user of each request (D35)
@@ -142,7 +144,9 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
     apiHandler.setServicePath(api.model.service.path);
     return { model: api.model, path: api.model.service.path, handler: apiHandler };
   });
-  const isServiceUrl = (url: string): boolean => url.startsWith(servicePath.replace(/\/$/, "")) || apis.some((api) => url.startsWith(api.path.replace(/\/$/, "")));
+  // by the route, not by the text of the URL: the router also accepts a path written with escapes
+  const serviceRoutes = new Set([servicePath, ...apis.map((api) => api.path)].flatMap((p) => [p.replace(/\/$/, ""), `${p.replace(/\/$/, "")}/*`]));
+  const uiRoutes = new Set(["/", "/ui", "/ui/*"]);
   const authenticator = new Authenticator(options.auth ?? { mode: "none" });
   if (options.devOAuth !== undefined && options.devOAuth !== false && (options.auth === undefined || options.auth.mode === "none")) {
     const server = await DevOAuthServer.create(Array.isArray(options.devOAuth) ? options.devOAuth : undefined);
@@ -177,7 +181,8 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   app.decorateRequest("user", undefined);
 
   app.addHook("onRequest", async (request, reply) => {
-    if (sessions !== undefined && (request.url === "/" || request.url.startsWith("/ui")) && request.headers.authorization === undefined) {
+    const route = request.routeOptions.url ?? "";
+    if (sessions !== undefined && (uiRoutes.has(route) || request.url === "/" || request.url.startsWith("/ui")) && request.headers.authorization === undefined) {
       // the UI needs a session: log in first
       let user: User | undefined;
       try {
@@ -191,7 +196,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
       }
       return;
     }
-    if (!isServiceUrl(request.url)) {
+    if (!serviceRoutes.has(route)) {
       return;
     }
     let user: User | undefined;
@@ -214,8 +219,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   const serve = async (request: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> => {
     const user = request.user as User;
     const headers = headersOf(request);
-    const url = request.url;
-    const relative = url.startsWith(servicePath) ? url.slice(servicePath.length) : url === servicePath.replace(/\/$/, "") ? "" : url.slice(servicePath.length - 1);
+    const relative = belowRoot(request.url, servicePath);
     const question = relative.indexOf("?");
     const odataRequest: ODataRequest = {
       method: request.method,
@@ -364,8 +368,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
     const serveApi = async (request: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> => {
       const user = request.user as User;
       const headers = headersOf(request);
-      const url = request.url;
-      const relative = url.startsWith(api.path) ? url.slice(api.path.length) : url === api.path.replace(/\/$/, "") ? "" : url.slice(api.path.length - 1);
+      const relative = belowRoot(request.url, api.path);
       const question = relative.indexOf("?");
       const odataRequest: ODataRequest = { method: request.method, path: question < 0 ? relative : relative.slice(0, question), query: question < 0 ? "" : relative.slice(question + 1), headers };
       if (typeof request.body === "string") {
@@ -400,7 +403,9 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
 
   app.get("/health", async () => ({ status: "ok" }));
   if (options.mcp !== undefined) {
-    registerMcp(app, { tools: options.mcp, handler, authenticator, resolveUser: (user) => abapUsers.resolve(user) });
+    // D139: the business catalogs that give access to the service give access to its tools
+    const allowed = (user: User): boolean => authorizations.serviceAllowed(user, [options.model.service.binding, options.model.service.name]);
+    registerMcp(app, { tools: options.mcp, handler, authenticator, allowed, resolveUser: (user) => abapUsers.resolve(user) });
   }
   sessions?.register(app);
 

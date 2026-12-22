@@ -44,6 +44,9 @@ export function passwordProblem(password: string): string | undefined {
   if (password.length < 10) {
     return "the password needs 10 characters or more";
   }
+  if (password.length > MAX_PASSWORD) {
+    return `the password has ${MAX_PASSWORD} characters at most`;
+  }
   if (!/[a-zA-Z]/.test(password) || !/[^a-zA-Z]/.test(password)) {
     return "the password needs letters and other characters";
   }
@@ -133,12 +136,58 @@ export interface RefreshGrant {
   user: string;
   scope: string;
   audience?: string;
+  /** D197: the login the token comes from, the same for the tokens that replace each other. */
+  family?: string;
 }
 
 const sha256 = (value: string): string => createHash("sha256").update(value).digest("base64url");
 /** Failed logins in a row before a lock of LOCK_SECONDS. */
 export const MAX_FAILURES = 5;
 const LOCK_SECONDS = 300;
+/**
+ * D197: a refresh token used again this long after its use was copied: the access of its login
+ * ends. Sooner, it is only refused: a client that repeats a request whose answer was lost.
+ */
+const REUSE_SECONDS = 30;
+/** The longest password: scrypt reads all of it, before anybody is signed in. */
+const MAX_PASSWORD = 256;
+/** The passwords checked at the same time, each with 16 MB and some 50 ms of a processor… */
+const PASSWORD_CHECKS = 2;
+/** …and the ones that wait; the others are asked to come back. */
+const PASSWORD_QUEUE = 20;
+
+/** At most `parallel` tasks at the same time and `waiting` behind them; `run` gives undefined beyond. */
+class Limiter {
+  private running = 0;
+  private readonly queue: Array<() => void> = [];
+
+  public constructor(
+    private readonly parallel: number,
+    private readonly waiting: number,
+  ) {}
+
+  public async run<T>(task: () => Promise<T>): Promise<T | undefined> {
+    if (this.running >= this.parallel) {
+      if (this.queue.length >= this.waiting) {
+        return undefined;
+      }
+      // the task that ends gives its place
+      await new Promise<void>((resolve) => this.queue.push(resolve));
+    } else {
+      this.running++;
+    }
+    try {
+      return await task();
+    } finally {
+      const next = this.queue.shift();
+      if (next === undefined) {
+        this.running--;
+      } else {
+        next();
+      }
+    }
+  }
+}
 
 interface UserRow {
   user_id: string;
@@ -180,6 +229,7 @@ export type UserChanges = Partial<Pick<IdentityUser, "name" | "email" | "roles" 
 export class IdentityStore {
   private ready: Promise<void> | undefined;
   private readonly limits: RegistrationLimits;
+  private readonly checks = new Limiter(PASSWORD_CHECKS, PASSWORD_QUEUE);
 
   public constructor(
     private readonly db: Kysely<any>,
@@ -287,7 +337,7 @@ export class IdentityStore {
     const counts = (
       await sql<{ n: number | string; pending: number | string }>`
         SELECT count(*) AS n, count(*) FILTER (WHERE NOT EXISTS (
-          SELECT 1 FROM ${sql.table(REFRESH_TABLE)} r WHERE r.client_id = c.client_id AND r.expires_at > now())) AS pending
+          SELECT 1 FROM ${sql.table(REFRESH_TABLE)} r WHERE r.client_id = c.client_id AND r.used_at IS NULL AND r.expires_at > now())) AS pending
         FROM ${sql.table(CLIENT_TABLE)} c`.execute(this.db)
     ).rows[0];
     // D183: the clients waiting for their first token are bounded too, so that registrations
@@ -310,7 +360,7 @@ export class IdentityStore {
       await sql<{ seconds: number | string | null }>`
         SELECT min(extract(epoch FROM greatest(
           c.created_at + make_interval(mins => ${this.limits.graceMinutes}),
-          coalesce((SELECT max(r.expires_at) FROM ${sql.table(REFRESH_TABLE)} r WHERE r.client_id = c.client_id), c.created_at)) - now())) AS seconds
+          coalesce((SELECT max(r.expires_at) FROM ${sql.table(REFRESH_TABLE)} r WHERE r.client_id = c.client_id AND r.used_at IS NULL), c.created_at)) - now())) AS seconds
         FROM ${sql.table(CLIENT_TABLE)} c`.execute(this.db)
     ).rows[0];
     return Math.max(1, Math.ceil(Number(row?.seconds ?? 1)));
@@ -334,8 +384,8 @@ export class IdentityStore {
     await this.init();
     const token = randomBytes(32).toString("base64url");
     await sql`
-      INSERT INTO ${sql.table(REFRESH_TABLE)} (token_sha256, client_id, user_id, scope, audience, expires_at)
-      VALUES (${sha256(token)}, ${grant.clientId}, ${grant.user.toLowerCase()}, ${grant.scope}, ${grant.audience ?? null}, now() + make_interval(days => ${days}))`.execute(this.db);
+      INSERT INTO ${sql.table(REFRESH_TABLE)} (token_sha256, client_id, user_id, scope, audience, family, expires_at)
+      VALUES (${sha256(token)}, ${grant.clientId}, ${grant.user.toLowerCase()}, ${grant.scope}, ${grant.audience ?? null}, ${grant.family ?? randomBytes(16).toString("base64url")}, now() + make_interval(days => ${days}))`.execute(this.db);
     // the expired ones go, and the clients left without a token (D183)
     await sql`DELETE FROM ${sql.table(REFRESH_TABLE)} WHERE expires_at < now()`.execute(this.db);
     await this.purgeClients();
@@ -351,20 +401,28 @@ export class IdentityStore {
     const result = await sql`
       DELETE FROM ${sql.table(CLIENT_TABLE)} c
       WHERE c.created_at < now() - make_interval(mins => ${this.limits.graceMinutes})
-        AND NOT EXISTS (SELECT 1 FROM ${sql.table(REFRESH_TABLE)} r WHERE r.client_id = c.client_id AND r.expires_at > now())`.execute(this.db);
+        AND NOT EXISTS (SELECT 1 FROM ${sql.table(REFRESH_TABLE)} r WHERE r.client_id = c.client_id AND r.used_at IS NULL AND r.expires_at > now())`.execute(this.db);
     return Number(result.numAffectedRows ?? 0);
   }
 
-  /** D169: uses a refresh token once (rotation): its grant, or undefined when unknown or expired. */
-  public async useRefreshToken(token: string): Promise<RefreshGrant | undefined> {
+  /**
+   * D169: uses a refresh token of a client once (rotation): its grant, or undefined when unknown,
+   * used, expired or of another client. D197: a token used again was copied, by the client or by
+   * someone else: every token of its login ends, and the user signs in again (RFC 9700 §4.14.2).
+   */
+  public async useRefreshToken(token: string, clientId: string): Promise<RefreshGrant | undefined> {
     await this.init();
-    const row = (await sql<{ client_id: string; user_id: string; scope: string; audience: string | null }>`
-      DELETE FROM ${sql.table(REFRESH_TABLE)} WHERE token_sha256 = ${sha256(token)} AND expires_at > now()
-      RETURNING client_id, user_id, scope, audience`.execute(this.db)).rows[0];
+    const hash = sha256(token);
+    const row = (await sql<{ client_id: string; user_id: string; scope: string; audience: string | null; family: string }>`
+      UPDATE ${sql.table(REFRESH_TABLE)} SET used_at = now(), family = coalesce(family, token_sha256)
+      WHERE token_sha256 = ${hash} AND client_id = ${clientId} AND used_at IS NULL AND expires_at > now()
+      RETURNING client_id, user_id, scope, audience, family`.execute(this.db)).rows[0];
     if (row === undefined) {
+      await sql`DELETE FROM ${sql.table(REFRESH_TABLE)} WHERE family IN (
+        SELECT family FROM ${sql.table(REFRESH_TABLE)} WHERE token_sha256 = ${hash} AND used_at < now() - make_interval(secs => ${REUSE_SECONDS}))`.execute(this.db);
       return undefined;
     }
-    const grant: RefreshGrant = { clientId: row.client_id, user: row.user_id, scope: row.scope };
+    const grant: RefreshGrant = { clientId: row.client_id, user: row.user_id, scope: row.scope, family: row.family };
     if (row.audience !== null) grant.audience = row.audience;
     return grant;
   }
@@ -377,9 +435,18 @@ export class IdentityStore {
   /**
    * Checks a login: the user, or why not. After MAX_FAILURES failures in a row the user is locked
    * for a few minutes (the same answer as a wrong password, so that names cannot be guessed).
+   * `busy`: too many logins at the same time (D197).
    */
-  public async authenticate(id: string, password: string): Promise<{ user: IdentityUser } | { error: "invalid" | "locked" }> {
+  public async authenticate(id: string, password: string): Promise<{ user: IdentityUser } | { error: "invalid" | "locked" | "busy" }> {
     await this.init();
+    if (password.length > MAX_PASSWORD * 4) {
+      // no password is that long (the passwords set before the limit are still checked)
+      return { error: "invalid" };
+    }
+    return (await this.checks.run(() => this.check(id, password))) ?? { error: "busy" };
+  }
+
+  private async check(id: string, password: string): Promise<{ user: IdentityUser } | { error: "invalid" | "locked" }> {
     const row = (await sql<UserRow>`SELECT * FROM ${sql.table(USER_TABLE)} WHERE user_id = ${id.trim().toLowerCase()}`.execute(this.db)).rows[0];
     if (row === undefined || row.password_hash === null) {
       // the same work as a known user
@@ -402,7 +469,12 @@ export class IdentityStore {
         WHERE user_id = ${row.user_id}`.execute(this.db);
       return { error: "invalid" };
     }
-    await sql`UPDATE ${sql.table(USER_TABLE)} SET failed_logins = 0, locked_until = NULL, last_login = now() WHERE user_id = ${row.user_id}`.execute(this.db);
+    // the failures of the logins checked meanwhile count: a lock they set holds for this one too
+    const signedIn = await sql`UPDATE ${sql.table(USER_TABLE)} SET failed_logins = 0, locked_until = NULL, last_login = now()
+      WHERE user_id = ${row.user_id} AND NOT locked AND (locked_until IS NULL OR locked_until <= now())`.execute(this.db);
+    if (Number(signedIn.numAffectedRows ?? 0) === 0) {
+      return { error: "invalid" };
+    }
     return { user: toUser({ ...row, last_login: new Date() }) };
   }
 }
