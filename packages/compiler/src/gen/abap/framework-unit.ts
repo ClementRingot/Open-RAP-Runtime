@@ -6,6 +6,7 @@
  */
 
 import type { FrameworkSource } from "./framework.js";
+import { BO_DOUBLE_FRAMEWORK_SOURCES, BO_DOUBLE_KERNEL_DEFINITION, BO_DOUBLE_KERNEL_IMPLEMENTATION } from "./framework-bo-doubles.js";
 import { TEST_DOUBLE_FRAMEWORK_SOURCES, TEST_DOUBLE_KERNEL_DEFINITIONS, TEST_DOUBLE_KERNEL_IMPLEMENTATIONS } from "./framework-test-doubles.js";
 
 const IF_ABAP_UNIT_CONSTANT = `INTERFACE if_abap_unit_constant PUBLIC.
@@ -143,11 +144,11 @@ export const UNIT_KERNEL_DEFINITIONS = `    "! ABAP Unit (D185): one check of cl
                 level           TYPE i DEFAULT 1
                 quit            TYPE i DEFAULT 1
       RETURNING VALUE(failed)   TYPE abap_bool.
-${TEST_DOUBLE_KERNEL_DEFINITIONS}`;
+${TEST_DOUBLE_KERNEL_DEFINITIONS}${BO_DOUBLE_KERNEL_DEFINITION}`;
 
 export const UNIT_KERNEL_IMPLEMENTATIONS = `  METHOD unit_assert.
   ENDMETHOD.
-${TEST_DOUBLE_KERNEL_IMPLEMENTATIONS}`;
+${TEST_DOUBLE_KERNEL_IMPLEMENTATIONS}${BO_DOUBLE_KERNEL_IMPLEMENTATION}`;
 
 /** Given to the transpiler when a project uses them, as the other utilities (frameworkClosure). */
 export const UNIT_FRAMEWORK_SOURCES: FrameworkSource[] = [
@@ -155,4 +156,5 @@ export const UNIT_FRAMEWORK_SOURCES: FrameworkSource[] = [
   { fileName: "if_constraint.intf.abap", source: IF_CONSTRAINT },
   { fileName: "cl_abap_unit_assert.clas.abap", source: CL_ABAP_UNIT_ASSERT },
   ...TEST_DOUBLE_FRAMEWORK_SOURCES,
+  ...BO_DOUBLE_FRAMEWORK_SOURCES,
 ];

@@ -28,7 +28,7 @@ in minor versions after it. 1.0 is about the stability of what exists and the pr
 | B1 | Round 3 on the SAP BAIP trial | Fidelity | yes | maintainer (trial), Claude (fixes) |
 | B2 | Conformance metrics in the CI (done: [D193](DECISIONS.md)) | Fidelity | yes | Claude |
 | B3 | Triage of the known gaps | Fidelity | yes | Claude, maintainer decides |
-| B4 | ABAP Unit: `rapt test`, test doubles (started: [D185, D186](DECISIONS.md)) and VS Code (D96 of the roadmap) | Fidelity | yes | Claude |
+| B4 | ABAP Unit: `rapt test`, test doubles (done: [D185, D186, D194](DECISIONS.md)) and VS Code (D96 of the roadmap) | Fidelity | yes | Claude |
 | C1 | Security review of what faces the Internet, `SECURITY.md` | Quality | yes | Claude |
 | C2 | Getting started tested from a clean machine | Quality | yes | Claude |
 | C3 | Release candidate in production | Release | yes | maintainer |
@@ -87,7 +87,7 @@ the contract, which its command and its output join.
   on SAP and here, and the first thing an ABAP developer looks for; the maintainer decided to have
   it in 1.0. The test classes (`.testclasses.abap`) are transpiled with a clean-room
   `cl_abap_unit_assert`; `rapt test [--json]` runs them on a fresh database (done: D185); then the test doubles
-  released for ABAP Cloud, SQL and CDS (done: D186) and RAP BO, one pull request each; the Test
+  released for ABAP Cloud, SQL and CDS (done: D186) and RAP BO (done: D194), one pull request each; the Test
   Explorer of VS Code and a tool of `rapt agent`.
 
 ### C. Quality and release

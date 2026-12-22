@@ -757,8 +757,45 @@ METHOD accept.
   tables. `create_for_multiple_cds( )` tests several entities, a root and its children for example.
 - The test data stay until `clear_doubles( )`, also after `ROLLBACK ENTITIES` and from one method to
   the next.
-- The doubles of classes and business objects are not provided yet
-  ([KNOWN_GAPS.md](../KNOWN_GAPS.md#abap-unit-d185-d186)).
+
+**Test doubles of a business object** ([D194](DECISIONS.md)). A class that calls another business
+object with EML is tested without it: its behavior pool does not run and its tables are not read.
+Two doubles, as on SAP; name the root entity in `set_bdef_dependencies( )`, the one of the BO
+interface when the code uses it.
+
+`cl_botd_txbufdbl_bo_test_env` has a buffer: the test creates its instances with EML, the code under
+test changes them, the test reads them back.
+
+```abap
+METHOD class_setup.
+  environment = cl_botd_txbufdbl_bo_test_env=>create(
+    cl_botd_txbufdbl_bo_test_env=>prepare_environment_config(
+      )->set_bdef_dependencies( VALUE #( ( 'ZRT_R_TRAVEL' ) ) ) ).
+ENDMETHOD.
+```
+
+- The double has no determination, no validation and no action. A read-only field, a status for
+  example, is filled by a fields handler: a local class with `if_botd_bufdbl_fields_handler`, given
+  to `configure_additional_behavior( )->set_fields_handler( )`.
+- To test an error, configure the response of an instance: `configure_additional_behavior(
+  )->for_modify_update( )->when_input( … )->then_set_output( … )` with a `FAILED` structure.
+- `handle_draft( )` adds the drafts (`%is_draft`). `insert_test_data( )` is for a business object
+  whose create is `internal`.
+
+`cl_botd_mockemlapi_bo_test_env` has no buffer: the test gives the responses of a statement, actions
+included, and checks that it was called.
+
+```abap
+double->configure_call( )->for_modify( )->when_input( input )->then_set_output( output ).
+cut->create_booking( travel ).
+double->verify( )->modify( input )->is_called_times( 1 ).
+```
+
+- `input` and `output` come from `cl_botd_mockemlapi_bldrfactory`. `when_input( )` wants the whole
+  statement, with its `%control` and `%cid`; `when_partial_input( )` a part of it;
+  `ignore_input( )` nothing. Without a configuration that fits, the responses are empty.
+- A complete example of both: `fixtures/variants/bodoubles`. What is not provided:
+  [KNOWN_GAPS.md](../KNOWN_GAPS.md#abap-unit-d185-d186-d194).
 
 ## 6. The generated UI
 

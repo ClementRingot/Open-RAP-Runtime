@@ -309,5 +309,13 @@ function installTestEnvironments(kernel: AbapData, runtime: RapRuntime): void {
         throw new RapRuntimeError(`unknown operation ${operation} of a test environment`);
     }
   };
+  // D194: cl_botd_txbufdbl_bo_test_env and cl_botd_mockemlapi_bo_test_env
+  kernel.unit_bo = async (input: Input): Promise<AbapData> => {
+    const unit = runtime.context().background?.unit;
+    if (unit === undefined) {
+      throw new RapRuntimeError("the test environments are allowed in ABAP Unit tests only (rapt test)");
+    }
+    return unit.boDoubles.call(input);
+  };
   kernel.unit_test_data = async (input: Input): Promise<AbapData> => integer(environments().addTestData(pointee(input?.["data"])));
 }

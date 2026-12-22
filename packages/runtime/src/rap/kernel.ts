@@ -12,6 +12,7 @@ import { releaseMismatch } from "../db/component-schema.js";
 import { installHttp } from "../abap/http.js";
 import { installODataClient } from "../abap/odata-client.js";
 import { installRefreshTokenStore } from "../abap/oauth-store.js";
+import { actionCall, actionRequest, AUTO_CID, BufferDouble, createByAssociationCall, createCall, deleteCall, MockCall, MockDouble, readCall, updateCall, type EmlTarget } from "../abap/bo-doubles.js";
 import { installUnit } from "../abap/unit.js";
 import { installUtilities } from "../abap/utils.js";
 import { installBridges } from "../abap/bridges.js";
@@ -49,6 +50,8 @@ export function installKernel(runtime: RapRuntime): void {
     }
     return current;
   };
+  /** Where the operations of the statement run: the transaction, or the buffer double of the business object (D194). */
+  const target = (st: Statement): EmlTarget => (st.double instanceof BufferDouble ? st.double : runtime.context().tx);
   const entityOf = (input: Input): BoEntity => {
     const name = abapString(input?.["entity"]);
     const bo = model.find(name);
@@ -76,7 +79,7 @@ export function installKernel(runtime: RapRuntime): void {
     if (cid !== "") {
       return cid;
     }
-    return name === "%cid" && isTrue(input?.["auto_fill_cid"]) ? `%AUTO-${randomUUID()}` : undefined;
+    return name === "%cid" && isTrue(input?.["auto_fill_cid"]) ? `${AUTO_CID}${randomUUID()}` : undefined;
   };
   const createRequest = (input: Input, bo: BoEntity, row: AbapData): CreateRequest => {
     const values = bridge.readRow(row, bo);
@@ -98,6 +101,13 @@ export function installKernel(runtime: RapRuntime): void {
 
   kernel.begin = async (input: Input): Promise<void> => {
     const bdef = abapString(input?.["bdef"]);
+    const mode = { local: isTrue(input?.["local"]), privileged: isTrue(input?.["privileged"]), external: false };
+    // D194: the business object has a double in the running test
+    const double = runtime.context().background?.unit?.boDoubles.find(bdef);
+    if (double !== undefined) {
+      runtime.context().statements.push({ bdef, mode, responses: new Responses(), double, ...(double instanceof MockDouble ? { mock: new MockCall() } : {}) });
+      return;
+    }
     // D160, step 4: the first EML of a LUW on a business object of a component checks that the
     // component runs the release the application is built on (started again from other sources)
     const owner = model.model.behaviors.find((b) => same(b.name, bdef))?.component;
@@ -110,11 +120,7 @@ export function installKernel(runtime: RapRuntime): void {
       }
       (context.releases ??= new Set()).add(owner);
     }
-    context.statements.push({
-      bdef,
-      mode: { local: isTrue(input?.["local"]), privileged: isTrue(input?.["privileged"]), external: false },
-      responses: new Responses(),
-    });
+    context.statements.push({ bdef, mode, responses: new Responses() });
   };
 
   kernel.end = async (input: Input): Promise<void> => {
@@ -122,8 +128,12 @@ export function installKernel(runtime: RapRuntime): void {
     if (current === undefined) {
       throw new RapRuntimeError("EML: end without begin");
     }
+    if (current.mock !== undefined && current.double instanceof MockDouble) {
+      setSubrc((await current.double.end(current.mock, { failed: input?.["failed"], reported: input?.["reported"], mapped: input?.["mapped"] })) ? 4 : 0);
+      return;
+    }
     if (current.modifies === true) {
-      current.responses.add(await runtime.context().tx.endModify());
+      current.responses.add(await target(current).endModify());
     }
     const any = model.entities.find((e) => same(e.bdef.name, current.bdef));
     if (any !== undefined) {
@@ -136,9 +146,13 @@ export function installKernel(runtime: RapRuntime): void {
     const st = statement();
     const bo = entityOf(input);
     const rows = rowsOf(input?.["keys"]);
-    const { rows: found, responses } = await runtime.context().tx.read(
+    const keys = rows.map((row) => bridge.readKey(row, bo));
+    if (st.mock !== undefined) {
+      return st.mock.add(readCall(bo, keys), { result: input?.["result"] });
+    }
+    const { rows: found, responses } = await target(st).read(
       bo,
-      rows.map((row) => ({ key: bridge.readKey(row, bo) })),
+      keys.map((key) => ({ key })),
     );
     st.responses.add(responses);
     const result = input?.["result"];
@@ -162,11 +176,11 @@ export function installKernel(runtime: RapRuntime): void {
       throw new RapRuntimeError(`EML: ${bo.behavior.alias} has no association ${abapString(input?.["association"])}`);
     }
     const rows = rowsOf(input?.["keys"]);
-    const { results, responses } = await runtime.context().tx.readByAssociation(
-      bo,
-      association,
-      rows.map((row) => bridge.readKey(row, bo)),
-    );
+    const keys = rows.map((row) => bridge.readKey(row, bo));
+    if (st.mock !== undefined) {
+      return st.mock.add(readCall(bo, keys, association), { result: input?.["result"], link: input?.["link"] });
+    }
+    const { results, responses } = await target(st).readByAssociation(bo, association, keys);
     st.responses.add(responses);
     const fields = rows[0] === undefined ? new Set<string>() : fieldsOf(input, association.target, rows[0]);
     const result = input?.["result"];
@@ -193,38 +207,37 @@ export function installKernel(runtime: RapRuntime): void {
     const st = statement();
     st.modifies = true;
     const bo = entityOf(input);
-    const tx = runtime.context().tx;
     const operation = abapString(input?.["operation"]).toUpperCase();
     const rows = rowsOf(input?.["rows"]);
     if (operation === "CREATE") {
-      st.responses.add(await tx.create(bo, rows.map((row) => createRequest(input, bo, row)), st.mode));
+      const requests = rows.map((row) => createRequest(input, bo, row));
+      if (st.mock !== undefined) {
+        return st.mock.add(createCall(bo, requests, isTrue(input?.["auto_fill_cid"])));
+      }
+      st.responses.add(await target(st).create(bo, requests, st.mode));
     } else if (operation === "UPDATE") {
-      st.responses.add(
-        await tx.update(
-          bo,
-          rows.map((row) => {
-            const values = bridge.readRow(row, bo);
-            const fields = fieldsOf(input, bo, row, values);
-            for (const k of bo.keys) {
-              fields.delete(k.name);
-            }
-            const cidRef = cidOf(input, row, "%cid_ref");
-            return { key: bridge.readKey(row, bo), values, fields, ...(cidRef === undefined ? {} : { cidRef }) };
-          }),
-          st.mode,
-        ),
-      );
+      const requests = rows.map((row) => {
+        const values = bridge.readRow(row, bo);
+        const fields = fieldsOf(input, bo, row, values);
+        for (const k of bo.keys) {
+          fields.delete(k.name);
+        }
+        const cidRef = cidOf(input, row, "%cid_ref");
+        return { key: bridge.readKey(row, bo), values, fields, ...(cidRef === undefined ? {} : { cidRef }) };
+      });
+      if (st.mock !== undefined) {
+        return st.mock.add(updateCall(bo, requests));
+      }
+      st.responses.add(await target(st).update(bo, requests, st.mode));
     } else if (operation === "DELETE") {
-      st.responses.add(
-        await tx.delete(
-          bo,
-          rows.map((row) => {
-            const cidRef = cidOf(input, row, "%cid_ref");
-            return { key: bridge.readKey(row, bo), ...(cidRef === undefined ? {} : { cidRef }) };
-          }),
-          st.mode,
-        ),
-      );
+      const requests = rows.map((row) => {
+        const cidRef = cidOf(input, row, "%cid_ref");
+        return { key: bridge.readKey(row, bo), ...(cidRef === undefined ? {} : { cidRef }) };
+      });
+      if (st.mock !== undefined) {
+        return st.mock.add(deleteCall(bo, requests));
+      }
+      st.responses.add(await target(st).delete(bo, requests, st.mode));
     } else {
       throw new RapRuntimeError(`EML: unknown operation ${operation}`);
     }
@@ -246,7 +259,10 @@ export function installKernel(runtime: RapRuntime): void {
         targets: rowsOf(component(row, "%target")).map((target) => createRequest(input, association.target, target)),
       };
     });
-    st.responses.add(await runtime.context().tx.createByAssociation(bo, association, requests, st.mode));
+    if (st.mock !== undefined) {
+      return st.mock.add(createByAssociationCall(bo, association, requests, isTrue(input?.["auto_fill_cid"])));
+    }
+    st.responses.add(await target(st).createByAssociation(bo, association, requests, st.mode));
   };
 
   kernel.execute = async (input: Input): Promise<void> => {
@@ -254,18 +270,11 @@ export function installKernel(runtime: RapRuntime): void {
     st.modifies = true;
     const bo = entityOf(input);
     const action = actionOf(bo, input);
-    const parameter = action.parameter === undefined || action.parameter === "$self" ? undefined : model.model.entities.find((e) => same(e.name, action.parameter ?? ""));
-    const requests = rowsOf(input?.["rows"]).map((row) => {
-      const cid = action.static || action.factory ? cidOf(input, row, "%cid") : undefined;
-      const cidRef = action.static ? undefined : cidOf(input, row, "%cid_ref");
-      return {
-        ...(action.static ? {} : { key: bridge.readKey(row, bo) }),
-        ...(cid === undefined ? {} : { cid }),
-        ...(cidRef === undefined ? {} : { cidRef }),
-        param: parameter === undefined ? {} : bridge.readParameter(row, parameter.fields),
-      };
-    });
-    const { results, responses } = await runtime.context().tx.execute(bo, action, requests, st.mode);
+    const requests = rowsOf(input?.["rows"]).map((row) => actionRequest(runtime, bo, action, row, cidOf(input, row, "%cid"), cidOf(input, row, "%cid_ref")));
+    if (st.mock !== undefined) {
+      return st.mock.add(actionCall(bo, action, requests), { result: input?.["result"] });
+    }
+    const { results, responses } = await target(st).execute(bo, action, requests, st.mode);
     st.responses.add(responses);
     const result = input?.["result"];
     if (result === undefined) {

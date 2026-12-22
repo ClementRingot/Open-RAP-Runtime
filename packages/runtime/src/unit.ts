@@ -16,6 +16,7 @@ import { sql, type Kysely } from "kysely";
 import type { Model, UnitTestAlert, UnitTestClass, UnitTestMethod, UnitTestPlan, UnitTestReport, UnitTestResult, UnitTestStatus } from "@open-rap/model";
 import { setSystemFields } from "./abap/bridge.js";
 import { abapGlobal, type AbapData } from "./abap/convert.js";
+import { BoDoubles } from "./abap/bo-doubles.js";
 import { TestEnvironments, type TestSavepoint } from "./abap/test-doubles.js";
 import { UnitStop, type UnitQuit, type UnitTestRecorder } from "./abap/unit.js";
 import { Authorizations } from "./auth/authorizations.js";
@@ -212,7 +213,7 @@ class UnitTestRunner {
   /** Runs a test class in a transaction of its own; returns whether it ended the program. */
   private async runClass(test: UnitTestClass, results: UnitTestResult[]): Promise<boolean> {
     const recorder: UnitTestRecorder = { alerts: [], position: (error) => this.positions.of(error) };
-    const background: BackgroundLuw = { controlled: false, committed: false, rolledBack: false, unit: { recorder, environments: new TestEnvironments(this.rap.model, () => this.rap.context().tx.db) } };
+    const background: BackgroundLuw = { controlled: false, committed: false, rolledBack: false, unit: { recorder, environments: new TestEnvironments(this.rap.model, () => this.rap.context().tx.db), boDoubles: new BoDoubles(this.rap) } };
     let quit: UnitQuit | undefined;
     try {
       await this.rap.transaction(

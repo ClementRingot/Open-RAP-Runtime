@@ -14,6 +14,7 @@ import { abapSqlSchema } from "../db/abap-schema.js";
 import { AbapBridge, abapLanguage, loadAbap, setSystemFields, timeZoneSettings } from "../abap/bridge.js";
 import { abapGlobal } from "../abap/convert.js";
 import { AbapSqlClient } from "../abap/sql.js";
+import type { BoDoubles, BufferDouble, MockCall, MockDouble } from "../abap/bo-doubles.js";
 import type { TestEnvironments } from "../abap/test-doubles.js";
 import type { UnitTestRecorder } from "../abap/unit.js";
 import { Authorizations } from "../auth/authorizations.js";
@@ -30,6 +31,9 @@ export interface Statement {
   responses: Responses;
   /** The statement changes instances (MODIFY ENTITIES). */
   modifies?: boolean;
+  /** D194: the test double of the business object, and the statement as a mock records it. */
+  double?: BufferDouble | MockDouble;
+  mock?: MockCall;
 }
 
 /** Work to do once the LUW is committed (background processes, mails, D41). */
@@ -50,7 +54,7 @@ export interface BackgroundLuw {
    * D185: an ABAP Unit test runs. COMMIT ENTITIES and ROLLBACK ENTITIES end a LUW as often as the
    * test wants, inside the transaction of the test class (savepoint `rapt_luw`).
    */
-  unit?: { recorder: UnitTestRecorder; environments: TestEnvironments };
+  unit?: { recorder: UnitTestRecorder; environments: TestEnvironments; boDoubles: BoDoubles };
 }
 
 export interface LuwContext {

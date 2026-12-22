@@ -689,30 +689,8 @@ export class Transaction {
     set(bo.admin.localInstanceLastChangedAt, now);
   }
 
-  /** Fields a consumer may not write: read-only, managed numbering, admin fields (outside local mode). */
   private writable(bo: BoEntity, field: string, mode: AccessMode, create: boolean): boolean {
-    if (mode.local) {
-      return true;
-    }
-    // D187: the read-only fields of a draft hold what the logic of the BO gave them (an action)
-    if (mode.activation === true) {
-      return create || !bo.keys.some((k) => k.name === field);
-    }
-    const characteristics = this.bo.characteristics(bo, field);
-    if (characteristics.includes("readonly") || characteristics.includes("numberingManaged")) {
-      return false;
-    }
-    if (!create && characteristics.includes("readonlyUpdate")) {
-      return false;
-    }
-    // D161: readonly : create, the consumer gives the value on update only
-    if (create && characteristics.includes("readonlyCreate")) {
-      return false;
-    }
-    if (!create && bo.keys.some((k) => k.name === field)) {
-      return false;
-    }
-    return true;
+    return consumerMayWrite(this.bo, bo, field, mode, create);
   }
 
   public async create(bo: BoEntity, requests: CreateRequest[], mode: AccessMode, parent?: { association: BoAssociation; key: Row; numbered?: Map<string, Row>; draftUuid?: string }): Promise<Responses> {
@@ -902,21 +880,10 @@ export class Transaction {
    */
   private async preliminaryKey(bo: BoEntity, row: Row, changed: Set<string>): Promise<string> {
     const pid = (++this.pidCounter).toString(16).toUpperCase().padStart(32, "0");
-    const initial = bo.keys.filter((k) => isInitial(k.type, row[k.name]));
-    if (initial.length === 0) {
-      return pid;
+    for (const name of await preliminaryKeys(bo, row, this.pidCounter, async () => (await this.instance(bo, keyOf(bo, row))) === undefined)) {
+      changed.add(name);
     }
-    for (let attempt = 1; attempt < 100_000; attempt++) {
-      const n = this.pidCounter + attempt - 1;
-      for (const key of initial) {
-        row[key.name] = preliminaryValue(key, n);
-        changed.add(key.name);
-      }
-      if ((await this.instance(bo, keyOf(bo, row))) === undefined) {
-        return pid;
-      }
-    }
-    throw new RapRuntimeError(`late numbering of ${bo.behavior.alias}: no preliminary key is free`);
+    return pid;
   }
 
   /**
@@ -2087,6 +2054,49 @@ function authorizedAs(op: FailedOperation): FailedOperation {
 
 export function operationId(op: FailedOperation): string {
   return op.kind === "action" || op.kind === "association" ? `${op.kind}:${op.name.toLowerCase()}` : op.kind;
+}
+
+/** Whether a consumer may write a field; outside local mode not the read-only, managed numbering and admin fields. */
+export function consumerMayWrite(model: BoModel, bo: BoEntity, field: string, mode: AccessMode, create: boolean): boolean {
+  if (mode.local) {
+    return true;
+  }
+  // D187: the read-only fields of a draft hold what the logic of the BO gave them (an action)
+  if (mode.activation === true) {
+    return create || !bo.keys.some((k) => k.name === field);
+  }
+  const characteristics = model.characteristics(bo, field);
+  if (characteristics.includes("readonly") || characteristics.includes("numberingManaged")) {
+    return false;
+  }
+  if (!create && characteristics.includes("readonlyUpdate")) {
+    return false;
+  }
+  // D161: readonly : create, the consumer gives the value on update only
+  if (create && characteristics.includes("readonlyCreate")) {
+    return false;
+  }
+  if (!create && bo.keys.some((k) => k.name === field)) {
+    return false;
+  }
+  return true;
+}
+
+/** Gives the initial key fields of `row` preliminary values, from the number `n` on, until `free`; returns their names. */
+export async function preliminaryKeys(bo: BoEntity, row: Row, n: number, free: () => Promise<boolean>): Promise<string[]> {
+  const initial = bo.keys.filter((k) => isInitial(k.type, row[k.name]));
+  if (initial.length === 0) {
+    return [];
+  }
+  for (let attempt = 0; attempt < 100_000; attempt++) {
+    for (const key of initial) {
+      row[key.name] = preliminaryValue(key, n + attempt);
+    }
+    if (await free()) {
+      return initial.map((k) => k.name);
+    }
+  }
+  throw new RapRuntimeError(`late numbering of ${bo.behavior.alias}: no preliminary key is free`);
 }
 
 /** D109: the n-th preliminary value of a key field of late numbering, unlike the final ones. */
