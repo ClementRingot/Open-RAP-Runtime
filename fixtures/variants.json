@@ -358,6 +358,11 @@
   "add": "fixtures/variants/doubles",
   "files": {}
  },
+ "bodoubles": {
+  "description": "Round 3 (D194): the RAP BO test doubles. The class ZRT_CL_ROUND3_BODOUBLES is a consumer of the travels; its test classes double the business object with cl_botd_txbufdbl_bo_test_env and cl_botd_mockemlapi_bo_test_env, to compare with rapt test (round-3.md).",
+  "add": "fixtures/variants/bodoubles",
+  "files": {}
+ },
  "collaborative": {
   "description": "Round 3 (D59, D189): the draft of the variant draft becomes a collaborative draft: several users edit it, invited by Share.",
   "files": {

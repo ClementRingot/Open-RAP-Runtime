@@ -5857,7 +5857,7 @@ _The issues moved to the repository itself once public: see D74._
   the command. Rolling back is faster than a new database per test, and gives each one the same
   data. Assumed until round 3 settles it: the rollback after each test method, `teardown` after a
   `setup` that fails, `assert_text_matches` on the whole text.
-- **Limits**: [KNOWN_GAPS.md](../KNOWN_GAPS.md#abap-unit-d185-d186).
+- **Limits**: [KNOWN_GAPS.md](../KNOWN_GAPS.md#abap-unit-d185-d186-d194).
 - **Tests**: `runtime/test/unit.test.ts` (the variant `unit` of the fixture, also run on the trial
   in round 3; the LUWs, the fixture, `quit`); `compiler/test/unit-tests.test.ts` (the classes
   found, the production code without them, the command, the lines, a component);
@@ -5897,7 +5897,7 @@ _The issues moved to the repository itself once public: see D74._
   as the rollback undoes them too.
 - **Assumed** until round 3 settles it: the test data after the end of a method, a view over a table
   doubled for ABAP SQL, the EML without redirection.
-- **Limits**: [KNOWN_GAPS.md](../KNOWN_GAPS.md#abap-unit-d185-d186).
+- **Limits**: [KNOWN_GAPS.md](../KNOWN_GAPS.md#abap-unit-d185-d186-d194).
 - **Tests**: `runtime/test/test-doubles.test.ts` (the variant `doubles` of the fixture, also run on
   the trial in round 3; line types, writes, rollbacks, hierarchies, the template of the RAP
   tutorials, the errors); `compiler/test/unit-tests.test.ts` (an entity of a component).
@@ -6093,3 +6093,38 @@ _The issues moved to the repository itself once public: see D74._
 - **Limits**: one case of 13 has its verdict of SAP; round 3 settles the others and gives the results
   of ABAP Unit, which are not counted yet.
 - **Tests**: `scripts/lib/conformance.test.mjs`.
+
+## D194 — ABAP Unit, step 3: the RAP BO test doubles
+
+- **Context**: a class that calls another business object with EML is tested on ABAP Cloud with the
+  RAP BO Test Double Framework (`cl_botd_*`), without the behavior pool, the checks and the data of
+  that object. After D185 and D186 it was the last test double released by SAP for RAP that
+  `rapt test` did not have.
+- **Decision**:
+  - Clean-room classes, written from the documentation and the public signatures of SAP, in the test
+    classes only: `cl_botd_txbufdbl_bo_test_env` (a double with a transactional buffer) and
+    `cl_botd_mockemlapi_bo_test_env` with `cl_botd_mockemlapi_bldrfactory` (configured responses).
+  - The ABAP objects are empty; the kernel keeps what each of them stands for
+    (`runtime/src/abap/bo-doubles.ts`). `MODIFY ENTITIES` and `READ ENTITIES` ask it for a double
+    before the business object. A business object has one double at a time; the double of a BO
+    interface (D160) is the one of its business object.
+  - **Buffer**: creates (also by association), updates, deletes with their children, and reads, in
+    memory. No determination, validation, authorization or administrative field. The static field
+    control stays, as SAP documents it: the fields handler sets the read-only fields. A response
+    configured for an instance (`when_input`, `then_set_output`) replaces the operation when it
+    fails, and completes it otherwise. `insert_test_data` is for an internal create. Drafts need
+    `handle_draft`. An action is an error that names the other double.
+  - **Mock**: the whole statement is compared: `when_input` (all of it), `when_partial_input` (at
+    least that), `ignore_input`, in this order; `then_set_output` in sequence, `for_times`; `verify`
+    counts the calls and fails the test.
+- **Why**: a test written here must run on SAP with the same names, types and results. Where SAP is
+  silent, the test classes of the variant `bodoubles` ask the question on a system (round 3).
+- **Assumptions**, until round 3: the buffer stays after `COMMIT ENTITIES` and `ROLLBACK ENTITIES`,
+  until `clear_doubles( )`; managed numbering gives a UUID when the fields handler does not; the same
+  key twice is a `conflict`; the children of a missing parent fail with `dependency`; a statement
+  without a configuration gives empty responses; the last output repeats unless `for_times` limits
+  it; a field without `%control` is compared by its value, for the reads by the key only; the order
+  of the instances counts.
+- **Tests**: `fixtures/variants/bodoubles` (run by `runtime/test/bo-doubles.test.ts`, to compare
+  with SAP), `runtime/test/bo-doubles-cases.test.ts` (drafts, BO interface, late numbering, handler
+  methods, the messages of the mistakes).

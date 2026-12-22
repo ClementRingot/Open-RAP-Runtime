@@ -52,6 +52,16 @@ const IF_ABAP_BEHV = `INTERFACE if_abap_behv PUBLIC.
       disabled     TYPE t_fail_cause VALUE '06',
       dependency   TYPE t_fail_cause VALUE '07',
     END OF cause.
+  CONSTANTS:
+    BEGIN OF op,
+      BEGIN OF m,
+        create    TYPE c LENGTH 1 VALUE 'C',
+        update    TYPE c LENGTH 1 VALUE 'U',
+        delete    TYPE c LENGTH 1 VALUE 'D',
+        action    TYPE c LENGTH 1 VALUE 'A',
+        create_ba TYPE c LENGTH 1 VALUE 'B',
+      END OF m,
+    END OF op.
 ENDINTERFACE.
 `;
 

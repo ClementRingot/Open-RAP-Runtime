@@ -108,6 +108,14 @@ const MESSAGE_ELEMENTS: Array<[string, AbapType, string]> = [
   ["SOTR_CONC", { kind: "char", length: 32 }, "Text key of an exception"],
 ];
 
+/** The names and operations of a RAP business object, as the test doubles take them (D194). */
+const BEHAVIOR_ELEMENTS: Array<[string, AbapType, string]> = [
+  ["ABP_ENTITY_NAME", { kind: "char", length: 30 }, "Entity of a business object"],
+  ["ABP_ROOT_ENTITY_NAME", { kind: "char", length: 30 }, "Root entity of a business object"],
+  ["ABP_ASSOCIATION_NAME", { kind: "char", length: 30 }, "Association of an entity"],
+  ["ABP_BEHV_OP_MODIFY", { kind: "char", length: 1 }, "Operation of MODIFY ENTITIES"],
+];
+
 /**
  * The dictionary of the clean-room framework: the standard data elements of the catalog and the
  * types of the T100 messages. Objects of the project with the same name take precedence.
@@ -124,7 +132,7 @@ export function frameworkDictionary(projectObjects: Set<string>): ShadowFile[] {
       add(`DTEL:${name}`, shadowDataElement(name, type));
     }
   }
-  for (const [name, type, text] of MESSAGE_ELEMENTS) {
+  for (const [name, type, text] of [...MESSAGE_ELEMENTS, ...BEHAVIOR_ELEMENTS]) {
     add(`DTEL:${name}`, shadowDataElement(name, type, text));
   }
   add(

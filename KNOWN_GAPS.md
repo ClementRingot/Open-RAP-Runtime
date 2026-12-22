@@ -63,11 +63,13 @@ What the project deliberately leaves out; the planned work is in
 | Seventh decimal of the generated `TIMESTAMPL`s | The runtime generates them to the microsecond (D8). |
 | Copy action of an instance hierarchy (D118) | An instance-bound factory action of one instance, as SAP describes it; to confirm on SAP BAIP 2508+: the cardinality, `Hierarchy.RecursiveHierarchyActions` in the `$metadata` (namespace of the service). `external`, `lock : none` and `authorization : …` are ignored (BDEF003); the source of the CDS hierarchy must be the entity (BDEF033). Whether the descendants are copied is up to the handler. No tree table in the generated UI: the action is a button only when annotated `#FOR_ACTION`. |
 
-## ABAP Unit (D185, D186)
+## ABAP Unit (D185, D186, D194)
 
 | Gap | Status |
 |---|---|
-| Test doubles of classes, business objects and functions: `cl_abap_testdouble`, `cl_botd_*`, `cl_abap_behv_test_environment`, `cl_aunit_authority_check`, `cl_function_test_environment`, `cl_amdp_test_environment` | Not yet: the RAP BO doubles (`cl_botd_*`) are the next step of B4 of [ROAD_TO_1.0.md](docs/ROAD_TO_1.0.md). Until then, a local class that implements the interface. |
+| Test doubles of classes and functions: `cl_abap_testdouble`, `cl_abap_behv_test_environment`, `cl_aunit_authority_check`, `cl_function_test_environment`, `cl_amdp_test_environment` | Not provided. Write a local class that implements the interface. |
+| RAP BO test doubles (D194): the actions handler of the buffer double (`if_botd_bufdbl_actions_handler`), the mock of `SET LOCKS` and `GET PERMISSIONS`, `if_abap_behavior_testdouble` | Not provided: the first has no public signature we could read, the statements are not supported in EML. An action on the buffer double is an error; mock it with `cl_botd_mockemlapi_bo_test_env`. |
+| RAP BO test doubles where SAP is silent: the buffer after a commit or a rollback, the cause of some failures, a statement without a configuration | Assumptions, asked in round 3 (variant `bodoubles`). |
 | Test doubles of the database (D186): `enable_access_control`, `create_access_control_data`, `null` values (`if_osql_null_values_config`), test data for the currency and unit conversions, parameter values of `create( )` of the test data | Not provided. `disable_access_control` is accepted: ABAP SQL does not apply the access controls here. |
 | Custom entities in a test environment | Refused: they have no data in the database. |
 | CDS entities with parameters in a test environment | As a dependency. Under test, or between the entity under test and its base tables, they find no row: ABAP SQL gives them no parameter (D107). |
