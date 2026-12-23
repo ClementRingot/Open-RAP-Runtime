@@ -22,6 +22,7 @@
 import { randomUUID } from "node:crypto";
 import { sql, type Kysely } from "kysely";
 import { DRAFT_LOCK_MINUTES, same, storedInDraft, type FieldModel } from "@open-rap/model";
+import { SimulatedDraws } from "../abap/number-ranges.js";
 import { keyOf, keyString, type BoAssociation, type BoEntity } from "../rap/bo.js";
 import { operationId, type ActionResult, type Transaction } from "../rap/transaction.js";
 import { ODATA_MODE, Responses, type AccessMode, type FailedOperation, type Row } from "../rap/types.js";
@@ -642,13 +643,15 @@ export class DraftRuntime {
    * Runs the logic of the BO on a draft (D81): a transaction of its own holds the draft tree in its
    * buffer (the changes of the active instances, the creations, the deletions); `run` makes its
    * change there, the determinations on modify follow, and the buffer is written back to the draft
-   * tables. What the handlers did in the database is rolled back: only the draft tables change.
+   * tables. What the handlers did in the database is rolled back: only the draft tables change,
+   * and the number ranges, since the draft has the numbers drawn (D208).
    */
   private async withLogic(tx: Transaction, root: { bo: BoEntity; row: Row & { DraftUUID: string; HasActiveEntity: boolean } }, run: (shadow: Transaction) => Promise<Responses>, options: { writeOnFailure?: boolean; user?: string } = {}): Promise<Responses> {
     const db = tx.db;
     const seeded = new Map<string, BoEntity>();
     let image: ReturnType<Transaction["draftInstances"]> = [];
     let responses = new Responses();
+    const draws = new SimulatedDraws();
     await sql`SAVEPOINT rapt_draft_logic`.execute(db);
     try {
       await this.writes.rap.shadow(db, tx.user, async (shadow) => {
@@ -658,10 +661,11 @@ export class DraftRuntime {
           responses.add(await shadow.determineOnModify());
         }
         image = shadow.draftInstances();
-      });
+      }, draws);
     } finally {
       await sql`ROLLBACK TO SAVEPOINT rapt_draft_logic`.execute(db);
       await sql`RELEASE SAVEPOINT rapt_draft_logic`.execute(db);
+      await draws.keep(db);
     }
     if (!responses.hasFailed || options.writeOnFailure === true) {
       await this.writeBack(db, image, seeded, root.row.DraftUUID, options.user ?? tx.user.abapName);

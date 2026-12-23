@@ -178,7 +178,7 @@ Bridged while `@abaplint/core` does not know them; each bridge goes once it does
 | JSON: `/ui2/cl_json` (`serialize`, `deserialize`), `xco_cp_json` (`from_string`, `from_abap`, `apply`, `write_to`, `builder`) | ✅ | Naming modes, `compress`, `name_mappings`, booleans, dates, ISO timestamps, base64. Guide: [UTILITIES.md](UTILITIES.md). |
 | Encodings: `cl_web_http_utility`, `cl_abap_conv_codepage`, `cl_abap_gzip`, `xco_cp=>string` / `xstring` | ✅ | Base64, UTF-8/16, ISO-8859-1, windows-1252, URL, HTML, gzip. |
 | Text: `cl_abap_char_utilities`, `cl_abap_string_utilities`, types `string_table`, `xstring_table` | ✅ | |
-| Numbering: `cl_numberrange_runtime` | ✅ | Intervals of `rapt/number-ranges.json`, table `rapt_number_range`. |
+| Numbering: `cl_numberrange_runtime` | ✅ | Intervals of `rapt/number-ranges.json`, table `rapt_number_range`. A number is given once, also by the logic on a draft and with several instances of the server (D208; `draft-number-draws.test.ts`). |
 | Dates: `cl_abap_tstmp`, `cl_abap_utclong`, `xco_cp=>sy`, `xco_cp_time` | ✅ | System time zone UTC; `xco_cp_time=>time_zone->user` the one of the user (D131). |
 | Time zone of the user: `sy-zonlo`, `sy-datlo`, `sy-timlo`, `cl_abap_context_info=>get_user_time_zone`, `CONVERT TIME STAMP` with the SAP time zones, `$session.user_timezone`, `user_date`, dates and times of the generated UI | ✅ | The `zoneinfo` claim of the identity provider, else `USER_TIME_ZONE`, else UTC (D131, `user-time-zone.test.ts`). |
 | Application log: `cl_bali_*` | ✅ | Tables `rapt_application_log(_item)`, read by filter. |

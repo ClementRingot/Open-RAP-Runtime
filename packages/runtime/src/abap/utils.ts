@@ -10,6 +10,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { sql, type Kysely } from "kysely";
 import { abapGlobal, abapString, appendRow, rowsOf, type AbapData } from "./convert.js";
 import { raise } from "./http.js";
+import { drawNumbers, type NumberInterval, type SimulatedDraws } from "./number-ranges.js";
 import { rangeCondition, type RangeRow } from "./ranges.js";
 
 type Input = Record<string, AbapData> | undefined;
@@ -23,6 +24,8 @@ export interface UtilityServices {
   enhanced?: boolean;
   /** D160: the table of the intervals of a number range object (of the application, or of a component). */
   numberRangeTable?: (object: string) => string;
+  /** D208: the draws of the simulation that runs, kept when it is rolled back. */
+  simulatedDraws?: () => SimulatedDraws | undefined;
   /** D160: the change document tables of a change document object: those of its component, for one of a component. */
   changeDocumentTables?: (object: string) => { header: string; items: string };
 }
@@ -851,34 +854,18 @@ export function installUtilities(kernel: AbapData, services: UtilityServices): v
   kernel.number_get = async (input: Input): Promise<void> => {
     const key = interval(input);
     const quantity = Math.max(intOf(input?.["quantity"]), 1);
-    const db = services.db();
-    const table = sql.table(services.numberRangeTable?.(key.object) ?? "rapt_number_range");
-    // an interval that is not configured (rapt/number-ranges.json): created from 1 in enhanced mode;
-    // in standard mode cx_nr_object_not_found below, as on SAP (D97)
-    if (services.enhanced === true) {
-      await sql`INSERT INTO ${table} (nr_object, nr_subobject, nr_interval, nr_toyear, from_number, to_number)
-        VALUES (${key.object}, ${key.subobject}, ${key.nr}, ${key.toyear}, 1, 99999999999999999999)
-        ON CONFLICT DO NOTHING`.execute(db);
-    }
-    const { rows } = await sql<{ current_number: string | null; from_number: string; to_number: string }>`SELECT current_number::text, from_number::text, to_number::text
-      FROM ${table} WHERE nr_object = ${key.object} AND nr_subobject = ${key.subobject} AND nr_interval = ${key.nr} AND nr_toyear = ${key.toyear}`.execute(db);
-    const row = rows[0];
-    if (row === undefined) {
+    // an interval that is not configured: cx_nr_object_not_found in standard mode, as on SAP (D97)
+    const drawn: NumberInterval = { ...key, table: services.numberRangeTable?.(key.object) ?? "rapt_number_range" };
+    const draw = await drawNumbers(services.db(), drawn, quantity, { create: services.enhanced === true, simulated: services.simulatedDraws?.() });
+    if (draw === undefined) {
       return raise("cx_nr_object_not_found", `number range object ${key.object}: interval ${key.nr} not found (configure it in rapt/number-ranges.json)`);
     }
-    const from = BigInt(row.from_number);
-    const to = BigInt(row.to_number);
-    const current = row.current_number === null ? from - 1n : BigInt(row.current_number);
-    if (current >= to) {
-      return raise("cx_number_ranges", `number range object ${key.object}, interval ${key.nr}: no number left (last number ${to})`);
+    if (draw.last === undefined) {
+      return raise("cx_number_ranges", `number range object ${key.object}, interval ${key.nr}: no number left (last number ${draw.to})`);
     }
-    const last = current + BigInt(quantity) > to ? to : current + BigInt(quantity);
-    await sql`UPDATE ${table} SET current_number = ${last.toString()}::numeric
-      WHERE nr_object = ${key.object} AND nr_subobject = ${key.subobject} AND nr_interval = ${key.nr} AND nr_toyear = ${key.toyear}`.execute(db);
-    const returned = Number(last - current);
-    input?.["number"]?.set(last.toString().padStart(20, "0"));
-    input?.["returned"]?.set(returned);
-    input?.["returncode"]?.set(returned < quantity ? "3" : last === to ? "2" : " ");
+    input?.["number"]?.set(draw.last.toString().padStart(20, "0"));
+    input?.["returned"]?.set(draw.returned);
+    input?.["returncode"]?.set(draw.returned < quantity ? "3" : draw.last === draw.to ? "2" : " ");
   };
 
   kernel.number_check = async (input: Input): Promise<void> => {
