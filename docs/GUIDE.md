@@ -368,6 +368,11 @@ In the enhanced mode, the object page of the master has a *Change History* secti
 (date, user, object, field, old and new values; [D146](DECISIONS.md)); `"ui": { "changeHistory":
 false }` in `rapt/config.json` removes it.
 
+**Early numbering** (`early numbering` and the `FOR NUMBERING` handlers): with draft
+([D206](DECISIONS.md)), the handler is called when the draft is created, with `%is_draft` on, and
+again when it is activated, with the key of the draft: as on SAP, it maps the rows that already have
+their key as they are, before it numbers the others.
+
 **Late numbering** ([D109](DECISIONS.md)): `late numbering` on the entities of a managed BO
 without draft; the saver class redefines `adjust_numbers`, which gives the final keys in the late
 save phase, and the OData responses carry them. A transaction owner (a background operation, an

@@ -711,6 +711,7 @@ export class Transaction {
     }
     // early numbering by a handler: of the creation, or of the creation by association (parent)
     let numbered: Map<string, Row> | undefined = parent?.numbered;
+    // (D206: also at the activation, with the key of the draft, which is kept whatever it gives)
     if (parent === undefined && bo.behavior.earlyNumberingHandler !== undefined) {
       numbered = await this.number(bo, requests, responses);
     }
@@ -1013,6 +1014,18 @@ export class Transaction {
       });
     }
     return table;
+  }
+
+  /**
+   * D206: early numbering of the instances created in a draft, by the same handlers as a direct
+   * creation, in a transaction on the drafts (their %is_draft is on, the handler reads the draft):
+   * %cid → key. Undefined when the entity has no such handler.
+   */
+  public async numberDrafts(bo: BoEntity, requests: CreateRequest[], responses: Responses, parent?: { bo: BoEntity; association: BoAssociation; key: Row }): Promise<Map<string, Row> | undefined> {
+    if (parent !== undefined) {
+      return parent.association.behavior?.earlyNumberingHandler === undefined ? undefined : this.numberByAssociation(parent.bo, parent.association, [{ key: parent.key, targets: requests }], responses);
+    }
+    return bo.behavior.earlyNumberingHandler === undefined ? undefined : this.number(bo, requests, responses);
   }
 
   /** Early numbering by the FOR NUMBERING handler: %cid → key. */

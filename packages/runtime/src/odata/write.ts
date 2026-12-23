@@ -12,6 +12,7 @@
 import {
   baseEntityOf,
   baseFieldOf,
+  characteristicsOf,
   ENTITY_CONTROL,
   entitySetOfEntity,
   FIELD_CONTROL,
@@ -22,6 +23,7 @@ import {
   STATE_MESSAGES,
   type ActionModel,
   type EdmType,
+  type FieldCharacteristic,
   type FieldModel,
   type ODataOperation,
 } from "@open-rap/model";
@@ -30,7 +32,7 @@ import { keyOf, keyString, type BoEntity } from "../rap/bo.js";
 import type { RapRuntime } from "../rap/runtime.js";
 import { operationId, type ActionResult, type CreateRequest, type Transaction } from "../rap/transaction.js";
 import { ODATA_MODE, RapRuntimeError, Responses, type FailCause, type FailedEntry, type ReportedEntry, type Row } from "../rap/types.js";
-import { fromJson, toJson, type CanonicalValue, type JsonValue } from "../values.js";
+import { fromJson, isInitial, toJson, type CanonicalValue, type JsonValue } from "../values.js";
 import type { BatchResponsePart } from "./batch.js";
 import { badRequest, methodNotAllowed, notFound, ODataError, type ODataMessage, type Severity } from "./errors.js";
 import { ChangesetFailure, errorResponse, jsonResponse, sapMessagesHeader, toPart, type HandlerContext, type ODataRequest, type ODataResponse, type Target, type WriteHandler } from "./handler.js";
@@ -48,6 +50,8 @@ export interface SetInfo {
   toBase: Map<string, string>;
   /** Base field → OData property. */
   toProperty: Map<string, string>;
+  /** D207: base field → its characteristics for the consumers: of the base BDEF and of the projection BDEF. */
+  characteristics: Map<string, FieldCharacteristic[]>;
 }
 
 /** A number of a request body, with its exact text. */
@@ -132,12 +136,14 @@ export class RapWriteHandler implements WriteHandler {
       }
       const toBase = new Map<string, string>();
       const toProperty = new Map<string, string>();
+      const characteristics = new Map<string, FieldCharacteristic[]>();
       for (const [name, { field }] of info.properties) {
         const baseField = baseFieldOf(model, info.entity, field)?.name ?? field.name;
         toBase.set(name, baseField);
         toProperty.set(baseField, name);
+        characteristics.set(baseField, characteristicsOf(model, info.entity, field));
       }
-      this.sets.set(info.set.name, { info, bo, toBase, toProperty });
+      this.sets.set(info.set.name, { info, bo, toBase, toProperty, characteristics });
     }
     this.drafts = [...this.sets.values()].some((s) => s.info.set.draft !== undefined) ? new DraftRuntime(this) : undefined;
   }
@@ -157,6 +163,38 @@ export class RapWriteHandler implements WriteHandler {
   /** The entity set exposing a base entity. */
   public setOfBase(entity: string): SetInfo | undefined {
     return [...this.sets.values()].find((s) => same(s.bo.entity.name, entity));
+  }
+
+  /** D207: the characteristics of a field of the base for the consumers of an entity set (the projection BDEF can add some). */
+  public characteristics(set: SetInfo, field: string): FieldCharacteristic[] {
+    return [...new Set([...this.rap.bo.characteristics(set.bo, field), ...(set.characteristics.get(field) ?? [])])];
+  }
+
+  /**
+   * D207: the fields of a body a consumer may write: as for the read-only fields of the base BDEF
+   * (`consumerMayWrite`), the values of the ones only the projection BDEF makes read-only are ignored.
+   */
+  private writable(set: SetInfo, fields: Set<string>, create: boolean): Set<string> {
+    return new Set(
+      [...fields].filter((field) => {
+        const characteristics = this.characteristics(set, field);
+        return !characteristics.includes("readonly") && !characteristics.includes(create ? "readonlyCreate" : "readonlyUpdate");
+      }),
+    );
+  }
+
+  /** D207: `mandatory : create` of the projection BDEF; the transaction checks the one of the base. */
+  public mandatoryOnCreate(set: SetInfo, values: Row, fields: Set<string>, key?: Row): Responses {
+    const responses = new Responses();
+    const missing = set.bo.fields.find(
+      (f) => set.characteristics.get(f.name)?.includes("mandatoryCreate") === true && !this.rap.bo.characteristics(set.bo, f.name).includes("mandatoryCreate") && (!fields.has(f.name) || isInitial(f.type, values[f.name] ?? null)),
+    );
+    if (missing !== undefined) {
+      const instance = key === undefined ? {} : { key };
+      responses.failed.push({ entity: set.bo.entity.name, cause: "unspecific", ...instance, operation: { kind: "create" } });
+      responses.reported.push({ entity: set.bo.entity.name, ...instance, message: { severity: "E", text: `${set.toProperty.get(missing.name) ?? missing.name} is required` }, elements: [missing.name], global: false });
+    }
+    return responses;
   }
 
   public baseKey(set: SetInfo, key: Key): Row {
@@ -359,7 +397,7 @@ export class RapWriteHandler implements WriteHandler {
           fields.delete(k.name);
         }
       }
-      const responses = await tx.update(set.bo, [{ key, values, fields }], ODATA_MODE);
+      const responses = await tx.update(set.bo, [{ key, values, fields: this.writable(set, fields, false) }], ODATA_MODE);
       this.failIf(responses, set, resolved.key);
       await this.determine(tx, responses);
       // D120: `$<id>` of a later request is the entity returned by the update, as for a creation
@@ -489,7 +527,8 @@ export class RapWriteHandler implements WriteHandler {
   private async createDeep(tx: Transaction, set: SetInfo, body: Record<string, unknown>): Promise<{ set: SetInfo; key: Row; responses: Responses }> {
     const { values, fields, navigations } = this.values(set, body, false);
     const cid = "%ODATA-ROOT";
-    const responses = await tx.create(set.bo, [{ cid, values, fields }], ODATA_MODE);
+    this.failIf(this.mandatoryOnCreate(set, values, fields), set, undefined);
+    const responses = await tx.create(set.bo, [{ cid, values, fields: this.writable(set, fields, true) }], ODATA_MODE);
     this.failIf(responses, set, undefined);
     const created = tx.createdByCid(cid);
     if (created === undefined) {
@@ -518,7 +557,8 @@ export class RapWriteHandler implements WriteHandler {
         }
         const converted = this.values(targetSet, child as Record<string, unknown>, false);
         const childCid = `${cid}/${name}/${n++}`;
-        targets.push({ cid: childCid, values: converted.values, fields: converted.fields });
+        this.failIf(this.mandatoryOnCreate(targetSet, converted.values, converted.fields), targetSet, undefined);
+        targets.push({ cid: childCid, values: converted.values, fields: this.writable(targetSet, converted.fields, true) });
         nested.push({ cid: childCid, navigations: converted.navigations });
       }
       const created = await tx.createByAssociation(set.bo, association, [{ key: {}, cidRef: cid, targets }], ODATA_MODE);
@@ -547,7 +587,8 @@ export class RapWriteHandler implements WriteHandler {
     const association = this.associationOf(parent, navigation);
     const { values, fields, navigations } = this.values(targetSet, body, false);
     const cid = "%ODATA-CHILD";
-    const responses = await tx.createByAssociation(parent.bo, association, [{ key: parentKey, targets: [{ cid, values, fields }] }], ODATA_MODE);
+    this.failIf(this.mandatoryOnCreate(targetSet, values, fields), targetSet, undefined);
+    const responses = await tx.createByAssociation(parent.bo, association, [{ key: parentKey, targets: [{ cid, values, fields: this.writable(targetSet, fields, true) }] }], ODATA_MODE);
     this.failIf(responses, parent, this.projectedKey(parent, parentKey));
     const created = tx.createdByCid(cid);
     if (created === undefined) {
