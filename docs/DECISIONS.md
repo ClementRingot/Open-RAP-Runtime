@@ -6442,3 +6442,14 @@ _The issues moved to the repository itself once public: see D74._
     leaves a gap.
 - **Tests**: `runtime/test/draft-number-draws.test.ts` (on PostgreSQL, two instances that draw at the
   same time).
+
+## D209 — A database connection that PostgreSQL closes
+
+- **Context**: PostgreSQL closes connections: a restart, a failover, the idle limit of a pooler. The
+  error of a connection that ran no statement had no listener, which ends a Node.js process: one idle
+  connection closed stopped the whole server.
+- **Decision**: the loss is written to the standard error output (`database connection lost: …`) and
+  the process goes on. The pool drops the connection and opens another for the next request. A
+  transaction that was open on the connection fails at its next statement and is not run again: the
+  request answers with an error, as for any database error.
+- **Tests**: `runtime/test/connection-loss.test.ts`.
