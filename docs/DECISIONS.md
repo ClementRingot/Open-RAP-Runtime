@@ -6366,3 +6366,20 @@ _The issues moved to the repository itself once public: see D74._
 - **Upgrade**: the view of an application that has a `SELECT DISTINCT` is created again and returns
   fewer rows. An application with `EXCEPT` or `INTERSECT` no longer builds.
 - **Tests**: `compiler/test/ir.test.ts`, `runtime/test/cds-unions.test.ts`.
+
+## D205 — The conditions of a filter on a phone
+
+- **Context**: on a phone, the value help of a filter field (D68) opened as a small floating dialog
+  laid out for a desktop: the operator took nearly the whole line, the input next to it was a few
+  letters wide or cut by the edge of the screen, with the remove button out of reach.
+- **SAP**: the value help of SAP Fiori elements for OData V4 (`sap.ui.mdc`, of which OpenUI5 has the
+  sources) stretches its dialog on a phone; on a small screen, *Define Conditions* has the operator
+  and the remove button on a line, then each value on a line of its own.
+- **Decision**: on a phone (`sap.ui.Device.system.phone`), the dialog takes the whole screen, the
+  operator and the remove button share a line, the values are below, as wide as the operator, one per
+  line (*between* has two). The title of the selected items wraps instead of being cut. A desktop and
+  a tablet keep their layout.
+- **Not changed**: the dialogs of the parameters of an action and of the export have one field
+  per line and fit a phone as they are.
+- **Tests**: `runtime/test/ui-phone.test.ts` (a phone 360 pixels wide: the size of the dialog, the
+  places of the controls with one and two values, a condition applied, a field with a value help).
