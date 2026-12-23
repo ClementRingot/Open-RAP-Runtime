@@ -330,6 +330,7 @@ export function installKernel(runtime: RapRuntime): void {
     enhanced: runtime.model.mode === "enhanced",
     // D160: the number range objects of a component whose business object the application runs
     numberRangeTable: (object) => componentRuntimeTable("rapt_number_range", runtime.model.componentNumberRanges?.[object]),
+    simulatedDraws: () => runtime.context().simulatedDraws,
     changeDocumentTables: (object) => {
       const component = runtime.model.componentChangeDocuments?.[object];
       return { header: componentRuntimeTable("rapt_change_document", component), items: componentRuntimeTable("rapt_change_document_item", component) };

@@ -6399,8 +6399,7 @@ _The issues moved to the repository itself once public: see D74._
   - the handler runs in a transaction on the draft: `%is_draft` is on, and `READ ENTITIES` gives the
     draft tree, so that a handler can number the children after the ones the draft has;
   - what the handler fails refuses the creation with its messages, as for a direct creation;
-  - the numbers it draws from a number range stay drawn, unlike what the determinations do on a draft
-    (D81), rolled back with the simulation;
+  - the numbers it draws from a number range stay drawn, as the ones of the determinations (D208);
   - the activation calls the handlers again, with the keys of the draft (as before). The keys of the
     draft are kept even when the handler gives others.
 - **Tests**: `runtime/test/draft-numbering.test.ts`.
@@ -6423,3 +6422,23 @@ _The issues moved to the repository itself once public: see D74._
 - **Upgrade**: an application whose projection makes a field read-only and whose clients wrote it
   through the service no longer can. Move the write to an action.
 - **Tests**: `runtime/test/projection-field-access.test.ts`.
+
+## D208 — A number is drawn once, also by the logic on a draft
+
+- **Context**: what the logic of the BO does in the database on a draft is rolled back with its
+  simulation (D81). The draw of a number (`cl_numberrange_runtime=>number_get`) was rolled back too,
+  but the draft kept the number: with a determination on modify that draws it, two drafts open at the
+  same time got the same number. Two instances of the server on one database could also draw the same
+  number at the same time, with or without draft: the last number was read without a lock.
+- **SAP**: `number_get` gives the next free number of the interval, to one caller only (*Getting
+  Numbers from an Interval in RAP environment*, SAP BTP documentation).
+- **Decision**:
+  - after the rollback of the simulation, the numbers it drew are written again in the interval, in
+    the transaction of the request;
+  - the draws of one interval wait for each other, in all the instances of the server, until the
+    transaction ends. A rollback to a savepoint releases the locks of the rows: a simulation holds the
+    interval with a session advisory lock of PostgreSQL, released once its numbers are written;
+  - a request that fails gives its numbers back, as before: nothing has them. A discarded draft
+    leaves a gap.
+- **Tests**: `runtime/test/draft-number-draws.test.ts` (on PostgreSQL, two instances that draw at the
+  same time).

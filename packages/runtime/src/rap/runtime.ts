@@ -13,6 +13,7 @@ import type { Model } from "@open-rap/model";
 import { abapSqlSchema } from "../db/abap-schema.js";
 import { AbapBridge, abapLanguage, loadAbap, setSystemFields, timeZoneSettings } from "../abap/bridge.js";
 import { abapGlobal } from "../abap/convert.js";
+import type { SimulatedDraws } from "../abap/number-ranges.js";
 import { AbapSqlClient } from "../abap/sql.js";
 import type { BoDoubles, BufferDouble, MockCall, MockDouble } from "../abap/bo-doubles.js";
 import type { TestEnvironments } from "../abap/test-doubles.js";
@@ -70,6 +71,8 @@ export interface LuwContext {
   job?: JobLuw;
   /** D160, step 4: the components whose release the LUW checked, at its first EML on them. */
   releases?: Set<string>;
+  /** D208: in the simulation of the logic on a draft, the numbers drawn, kept after its rollback. */
+  simulatedDraws?: SimulatedDraws;
 }
 
 /** An application job that runs (D135). */
@@ -231,14 +234,15 @@ export class RapRuntime {
   /**
    * A transaction of its own on the database connection of the running LUW, with an empty buffer
    * (D81): the logic of the BO runs on a draft held in that buffer; it never saves. The handlers
-   * it calls see it through the context of the LUW.
+   * it calls see it through the context of the LUW. `simulatedDraws`: what `fn` does in the
+   * database is rolled back, except the numbers it draws (D208).
    */
-  public async shadow<T>(db: Kysely<unknown>, user: User, fn: (tx: Transaction) => Promise<T>): Promise<T> {
+  public async shadow<T>(db: Kysely<unknown>, user: User, fn: (tx: Transaction) => Promise<T>, simulatedDraws?: SimulatedDraws): Promise<T> {
     const current = this.context();
     const tx = this.newTransaction(db, user);
     tx.draft = true;
     tx.doubles = current.tx.doubles;
-    return this.storage.run({ ...current, tx }, () => fn(tx));
+    return this.storage.run({ ...current, tx, ...(simulatedDraws === undefined ? {} : { simulatedDraws }) }, () => fn(tx));
   }
 
   /** Starts work after the current request (its failure is the work's own business). */
