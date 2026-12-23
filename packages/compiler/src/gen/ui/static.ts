@@ -1500,11 +1500,12 @@ export const CONDITIONS = `sap.ui.define([
   "sap/m/Tokenizer",
   "sap/m/Token",
   "sap/m/ScrollContainer",
+  "sap/ui/Device",
   "sap/ui/model/json/JSONModel",
   "rapt/app/controller/support",
   "rapt/app/controller/filters",
   "rapt/app/controller/texts"
-], function (Dialog, Button, IconTabBar, IconTabFilter, VBox, HBox, FlexItemData, Select, Item, Input, DatePicker, TimePicker, SearchField, Table, Column, Text, Title, Tokenizer, Token, ScrollContainer, JSONModel, support, filters, texts) {
+], function (Dialog, Button, IconTabBar, IconTabFilter, VBox, HBox, FlexItemData, Select, Item, Input, DatePicker, TimePicker, SearchField, Table, Column, Text, Title, Tokenizer, Token, ScrollContainer, Device, JSONModel, support, filters, texts) {
   "use strict";
 
   function blank(sOp) {
@@ -1517,6 +1518,7 @@ export const CONDITIONS = `sap.ui.define([
     var bSingle = !!(oField.filter && oField.filter.single);
     var bSelect = !!oHelp;
     var bDefine = !(bSelect && aOperators.length === 1);
+    var bPhone = Device.system.phone;
     var sDefault = filters.defaultOperator(oField);
     var oModel = new JSONModel({ items: [], rows: [] });
     var aItems = [];
@@ -1624,7 +1626,9 @@ export const CONDITIONS = `sap.ui.define([
         oControl.bindProperty("visible", { path: "cond>op", formatter: function (sOp) { return filters.valueCount(sOp) > (bSecond ? 1 : 0); } });
         oControl.bindProperty("valueState", { path: "cond>error", formatter: function (bError) { return bError ? "Error" : "None"; } });
         oControl.setValueStateText(texts("enterValidValue"));
-        oControl.setLayoutData(new FlexItemData({ growFactor: 1, baseSize: "0" }));
+        if (!bPhone) {
+          oControl.setLayoutData(new FlexItemData({ growFactor: 1, baseSize: "0" }));
+        }
         return oControl.addStyleClass("raptConditionValue");
       };
 
@@ -1632,28 +1636,39 @@ export const CONDITIONS = `sap.ui.define([
         items: {
           path: "cond>/rows",
           factory: function (sId, oContext) {
+            var oOperator = new Select({
+              width: bPhone ? "100%" : "15rem",
+              selectedKey: "{cond>op}",
+              items: aOperators.map(function (op) { return new Item({ key: op, text: filters.label(op) }); }),
+              change: refresh
+            }).addStyleClass("raptConditionOperator");
+            var oRemove = new Button({
+              icon: "sap-icon://decline",
+              type: "Transparent",
+              tooltip: texts("removeCondition"),
+              press: function () {
+                removeRow(Number(oContext.getPath().split("/").pop()));
+                refresh();
+              }
+            }).addStyleClass("raptConditionRemove");
+            var aValues = [valueControl("v1", false, oContext), valueControl("v2", true, oContext)];
+            if (bPhone) {
+              // D205: the operator and the remove button on a line, each value on its own below
+              oOperator.setLayoutData(new FlexItemData({ growFactor: 1, baseSize: "0", minWidth: "0" }));
+              oRemove.setLayoutData(new FlexItemData({ shrinkFactor: 0 }));
+              return new VBox(sId, {
+                items: [
+                  new HBox({ alignItems: "Center", items: [oOperator, oRemove] }),
+                  new VBox({ width: "calc(100% - 2.25rem)", items: aValues })
+                ]
+              }).addStyleClass("raptConditionRow sapUiTinyMarginBottom");
+            }
             return new HBox(sId, {
               alignItems: "Center",
               items: [
-                new Select({
-                  width: "15rem",
-                  selectedKey: "{cond>op}",
-                  items: aOperators.map(function (op) { return new Item({ key: op, text: filters.label(op) }); }),
-                  change: refresh
-                }).addStyleClass("raptConditionOperator"),
-                new HBox({
-                  layoutData: new FlexItemData({ growFactor: 1, baseSize: "0" }),
-                  items: [valueControl("v1", false, oContext), valueControl("v2", true, oContext)]
-                }),
-                new Button({
-                  icon: "sap-icon://decline",
-                  type: "Transparent",
-                  tooltip: texts("removeCondition"),
-                  press: function () {
-                    removeRow(Number(oContext.getPath().split("/").pop()));
-                    refresh();
-                  }
-                })
+                oOperator,
+                new HBox({ layoutData: new FlexItemData({ growFactor: 1, baseSize: "0" }), items: aValues }),
+                oRemove
               ]
             }).addStyleClass("raptConditionRow");
           }
@@ -1723,7 +1738,7 @@ export const CONDITIONS = `sap.ui.define([
           ]
         }).addStyleClass("sapUiNoContentPadding")
         : oSelect || oDefine;
-      oTitle = new Title({ text: "", level: "H6" }).addStyleClass("sapUiSmallMarginTop sapUiTinyMarginBottom");
+      oTitle = new Title({ text: "", level: "H6", wrapping: bPhone }).addStyleClass("sapUiSmallMarginTop sapUiTinyMarginBottom");
       oTokenizer = new Tokenizer(oView.createId("conditionsTokens"), {
         width: "100%",
         renderMode: "Loose",
@@ -1745,6 +1760,7 @@ export const CONDITIONS = `sap.ui.define([
       var oDialog = new Dialog(oView.createId("conditions"), {
         title: oField.label,
         contentWidth: bSelect ? "60rem" : "46rem",
+        stretch: bPhone,
         initialFocus: oSearch,
         resizable: true,
         draggable: true,
