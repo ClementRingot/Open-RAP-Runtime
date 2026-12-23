@@ -372,7 +372,7 @@ export class DraftRuntime {
   private draftValues(set: SetInfo, body: Record<string, unknown>, replace: boolean, create: boolean, hasActive: boolean): { values: Row; fields: Set<string> } {
     const { values, fields } = this.writes.values(set, body, replace);
     for (const field of [...fields]) {
-      const characteristics = this.writes.rap.bo.characteristics(set.bo, field);
+      const characteristics = this.writes.characteristics(set, field);
       const isKey = set.bo.keys.some((k) => k.name === field);
       const readonly = characteristics.includes("readonly") || characteristics.includes("numberingManaged") || (!create && isKey) || (hasActive && characteristics.includes("readonlyUpdate")) || (!hasActive && characteristics.includes("readonlyCreate"));
       if (readonly) {
@@ -386,7 +386,31 @@ export class DraftRuntime {
     return { values, fields };
   }
 
-  private newRow(set: SetInfo, values: Row, fields: Set<string>): Row {
+  /**
+   * D206: the keys the early numbering handler (`FOR NUMBERING`) gives to instances about to be
+   * created in a draft, of the root or, with `parent`, by association: one call for all of them.
+   * The handler runs on the draft tree of the parent; no savepoint: the numbers it draws stay drawn.
+   */
+  private async earlyKeys(tx: Transaction, set: SetInfo, created: Array<{ values: Row; fields: Set<string> }>, parent?: { set: SetInfo; association: BoAssociation; row: Row; draftUuid: string }): Promise<Array<Row | undefined>> {
+    const handler = parent === undefined ? set.bo.behavior.earlyNumberingHandler : parent.association.behavior?.earlyNumberingHandler;
+    if (handler === undefined || created.length === 0) {
+      return created.map(() => undefined);
+    }
+    const responses = new Responses();
+    const requests = created.map((c, i) => ({ cid: `%ODATA-DRAFT-${i}`, ...c }));
+    let keys: Map<string, Row> | undefined;
+    await this.writes.rap.shadow(tx.db, tx.user, async (shadow) => {
+      if (parent !== undefined) {
+        const root = await this.rootOf(tx.db, parent.set.bo, parent.draftUuid);
+        await this.materialize(shadow, root.bo, root.row, new Map<string, BoEntity>());
+      }
+      keys = await shadow.numberDrafts(set.bo, requests, responses, parent === undefined ? undefined : { bo: parent.set.bo, association: parent.association, key: keyOf(parent.set.bo, parent.row) });
+    });
+    this.writes.failIf(responses, set, undefined);
+    return requests.map((r) => keys?.get(r.cid));
+  }
+
+  private newRow(set: SetInfo, values: Row, fields: Set<string>, early?: Row): Row {
     const row: Row = {};
     for (const field of set.bo.fields) {
       row[field.name] = fields.has(field.name) ? (values[field.name] ?? initialValue(field.type)) : initialValue(field.type);
@@ -394,6 +418,7 @@ export class DraftRuntime {
       if (field.expression?.kind === "literal" && field.expression.value !== null) row[field.name] = field.expression.value;
     }
     for (const key of set.bo.keys) {
+      if (early?.[key.name] !== undefined) row[key.name] = early[key.name] ?? null;
       const characteristics = this.writes.rap.bo.characteristics(set.bo, key.name);
       if (characteristics.includes("numberingManaged")) {
         row[key.name] = randomUUID();
@@ -413,7 +438,8 @@ export class DraftRuntime {
       throw new ODataError(403, "FORBIDDEN", `You are not authorized to create ${set.info.set.name}`);
     }
     const { values, fields } = this.draftValues(set, body, false, true, false);
-    const row = this.newRow(set, values, fields);
+    const [early] = await this.earlyKeys(tx, set, [{ values, fields }]);
+    const row = this.newRow(set, values, fields, early);
     if (await this.draft(tx.db, set.bo, row)) {
       throw new ODataError(409, "CONFLICT", `${this.writes.path(set, this.writes.projectedKey(set, row))} already has a draft`);
     }
@@ -448,10 +474,12 @@ export class DraftRuntime {
       const childSet = this.writes.sets.get(nav.targetSet) as SetInfo;
       const association = this.writes.associationOf(set, name);
       await this.checkCreation(tx, set, association, parentRow);
-      for (const child of Array.isArray(value) ? value : [value]) {
-        const childBody = child as Record<string, unknown>;
-        const { values, fields } = this.draftValues(childSet, childBody, false, true, false);
-        const row = this.newRow(childSet, { ...values, ...this.foreignKey(association, parentRow) }, new Set([...fields, ...association.on.map((p) => p.target)]));
+      const bodies = (Array.isArray(value) ? value : [value]) as Array<Record<string, unknown>>;
+      const children = bodies.map((childBody) => this.draftValues(childSet, childBody, false, true, false));
+      const early = await this.earlyKeys(tx, childSet, children, { set, association, row: parentRow, draftUuid });
+      for (const [i, { values, fields }] of children.entries()) {
+        const childBody = bodies[i] as Record<string, unknown>;
+        const row = this.newRow(childSet, { ...values, ...this.foreignKey(association, parentRow) }, new Set([...fields, ...association.on.map((p) => p.target)]), early[i]);
         await this.insert(db, childSet.bo, row, draftUuid, false);
         created.push({ bo: childSet.bo, row }, ...(await this.createInline(tx, childSet, row, draftUuid, childBody)));
       }
@@ -495,7 +523,8 @@ export class DraftRuntime {
     const association = this.writes.associationOf(parentSet, navigation);
     await this.checkCreation(tx, parentSet, association, parent);
     const { values, fields } = this.draftValues(childSet, body, false, true, false);
-    const row = this.newRow(childSet, { ...values, ...this.foreignKey(association, parent) }, new Set([...fields, ...association.on.map((p) => p.target)]));
+    const [early] = await this.earlyKeys(tx, childSet, [{ values, fields }], { set: parentSet, association, row: parent, draftUuid: parent.DraftUUID });
+    const row = this.newRow(childSet, { ...values, ...this.foreignKey(association, parent) }, new Set([...fields, ...association.on.map((p) => p.target)]), early);
     // D168: a key given by the user (the code of a business configuration) that the draft has already
     if ((await this.draft(db, childSet.bo, row)) !== undefined) {
       throw new ODataError(409, "CONFLICT", `${this.writes.path(childSet, { ...this.writes.projectedKey(childSet, row), IsActiveEntity: false })} already exists`);
@@ -985,11 +1014,17 @@ export class DraftRuntime {
       }
     } else {
       rootCid = "%DRAFT-ROOT";
+      fail(this.mandatoryOnActivation(bo, draft, set));
       fail(await tx.create(bo, [{ cid: rootCid, values: draft, fields: new Set(this.activatedFields(bo, true)) }], ACTIVATION));
     }
     await this.activateChildren(tx, bo, draft, active !== undefined ? draft : undefined, rootCid, fail);
     const created = rootCid === undefined ? undefined : tx.createdByCid(rootCid);
     return created?.key ?? draft;
+  }
+
+  /** D207: `mandatory : create` of the projection BDEF, checked as the one of the base: when the draft becomes an active instance. */
+  private mandatoryOnActivation(bo: BoEntity, draft: Row, set = this.writes.setOfBase(bo.entity.name)): Responses {
+    return set === undefined ? new Responses() : this.writes.mandatoryOnCreate(set, draft, new Set(bo.fields.map((f) => f.name)), draft);
   }
 
   private async activateChildren(tx: Transaction, bo: BoEntity, draftParent: Row & { DraftUUID: string }, activeParentKey: Row | undefined, parentCid: string | undefined, fail: (r: Responses) => void): Promise<void> {
@@ -1012,6 +1047,7 @@ export class DraftRuntime {
           }
         } else {
           cid = `%DRAFT-${child.entity.name}-${n++}`;
+          fail(this.mandatoryOnActivation(child, draft));
           const target = { cid, values: draft, fields: new Set(this.activatedFields(child, true)) };
           const request = parentCid !== undefined && activeParentKey === undefined ? { key: {}, cidRef: parentCid, targets: [target] } : { key: activeParentKey ?? draftParent, targets: [target] };
           fail(await tx.createByAssociation(bo, composition, [request], ACTIVATION));

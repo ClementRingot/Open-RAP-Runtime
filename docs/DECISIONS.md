@@ -6383,3 +6383,43 @@ _The issues moved to the repository itself once public: see D74._
   per line and fit a phone as they are.
 - **Tests**: `runtime/test/ui-phone.test.ts` (a phone 360 pixels wide: the size of the dialog, the
   places of the controls with one and two values, a condition applied, a field with a value help).
+
+## D206 — Early numbering in a draft
+
+- **Context**: in a draft BO with `early numbering`, the creation of a draft was refused with *the
+  key is required*: the `FOR NUMBERING` handlers ran for a direct creation only (OData without draft,
+  EML), not for a new draft, a child added to a draft nor the children of a deep insert.
+- **SAP**: *Implementing Early Unmanaged Numbering* (ABAP RESTful Application Programming Model) says
+  that with draft the method is called twice, when the draft is created and in the save sequence, and
+  that its implementation must keep the key an instance already has. *Consuming Number Range Object
+  Reuse Service* (SAP Extensibility Explorer) shows `%is_draft` on in the entities of the first call.
+- **Decision**:
+  - the creation of a draft calls the handler of the entity, and the creation of children in a draft
+    the one by association, once for all the children of a deep insert under the same parent;
+  - the handler runs in a transaction on the draft: `%is_draft` is on, and `READ ENTITIES` gives the
+    draft tree, so that a handler can number the children after the ones the draft has;
+  - what the handler fails refuses the creation with its messages, as for a direct creation;
+  - the numbers it draws from a number range stay drawn, unlike what the determinations do on a draft
+    (D81), rolled back with the simulation;
+  - the activation calls the handlers again, with the keys of the draft (as before). The keys of the
+    draft are kept even when the handler gives others.
+- **Tests**: `runtime/test/draft-numbering.test.ts`.
+
+## D207 — The field characteristics a projection BDEF adds, on the writes
+
+- **Context**: `field ( readonly )` in a projection BDEF was in `$metadata` and in the generated UI,
+  but the service still wrote the field: a `PATCH` sent by another client changed it, on the active
+  instance and in a draft. `readonly : update`, `readonly : create` and `mandatory : create` were not
+  applied either.
+- **SAP**: *RAP – FieldCharacteristics, Projection BDEF* (ABAP keyword documentation): a projection
+  BDEF inherits the characteristics of the base and can add `readonly`, `mandatory : create`,
+  `readonly : update` and `suppress` to a field that has none in the base.
+- **Decision**: the writes through a projection apply its characteristics together with the ones of
+  the base, with the same outcome as in the base BDEF:
+  - on an active instance, the value of a read-only field in a body is ignored (D25); in a draft it is
+    refused with `400`, ignored in a `PUT`;
+  - a missing `mandatory : create` field refuses the creation, and the activation of a new draft;
+  - the logic of the BO (actions, determinations, EML on the base) is not concerned.
+- **Upgrade**: an application whose projection makes a field read-only and whose clients wrote it
+  through the service no longer can. Move the write to an action.
+- **Tests**: `runtime/test/projection-field-access.test.ts`.
