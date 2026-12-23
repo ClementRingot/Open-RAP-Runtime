@@ -1,5 +1,13 @@
 # @open-rap/runtime
 
+## 0.14.3
+
+### Patch Changes
+
+- 1e91342: A number drawn from a number range is given once: two open drafts, or two instances of the server on one database, no longer get the same number.
+- 43b4528: A new draft and its children get their keys from the `early numbering` handlers of the business object, and the characteristics a projection BDEF adds to a field (`readonly`, `readonly : update`, `mandatory : create`) apply to the writes, not only to `$metadata` and the UI.
+- @open-rap/model@0.14.3
+
 ## 0.14.2
 
 ### Patch Changes

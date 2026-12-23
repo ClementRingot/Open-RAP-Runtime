@@ -1,5 +1,12 @@
 # @open-rap/compiler
 
+## 0.14.3
+
+### Patch Changes
+
+- 43b4528: A new draft and its children get their keys from the `early numbering` handlers of the business object, and the characteristics a projection BDEF adds to a field (`readonly`, `readonly : update`, `mandatory : create`) apply to the writes, not only to `$metadata` and the UI.
+- @open-rap/model@0.14.3
+
 ## 0.14.2
 
 ### Patch Changes
