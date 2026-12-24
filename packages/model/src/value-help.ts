@@ -16,6 +16,8 @@ export interface ValueHelp {
   label: string;
   /** Columns of the value help: the element first, then the other elements (at most five). */
   columns: Array<{ property: string; label: string; string: boolean }>;
+  /** `@ObjectModel.text.element` of the value in the value help entity: the element describing it. */
+  description?: string;
   /**
    * The descriptions of the values, from the text entity (`_Text`, data category #TEXT): its
    * entity set, the element matching the value, the text, the language element.
@@ -64,6 +66,12 @@ export function valueHelpOf(model: Model, field: FieldModel): ValueHelp | undefi
       label: typeof entityLabel === "string" ? entityLabel : entity.name,
       columns: [key, ...others].map((f) => ({ property: f.name, label: label(f), string: edmTypeOf(f.type).type === "Edm.String" })),
     };
+    const texts = getAnnotation(key.annotations, "ObjectModel.text.element");
+    const described = Array.isArray(texts) ? texts[0] : texts;
+    const description = typeof described === "string" ? entity.fields.find((f) => f !== key && same(f.name, described)) : undefined;
+    if (description !== undefined) {
+      help.description = description.name;
+    }
     const bindings: NonNullable<ValueHelp["bindings"]> = [];
     for (const binding of Array.isArray(definition["additionalbinding"]) ? definition["additionalbinding"] : []) {
       if (typeof binding !== "object" || binding === null || Array.isArray(binding)) {

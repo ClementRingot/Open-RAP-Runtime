@@ -3957,6 +3957,9 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
         oControl.setValueState("None");
         return;
       }
+      if (oHelp.fixedValues) {
+        return; // a text being typed in a drop-down list: onDropDownChange checks it once entered
+      }
       var sValue = oControl.getValue ? oControl.getValue() : "";
       support.checkValueHelp(this.getView(), oHelp, oContext, sValue).then(function (bFound) {
         if (!bFound && oHelp.validation) {
@@ -3966,6 +3969,16 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
           oControl.setValueState("None");
         }
       });
+    },
+
+    /** D210: a text entered in a drop-down list that is none of its values: an error, as in SAP Fiori elements. */
+    onDropDownChange: function (oEvent) {
+      var oControl = oEvent.getSource();
+      var oField = this._page().fields[oControl.data("property")] || this._childField(oControl, oControl.data("property"));
+      var sValue = oControl.getValue();
+      var bUnknown = sValue !== "" && !oControl.getSelectedItem();
+      oControl.setValueState(bUnknown ? "Error" : "None");
+      oControl.setValueStateText(bUnknown ? texts("enterValidValueOf", [sValue, oField && oField.valueHelp ? oField.valueHelp.label : ""]) : "");
     },
 
     /** The field of a child table (the input is in a row of a table of the page). */

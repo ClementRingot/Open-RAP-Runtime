@@ -6458,6 +6458,25 @@ _The issues moved to the repository itself once public: see D74._
   request answers with an error, as for any database error.
 - **Tests**: `runtime/test/connection-loss.test.ts`.
 
+## D210 — The text of a value in a drop-down list in edit mode
+
+- **Context**: in edit mode, a field with a fixed value list (`@ObjectModel.resultSet.sizeCategory:
+  #XS`, D56) showed its code, with the description only beside it in the open list, whatever its text
+  arrangement. A field that reads "VAT 20 %" in display mode became an internal identifier once
+  *Edit* was pressed.
+- **SAP**: *Value Help as a Dropdown List* (SAP Fiori elements for OData V4): the drop-down list of a
+  field with `@ObjectModel.text.element` and `@UI.textArrangement: #TEXT_ONLY` shows the text.
+- **Decision**:
+  - the items, and so the field, show the value as in display mode (D57): the text only, "Text (ID)",
+    "ID (Text)". A field without `@ObjectModel.text.element`, or `#TEXT_SEPARATE`, keeps the value,
+    with the description beside it in the list;
+  - the description of a value is the `@ObjectModel.text.element` of the element in the entity of the
+    value help, as in RAP; without it, the first text column as before. The filter bar (D177) uses
+    the same;
+  - a text entered in the field that is none of the values is an error of the field. The list had no
+    value for it, so the field was emptied without a word.
+- **Tests**: `runtime/test/ui-dropdown-text.test.ts`.
+
 ## D211 — The messages of a save that succeeds
 
 - **Context**: a validation or an action can report a warning without `failed`: the save is done and
