@@ -70,6 +70,17 @@ export function createPostgresDatabase(url: string, options: { max?: number; ca?
       }) as typeof pg.types.getTypeParser,
     },
   });
+  // D209: PostgreSQL closes a connection (restart, failover, idle limit of a pooler). Without a
+  // listener, the error of a connection that runs no statement ends the process. The pool drops
+  // the connection and opens another; a transaction that was open fails at its next statement.
+  pool.on("connect", (client) => {
+    client.on("error", (error: Error) => {
+      if (!pool.ending) {
+        process.stderr.write(`open-rap-runtime: database connection lost: ${error.message}\n`);
+      }
+    });
+  });
+  pool.on("error", () => undefined);
   return new Kysely({ dialect: new PostgresDialect({ pool }) });
 }
 
