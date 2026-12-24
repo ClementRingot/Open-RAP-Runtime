@@ -1,5 +1,12 @@
 # @open-rap/compiler
 
+## 0.14.5
+
+### Patch Changes
+
+- b1a6afd: The button of a static action in a list report runs the action without a selected row, also in an empty list: the press was ignored.
+- @open-rap/model@0.14.5
+
 ## 0.14.4
 
 ### Patch Changes

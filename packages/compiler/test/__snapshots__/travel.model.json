@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "generator": {
     "name": "open-rap-runtime",
-    "version": "0.14.4"
+    "version": "0.14.5"
   },
   "service": {
     "name": "ZRT_UI_TRAVEL",
