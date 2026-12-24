@@ -6477,6 +6477,24 @@ _The issues moved to the repository itself once public: see D74._
     value for it, so the field was emptied without a word.
 - **Tests**: `runtime/test/ui-dropdown-text.test.ts`.
 
+## D211 — The messages of a save that succeeds
+
+- **Context**: a validation or an action can report a warning without `failed`: the save is done and
+  the message is in `sap-messages`. The generated UI showed "Changes saved" only, and the warning was
+  never seen. SAP Fiori elements shows the transition messages in a message dialog on the list report
+  and on the object page in display mode, and the only message in a toast when it is a success (SAPUI5
+  documentation, *Using Messages*).
+- **Decision**:
+  - After a save (with or without draft) and after an action, the transition messages other than
+    errors are shown in a `MessageBox` of the highest severity, one line per message, with the toast of the
+    save or of the action. The only message, a success, replaces the text of the toast.
+  - While a draft is edited, the messages of an instance or of a field stay in the message popover
+    of the footer; the others are in the dialog.
+  - The save is not stopped: whether SAP refuses it with `412` under `Prefer: handling=strict` (the
+    confirmation popup) is a question of `conformance/btp/round-2.md`, and stays in KNOWN_GAPS.
+- **Tests**: `runtime/test/ui-save-messages.test.ts` (a warning after the save of a draft, the success
+  of an action).
+
 ## D212 — HTTP services
 
 - **Context**: a system calls the application without speaking OData: the webhook of a payment or cash

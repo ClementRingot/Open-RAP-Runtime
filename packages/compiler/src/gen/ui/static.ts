@@ -478,8 +478,9 @@ export const SUPPORT = `sap.ui.define([
   "sap/m/Select",
   "sap/ui/core/Item",
   "sap/m/MessageBox",
+  "sap/m/MessageToast",
   "rapt/app/controller/texts"
-], function (Dialog, Button, Label, Input, DatePicker, CheckBox, SimpleForm, Messaging, TableSelectDialog, Column, ColumnListItem, Text, Filter, Select, Item, MessageBox, texts) {
+], function (Dialog, Button, Label, Input, DatePicker, CheckBox, SimpleForm, Messaging, TableSelectDialog, Column, ColumnListItem, Text, Filter, Select, Item, MessageBox, MessageToast, texts) {
   "use strict";
 
   function pad(n) {
@@ -1035,6 +1036,36 @@ export const SUPPORT = `sap.ui.define([
         return aMessages.map(function (m) { return m.getMessage(); }).join("\\n");
       }
       return oError && oError.message ? oError.message : texts("requestFailed");
+    },
+
+    /**
+     * D211: what the business object said about a save or an action that succeeded, as in SAP
+     * Fiori elements: the only message, a success, in the toast; the others (warnings,
+     * information) in a dialog, with the toast sText. While a draft is edited (bEdit), the
+     * messages of a field or of an instance stay in the message popover.
+     */
+    showSuccess: function (sText, bEdit) {
+      var aMessages = Messaging.getMessageModel().getData().filter(function (m) {
+        // transition messages only: the state messages of a draft belong to the popover
+        return m.getPersistent() && m.getType() !== "Error" && !(bEdit && m.getTargets().length > 0);
+      });
+      Messaging.removeMessages(aMessages);
+      if (aMessages.length === 1 && aMessages[0].getType() === "Success") {
+        MessageToast.show(aMessages[0].getMessage());
+        return;
+      }
+      MessageToast.show(sText);
+      if (aMessages.length === 0) {
+        return;
+      }
+      var sLines = aMessages.map(function (m) { return m.getMessage(); }).filter(function (sLine, i, aLines) {
+        return aLines.indexOf(sLine) === i;
+      }).join("\\n");
+      var has = function (sType) {
+        return aMessages.some(function (m) { return m.getType() === sType; });
+      };
+      // closeOnNavigation: the save of a draft goes to the page of the active instance
+      MessageBox[has("Warning") ? "warning" : has("Information") ? "information" : "success"](sLines, { closeOnNavigation: false });
     }
   };
   return support;
@@ -3163,7 +3194,7 @@ export const LIST_CONTROLLER = `sap.ui.define([
         if (oResult === null) {
           return;
         }
-        MessageToast.show(texts("actionDone", [oAction.label]));
+        support.showSuccess(texts("actionDone", [oAction.label]));
         that.byId("table").getBinding("items").refresh();
         that.byId("table").removeSelections(true);
         that.onSelectionChange();
@@ -4004,18 +4035,18 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
             that.getOwnerComponent().setTransient(undefined);
             if (that._bFormEntry) {
               // form entry: a new, empty form
-              MessageToast.show(texts("objectCreated"));
+              support.showSuccess(texts("objectCreated"));
               that._newTransient();
               that._onNewMatched();
               return;
             }
             that._mode(false, false);
-            MessageToast.show(texts("objectCreated"));
+            support.showSuccess(texts("objectCreated"));
             that.getOwnerComponent().getRouter().navTo(that._sSet + "Object", { key: support.keyOf(oContext.getPath()) }, true);
           });
         }
         that._mode(false, false);
-        MessageToast.show(texts("changesSaved"));
+        support.showSuccess(texts("changesSaved"));
         that._loadChangeHistory();
       }, function (oError) {
         oUi.setProperty("/busy", false);
@@ -4035,7 +4066,7 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
       }).then(function (oActive) {
         oUi.setProperty("/busy", false);
         that.getOwnerComponent().markStale();
-        MessageToast.show(texts(oUi.getProperty("/createMode") ? "objectCreated" : "changesSaved"));
+        support.showSuccess(texts(oUi.getProperty("/createMode") ? "objectCreated" : "changesSaved"));
         that.getOwnerComponent().getRouter().navTo(that._sSet + "Object", { key: support.keyOf(oActive.getPath()) }, true);
       }, function (oError) {
         oUi.setProperty("/busy", false);
@@ -4123,7 +4154,7 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
         if (oResult === null) {
           return;
         }
-        MessageToast.show(texts("actionDone", [oAction.label]));
+        support.showSuccess(texts("actionDone", [oAction.label]), that._ui().getProperty("/editMode"));
         that.getOwnerComponent().markStale();
         if (oAction.factory && oResult && oAction.returnsEntity) {
           that.getOwnerComponent().getRouter().navTo(that._sSet + "Object", { key: support.keyPredicate(oPage, oResult.getObject()) });
