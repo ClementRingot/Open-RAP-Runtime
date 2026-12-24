@@ -5524,6 +5524,9 @@ _The issues moved to the repository itself once public: see D74._
     (in the `$select` of the table). Pressed with rows that do not allow it, a warning says on how
     many of the selected objects it can't be performed, and once the user agrees, the action is
     called for the others only, as in Fiori elements.
+  - a static action applies to no row: its button is enabled and runs it without a selected row,
+    also in an empty list. (0.10.4 to 0.14.4 ignored the press, without a message, when no row was
+    selected.)
   - the deletion is confirmed in a warning box *Delete* with the buttons *Delete* and *Cancel*
     (*Delete the n selected objects?* for several rows), in the list report and on the object page.
   - the actions of the header of an object page (actions, intent-based navigation, custom actions)
@@ -5535,7 +5538,8 @@ _The issues moved to the repository itself once public: see D74._
   for an instance that does not allow it (another client, the Web API): the UI no longer calls it.
 - **Tests**: `runtime/test/ui.test.ts` (an accepted travel disables *Accept Travel*, an open one
   enables it, the action on both runs on the open one after the warning; the confirmation *Delete*;
-  the header actions hidden while a travel is created), `runtime/test/ui-intent-navigation.test.ts`.
+  the header actions hidden while a travel is created), `runtime/test/ui-intent-navigation.test.ts`,
+  `runtime/test/ui-static-action.test.ts` (a static action without a selected row).
 
 ## D176 — The display of the values as in SAP Fiori elements
 

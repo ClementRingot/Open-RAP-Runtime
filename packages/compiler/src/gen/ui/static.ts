@@ -3158,7 +3158,7 @@ export const LIST_CONTROLLER = `sap.ui.define([
         });
       });
       oApplicable.then(function (bGo) {
-        return bGo && aContexts.length > 0 ? support.invoke(that.getView(), oPage, oAction, oAction.static ? undefined : aContexts) : null;
+        return bGo && (oAction.static || aContexts.length > 0) ? support.invoke(that.getView(), oPage, oAction, oAction.static ? undefined : aContexts) : null;
       }).then(function (oResult) {
         if (oResult === null) {
           return;
