@@ -205,6 +205,11 @@
   "add": "fixtures/variants/http",
   "files": {}
  },
+ "arrangement": {
+  "description": "Round 3 (D213): the class ZCL_RT_ARRANGEMENT reads a property of a communication arrangement with cl_com_arrangement_factory. Does it activate with the types of SAP, and what does get_properties return for a property without value?",
+  "add": "fixtures/variants/arrangement",
+  "files": {}
+ },
  "mail": {
   "description": "Round 3 (D136): the e-mail template ZRT_TRAVEL_ACCEPTED (SMTG), rendered by cl_smtg_email_templ_renderer in acceptTravel; an unknown template raises cx_smtg_email_common.",
   "add": "fixtures/variants/mail",

@@ -188,6 +188,9 @@ Before an address is public:
 - **The HTTP services without sign-in** (`http.services` of `rapt/config.json`, enhanced mode, D212):
   the start lists them. Each handler class checks its callers itself (the signature of the request)
   before anything else, and its technical user has only the roles it needs.
+- **The properties of the communication scenarios** (`COMMUNICATION_ARRANGEMENT_<SCENARIO>`, D213): the
+  ABAP code reads them, the key of a signature for example, so they never belong in a log or an
+  answer; a wrong variable stops the start with its name, not its value.
 - **The passwords of the communication users** (`COMMUNICATION_USER_<NAME>_PASSWORD`): a random value
   each (`openssl rand -base64 32`, 20 characters or more), one user for each partner.
 - **`Strict-Transport-Security`** comes from the reverse proxy, which owns the certificate.

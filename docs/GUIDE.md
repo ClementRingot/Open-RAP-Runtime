@@ -620,6 +620,28 @@ ENDCLASS.
   ENDIF.
   ```
 
+- **The key is a property of a communication scenario** ([D213](DECISIONS.md)), never a literal of
+  the code. On SAP, the communication scenario (ADT) has the additional property and the administrator
+  gives its value in the communication arrangement; here, it comes from the environment:
+
+  ```sh
+  COMMUNICATION_ARRANGEMENT_ZSHOP_HOOK={"SIGNATURE_KEY":"<the key the provider gave>"}
+  ```
+
+  ```abap
+  cl_com_arrangement_factory=>create_instance( )->query_ca(
+    EXPORTING is_query           = VALUE #( cscn_id_range = VALUE #( ( sign = 'I' option = 'EQ' low = 'ZSHOP_HOOK' ) ) )
+    IMPORTING et_com_arrangement = DATA(arrangements) ).
+  IF arrangements IS NOT INITIAL.
+    DATA(properties) = arrangements[ 1 ]->get_properties( ).
+    DATA(key) = VALUE string( properties[ name = 'SIGNATURE_KEY' ]-values[ 1 ] OPTIONAL ).
+  ENDIF.
+  ```
+
+  Refuse every request while the key is empty. The credentials of a destination
+  (`DESTINATION_<NAME>_…`) stay out of reach of the code; a property does not, so give only what
+  the code needs.
+
 A launchpad forwards the HTTP services of its applications at the same paths; the application signs
 their callers in.
 
@@ -1505,6 +1527,7 @@ and `rapt floorplan`: `--launchpad <file>` (another launchpad) and `--no-launchp
 | `DESTINATION_<NAME>_REFRESH_TOKEN` | — | OAuth 2.0 refresh token of a remote API, replaced in the database (encrypted) when the provider rotates it (D123) |
 | `MAIL_SMTP_URL`, `MAIL_FROM` | — | e-mails |
 | `EVENTS_URL`, `EVENTS_SOURCE`, `EVENTS_AUTHORIZATION` | —, `/default/open-rap-runtime` | RAP business events with an event binding: the URL the CloudEvents are POSTed to, their `source`, the Authorization header sent (D134) |
+| `COMMUNICATION_ARRANGEMENT_<SCENARIO>` | — | the additional properties of a communication scenario, which the ABAP code reads with `cl_com_arrangement_factory`: a JSON object, a text or a list of texts for each property. `<SCENARIO>` in upper case, other characters than letters and digits as `_` (D213) |
 | `COMMUNICATION_USER_<NAME>_PASSWORD`, `COMMUNICATION_USER_<NAME>_ROLES` | —, no role | a technical user who calls the HTTP services with HTTP basic authentication: its password (20 characters or more), its business roles separated by commas (D212) |
 | `JOBS`, `JOBS_POLL_SECONDS` | —, `30` | application jobs: `off` runs no job in this instance; the seconds between two looks for the jobs whose start has come (D135) |
 | `MCP` | — | `off`: no MCP server (of the application, or of the launchpad: D163) |

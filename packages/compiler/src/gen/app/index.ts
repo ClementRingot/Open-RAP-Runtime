@@ -220,6 +220,9 @@ const HTTP_LINES = `
 # password (20 characters or more: openssl rand -base64 32) and its business roles, by commas.
 #COMMUNICATION_USER_PARTNER_PASSWORD=
 #COMMUNICATION_USER_PARTNER_ROLES=
+# The properties of a communication scenario <SCENARIO> that the ABAP code reads (D213), the key
+# of the signature of a webhook for example.
+#COMMUNICATION_ARRANGEMENT_ZSHOP_HOOK={"SIGNATURE_KEY":""}
 `;
 
 const EVENTS_LINES = `

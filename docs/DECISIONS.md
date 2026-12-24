@@ -6534,3 +6534,27 @@ _The issues moved to the repository itself once public: see D74._
 - **Tests**: `compiler/test/http-services.test.ts` (the object, its diagnostics, the settings, `rapt
   generate http`); `runtime/test/http-services.test.ts` (the request and the response, the LUWs, the
   sign-in, the public access and its limits, the launchpad).
+
+## D213 — The properties of a communication arrangement
+
+- **Context**: the class of a public HTTP service (D212) checks the signature of each request, and had
+  nowhere to take the key from: the ABAP code does not see the environment, and the credentials of
+  the destinations stay in the kernel. A key in the code or in a table of the application is worse
+  than no support.
+- **SAP**: a communication scenario has additional properties, whose values the administrator gives
+  in the communication arrangement. The code finds the arrangement with
+  `cl_com_arrangement_factory=>create_instance( )->query_ca`, by scenario and by property, and reads
+  `get_properties( )` (SAP Help Portal, *Service Consumption via Communication Arrangements*). The
+  class is released for ABAP Cloud.
+- **Decision**: the same classes, read only. An arrangement is a variable,
+  `COMMUNICATION_ARRANGEMENT_<SCENARIO>`, a JSON object with a text or a list of texts for each
+  property. One JSON object and not one variable for each property: the names of the scenarios and of
+  the properties both contain `_`, so nothing would tell them apart. The variables are checked at the
+  start; an error names the variable and the property, never the value. In `query_ca`, each property
+  asked for must have one of the values given.
+- **Why**: rule 1 of AGENTS.md: the class runs unchanged on SAP. A setting of our own (a class that
+  reads the environment) would not.
+- **Not decided by SAP's documentation**: the names of the returning parameters, the types behind
+  `ty_query` (round 3, step 9g).
+- **Tests**: `runtime/test/communication-arrangements.test.ts` (the variables, the search, an HTTP
+  service that checks a signature with the key of the environment).
