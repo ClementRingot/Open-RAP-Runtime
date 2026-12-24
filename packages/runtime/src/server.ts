@@ -13,7 +13,9 @@
  * - `DEV_OAUTH=on` (development mode only): the development OAuth 2.0 server under /oauth,
  *   clients `DEV_OAUTH_CLIENTS` (JSON, default rapt-client / rapt-secret and rapt-pkce) (D60);
  * - `COMMUNICATION_USER_<NAME>_PASSWORD`, `COMMUNICATION_USER_<NAME>_ROLES`: the technical users
- *   who call the HTTP services with HTTP basic authentication (D212).
+ *   who call the HTTP services with HTTP basic authentication (D212);
+ * - `COMMUNICATION_ARRANGEMENT_<SCENARIO>`: the properties the ABAP code reads with
+ *   cl_com_arrangement_factory (D213).
  */
 
 import { existsSync, readFileSync } from "node:fs";
@@ -27,6 +29,7 @@ import type { DevOAuthClient } from "./auth/dev-oauth.js";
 import { authFromEnvironment, authWarnings } from "./auth/environment.js";
 import { Authorizations, authorizationsFromJson } from "./auth/authorizations.js";
 import { resolveAbapSqlSchema } from "./db/abap-schema.js";
+import { communicationArrangements } from "./abap/communication-arrangements.js";
 import { componentReads, viewRecovery } from "./db/component-schema.js";
 import { logSupport } from "./support.js";
 import { applySchema, createSearchPathSchema, createPostgresDatabase, embeddedDatabase, type Database } from "./db/database.js";
@@ -91,6 +94,8 @@ export async function start(options: StartOptions): Promise<RunningServer> {
   const auth = authFromEnvironment(env, publicUrl, authorizations.claims());
   authWarnings(env, publicUrl).forEach((line) => process.stderr.write(`${line}\n`));
   const communicationUsers = new CommunicationUsers(env);
+  // D213: a wrong variable stops the start, not the first request that reads it
+  communicationArrangements(env);
   // D212: what everybody can call is said at each start
   for (const service of model.httpServices?.filter((h) => h.public !== undefined) ?? []) {
     process.stderr.write(`HTTP service ${service.name}: ${service.path} is public, without sign-in (it runs as ${service.public?.user})\n`);

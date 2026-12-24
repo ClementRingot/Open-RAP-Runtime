@@ -221,6 +221,13 @@ and not those of round 2: they all live on the same trial.
    `POST` to `/describe?uuid=<TravelUUID in hex>`, `/twice?uuid=…`, `/uncommitted?uuid=…` and
    `/crash?uuid=…`. After each, note in `results/http.md` the status, the content type, the body
    and the description of the travel.
+9g. **Communication arrangements, a repository of its own** ([D213](../../docs/DECISIONS.md)):
+   `node scripts/btp-roundtrip.mjs --suffix <ABA> --variants trial,arrangement --out ../trial-r3-arrangement`,
+   pull and activate; copy into `results/arrangement.md` the errors of the activation if any (exact
+   texts). In ADT, open `IF_COM_ARRANGEMENT` and `IF_COM_ARRANGEMENT_FACTORY` and note the names and
+   the types of the parameters of `get_properties`, `get_comm_system_id` and `query_ca`, and the
+   components of `ty_query`. If the trial offers the app *Communication Arrangements*, create a
+   scenario with two additional properties, fill one, and note what `get_properties` returns.
 10. **Bring back** the `results/` folders to `conformance/btp/<release>/round-3/` (exact texts, no
    user name, key or host).
 

@@ -9,6 +9,7 @@ import { componentRuntimeTable, same, type ActionModel } from "@open-rap/model";
 import { sql } from "kysely";
 import { setSubrc } from "../abap/bridge.js";
 import { releaseMismatch } from "../db/component-schema.js";
+import { installCommunicationArrangements } from "../abap/communication-arrangements.js";
 import { installHttp } from "../abap/http.js";
 import { installHttpServices } from "../abap/http-services.js";
 import { installODataClient } from "../abap/odata-client.js";
@@ -321,6 +322,7 @@ export function installKernel(runtime: RapRuntime): void {
 
   // consumption of remote APIs: HTTP client and OData client proxy (D31)
   installHttp(kernel);
+  installCommunicationArrangements(kernel);
   // the requests of the HTTP services (D212)
   installHttpServices(kernel, runtime);
   installODataClient(kernel);
