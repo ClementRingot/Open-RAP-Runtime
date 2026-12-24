@@ -153,7 +153,7 @@ describe.skipIf(browserType === undefined)("generated UI (OpenUI5)", () => {
     await accept.waitFor({ timeout: 30_000 });
     await page.waitForFunction(`!document.querySelector('${id("TravelObject", "objectAction_acceptTravel")}').classList.contains('sapMBtnDisabled')`, undefined, { timeout: 30_000 });
     await accept.click();
-    await page.getByText("Accept Travel: done").first().waitFor({ timeout: 30_000 });
+    await page.getByText(/Travel 0*\d+ accepted/).first().waitFor({ timeout: 30_000 });
     expect((await odata(`Travel(${T3})`))["OverallStatus"]).toBe("A");
     await page.waitForFunction(`document.querySelector('${id("TravelObject", "objectAction_acceptTravel")}').classList.contains('sapMBtnDisabled')`, undefined, { timeout: 30_000 });
   }, 120_000);
@@ -177,7 +177,7 @@ describe.skipIf(browserType === undefined)("generated UI (OpenUI5)", () => {
     // the accepted travel is left out once the user agrees
     await page.getByText("The action can't be performed on 1 of the 2 selected objects").first().waitFor({ timeout: 30_000 });
     await page.locator(".sapMMessageBox button", { hasText: "OK" }).first().click();
-    await page.getByText("Accept Travel: done").first().waitFor({ timeout: 30_000 });
+    await page.getByText(/Travel 0*\d+ accepted/).first().waitFor({ timeout: 30_000 });
     expect((await odata(`Travel(${T1})`))["OverallStatus"]).toBe("A");
     await page.waitForFunction(disabled(accept, true), undefined, { timeout: 30_000 });
     // the confirmation of a deletion: Delete, not OK
