@@ -17,7 +17,7 @@ import { Diagnostics } from "../diagnostics.js";
 import { filesOfType, loadProject, type Project } from "../input/project.js";
 import { Dictionary } from "../ir/dictionary.js";
 import { EntityResolver } from "../ir/entities.js";
-import { generateAbapGitFiles, srvbXml } from "./abapgit.js";
+import { generateAbapGitFiles, httpXml, srvbXml } from "./abapgit.js";
 import { bcObjectFiles, declareTableAuthorizationObject, exposedEntitySets, exposeInService, textTablesOf, type ApplicationService } from "./bcobject.js";
 import { readSrvbXml } from "../ddic/xml.js";
 
@@ -40,6 +40,7 @@ export const OBJECT_KINDS = {
   interface: "ABAP interface (.intf.abap)",
   service: "service definition, exposing --expose A,B (.srvd.srvdsrv)",
   binding: "OData V4 UI service binding of a service definition --for (.srvb.xml)",
+  http: "HTTP service and its handler class (--for: the name of the class) (.http.xml, .clas.abap)",
   bcobject: "business configuration of a table of codes (delivery class C): the BO, service and maintenance object of the SAP wizard, No Transport (.smbc.json)",
 } as const;
 
@@ -318,6 +319,34 @@ function accessSource(target: EntityModel, description: string): string {
 define role ${target.name} {
   grant select on ${target.name};
 }
+`;
+}
+
+/** The handler class of an HTTP service (D212). */
+function httpHandlerClass(name: string, description: string): string {
+  const lower = name.toLowerCase();
+  return `"! <p class="shorttext synchronized">${description}</p>
+CLASS ${lower} DEFINITION
+  PUBLIC
+  CREATE PUBLIC.
+
+  PUBLIC SECTION.
+    INTERFACES if_http_service_extension.
+ENDCLASS.
+
+
+
+CLASS ${lower} IMPLEMENTATION.
+  METHOD if_http_service_extension~handle_request.
+    CASE request->get_method( ).
+      WHEN 'GET'.
+        response->set_content_type( 'text/plain' ).
+        response->set_text( |Hello { cl_abap_context_info=>get_user_technical_name( ) }| ).
+      WHEN OTHERS.
+        response->set_status( i_code = 405 i_reason = 'Method Not Allowed' ).
+    ENDCASE.
+  ENDMETHOD.
+ENDCLASS.
 `;
 }
 
@@ -660,6 +689,18 @@ export function generateObject(dir: string, kind: string, name: string, options:
         return { written: [], error: `${options.type ?? ""}: a built-in type is expected, e.g. --type abap.char(10)` };
       }
       files.push(kind === "domain" ? [`${lower}.doma.xml`, domainXml(name, description, builtIn)] : [`${lower}.dtel.xml`, dataElementXml(name, description, { type: builtIn })]);
+      break;
+    }
+    case "http": {
+      const handler = options.for ?? `zcl_${lower.replace(/^[zy]_?/, "")}`.slice(0, 30);
+      if (!NAME.test(handler) || handler.length > 30) {
+        return { written: [], error: `${handler}: not the name of a class` };
+      }
+      files.push([`${lower}.http.xml`, httpXml(name, description, handler)]);
+      // a handler class that exists is only named
+      if (!loadProject(root).files.some((f) => f.type === "CLAS" && f.name === handler.toUpperCase())) {
+        files.push([`${handler.toLowerCase()}.clas.abap`, httpHandlerClass(handler, description)]);
+      }
       break;
     }
     case "bcobject": {

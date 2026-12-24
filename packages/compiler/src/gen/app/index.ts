@@ -215,6 +215,13 @@ JOBS=
 JOBS_POLL_SECONDS=
 `;
 
+const HTTP_LINES = `
+# HTTP services (D212): a technical user <NAME> who calls them with HTTP basic authentication, its
+# password (20 characters or more: openssl rand -base64 32) and its business roles, by commas.
+#COMMUNICATION_USER_PARTNER_PASSWORD=
+#COMMUNICATION_USER_PARTNER_ROLES=
+`;
+
 const EVENTS_LINES = `
 # RAP business events with an event binding (D134): each instance is POSTed as a CloudEvent
 # (application/cloudevents+json) to EVENTS_URL; without it, the events stay in the table rapt_event.
@@ -441,7 +448,7 @@ export function generateScaffold(model: Model, diagnostics: Diagnostics, options
     { path: "docker-compose.yml", content: compose(name) },
     { path: "identity.env", content: IDENTITY_ENV },
     { path: "keycloak/rapt-realm.json", content: `${JSON.stringify(realm(model), null, 2)}\n` },
-    { path: ".env.example", content: `${ENV_EXAMPLE}${destinationLines(options.destinations ?? [])}${model.services?.mail === true ? MAIL_LINES : ""}${(model.events?.bindings.length ?? 0) > 0 ? EVENTS_LINES : ""}${model.services?.jobs === true ? JOBS_LINES : ""}` },
+    { path: ".env.example", content: `${ENV_EXAMPLE}${destinationLines(options.destinations ?? [])}${model.services?.mail === true ? MAIL_LINES : ""}${(model.events?.bindings.length ?? 0) > 0 ? EVENTS_LINES : ""}${model.services?.jobs === true ? JOBS_LINES : ""}${model.httpServices === undefined ? "" : HTTP_LINES}` },
     { path: "README.md", content: readme(model, name, options.destinations ?? []) },
     ...vendorPackage(modelDir, "open-rap-model", {}),
     ...vendorPackage(runtimeDir, "open-rap-runtime", { "@open-rap/model": "file:../open-rap-model" }),

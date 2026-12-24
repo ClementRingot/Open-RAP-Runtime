@@ -18,6 +18,7 @@ import { FRAMEWORK_SOURCES, KERNEL_CLASS } from "./framework.js";
 import { EnumCatalog, enumTextOperands } from "./enum-text.js";
 import { QUERY_FRAMEWORK_SOURCES } from "./framework-query.js";
 import { frameworkClosure, frameworkObjectName } from "./framework-utils.js";
+import { classHierarchy } from "../../ir/http-services.js";
 import { BdefCatalog, findModelProviders, findSaverClasses, poolBdefOf, rewriteAbapFile } from "./rewrite.js";
 import { frameworkDictionary, shadowDataElement, shadowEntity, shadowTable } from "./shadow.js";
 import { SourceEdits } from "./tokens.js";
@@ -76,6 +77,8 @@ function objectsToRewrite(project: Project, model: Model, registry: abaplint.Reg
     ...(model.events?.handlers ?? []).map((h) => h.globalClass),
     // the classes of the application jobs (D135)
     ...(model.jobs?.catalogs ?? []).filter((c) => c.component === undefined).map((c) => c.className),
+    // the handler classes of the HTTP services (D212)
+    ...(model.httpServices ?? []).map((h) => h.className),
     // D185: the classes with tests, used by a business object or not
     ...(tests ? [...registry.getObjects()].filter((o) => o instanceof abaplint.ABAPObject && hasTests(o)).map((o) => o.getName()) : []),
   ].filter((c): c is string => c !== undefined);
@@ -154,6 +157,7 @@ export function abapSources(project: Project, model: Model, diagnostics: Diagnos
   for (const file of project.files.filter((f) => DDIC_TYPES.has(f.type) && f.extension === "xml")) {
     sources.push({ fileName: file.fileName, content: file.content, original: file.path });
   }
+  const httpHandlers = new Set((model.httpServices ?? []).flatMap((h) => classHierarchy(registry, h.className)));
   for (const key of objectsToRewrite(project, model, registry, tests)) {
     const [type = "", name = ""] = [key.slice(0, 4), key.slice(5)];
     const object = registry.getObject(type, name);
@@ -171,7 +175,7 @@ export function abapSources(project: Project, model: Model, diagnostics: Diagnos
         continue;
       }
       const original = project.files.find((f) => f.fileName === file.getFilename());
-      const rewritten = rewriteAbapFile(file, { catalog, diagnostics, file: original?.path ?? file.getFilename(), saverClasses, modelProviders, testClasses, testCode: tests && isTestCode(file), ...(pool === undefined ? {} : { pool }) });
+      const rewritten = rewriteAbapFile(file, { catalog, diagnostics, file: original?.path ?? file.getFilename(), saverClasses, modelProviders, testClasses, testCode: tests && isTestCode(file), ...(type === "CLAS" && httpHandlers.has(name) ? { tableWrites: true } : {}), ...(pool === undefined ? {} : { pool }) });
       const booleanTargets = statementBridges(registry).booleanTargets.get(file.getFilename());
       const content = replaceEnumConstants(rewritten, model.enumTypes ?? []);
       sources.push({
@@ -186,8 +190,8 @@ export function abapSources(project: Project, model: Model, diagnostics: Diagnos
     }
   }
   // the utilities of ABAP Cloud the project uses (D40), unless it has objects of the same name
-  // D135: the runner of the application jobs and cl_apj_rt_api, called by the kernel
-  const roots = [...sources.filter((s) => s.original !== undefined), ...((model.jobs?.catalogs ?? []).some((c) => c.component === undefined) ? [{ content: "cl_apj_rt_api zrap_cl_apj_runner" }] : [])];
+  // D135: the runner of the application jobs and cl_apj_rt_api, called by the kernel; D212: the one of the HTTP services
+  const roots = [...sources.filter((s) => s.original !== undefined), ...((model.jobs?.catalogs ?? []).some((c) => c.component === undefined) ? [{ content: "cl_apj_rt_api zrap_cl_apj_runner" }] : []), ...(model.httpServices === undefined ? [] : [{ content: "zrap_cl_http_service" }])];
   for (const util of frameworkClosure(roots)) {
     const type = (util.fileName.split(".")[1] ?? "").toUpperCase();
     if (!projectObjects.has(`${type}:${frameworkObjectName(util.fileName).toUpperCase()}`)) {

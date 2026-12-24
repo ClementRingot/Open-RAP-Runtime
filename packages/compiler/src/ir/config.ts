@@ -8,14 +8,15 @@
  * - `standard` (default): the sources behave as on SAP; what SAP refuses, Open RAP Runtime refuses.
  *   A project that builds in this mode can be imported and activated on SAP.
  * - `enhanced`: Open RAP Runtime extensions that SAP does not have: a managed BO with unmanaged save
- *   on a custom entity (D43), `field ( mandatory )` checked when saving without a validation.
+ *   on a custom entity (D43), `field ( mandatory )` checked when saving without a validation, HTTP
+ *   services callable without sign-in (D212).
  *
  * `rapt … --mode standard|enhanced` overrides the file.
  */
 
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import type { Floorplan, OverviewCardModel, ProjectMode, UiConfigModel, UiPageSettings } from "@open-rap/model";
+import type { Floorplan, HttpPublicAccessModel, OverviewCardModel, ProjectMode, UiConfigModel, UiPageSettings } from "@open-rap/model";
 import type { Diagnostics } from "../diagnostics.js";
 import type { Project } from "../input/project.js";
 import { readExtensions } from "./ui-extensions.js";
@@ -28,6 +29,8 @@ export interface ProjectConfig {
   mode: ProjectMode;
   /** `ui` of rapt/config.json (D53), checked against the service by the IR builder. */
   ui?: UiConfigModel;
+  /** `http.services` of rapt/config.json (D212): HTTP service (upper case) → access without sign-in. */
+  http?: Record<string, HttpPublicAccessModel>;
 }
 
 const FLOORPLANS: readonly Floorplan[] = ["listReport", "worklist", "analyticalListPage", "formEntry"];
@@ -134,6 +137,46 @@ function readSettings(value: unknown, error: (message: string) => undefined): Re
   return result;
 }
 
+/** The access without sign-in to an HTTP service, when its settings leave something out. */
+const PUBLIC_ACCESS = { requestsPerMinute: 120, maxBodyKB: 1024 };
+
+/** `http`: { services: { NAME: { public: true | { user, roles, requestsPerMinute, maxBodyKB } } } } (D212). */
+function readHttp(value: unknown, diagnostics: Diagnostics, at: { file: string; line: number }): Record<string, HttpPublicAccessModel> | undefined {
+  const error = (message: string): undefined => {
+    diagnostics.error("HTTP003", `${CONFIG_FILE}: http${message}`, at);
+    return undefined;
+  };
+  const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+  if (!isObject(value) || Object.keys(value).some((k) => k !== "services") || !isObject(value["services"] ?? {})) {
+    return error(" must be an object { services: { <HTTP service>: { public } } }");
+  }
+  const result: Record<string, HttpPublicAccessModel> = {};
+  for (const [name, settings] of Object.entries((value["services"] ?? {}) as Record<string, unknown>)) {
+    const where = `.services.${name}`;
+    if (!isObject(settings) || Object.keys(settings).some((k) => k !== "public")) return error(`${where} must be an object { public }`);
+    const access = settings["public"];
+    if (access === undefined || access === false) continue;
+    if (access !== true && !isObject(access)) return error(`${where}.public must be true, false or an object { user, roles, requestsPerMinute, maxBodyKB }`);
+    const given = access === true ? {} : access;
+    const unknown = Object.keys(given).find((k) => !["user", "roles", "requestsPerMinute", "maxBodyKB"].includes(k));
+    if (unknown !== undefined) return error(`${where}.public.${unknown} is unknown: user, roles, requestsPerMinute, maxBodyKB`);
+    const user = given["user"] ?? name.replace(/^.*\//, "").slice(0, 12);
+    if (typeof user !== "string" || !/^[A-Za-z][A-Za-z0-9_]{0,11}$/.test(user)) return error(`${where}.public.user must be a user name: a letter, then letters, digits and _, at most 12 characters`);
+    const roles = given["roles"] ?? [];
+    if (!Array.isArray(roles) || roles.some((r) => typeof r !== "string" || r === "" || r === "*")) return error(`${where}.public.roles must be a list of business roles`);
+    const limit = (key: keyof typeof PUBLIC_ACCESS, max: number): number | undefined => {
+      const number = given[key] ?? PUBLIC_ACCESS[key];
+      return typeof number === "number" && Number.isInteger(number) && number >= 1 && number <= max ? number : undefined;
+    };
+    const requestsPerMinute = limit("requestsPerMinute", 60_000);
+    if (requestsPerMinute === undefined) return error(`${where}.public.requestsPerMinute must be a whole number from 1 to 60000`);
+    const maxBodyKB = limit("maxBodyKB", 20_480);
+    if (maxBodyKB === undefined) return error(`${where}.public.maxBodyKB must be a whole number from 1 to 20480`);
+    result[name.toUpperCase()] = { user: user.toUpperCase(), roles: roles as string[], requestsPerMinute, maxBodyKB };
+  }
+  return result;
+}
+
 export function loadConfig(project: Project, diagnostics: Diagnostics, override?: string): ProjectConfig {
   const config: ProjectConfig = { mode: "standard" };
   const file = path.join(project.root, CONFIG_FILE);
@@ -159,6 +202,9 @@ export function loadConfig(project: Project, diagnostics: Diagnostics, override?
         } else if (name === "ui") {
           const ui = readUi(value, diagnostics, at);
           if (ui !== undefined) config.ui = ui;
+        } else if (name === "http") {
+          const http = readHttp(value, diagnostics, at);
+          if (http !== undefined && Object.keys(http).length > 0) config.http = http;
         } else if (name === "components" || name === "released") {
           // D159: read with the sources of the project (input/components.ts)
         } else if (name !== "$schema") {

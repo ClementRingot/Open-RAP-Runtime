@@ -161,6 +161,7 @@ export const GENERATE_KINDS: GenerateKind[] = [
   { kind: "custom", label: "Custom entity and its query class" },
   { kind: "service", label: "Service definition", source: { of: "entity", option: "--from", prompt: "Exposed entity" }, name: (entity) => `ZUI_${entity.toUpperCase().replace(/^[ZY][A-Z0-9]*?_[A-Z]_/, "")}` },
   { kind: "binding", label: "Service binding OData V4", source: { of: "srvd", option: "--for", prompt: "Service definition" }, name: (srvd) => bindingName(srvd) },
+  { kind: "http", label: "HTTP service and its handler class" },
   { kind: "class", label: "ABAP class" },
   { kind: "interface", label: "ABAP interface" },
 ];
@@ -251,6 +252,7 @@ export const OBJECT_GROUPS: Array<{ id: string; label: string; pattern: RegExp }
   { id: "bdef", label: "Behavior definitions", pattern: /\.bdef\.asbdef$/i },
   { id: "srvd", label: "Service definitions", pattern: /\.srvd\.srvdsrv$/i },
   { id: "srvb", label: "Service bindings", pattern: /\.srvb\.xml$/i },
+  { id: "http", label: "HTTP services", pattern: /\.http\.xml$/i },
   { id: "abap", label: "Classes and interfaces", pattern: /\.(clas|intf)\.abap$/i },
 ];
 

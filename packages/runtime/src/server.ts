@@ -11,7 +11,9 @@
  *   `OIDC_USER_CLAIM`, `OIDC_MCP_SCOPES` (scopes in the OAuth metadata of /mcp, D113), `SESSION_SECRET`;
  * - `AUTHORIZATIONS_FILE`: roles replacing those of rapt/authorizations.json (D34);
  * - `DEV_OAUTH=on` (development mode only): the development OAuth 2.0 server under /oauth,
- *   clients `DEV_OAUTH_CLIENTS` (JSON, default rapt-client / rapt-secret and rapt-pkce) (D60).
+ *   clients `DEV_OAUTH_CLIENTS` (JSON, default rapt-client / rapt-secret and rapt-pkce) (D60);
+ * - `COMMUNICATION_USER_<NAME>_PASSWORD`, `COMMUNICATION_USER_<NAME>_ROLES`: the technical users
+ *   who call the HTTP services with HTTP basic authentication (D212).
  */
 
 import { existsSync, readFileSync } from "node:fs";
@@ -29,6 +31,7 @@ import { componentReads, viewRecovery } from "./db/component-schema.js";
 import { logSupport } from "./support.js";
 import { applySchema, createSearchPathSchema, createPostgresDatabase, embeddedDatabase, type Database } from "./db/database.js";
 import { applySeed } from "./db/seed.js";
+import { CommunicationUsers } from "./auth/communication-users.js";
 import { identityEnvironment, identityFromEnvironment } from "./identity/environment.js";
 import { RapRuntime } from "./rap/runtime.js";
 import { cdnFromEnvironment } from "./ui/plugin.js";
@@ -87,6 +90,11 @@ export async function start(options: StartOptions): Promise<RunningServer> {
       : new Authorizations(authorizationsFromJson(JSON.parse(readFileSync(path.resolve(file), "utf8")), model.authorizations?.objects ?? []));
   const auth = authFromEnvironment(env, publicUrl, authorizations.claims());
   authWarnings(env, publicUrl).forEach((line) => process.stderr.write(`${line}\n`));
+  const communicationUsers = new CommunicationUsers(env);
+  // D212: what everybody can call is said at each start
+  for (const service of model.httpServices?.filter((h) => h.public !== undefined) ?? []) {
+    process.stderr.write(`HTTP service ${service.name}: ${service.path} is public, without sign-in (it runs as ${service.public?.user})\n`);
+  }
   const db = options.db ?? (await databaseFromEnvironment(env));
   await logSupport(platform, db, (line) => void process.stderr.write(`${line}\n`));
   // SCHEMA: apply (adjusts the tables, refuses a loss of data), convert (also with a loss of data,
@@ -146,6 +154,7 @@ export async function start(options: StartOptions): Promise<RunningServer> {
     ...(apis.length === 0 ? {} : { apis }),
     db,
     auth,
+    communicationUsers,
     ...(devOAuth === undefined ? {} : { devOAuth }),
     ...(identity === undefined ? {} : { identity }),
     logger: { level: env["LOG_LEVEL"] ?? "info" },

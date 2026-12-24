@@ -374,6 +374,13 @@ export function resolveLaunchpad(file: string, diagnostics: Diagnostics, options
         diagnostics.error("LPD005", `the applications ${other.id} and ${app.id} both serve ${servicePath}: the launchpad cannot tell their requests apart`, at);
       }
     }
+    // D212: an HTTP service has the same path in every application
+    for (const service of app.model?.httpServices ?? []) {
+      const other = apps.find((a) => a.model?.httpServices?.some((h) => h.path === service.path) === true);
+      if (other !== undefined) {
+        diagnostics.error("LPD005", `the applications ${other.id} and ${app.id} both have the HTTP service ${service.name}: the launchpad cannot tell their requests apart`, at);
+      }
+    }
     apps.push(app);
   }
 
@@ -575,7 +582,7 @@ export function resolveLaunchpad(file: string, diagnostics: Diagnostics, options
   const model: LaunchpadModel = {
     title: text(source.title) ?? "Launchpad",
     ...(help !== undefined && /^(https?:\/\/[^\s]+|\/[^\s]*)$/.test(help) ? { help } : {}),
-    apps: apps.map((a) => ({ id: a.id, title: a.title, url: a.url, servicePaths: a.servicePaths, ...(a.model?.services?.notifications === true ? { notifications: true } : {}), ...(adminAreas(a.model?.services).length === 0 ? {} : { admin: adminAreas(a.model?.services) }), ...(Object.keys(catalogsByRole(a.model?.authorizations)).length === 0 ? {} : { catalogs: catalogsByRole(a.model?.authorizations) }), ...(a.model?.businessConfigurations === undefined ? {} : { configurations: launchpadConfigurations(a.model) }) })),
+    apps: apps.map((a) => ({ id: a.id, title: a.title, url: a.url, servicePaths: a.servicePaths, ...(a.model?.httpServices === undefined ? {} : { httpServices: a.model.httpServices.map((h) => ({ path: h.path, ...(h.public === undefined ? {} : { maxBodyKB: h.public.maxBodyKB }) })) }), ...(a.model?.services?.notifications === true ? { notifications: true } : {}), ...(adminAreas(a.model?.services).length === 0 ? {} : { admin: adminAreas(a.model?.services) }), ...(Object.keys(catalogsByRole(a.model?.authorizations)).length === 0 ? {} : { catalogs: catalogsByRole(a.model?.authorizations) }), ...(a.model?.businessConfigurations === undefined ? {} : { configurations: launchpadConfigurations(a.model) }) })),
     groups,
     ...(spaces === undefined ? {} : { spaces }),
     claims,

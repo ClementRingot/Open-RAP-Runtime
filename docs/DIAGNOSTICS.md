@@ -98,7 +98,7 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | ABP004 | error | ABAP error (abaplint): syntax of the original sources, complete check of the rewritten sources, at the original line |
 | ABP005 | error | Malformed EML statement or unsupported form (`OPERATIONS`, `RELATING TO`…) |
 | ABP006 | error | Unknown name in the EML or a derived type: BDEF, entity, field, association, action; on a BO interface, an operation it does not use, or `IN LOCAL MODE` (D160) |
-| ABP007 | error | Unsupported construct: ABAP SQL write outside the saver class, `WITH`, `SELECT … ENDSELECT` with a field list into an inline target, a list of targets or by `PACKAGE SIZE`, EML on a projection, `GET PERMISSIONS`, out-of-scope derived type or handler |
+| ABP007 | error | Unsupported construct: ABAP SQL write outside the saver class (allowed in the handler class of an HTTP service, D212), `WITH`, `SELECT … ENDSELECT` with a field list into an inline target, a list of targets or by `PACKAGE SIZE`, EML on a projection, `GET PERMISSIONS`, out-of-scope derived type or handler |
 | ABP008 | error | Internal error (generated ABAP) or error of the transpiler |
 | ABP009 | error | Result of a `SELECT` abaplint does not type (literal, aggregate other than `COUNT(*)`, `MAX` and `MIN`, expression) in an inline declaration: declare the target |
 | ABP010 | error | `AUTHORITY-CHECK` on a field the authorization object does not have |
@@ -163,6 +163,10 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | FORM002 | error | Print form: a data provider (`dataProvider` of `form.json`) that is not a service definition of the sources (D145) |
 | FORM003 | error | Print form: an HTML template of the application (`layout.html`) in the standard mode, where a form has an XDP layout rendered by the Adobe Document Services (D145) |
 | FORM004 | error | Print form: an HTML template whose blocks (`{{#each}}`, `{{#if}}`, `{{else}}`) are not balanced (D145) |
+| HTTP001 | error | HTTP service (`<name>.http.xml`) that is not an abapGit file, or that names no class of the sources (D212) |
+| HTTP002 | error, warning | HTTP service whose handler class is missing from the sources or does not implement `if_http_service_extension`; warning when the file names several handler classes (the first one answers) (D212) |
+| HTTP003 | error, warning | Malformed `http` of `rapt/config.json`, or an HTTP service the sources do not have; warning for a role that `rapt/authorizations.json` does not define (D212) |
+| HTTP004 | error | HTTP service without sign-in (`http.services.<NAME>.public`) in the standard mode: it needs `"mode": "enhanced"` (D212) |
 | SAJC001 | error | Unreadable application job catalog entry (`<name>.sajc.json`), or one without a class (`generalInformation.className`) (D135) |
 | SAJC002 | error | Job catalog entry of a class missing from the sources, or of a class that implements neither `if_apj_rt_run` nor `if_apj_rt_exec_object` (D135) |
 | SAJC003 | error | Job catalog entry: a parameter that is not a public attribute of an `if_apj_rt_run` class, or a selname longer than 8 characters (D135) |

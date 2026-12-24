@@ -37,8 +37,11 @@ export class AbapUsers {
     return this.ready;
   }
 
-  /** The ABAP name of an identifier of the identity provider, given at its first request. */
-  public async name(id: string): Promise<string> {
+  /**
+   * The ABAP name of an identifier of the identity provider, given at its first request.
+   * `wanted`: the name it gets when it is free (default: the identifier).
+   */
+  public async name(id: string, wanted = id): Promise<string> {
     const cached = this.names.get(id);
     if (cached !== undefined) {
       return cached;
@@ -48,7 +51,7 @@ export class AbapUsers {
     const find = async (): Promise<string | undefined> =>
       (await sql<{ abap_name: string }>`SELECT abap_name FROM rapt_abap_user WHERE idp_id = ${id}`.execute(db)).rows[0]?.abap_name;
     let name = await find();
-    const upper = id.toUpperCase();
+    const upper = wanted.toUpperCase();
     // the identifier itself, then generated names; another process may give the same one first
     for (let attempt = 0; name === undefined && attempt < 5; attempt++) {
       const candidate =
@@ -71,7 +74,7 @@ export class AbapUsers {
 
   /** The user with their own ABAP name. */
   public async resolve(user: User): Promise<User> {
-    const name = await this.name(user.id);
+    const name = await this.name(user.id, user.authenticatedBy === "communication" ? user.name : undefined);
     return name === user.abapName ? user : { ...user, abapName: name };
   }
 }

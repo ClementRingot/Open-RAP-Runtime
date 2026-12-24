@@ -212,6 +212,8 @@ export interface AbapSqlLuw {
   writable: boolean;
   /** An ABAP Unit test runs (D185): it may end its LUW itself. */
   unit?: { commit(): Promise<void>; rollback(): Promise<void>; source: AbapSqlSource };
+  /** The handler class of an HTTP service runs (D212): it ends its LUWs itself. */
+  session?: { commit(): Promise<void>; rollback(): Promise<void> };
 }
 
 /**
@@ -259,17 +261,19 @@ export class AbapSqlClient {
 
   /** COMMIT WORK: the RAP runtime ends the LUW, a handler cannot (a runtime error in RAP too). */
   public async commit(): Promise<void> {
-    const { unit } = this.luw();
-    if (unit !== undefined) {
-      return unit.commit();
+    const { unit, session } = this.luw();
+    const own = unit ?? session;
+    if (own !== undefined) {
+      return own.commit();
     }
     throw new AbapSqlError("COMMIT WORK is not allowed in a behavior pool: the RAP runtime ends the LUW");
   }
 
   public async rollback(): Promise<void> {
-    const { unit } = this.luw();
-    if (unit !== undefined) {
-      return unit.rollback();
+    const { unit, session } = this.luw();
+    const own = unit ?? session;
+    if (own !== undefined) {
+      return own.rollback();
     }
     throw new AbapSqlError("ROLLBACK WORK is not allowed in a behavior pool: the RAP runtime ends the LUW");
   }

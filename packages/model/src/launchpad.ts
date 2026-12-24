@@ -14,6 +14,11 @@ export interface LaunchpadApp {
   url: string;
   /** The service roots of the application (`/sap/opu/odata4/…/`), forwarded to it unchanged. */
   servicePaths: string[];
+  /**
+   * D212: the HTTP services of the application, forwarded to it unchanged. The application signs
+   * their callers in (a technical user, a public service); `maxBodyKB`: of a public one.
+   */
+  httpServices?: Array<{ path: string; maxBodyKB?: number }>;
   /** D137: the application has launchpad notifications (`<service path>$notifications`). */
   notifications?: boolean;
   /** D138: what the administration apps of the launchpad manage in the application (`<service path>$admin/<area>`). */

@@ -315,7 +315,7 @@ the authorizations of the applications read are kept in the session: ${model.cla
 
 | Application | Mounted at | Services | Variable |
 |---|---|---|---|
-${model.apps.map((a) => `| ${a.title} | \`/apps/${a.id}/\` | ${a.servicePaths.map((p) => `\`${p}\``).join("<br>") || "—"} | \`${appUrlVariable(a.id)}\` |`).join("\n")}
+${model.apps.map((a) => `| ${a.title} | \`/apps/${a.id}/\` | ${[...a.servicePaths, ...(a.httpServices ?? []).map((h) => h.path)].map((p) => `\`${p}\``).join("<br>") || "—"} | \`${appUrlVariable(a.id)}\` |`).join("\n")}
 
 ## AI agents: one MCP server
 

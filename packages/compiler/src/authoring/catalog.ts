@@ -123,6 +123,16 @@ export const OBJECT_CATALOG: CatalogEntry[] = [
     ],
   },
   {
+    kind: "http",
+    category: "Business Services",
+    label: "HTTP service",
+    description: "Path /sap/bc/http/sap/<name> answered by an ABAP class (if_http_service_extension), and that class (D212).",
+    files: ".http.xml, .clas.abap",
+    maxLength: 30,
+    namePattern: "ZXX_WEBHOOK",
+    inputs: [{ option: "--for", label: "Handler class (optional)", required: false }],
+  },
+  {
     kind: "bcobject",
     category: "Business Services",
     label: "Business configuration maintenance object",

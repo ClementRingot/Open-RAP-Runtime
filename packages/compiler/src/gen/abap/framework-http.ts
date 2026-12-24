@@ -5,6 +5,9 @@
  * the service consumption model (/iwbep/cl_cp_factory_remote, cl_web_odata_client_factory and the
  * /iwbep/if_cp_* requests). The ABAP keeps the state of the objects; the kernel (ZRAP_EML) does
  * the network calls, reads the $metadata of the remote service and converts the values.
+ *
+ * The same request and response serve the HTTP services (decision D212): the class of
+ * IF_HTTP_SERVICE_EXTENSION reads the request the kernel received and fills the response.
  */
 
 import type { FrameworkSource } from "./framework.js";
@@ -130,6 +133,9 @@ const IF_WEB_HTTP_REQUEST = `INTERFACE if_web_http_request PUBLIC.
   METHODS get_binary RETURNING VALUE(r_value) TYPE xstring.
   METHODS set_form_field IMPORTING i_name TYPE csequence i_value TYPE csequence RETURNING VALUE(r_value) TYPE REF TO if_web_http_request.
   METHODS set_form_fields IMPORTING i_fields TYPE name_value_pairs RETURNING VALUE(r_value) TYPE REF TO if_web_http_request.
+  METHODS get_form_field IMPORTING i_name TYPE csequence RETURNING VALUE(r_value) TYPE string.
+  METHODS get_form_fields RETURNING VALUE(r_value) TYPE name_value_pairs.
+  METHODS get_method RETURNING VALUE(r_value) TYPE string.
   METHODS set_authorization_basic IMPORTING i_username TYPE csequence i_password TYPE csequence RETURNING VALUE(r_value) TYPE REF TO if_web_http_request.
   METHODS set_authorization_bearer IMPORTING i_bearer TYPE csequence RETURNING VALUE(r_value) TYPE REF TO if_web_http_request.
 ENDINTERFACE.
@@ -146,7 +152,50 @@ const IF_WEB_HTTP_RESPONSE = `INTERFACE if_web_http_response PUBLIC.
   METHODS get_header_field IMPORTING i_name TYPE csequence RETURNING VALUE(r_value) TYPE string.
   METHODS get_header_fields RETURNING VALUE(r_value) TYPE if_web_http_request=>name_value_pairs.
   METHODS get_content_type RETURNING VALUE(r_value) TYPE string.
+  METHODS set_status IMPORTING i_code TYPE i i_reason TYPE csequence OPTIONAL RETURNING VALUE(r_value) TYPE REF TO if_web_http_response.
+  METHODS set_text IMPORTING i_text TYPE csequence RETURNING VALUE(r_value) TYPE REF TO if_web_http_response RAISING cx_web_message_error.
+  METHODS set_binary IMPORTING i_data TYPE xsequence RETURNING VALUE(r_value) TYPE REF TO if_web_http_response RAISING cx_web_message_error.
+  METHODS set_header_field IMPORTING i_name TYPE csequence i_value TYPE csequence RETURNING VALUE(r_value) TYPE REF TO if_web_http_response.
+  METHODS set_header_fields IMPORTING i_fields TYPE if_web_http_request=>name_value_pairs RETURNING VALUE(r_value) TYPE REF TO if_web_http_response.
+  METHODS delete_header_field IMPORTING i_name TYPE csequence RETURNING VALUE(r_value) TYPE REF TO if_web_http_response.
+  METHODS set_content_type IMPORTING content_type TYPE csequence RETURNING VALUE(r_value) TYPE REF TO if_web_http_response.
 ENDINTERFACE.
+`;
+
+/** The handler class of an HTTP service (D212). */
+const IF_HTTP_SERVICE_EXTENSION = `INTERFACE if_http_service_extension PUBLIC.
+  METHODS handle_request
+    IMPORTING request  TYPE REF TO if_web_http_request
+              response TYPE REF TO if_web_http_response.
+ENDINTERFACE.
+`;
+
+/** Runs the handler class of an HTTP service on the request of the kernel (D212). */
+const ZRAP_CL_HTTP_SERVICE = `CLASS zrap_cl_http_service DEFINITION PUBLIC FINAL CREATE PRIVATE.
+  PUBLIC SECTION.
+    CLASS-METHODS zrap_run IMPORTING class_name TYPE string.
+ENDCLASS.
+
+CLASS zrap_cl_http_service IMPLEMENTATION.
+  METHOD zrap_run.
+    DATA handler TYPE REF TO if_http_service_extension.
+    DATA request TYPE REF TO zrap_cl_http_request.
+    DATA response TYPE REF TO zrap_cl_http_response.
+    DATA empty TYPE zrap_if_http=>tt_header.
+    CREATE OBJECT request.
+    request->zrap_receive( ).
+    CREATE OBJECT response
+      EXPORTING
+        status  = 200
+        reason  = \`\`
+        headers = empty
+        body    = \`\`
+        binary  = VALUE #( ).
+    CREATE OBJECT handler TYPE (class_name).
+    handler->handle_request( request = request response = response ).
+    response->zrap_answer( ).
+  ENDMETHOD.
+ENDCLASS.
 `;
 
 /** Names and values of common header fields. */
@@ -205,9 +254,43 @@ const ZRAP_CL_HTTP_REQUEST = `CLASS zrap_cl_http_request DEFINITION PUBLIC FINAL
     DATA form TYPE zrap_if_http=>tt_header READ-ONLY.
     DATA body TYPE string READ-ONLY.
     DATA binary TYPE xstring READ-ONLY.
+    "! The request an HTTP service received (D212).
+    METHODS zrap_receive.
+  PRIVATE SECTION.
+    DATA method TYPE string.
 ENDCLASS.
 
 CLASS zrap_cl_http_request IMPLEMENTATION.
+  METHOD zrap_receive.
+    zrap_eml=>http_service_request(
+      IMPORTING method  = method
+                path    = path
+                query   = query
+                headers = headers
+                form    = form
+                body    = body
+                binary  = binary ).
+  ENDMETHOD.
+
+  METHOD if_web_http_request~get_method.
+    r_value = method.
+  ENDMETHOD.
+
+  METHOD if_web_http_request~get_form_field.
+    DATA name TYPE string.
+    name = to_lower( |{ i_name }| ).
+    LOOP AT form INTO DATA(field).
+      IF to_lower( field-name ) = name.
+        r_value = field-value.
+        RETURN.
+      ENDIF.
+    ENDLOOP.
+  ENDMETHOD.
+
+  METHOD if_web_http_request~get_form_fields.
+    r_value = form.
+  ENDMETHOD.
+
   METHOD if_web_http_request~set_uri_path.
     path = i_uri_path.
     r_value = me.
@@ -318,6 +401,8 @@ const ZRAP_CL_HTTP_RESPONSE = `CLASS zrap_cl_http_response DEFINITION PUBLIC FIN
                 headers TYPE zrap_if_http=>tt_header
                 body    TYPE string
                 binary  TYPE xstring.
+    "! Gives the response of an HTTP service to the kernel (D212).
+    METHODS zrap_answer.
   PRIVATE SECTION.
     DATA status TYPE i.
     DATA reason TYPE string.
@@ -333,6 +418,59 @@ CLASS zrap_cl_http_response IMPLEMENTATION.
     me->headers = headers.
     me->body = body.
     me->binary = binary.
+  ENDMETHOD.
+
+  METHOD zrap_answer.
+    zrap_eml=>http_service_response(
+      status  = status
+      reason  = reason
+      headers = headers
+      body    = body
+      binary  = binary ).
+  ENDMETHOD.
+
+  METHOD if_web_http_response~set_status.
+    status = i_code.
+    reason = i_reason.
+    r_value = me.
+  ENDMETHOD.
+
+  METHOD if_web_http_response~set_text.
+    body = i_text.
+    CLEAR binary.
+    r_value = me.
+  ENDMETHOD.
+
+  METHOD if_web_http_response~set_binary.
+    binary = i_data.
+    CLEAR body.
+    r_value = me.
+  ENDMETHOD.
+
+  METHOD if_web_http_response~set_header_field.
+    DATA name TYPE string.
+    name = to_lower( |{ i_name }| ).
+    DELETE headers WHERE name = name.
+    APPEND VALUE #( name = name value = |{ i_value }| ) TO headers.
+    r_value = me.
+  ENDMETHOD.
+
+  METHOD if_web_http_response~set_header_fields.
+    LOOP AT i_fields INTO DATA(field).
+      if_web_http_response~set_header_field( i_name = field-name i_value = field-value ).
+    ENDLOOP.
+    r_value = me.
+  ENDMETHOD.
+
+  METHOD if_web_http_response~delete_header_field.
+    DATA name TYPE string.
+    name = to_lower( |{ i_name }| ).
+    DELETE headers WHERE name = name.
+    r_value = me.
+  ENDMETHOD.
+
+  METHOD if_web_http_response~set_content_type.
+    r_value = if_web_http_response~set_header_field( i_name = 'content-type' i_value = content_type ).
   ENDMETHOD.
 
   METHOD if_web_http_response~get_status.
@@ -982,6 +1120,8 @@ export const HTTP_FRAMEWORK_SOURCES: FrameworkSource[] = [
   { fileName: file("cl_http_destination_provider", "clas"), source: CL_HTTP_DESTINATION_PROVIDER },
   { fileName: file("if_web_http_request", "intf"), source: IF_WEB_HTTP_REQUEST },
   { fileName: file("if_web_http_response", "intf"), source: IF_WEB_HTTP_RESPONSE },
+  { fileName: file("if_http_service_extension", "intf"), source: IF_HTTP_SERVICE_EXTENSION },
+  { fileName: file("zrap_cl_http_service", "clas"), source: ZRAP_CL_HTTP_SERVICE },
   { fileName: file("if_web_http_header", "intf"), source: IF_WEB_HTTP_HEADER },
   { fileName: file("if_a4c_cp_service", "intf"), source: IF_A4C_CP_SERVICE },
   { fileName: file("if_web_http_client", "intf"), source: IF_WEB_HTTP_CLIENT },
@@ -1029,6 +1169,22 @@ export const HTTP_KERNEL_DEFINITIONS = `    "! URL of a destination of the envir
                 response_body    TYPE string
                 response_binary  TYPE xstring
       RAISING   cx_web_http_client_error.
+    "! The request the running HTTP service received (D212).
+    CLASS-METHODS http_service_request
+      EXPORTING method  TYPE string
+                path    TYPE string
+                query   TYPE string
+                headers TYPE zrap_if_http=>tt_header
+                form    TYPE zrap_if_http=>tt_header
+                body    TYPE string
+                binary  TYPE xstring.
+    "! The response of the running HTTP service.
+    CLASS-METHODS http_service_response
+      IMPORTING status  TYPE i
+                reason  TYPE string
+                headers TYPE zrap_if_http=>tt_header
+                body    TYPE string
+                binary  TYPE xstring.
     CLASS-METHODS odata_open
       IMPORTING version       TYPE string
                 base          TYPE string
@@ -1081,6 +1237,6 @@ export const HTTP_KERNEL_DEFINITIONS = `    "! URL of a destination of the envir
       RAISING   /iwbep/cx_gateway.
 `;
 
-export const HTTP_KERNEL_IMPLEMENTATIONS = ["destination", "base64_encode", "http_execute", "odata_open", "odata_key", "odata_filter", "odata_payload", "odata_request", "odata_fill"]
+export const HTTP_KERNEL_IMPLEMENTATIONS = ["destination", "base64_encode", "http_execute", "http_service_request", "http_service_response", "odata_open", "odata_key", "odata_filter", "odata_payload", "odata_request", "odata_fill"]
   .map((m) => `  METHOD ${m}.\n  ENDMETHOD.\n`)
   .join("\n");

@@ -6494,3 +6494,43 @@ _The issues moved to the repository itself once public: see D74._
     confirmation popup) is a question of `conformance/btp/round-2.md`, and stays in KNOWN_GAPS.
 - **Tests**: `runtime/test/ui-save-messages.test.ts` (a warning after the save of a draft, the success
   of an action).
+
+## D212 — HTTP services
+
+- **Context**: a system calls the application without speaking OData: the webhook of a payment or cash
+  register provider, a partner who posts a file. The application had no way to receive it, and a
+  program in front of it had to translate the request.
+- **SAP**: the HTTP service of ABAP Cloud (*New → HTTP Service* in ADT) names a handler class with
+  `if_http_service_extension~handle_request`, which gets the request and the response. The class owns
+  its transaction: `MODIFY ENTITIES`, then `COMMIT ENTITIES` (SAP Help Portal). The callers are business
+  users, whose IAM apps list the service, or communication users with basic authentication or a client
+  certificate. No access is anonymous.
+- **Decision**:
+  - the object `<name>.http.xml`: the format is not documented, so the handler is the class of the
+    sources with `if_http_service_extension` (its own or inherited) that an element of the file
+    names. HTTP001 for a file without one, HTTP002 for a class that is missing or is not a handler;
+  - the path is `/sap/bc/http/sap/<name>` and all those below. The class sees the path below as
+    `~path_info`, with the other pseudo header fields of the ICF, and the body as the bytes received,
+    so that it can check a signature;
+  - the request is an ABAP session: each `COMMIT ENTITIES` or `COMMIT WORK` is a database commit, and
+    the next statement opens another LUW. A refused commit keeps its buffer until `ROLLBACK
+    ENTITIES`. At the end, the ABAP SQL writes are committed, as the implicit database commit of
+    SAP before the response, and the changes of business objects without `COMMIT ENTITIES` are lost,
+    which the log says. An uncaught exception undoes the running LUW and answers `500` without its text;
+  - the sign-in of the other services (a bearer token, or a session with a CSRF token), and the
+    communication users of the environment with HTTP basic authentication, on the HTTP services only.
+    The IAM apps name the service (D139). The class never sees the credentials;
+  - **in the enhanced mode only** (HTTP004 in the standard mode), `http.services.<NAME>.public` of
+    `rapt/config.json` opens a service to everybody: a webhook signs its requests and cannot sign in.
+    It runs as one technical user with the roles of the setting (none by default), whatever
+    credentials the caller sends. The requests per minute and the size of the body are limited, and
+    the start lists the public services;
+  - a launchpad forwards the HTTP services without a sign-in of its own: the application knows its
+    communication users and its public services. Two applications with the same service are LPD005.
+- **Why**: rule 1 of AGENTS.md for the class, its LUW and its callers. The access without sign-in
+  departs from SAP, so it is a setting of the enhanced mode, named service by service, never a default.
+- **Not decided by SAP's documentation**: the default status and content type, the pseudo header fields
+  and the file of abapGit (round 3, step 9f).
+- **Tests**: `compiler/test/http-services.test.ts` (the object, its diagnostics, the settings, `rapt
+  generate http`); `runtime/test/http-services.test.ts` (the request and the response, the LUWs, the
+  sign-in, the public access and its limits, the launchpad).
