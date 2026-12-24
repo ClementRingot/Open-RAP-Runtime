@@ -1,5 +1,12 @@
 # @open-rap/compiler
 
+## 0.16.1
+
+### Patch Changes
+
+- f926dba: A view reads views that the service does not expose, `UNION` branches included; `key cast( … )` in a view entity; `rapt test` leaves out the tests of the components; a doubled quote in an annotation of an access control (D214)
+- @open-rap/model@0.16.1
+
 ## 0.16.0
 
 ### Minor Changes
