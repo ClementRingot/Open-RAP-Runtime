@@ -7,18 +7,6 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:16
-        env:
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     env:
       # end-to-end test of the generated application (packages/runtime/test/e2e.test.ts)
       RAPT_E2E_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
@@ -27,6 +15,8 @@ jobs:
         with:
           # the merge base of a pull request, for the changeset check
           fetch-depth: 0
+      - name: PostgreSQL
+        run: scripts/ci-postgres.sh 16
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -80,22 +70,12 @@ jobs:
           - { node: 26, postgresql: 18 }
           - { node: 26, postgresql: 19 }
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:${{ matrix.postgresql }}
-        env:
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     env:
       RAPT_E2E_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
     steps:
       - uses: actions/checkout@v4
+      - name: PostgreSQL
+        run: scripts/ci-postgres.sh "${{ matrix.postgresql }}"
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -112,20 +92,10 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:16
-        env:
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     steps:
       - uses: actions/checkout@v4
+      - name: PostgreSQL
+        run: scripts/ci-postgres.sh 16
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
