@@ -1,5 +1,11 @@
 # open-rap-runtime-vscode
 
+## 0.15.0
+
+### Minor Changes
+
+- b794f35: HTTP services: a class with `if_http_service_extension` answers the requests to `/sap/bc/http/sap/<name>`, for a user, a communication user or, in the enhanced mode, without sign-in (D212)
+
 ## 0.14.6
 
 No changes in this release.

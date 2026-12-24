@@ -1,5 +1,16 @@
 # @open-rap/runtime
 
+## 0.15.0
+
+### Minor Changes
+
+- b794f35: HTTP services: a class with `if_http_service_extension` answers the requests to `/sap/bc/http/sap/<name>`, for a user, a communication user or, in the enhanced mode, without sign-in (D212)
+
+### Patch Changes
+
+- Updated dependencies [b794f35]
+  - @open-rap/model@0.15.0
+
 ## 0.14.6
 
 ### Patch Changes
