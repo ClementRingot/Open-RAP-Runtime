@@ -36,7 +36,7 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | CDS019 | error | Table entity name longer than 25 characters (D55) |
 | CDS020 | error | Table entity element: `null` key, key after a non-key element, `abap.string` or `abap.rawstring` without `null` (D55) |
 | CDS021 | error | Element of a CDS enumerated type in an exposed entity: SAP does not expose enumerated types in RAP OData services. In `enhanced` mode, OData enumeration type (D55) |
-| CDS022 | error | Invalid calculated element: type that cannot be derived (`NULL` alone, calculation on a string: add a `CAST`), unknown type in a `CAST`, number of arguments of a function, circular or unknown `$projection` reference, calculated element that is a key or has no alias (D67); an element of type STRING or RAWSTRING in a `SELECT DISTINCT` (D204); a CDS hierarchy that SAP refuses: source not a view entity, hierarchy association not a self association, START WHERE missing for a non-numeric parent, SIBLINGS ORDER BY missing, DEPTH without ORPHANS IGNORE, CYCLES BREAKUP without MULTIPLE PARENTS ALLOWED; an OData recursive hierarchy without node element or parent association (D108) |
+| CDS022 | error | Invalid calculated element: type that cannot be derived (`NULL` alone, calculation on a string: add a `CAST`), unknown type in a `CAST`, number of arguments of a function, circular or unknown `$projection` reference, calculated element that has no alias (D67) or is a key element of a projection view (D214); an element of type STRING or RAWSTRING in a `SELECT DISTINCT` (D204); a CDS hierarchy that SAP refuses: source not a view entity, hierarchy association not a self association, START WHERE missing for a non-numeric parent, SIBLINGS ORDER BY missing, DEPTH without ORPHANS IGNORE, CYCLES BREAKUP without MULTIPLE PARENTS ALLOWED; an OData recursive hierarchy without node element or parent association (D108) |
 | CDS023 | warning | Intent-based navigation (`#FOR_INTENT_BASED_NAVIGATION`, `#WITH_INTENT_BASED_NAVIGATION` in `@UI.lineItem`, `@UI.identification`, `@UI.fieldGroup`) without `semanticObject` nor `@Consumption.semanticObject` on the element: left out (D132) |
 | CDS025 | error | Include in a table entity other than `include SYCH_BDL_DRAFT_ADMIN_INC.* signature only;` (the draft admin data of a draft table, D164) |
 | CDS024 | error | `@Semantics.largeObject` on an element that is not a RAWSTRING (the element keeps its type), or its `mimeType` or `fileName` not an element of the entity (D133) |
@@ -61,7 +61,7 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | BDEF006 | error | Unknown association |
 | BDEF007 | error | Unknown persistent table |
 | BDEF008 | error | Mapping inconsistent with the CDS view or the table |
-| BDEF009 | error | Element without a matching column |
+| BDEF009 | error | Element without a matching column; a calculated key element (D214) |
 | BDEF010 | error | Implementation type missing |
 | BDEF011 | error | Behavior pool required |
 | BDEF012 | error | Statement forbidden in this type of BDEF |

@@ -375,7 +375,7 @@ Bridged while `@abaplint/core` does not know them; each bridge goes once it does
 | npm package `@open-rap/cli` (`rapt`, `npx @open-rap/cli`) | ✅ | D65, D112; archives of `pnpm pack` checked on each release before publication. |
 | Releases by Changesets (*Version packages* pull request, changelogs) and trusted publishing to npm, the Marketplace and Open VSX, without stored tokens | ✅ | D77, D78. |
 | Public contract recorded and tested; JSON schemas of the project files, checked by `rapt check` (CFG004, LPD018) and completed by VS Code | ✅ | D184, [PUBLIC_API.md](PUBLIC_API.md). |
-| ABAP Unit: `rapt test [--filter]… [--list] [--json]`, test includes and global test classes, `cl_abap_unit_assert`, `if_constraint`, EML with several LUWs in a test | 🟡 | D185. Rolled back after each test, on a database in memory. |
+| ABAP Unit: `rapt test [--filter]… [--list] [--json]`, test includes and global test classes, `cl_abap_unit_assert`, `if_constraint`, EML with several LUWs in a test | 🟡 | D185. Rolled back after each test, on a database in memory. The tests of a component run with the component (D214). |
 | Test doubles of the database: `cl_osql_test_environment`, `cl_cds_test_environment` (unit and hierarchy tests, redirection), EML on the doubles | 🟡 | D186. |
 | RAP BO test doubles: `cl_botd_txbufdbl_bo_test_env` (transactional buffer, fields handler, configured responses), `cl_botd_mockemlapi_bo_test_env` (mocked EML responses, verification of the calls) | 🟡 | D194. Without the actions handler of the buffer and the locks and permissions of the mock ([KNOWN_GAPS.md](../KNOWN_GAPS.md)). |
 | ABAP Unit in the Testing view of VS Code: the tests of the project, a run of a selection, the failures in the source | ✅ | D195. Without debugging and coverage. |

@@ -58,6 +58,11 @@ export interface AbapOptions {
 /** Objects copied as they are into the transpiler's registry. */
 const DDIC_TYPES = new Set(["DTEL", "DOMA", "TTYP", "MSAG"]);
 
+/** D214: whether an object is the one of a component, whose tests are its own (`rapt test` on the component). */
+function ofComponent(files: readonly SourceFile[] | undefined): boolean {
+  return files?.some((f) => f.component !== undefined) === true;
+}
+
 /** Behavior pools of the model and the classes and interfaces of the project they use. */
 function objectsToRewrite(project: Project, model: Model, registry: abaplint.Registry, tests: boolean): Set<string> {
   const candidates = new Map<string, SourceFile[]>();
@@ -79,8 +84,8 @@ function objectsToRewrite(project: Project, model: Model, registry: abaplint.Reg
     ...(model.jobs?.catalogs ?? []).filter((c) => c.component === undefined).map((c) => c.className),
     // the handler classes of the HTTP services (D212)
     ...(model.httpServices ?? []).map((h) => h.className),
-    // D185: the classes with tests, used by a business object or not
-    ...(tests ? [...registry.getObjects()].filter((o) => o instanceof abaplint.ABAPObject && hasTests(o)).map((o) => o.getName()) : []),
+    // D185: the classes with tests, used by a business object or not; not those of a component (D214)
+    ...(tests ? [...registry.getObjects()].filter((o) => o instanceof abaplint.ABAPObject && hasTests(o) && !ofComponent(candidates.get(`CLAS:${o.getName()}`))).map((o) => o.getName()) : []),
   ].filter((c): c is string => c !== undefined);
   const wanted = new Set<string>(pools.map((p) => `CLAS:${p.toUpperCase()}`).filter((k) => candidates.has(k)));
   const queue = [...wanted];
@@ -91,7 +96,7 @@ function objectsToRewrite(project: Project, model: Model, registry: abaplint.Reg
       continue;
     }
     for (const file of object.getABAPFiles()) {
-      if (!tests && TEST_INCLUDE.test(file.getFilename())) {
+      if ((!tests || ofComponent(candidates.get(key))) && TEST_INCLUDE.test(file.getFilename())) {
         continue;
       }
       for (const token of file.getTokens()) {
@@ -169,13 +174,14 @@ export function abapSources(project: Project, model: Model, diagnostics: Diagnos
     const pool = poolBdefOf(catalog, name, main);
     const saverClasses = findSaverClasses(files);
     const modelProviders = findModelProviders(files);
-    const testClasses = tests ? new Set<string>() : testIncludeClasses(files);
+    const ownTests = tests && !ofComponent(project.files.filter((f) => f.type === type && f.name === name));
+    const testClasses = ownTests ? new Set<string>() : testIncludeClasses(files);
     for (const file of files) {
-      if (!tests && TEST_INCLUDE.test(file.getFilename())) {
+      if (!ownTests && TEST_INCLUDE.test(file.getFilename())) {
         continue;
       }
       const original = project.files.find((f) => f.fileName === file.getFilename());
-      const rewritten = rewriteAbapFile(file, { catalog, diagnostics, file: original?.path ?? file.getFilename(), saverClasses, modelProviders, testClasses, testCode: tests && isTestCode(file), ...(type === "CLAS" && httpHandlers.has(name) ? { tableWrites: true } : {}), ...(pool === undefined ? {} : { pool }) });
+      const rewritten = rewriteAbapFile(file, { catalog, diagnostics, file: original?.path ?? file.getFilename(), saverClasses, modelProviders, testClasses, testCode: ownTests && isTestCode(file), ...(type === "CLAS" && httpHandlers.has(name) ? { tableWrites: true } : {}), ...(pool === undefined ? {} : { pool }) });
       const booleanTargets = statementBridges(registry).booleanTargets.get(file.getFilename());
       const content = replaceEnumConstants(rewritten, model.enumTypes ?? []);
       sources.push({

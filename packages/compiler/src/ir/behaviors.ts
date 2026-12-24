@@ -909,7 +909,11 @@ function checkMapping(model: EntityBehaviorModel, entity: EntityModel, at: (loc:
   }
   for (const field of entity.fields) {
     if (field.expression !== undefined) {
-      continue; // a calculated element (D67) has no column
+      // a calculated element (D67) has no column: read-only, so never the key an instance is saved with (D214)
+      if (field.key && !["column", "literal"].includes(field.expression.kind)) {
+        ctx.diagnostics.error("BDEF009", `${entity.name}.${field.name}: a calculated key element has no column of ${table.name}: the business object cannot be saved with it`, field.src ?? loc);
+      }
+      continue;
     }
     const column = model.mapping?.fields[field.name] ?? (entity.source === table.name ? field.column : undefined) ?? (model.mapping?.corresponding ? field.name.toLowerCase() : undefined);
     if (column === undefined) {

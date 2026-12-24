@@ -189,7 +189,7 @@ describe("the components of the workspace (D159)", () => {
     try {
       const core = path.join(root, "core");
       cpSync(FIXTURE_DIR, core, { recursive: true, filter: (from) => !from.includes(".rapt") });
-      writeFileSync(path.join(core, "rapt", "config.json"), JSON.stringify({ released: ["ZRT_R_TRAVEL"] }));
+      writeFileSync(path.join(core, "rapt", "config.json"), JSON.stringify({ released: ["ZRT_R_TRAVEL", "ZRT_CL_ONE"] }));
       writeFileSync(path.join(core, "rapt", "seed.json"), JSON.stringify({ zrt_travel: [{ travel_uuid: "f0000000-0000-0000-0000-000000000001", travel_id: "00000001" }] }));
       const stocks = path.join(root, "stocks");
       mkdirSync(stocks);
@@ -202,8 +202,14 @@ describe("the components of the workspace (D159)", () => {
       writeFileSync(
         path.join(src, "zst_cl_travels.clas.testclasses.abap"),
         "CLASS ltc_travels DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.\n  PRIVATE SECTION.\n    METHODS count FOR TESTING.\n    METHODS doubled FOR TESTING.\nENDCLASS.\nCLASS ltc_travels IMPLEMENTATION.\n  METHOD count.\n    cl_abap_unit_assert=>assert_not_initial( NEW zst_cl_travels( )->count( ) ).\n  ENDMETHOD.\n" +
-          "  METHOD doubled.\n    DATA(environment) = cl_osql_test_environment=>create( VALUE #( ( 'ZRT_R_TRAVEL' ) ) ).\n    cl_abap_unit_assert=>assert_equals( act = NEW zst_cl_travels( )->count( ) exp = 0 ).\n    environment->destroy( ).\n    cl_abap_unit_assert=>assert_not_initial( NEW zst_cl_travels( )->count( ) ).\n  ENDMETHOD.\nENDCLASS.\n",
+          "  METHOD doubled.\n    DATA(environment) = cl_osql_test_environment=>create( VALUE #( ( 'ZRT_R_TRAVEL' ) ) ).\n    cl_abap_unit_assert=>assert_equals( act = NEW zst_cl_travels( )->count( ) exp = 0 ).\n    cl_abap_unit_assert=>assert_equals( act = zrt_cl_one=>get( ) exp = 1 ).\n    environment->destroy( ).\n    cl_abap_unit_assert=>assert_not_initial( NEW zst_cl_travels( )->count( ) ).\n  ENDMETHOD.\nENDCLASS.\n",
       );
+      // D214: the tests of the component are its own, those of a class the project uses included
+      const ownTest = (body: string): string => `CLASS ltc_core DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.\n  PRIVATE SECTION.\n    METHODS own FOR TESTING.\nENDCLASS.\nCLASS ltc_core IMPLEMENTATION.\n  METHOD own.\n${body}  ENDMETHOD.\nENDCLASS.\n`;
+      writeFileSync(path.join(core, "src", "zbp_rt_r_travel.clas.testclasses.abap"), ownTest("    DATA bookings TYPE STANDARD TABLE OF zrt_booking.\n    READ ENTITIES OF zrt_r_travel ENTITY Travel ALL FIELDS WITH VALUE #( ( TravelUUID = '00000000000000000000000000000001' ) ) RESULT DATA(travels).\n"));
+      writeFileSync(path.join(core, "src", "zrt_cl_one.clas.abap"), "CLASS zrt_cl_one DEFINITION PUBLIC FINAL CREATE PUBLIC.\n  PUBLIC SECTION.\n    CLASS-METHODS get RETURNING VALUE(result) TYPE i.\nENDCLASS.\nCLASS zrt_cl_one IMPLEMENTATION.\n  METHOD get.\n    result = 1.\n  ENDMETHOD.\nENDCLASS.\n");
+      writeFileSync(path.join(core, "src", "zrt_cl_one.clas.xml"), source("zrt_cl_round3_unit.clas.xml").replace("ZRT_CL_ROUND3_UNIT", "ZRT_CL_ONE"));
+      writeFileSync(path.join(core, "src", "zrt_cl_one.clas.testclasses.abap"), ownTest("    DATA bookings TYPE STANDARD TABLE OF zrt_booking.\n"));
       const { tests, error, diagnostics } = await runTests(stocks, { env: { RAPT_COMPONENT_CORE_SCHEMA: "elsewhere" } });
       expect(diagnostics.errors()).toEqual([]);
       expect(error).toBeUndefined();

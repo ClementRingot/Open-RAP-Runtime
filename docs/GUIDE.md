@@ -823,6 +823,7 @@ ZBP_RT_R_TRAVEL=>LTC_TRAVEL
   what `class_setup` writes stays for the tests of the class. A test may write the tables (`INSERT
   zrt_travel FROM TABLE @…`) to prepare its data, and commit several times.
 - The user is the one of `rapt dev`: `DEV_USER`, `DEV_ROLES` (§12).
+- The tests of a component of the workspace (§5) are not run: run `rapt test` on the component.
 - `--filter ltc_travel` runs the tests whose name (`ZBP_RT_R_TRAVEL=>LTC_TRAVEL->DATES_REFUSED`)
   contains the text; give it several times for several tests. A failure gives the line of the
   assertion, the values and their differences. `--list` gives the tests without running them.

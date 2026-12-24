@@ -1388,7 +1388,7 @@ correspond to points 1 to 13 of §11 of PLAN.md. The milestones M1 to M6 are tho
   - **ABAP semantics**: `CHAR` strings lose their trailing blanks in `concat` and `length`; `div`
     is an integer division, `division( a, b, d )` rounds to `d` decimals; `/` gives a decimal (no
     integer division of PostgreSQL).
-  - **Read-only**: a calculated element cannot be a key (CDS022); it is neither in the mapping of
+  - **Read-only**: a calculated element cannot be a key (CDS022; changed by D214); it is neither in the mapping of
     the BDEF, nor in the draft table, nor in the writes. In OData, it is `Core.Computed` and
     ignored in the body of the requests (OData convention of computed properties).
   - **Drafts**: the draft view computes the expression on the values of the draft; a column of
@@ -6558,3 +6558,29 @@ _The issues moved to the repository itself once public: see D74._
   `ty_query` (round 3, step 9g).
 - **Tests**: `runtime/test/communication-arrangements.test.ts` (the variables, the search, an HTTP
   service that checks a signature with the key of the environment).
+
+## D214 — Views read by views, calculated key elements, and the tests of a component
+
+- **Context**: the revenue of a café, added up from the till and from two other applications of the
+  launchpad, met four defects in views and tests that are right on SAP.
+- **Views read by views**: a view exposed by the service, on a view that is not, was generated
+  without the one it reads, and the application stopped at its start (`relation … does not exist`).
+  D165 had solved it for the views with joins only. All that the SQL of a view reads is now in the
+  model: its data source, its joins, the branches of its `UNION` (D106) and its path expressions, for the
+  exposed views as for the released ones. Workaround before: release the view.
+- **Calculated key elements**: `key cast( … ) as X` was refused (D67, CDS022). On SAP, `KEY` stands
+  before any element of the `SELECT` list of a view entity and only says what the key is (ABAP Keyword
+  Documentation, *CDS DDL - DEFINE VIEW ENTITY, element*). It is accepted. Two cases stay errors:
+  in a projection view, whose key elements are those of the projected entity (CDS022), and in the entity
+  of a managed business object with a persistent table, which is saved with its key (BDEF009).
+- **Tests of a component**: `rapt test` compiled the test classes of the components too, with the behavior
+  pools they test, and stopped on what the project cannot see of them (ABP006). A component is
+  tested by `rapt test` on its own sources: the project leaves its test includes and its global test
+  classes out, even for a class of the component it uses.
+- **Texts in an access control**: a doubled quote in an annotation (`'The manager''s travels'`) ended
+  the text, and the parser stopped (DCL001); so did a bracket in a text of a list or of a structure.
+- **Why**: rule 1 of AGENTS.md: the four sources activate on SAP.
+- **Tests**: `compiler/test/components.test.ts` (a view on a union of two views, none exposed, then
+  released); `compiler/test/ir.test.ts` (the calculated keys and the two errors);
+  `compiler/test/unit-tests.test.ts` (a component with tests in its behavior pool and in a class the
+  project uses); `compiler/test/dcl.test.ts` (the texts).

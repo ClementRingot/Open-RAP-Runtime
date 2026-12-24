@@ -41,6 +41,14 @@ define role ZR_TRAVEL {
     expect(role?.grants[1]).toEqual({ entity: "ZR_Booking", line: 8 });
   });
 
+  it("reads the quotes and the brackets of a text (D214)", () => {
+    const { role, errors } = parseDcl("@EndUserText.label: 'The manager''s travels'\n@Some.list: [ 'a ] b', 'c''d' ]\ndefine role ZR {\n  grant select on ZE where A = 'it''s' and B = '' and C = '''';\n}");
+    expect(errors).toEqual([]);
+    expect(role?.grants[0]).toMatchObject({ entity: "ZE", line: 4, condition: { operands: [{ value: "it's" }, { value: "" }, { value: "'" }] } });
+    // a text that is not closed ends with the source
+    expect(parseDcl("@EndUserText.label: 'Travels").errors[0]?.message).toContain('"define" expected');
+  });
+
   it("reports syntax errors with their line", () => {
     expect(parseDcl("define role R {\n  grant select on E\n    where A ;\n}").errors).toEqual([{ message: 'a comparison operator expected after A, found ";"', line: 3 }]);
     expect(parseDcl("define role R { grant select on E where A ; }").errors[0]?.message).toContain("comparison operator expected");
