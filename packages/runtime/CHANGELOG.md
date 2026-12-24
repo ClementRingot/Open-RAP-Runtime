@@ -1,5 +1,12 @@
 # @open-rap/runtime
 
+## 0.14.4
+
+### Patch Changes
+
+- 4bb0b92: The server no longer stops when PostgreSQL closes one of its connections (restart, failover, idle limit of a pooler): the connection is replaced.
+- @open-rap/model@0.14.4
+
 ## 0.14.3
 
 ### Patch Changes
