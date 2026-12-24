@@ -48,7 +48,7 @@ Decisions: [D10](DECISIONS.md) (UI), [D44](DECISIONS.md), [D56](DECISIONS.md) (v
 | `@UI.selectionField` | ✅ | Filter bar, conditions and *Search and Select* / *Define Conditions* dialog (D51, D68) |
 | `@UI.hidden` | ✅ | `UI.Hidden`, absent from the UI |
 | `@UI.multiLineText` | ✅ | `UI.MultiLineText`, text area (D57) |
-| `@UI.textArrangement` + `@ObjectModel.text.element` | ✅ | `Common.Text`, "Text (ID)", "ID (Text)", text only (D57) |
+| `@UI.textArrangement` + `@ObjectModel.text.element` | ✅ | `Common.Text`, "Text (ID)", "ID (Text)", text only (D57), also in the drop-down lists in edit mode (D210) |
 | `@UI.masked`, `@UI.placeholder`, `@UI.inputMask` | ❌ | |
 | `@Consumption.valueHelpDefinition` (`entity`, `additionalBinding`, `useForValidation`) | ✅ | `Common.ValueList`, dialog or drop-down list (D44, D56); *Search and Select* tab of the filter dialog (D68) |
 | `@Consumption.valueHelpDefinition` (`qualifier`, `distinctValues`, `presentationVariantQualifier`) | ❌ | One value help per element |

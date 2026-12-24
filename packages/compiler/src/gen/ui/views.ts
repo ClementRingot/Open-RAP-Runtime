@@ -4,7 +4,7 @@
  * (sap.uxap.ObjectPageLayout, header actions, forms and child tables).
  */
 
-import { GENERAL_SECTION, type UiAction, type UiCard, type UiField, type UiIntent, type UiLayout, type UiPage, type UiPageExtension, type UiPosition, type UiSection, type UiTable } from "./layout.js";
+import { GENERAL_SECTION, type UiAction, type UiCard, type UiField, type UiIntent, type UiLayout, type UiPage, type UiPageExtension, type UiPosition, type UiSection, type UiTable, type UiValueHelp } from "./layout.js";
 
 const esc = (s: string): string => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
@@ -165,6 +165,26 @@ function displayOrInput(field: UiField, id: string | undefined): string {
   return `${text(field, id === undefined ? undefined : `text_${id}`)}${input(field, id)}`;
 }
 
+/** The element describing the values of a value help: the text element of its value, else its first text column. */
+function descriptionOf(help: UiValueHelp): string | undefined {
+  return help.description ?? help.columns.slice(1).find((c) => c.string)?.property;
+}
+
+/**
+ * D210: an item of a drop-down list in edit mode shows what the field shows in display mode: the
+ * description and the value following the text arrangement of the field; the value with the
+ * description beside it for a field without a text.
+ */
+function dropDownItem(field: UiField, value: string, description: string | undefined): { text: string; additionalText?: string } {
+  if (description === undefined) {
+    return { text: `{${value}}` };
+  }
+  if (field.text === undefined || field.text.arrangement === "TextSeparate") {
+    return { text: `{${value}}`, additionalText: `{${description}}` };
+  }
+  return { text: valueText({ ...field, property: value, text: { ...field.text, property: description } }) };
+}
+
 /** An input control for an object page or a child table. */
 function input(field: UiField, id: string | undefined): string {
   const common = `${id === undefined ? "" : `id="${esc(id)}" `}editable="${editable(field)}" visible="{ui>/editMode}"`;
@@ -188,10 +208,11 @@ function input(field: UiField, id: string | undefined): string {
       const property = `<customData><core:CustomData key="property" value="${esc(field.property)}"/></customData>`;
       if (help?.fixedValues === true) {
         // a drop-down list of the values (Common.ValueListWithFixedValues)
-        const description = help.columns.slice(1).find((c) => c.string);
+        const description = descriptionOf(help);
         // the elements of the items and of the additional bindings
-        const select = [...new Set([help.element, ...(description === undefined ? [] : [description.property]), ...(help.bindings ?? []).map((b) => b.element)])].join(",");
-        return `<ComboBox ${common}${required} width="100%"${description === undefined ? "" : ` showSecondaryValues="true"`} selectedKey="{${field.property}}" selectionChange=".onValueHelpChange" items="${esc(`{ path: '/${help.set}', templateShareable: false, length: 500, parameters: { $select: '${select}' } }`)}"><items><core:ListItem key="{${help.element}}" text="{${help.element}}"${description === undefined ? "" : ` additionalText="{${description.property}}"`}/></items>${property}</ComboBox>`;
+        const select = [...new Set([help.element, ...(description === undefined ? [] : [description]), ...(help.bindings ?? []).map((b) => b.element)])].join(",");
+        const item = dropDownItem(field, help.element, description);
+        return `<ComboBox ${common}${required} width="100%"${item.additionalText === undefined ? "" : ` showSecondaryValues="true"`} selectedKey="{${field.property}}" selectionChange=".onValueHelpChange" change=".onDropDownChange" items="${esc(`{ path: '/${help.set}', templateShareable: false, length: 500, parameters: { $select: '${select}' } }`)}"><items><core:ListItem key="{${help.element}}" text="${item.text}"${item.additionalText === undefined ? "" : ` additionalText="${item.additionalText}"`}/></items>${property}</ComboBox>`;
       }
       const check = help !== undefined && (help.validation === true || (help.bindings ?? []).some((b) => b.usage !== "filter")) ? ` change=".onValueHelpChange"` : "";
       return `<Input ${common}${required} value="{${field.property}}"${field.unit === undefined ? "" : ` description="{${field.unit}}"`}${
@@ -318,11 +339,11 @@ function filterControl(f: UiField): string {
   if (help?.fixedValues === true) {
     // D177: the values of a fixed value list (Common.ValueListWithFixedValues) in a drop-down list
     // of the filter bar, as SAP Fiori elements: several values, or one with a single value filter
-    const description = help.columns.slice(1).find((c) => c.string);
-    const select = [...new Set([help.element, ...(description === undefined ? [] : [description.property])])].join(",");
+    const description = descriptionOf(help);
+    const select = [...new Set([help.element, ...(description === undefined ? [] : [description])])].join(",");
     // D203: the values are read once the field is shown (_resumeValueLists of the controller)
     const items = esc(`{ path: '/${help.set}', suspended: true, templateShareable: false, length: 500, parameters: { $select: '${select}' } }`);
-    const item = `<core:ListItem key="{${help.element}}" text="{${description?.property ?? help.element}}"${description === undefined ? "" : ` additionalText="{${help.element}}"`}/>`;
+    const item = `<core:ListItem key="{${help.element}}" text="{${description ?? help.element}}"${description === undefined ? "" : ` additionalText="{${help.element}}"`}/>`;
     return f.filter?.single === true
       ? `<ComboBox id="${controlId}" width="100%" showSecondaryValues="${description !== undefined}" selectionChange=".onFilterChange" items="${items}">${item}${property}</ComboBox>`
       : `<MultiComboBox id="${controlId}" width="100%" showSecondaryValues="${description !== undefined}" selectionFinish=".onFilterChange" items="${items}">${item}${property}</MultiComboBox>`;
