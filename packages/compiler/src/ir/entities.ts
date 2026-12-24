@@ -346,10 +346,10 @@ export class EntityResolver {
         throw new ExpressionIssue("CDS022", "a calculated element needs a name (AS alias)");
       }
       const expression = resolveExpression(element.expr, scope);
-      // D104: a column of a joined data source may be a key element; D168: a literal too (the
-      // key of a singleton root entity, `key 1 as SingletonID`)
-      if (element.key && !(expression.kind === "column" && expression.source !== undefined) && expression.kind !== "literal") {
-        throw new ExpressionIssue("CDS022", "a calculated element cannot be a key element");
+      // D214: as on SAP, KEY takes any element of a view entity; a projection view has the key
+      // elements of the entity it projects
+      if (element.key && ast.kind === "projection") {
+        throw new ExpressionIssue("CDS022", "a calculated element of a projection view cannot be a key element");
       }
       const field = this.fieldFromElement(parsed, element, expression.type, undefined);
       field.expression = expression;

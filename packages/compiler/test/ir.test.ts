@@ -353,6 +353,26 @@ describe("calculated elements (D67)", () => {
     expect(errors(union("  key booking_uuid as Id,\n  flight_price as Number"))).toEqual(["CDS022 ZRT_I_Union: UNION: branch 2: Number (curr) cannot be merged with numc"]);
   });
 
+  it("takes any element of a view entity as a key element, and none a projection view calculates (D214)", () => {
+    const view = (key: string) =>
+      build({
+        "zrt_i_calckey.ddls.asddls": `define view entity ZRT_I_CalcKey as select from zrt_travel {\n  key ${key} as Id,\n  travel_id as Number\n}\n`,
+        "zrt_ui_travel.srvd.srvdsrv": (c: string) => lf(c).replace("  expose ZRT_C_Booking as Booking;", "  expose ZRT_C_Booking as Booking;\n  expose ZRT_I_CalcKey as CalcKey;"),
+      });
+    for (const key of ["cast( travel_id as abap.char(20) )", "concat( travel_id, 'x' )", "case when agency_id is initial then 'A' else 'B' end"]) {
+      const { model, diagnostics } = view(key);
+      expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+      expect(findEntity(model, "ZRT_I_CalcKey")?.fields[0]).toMatchObject({ name: "Id", key: true, expression: expect.anything() });
+    }
+    const projection = build({ "zrt_c_travel.ddls.asddls": (c) => lf(c).replace(/key TravelUUID,/, "key TravelUUID,\n  key concat( TravelID, 'x' ) as CalcKey,") });
+    expect(projection.diagnostics.filter((d) => d.severity === "error").map((d) => `${d.code} ${d.message}`)).toContain("CDS022 ZRT_C_Travel.CalcKey: a calculated element of a projection view cannot be a key element");
+    // a business object is saved with its key: a calculated one has no column
+    const saved = build({ "zrt_r_travel.ddls.asddls": (c) => lf(c).replace(/key travel_uuid +as TravelUUID/, "key cast( travel_uuid as abap.raw(16) ) as TravelUUID") });
+    expect(saved.diagnostics.filter((d) => d.severity === "error")).toEqual([
+      expect.objectContaining({ code: "BDEF009", file: expect.stringContaining("zrt_r_travel.ddls.asddls"), line: 8, message: "ZRT_R_Travel.TravelUUID: a calculated key element has no column of zrt_travel: the business object cannot be saved with it" }),
+    ]);
+  });
+
   it("reads SELECT DISTINCT, and refuses EXCEPT and INTERSECT (D204)", () => {
     const view = (source: string) =>
       build({
@@ -608,8 +628,6 @@ ENDCLASS.
       "CDS022 ZRT_R_Travel.B: circular reference through $projection.A",
       "CDS022 ZRT_R_Travel.A: $projection.B is not a valid element",
     ]);
-    const key = build({ [view]: (c) => lf(c).replace("key travel_uuid           as TravelUUID,", "key travel_uuid           as TravelUUID,\n  key concat( travel_id, 'x' ) as CalcKey,") });
-    expect(key.diagnostics.filter((d) => d.severity === "error").map((d) => `${d.code} ${d.message}`)).toEqual(["CDS022 ZRT_R_Travel.CalcKey: a calculated element cannot be a key element"]);
   });
 });
 

@@ -257,6 +257,30 @@ ${body}
     expect(schema).not.toContain(`JOIN "" AS`);
   });
 
+  it("builds the views the views of the service read, through their data source and the branches of a UNION (D214)", async () => {
+    const { core } = workspace(undefined);
+    const write = (name: string, body: string): void => writeFileSync(path.join(core, "src", `${name.toLowerCase()}.ddls.asddls`), `@AccessControl.authorizationCheck: #NOT_REQUIRED\n@EndUserText.label: '${name}'\n${body}`);
+    write("ZRT_I_TravelBase", "define view entity ZRT_I_TravelBase\n  as select from zrt_travel\n{\n  key travel_uuid as Id,\n      travel_id   as Number\n}\n");
+    write("ZRT_I_BookingBase", "define view entity ZRT_I_BookingBase\n  as select from zrt_booking\n{\n  key booking_uuid as Id,\n      booking_id   as Number\n}\n");
+    write("ZRT_I_Entry", "@Metadata.ignorePropagatedAnnotations: true\ndefine view entity ZRT_I_Entry\n  as select from ZRT_I_TravelBase\n{\n  key Id,\n      Number\n}\nunion all select from ZRT_I_BookingBase\n{\n  key Id,\n      Number\n}\n");
+    write("ZRT_I_EntryList", "define view entity ZRT_I_EntryList\n  as select from ZRT_I_Entry\n{\n  key Id,\n      Number\n}\n");
+    const service = "@EndUserText.label: 'Travel service'\ndefine service ZRT_UI_TRAVEL {\n  expose ZRT_C_Travel  as Travel;\n  expose ZRT_C_Booking as Booking;\n";
+    const views = async (): Promise<string[]> => {
+      const built = await generateApplication(loadProject(core), { transpile: false });
+      expect(built.diagnostics.errors()).toEqual([]);
+      const schema = built.files.find((f) => f.path === "db/schema.sql")?.content ?? "";
+      const at = (name: string): number => schema.indexOf(`CREATE VIEW "zrt_i_${name}" AS SELECT`);
+      // in the order PostgreSQL needs: a view after those it reads
+      return ["entrylist", "entry", "travelbase", "bookingbase"].filter((n) => at(n) > 0 && at(n) >= at("entry") === n.startsWith("entry") && at(n) <= at("entrylist"));
+    };
+    writeFileSync(path.join(core, "src", "zrt_ui_travel.srvd.srvdsrv"), `${service}  expose ZRT_I_EntryList as Entry;\n}\n`);
+    expect(await views()).toEqual(["entrylist", "entry", "travelbase", "bookingbase"]);
+    // the same for a view the project releases
+    writeFileSync(path.join(core, "src", "zrt_ui_travel.srvd.srvdsrv"), `${service}}\n`);
+    writeFileSync(path.join(core, "rapt", "config.json"), JSON.stringify({ released: ["ZRT_I_ENTRYLIST"] }));
+    expect(await views()).toEqual(["entrylist", "entry", "travelbase", "bookingbase"]);
+  });
+
   it("refuses what the database of the component does not hold: a custom entity (CMP004)", () => {
     const { core, stocks } = workspace(["ZRT_R_TRAVEL", "ZRT_CE_WEATHER"]);
     writeFileSync(path.join(core, "src", "zrt_ce_weather.ddls.asddls"), "@EndUserText.label: 'Weather'\n@ObjectModel.query.implementedBy: 'ZCL_RT_WEATHER'\ndefine custom entity ZRT_CE_Weather\n{\n  key City : abap.char(20);\n  Temperature : abap.int4;\n}\n");

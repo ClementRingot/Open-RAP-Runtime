@@ -39,6 +39,13 @@ interface Token {
   line: number;
 }
 
+/** The index after the text literal that starts at `start`; a doubled quote is a quote of the text. */
+function afterLiteral(source: string, start: number): number {
+  let j = start + 1;
+  while (j < source.length && !(source[j] === "'" && source[j + 1] !== "'")) j += source[j] === "'" ? 2 : 1;
+  return Math.min(j + 1, source.length);
+}
+
 function tokenize(source: string): Token[] {
   const tokens: Token[] = [];
   let line = 1;
@@ -60,19 +67,9 @@ function tokenize(source: string): Token[] {
       line += (source.slice(i, stop).match(/\n/g) ?? []).length;
       i = stop;
     } else if (c === "'") {
-      let j = i + 1;
-      let text = "";
-      while (j < source.length && !(source[j] === "'" && source[j + 1] !== "'")) {
-        if (source[j] === "'" && source[j + 1] === "'") {
-          text += "'";
-          j += 2;
-        } else {
-          text += source[j];
-          j++;
-        }
-      }
-      tokens.push({ kind: "string", text, line });
-      i = j + 1;
+      const end = afterLiteral(source, i);
+      tokens.push({ kind: "string", text: source.slice(i + 1, source[end - 1] === "'" ? end - 1 : end).replaceAll("''", "'"), line });
+      i = end;
     } else if (/[0-9]/.test(c)) {
       let j = i;
       while (j < source.length && /[0-9.]/.test(source[j] as string)) j++;
@@ -93,11 +90,15 @@ function tokenize(source: string): Token[] {
         while (j < source.length && /[ \t]/.test(source[j] as string)) j++;
         const open = source[j];
         if (open === "'") {
-          j = source.indexOf("'", j + 1) + 1;
+          j = afterLiteral(source, j);
         } else if (open === "[" || open === "{") {
           const close = open === "[" ? "]" : "}";
           let depth = 0;
           for (; j < source.length; j++) {
+            if (source[j] === "'") {
+              j = afterLiteral(source, j) - 1;
+              continue;
+            }
             if (source[j] === open) depth++;
             if (source[j] === close && --depth === 0) {
               j++;

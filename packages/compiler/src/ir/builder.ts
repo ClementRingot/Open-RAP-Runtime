@@ -289,16 +289,8 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
       delete entity.component;
     }
     required.set(name.toUpperCase(), entity);
-    if (entity.kind === "projection" && entity.source !== undefined) {
-      queue.push(entity.source);
-    }
-    // D165: the entities a view with joins reads, its primary data source included, are read by its SQL
-    if (entity.joins !== undefined && entity.source !== undefined) {
-      queue.push(entity.source);
-    }
-    for (const joined of entity.joins?.sources ?? []) {
-      if (joined.entity !== undefined) queue.push(joined.entity);
-    }
+    // D165, D214: the entities its SQL reads, exposed or not
+    queue.push(...readEntities(entity, dictionary, (target) => entities.resolve(target)));
     // D108: the CDS hierarchy of an OData recursive hierarchy, and the source of a hierarchy
     const hierarchy = recursiveHierarchyName(entity);
     if (hierarchy !== undefined) {
@@ -313,9 +305,6 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
         queue.push(association.target);
       }
     }
-    // D100: the targets a path expression of the entity reads (`_Stats.NoShows`), exposed or not:
-    // their views are read by the SQL of the entity
-    queue.push(...pathTargets(entity, (target) => entities.resolve(target)));
   }
   // D160: the BO interfaces of the business objects of the model, for the EML of the behavior
   // pools: their views, never exposed
@@ -373,12 +362,7 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
       continue;
     }
     required.set(name.toUpperCase(), entity);
-    if (entity.source !== undefined && (entity.kind === "projection" || entity.kind === "view")) {
-      releasedViews.push(entity.source);
-    }
-    for (const joined of entity.joins?.sources ?? []) {
-      if (joined.entity !== undefined) releasedViews.push(joined.entity);
-    }
+    releasedViews.push(...readEntities(entity, dictionary, (target) => entities.resolve(target)));
     for (const association of entity.associations) {
       if (association.kind === "association") releasedViews.push(association.target);
     }
@@ -1068,6 +1052,21 @@ function checkBusinessObjects(entities: EntityModel[], behaviors: BehaviorModel[
 /** A BDEF source without its comments (D160: its header). */
 function withoutBdefComments(source: string): string {
   return source.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, "");
+}
+
+/**
+ * The entities the SQL of a view reads: its data source, the ones it joins (D165), those of the
+ * branches of a UNION (D106), and the targets of its path expressions (D100, `_Stats.NoShows`).
+ */
+function readEntities(entity: EntityModel, dictionary: Dictionary, resolve: (name: string) => EntityModel | undefined): string[] {
+  const names = pathTargets(entity, resolve);
+  if (entity.source !== undefined && (entity.kind === "projection" || (entity.kind === "view" && !dictionary.hasTable(entity.source)))) {
+    names.push(entity.source);
+  }
+  for (const joined of entity.joins?.sources ?? []) {
+    if (joined.entity !== undefined) names.push(joined.entity);
+  }
+  return [...names, ...(entity.union ?? []).flatMap(({ branch }) => readEntities(branch, dictionary, resolve))];
 }
 
 /**
