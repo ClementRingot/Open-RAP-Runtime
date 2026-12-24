@@ -320,6 +320,60 @@
       },
       "additionalProperties": false
     },
+    "http": {
+      "type": "object",
+      "description": "The HTTP services (IF_HTTP_SERVICE_EXTENSION).",
+      "properties": {
+        "services": {
+          "type": "object",
+          "description": "The settings of each HTTP service, by its name.",
+          "additionalProperties": {
+            "type": "object",
+            "description": "The settings of an HTTP service.",
+            "properties": {
+              "public": {
+                "description": "Enhanced mode: callable without sign-in, for a webhook; the handler class checks the caller itself.",
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "object",
+                    "description": "The access without sign-in.",
+                    "properties": {
+                      "user": {
+                        "type": "string",
+                        "description": "The technical user the class runs as (default: the name of the service).",
+                        "pattern": "^[A-Za-z][A-Za-z0-9_]{0,11}$"
+                      },
+                      "roles": {
+                        "type": "array",
+                        "description": "The business roles of this user (default: none).",
+                        "items": {
+                          "type": "string",
+                          "description": "The name of a business role."
+                        }
+                      },
+                      "requestsPerMinute": {
+                        "type": "integer",
+                        "description": "Requests accepted per minute, all callers together (default: 120)."
+                      },
+                      "maxBodyKB": {
+                        "type": "integer",
+                        "description": "Largest body accepted, in kilobytes (default: 1024)."
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "components": {
       "type": "array",
       "description": "The components of the workspace the project reads.",

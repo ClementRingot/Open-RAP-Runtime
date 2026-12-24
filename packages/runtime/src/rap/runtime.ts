@@ -8,7 +8,7 @@
  */
 
 import { AsyncLocalStorage } from "node:async_hooks";
-import { sql, type Kysely } from "kysely";
+import { sql, type ControlledTransaction, type Kysely } from "kysely";
 import type { Model } from "@open-rap/model";
 import { abapSqlSchema } from "../db/abap-schema.js";
 import { AbapBridge, abapLanguage, loadAbap, setSystemFields, timeZoneSettings } from "../abap/bridge.js";
@@ -18,6 +18,7 @@ import { AbapSqlClient } from "../abap/sql.js";
 import type { BoDoubles, BufferDouble, MockCall, MockDouble } from "../abap/bo-doubles.js";
 import type { TestEnvironments } from "../abap/test-doubles.js";
 import type { UnitTestRecorder } from "../abap/unit.js";
+import type { HttpServiceCall } from "../abap/http-services.js";
 import { Authorizations } from "../auth/authorizations.js";
 import type { User } from "../auth/user.js";
 import { BoModel } from "./bo.js";
@@ -56,6 +57,21 @@ export interface BackgroundLuw {
    * test wants, inside the transaction of the test class (savepoint `rapt_luw`).
    */
   unit?: { recorder: UnitTestRecorder; environments: TestEnvironments; boDoubles: BoDoubles };
+  /** D212: the code ends its LUWs itself. */
+  session?: AbapSession;
+}
+
+/**
+ * An ABAP session (D212, the handler class of an HTTP service): the code ends its LUWs itself, as
+ * often as it wants, each one a database transaction.
+ */
+export interface AbapSession {
+  /** Commits the LUW, starts the work registered in it, and opens the next one. */
+  commit(): Promise<void>;
+  /** Rolls the LUW back, and opens the next one. */
+  rollback(): Promise<void>;
+  /** MODIFY ENTITIES ran since the last commit or rollback. */
+  modified: boolean;
 }
 
 export interface LuwContext {
@@ -67,6 +83,8 @@ export interface LuwContext {
   /** Work started when the LUW ends, committed or rolled back (a refresh token the provider replaced, D123). */
   afterEnd: AfterCommit[];
   background?: BackgroundLuw;
+  /** D212: the request an HTTP service answers. */
+  http?: HttpServiceCall;
   /** The application job that runs in the LUW (D135): get_job_runtime_info and its parameter values. */
   job?: JobLuw;
   /** D160, step 4: the components whose release the LUW checked, at its first EML on them. */
@@ -121,9 +139,12 @@ export class RapRuntime {
         throw new Error("ABAP SQL outside of a RAP transaction");
       }
       const unit = context.background?.unit;
+      const session = context.background?.session;
       return {
         db: context.tx.db,
         writable: context.tx.inSaver,
+        // D212: COMMIT WORK and ROLLBACK WORK of the handler class of an HTTP service
+        ...(session === undefined ? {} : { session: { commit: () => runtime.commitSession(), rollback: () => session.rollback() } }),
         // D185: COMMIT WORK and ROLLBACK WORK of a test, inside the transaction of its class
         ...(unit === undefined ? {} : { unit: { commit: () => runtime.commitWork(), rollback: () => runtime.rollbackWork(), source: (name) => unit.environments.abapSource(name) } }),
       };
@@ -194,6 +215,88 @@ export class RapRuntime {
       this.start(() => work({ db, user, language }));
     }
     return value;
+  }
+
+  /**
+   * Runs `fn` in an ABAP session (D212): it ends its LUWs itself. At its end, the database changes
+   * it did not commit are committed, as SAP does before an HTTP response; the changes of business
+   * objects without COMMIT ENTITIES are lost (`unsaved`), and so is the work that waited for a
+   * commit. When `fn` throws, only what it committed stays. ABAP is serialized as in `transaction`.
+   */
+  public async session(db: Kysely<unknown>, user: User, language: string, http: HttpServiceCall, fn: () => Promise<void>): Promise<{ unsaved: boolean }> {
+    const run = async (): Promise<{ unsaved: boolean }> => {
+      const open = async (): Promise<ControlledTransaction<unknown>> => {
+        const opened = await db.startTransaction().execute();
+        try {
+          await sql`SELECT set_config('rapt.user', ${user.abapName}, true), set_config('rapt.language', ${abapLanguage(language)}, true), ${sql.join(timeZoneSettings(user))}`.execute(opened);
+        } catch (error) {
+          await opened.rollback().execute();
+          throw error;
+        }
+        return opened;
+      };
+      const buffer = (): Transaction => {
+        const tx = this.newTransaction(trx as unknown as Kysely<unknown>, user);
+        // the class may write its own tables at any time
+        tx.inSaver = true;
+        return tx;
+      };
+      const start = (works: AfterCommit[]): void => {
+        for (const work of works.splice(0)) {
+          this.start(() => work({ db, user, language }));
+        }
+      };
+      let trx = await open();
+      const next = async (): Promise<void> => {
+        session.modified = false;
+        trx = await open();
+        context.tx = buffer();
+      };
+      const session: AbapSession = {
+        modified: false,
+        commit: async () => {
+          await trx.commit().execute();
+          start(context.afterCommit);
+          start(context.afterEnd);
+          await next();
+        },
+        rollback: async () => {
+          await trx.rollback().execute();
+          context.afterCommit.length = 0;
+          start(context.afterEnd);
+          await next();
+        },
+      };
+      const context: LuwContext = { tx: buffer(), user, language, statements: [], afterCommit: [], afterEnd: [], http, background: { controlled: false, committed: false, rolledBack: false, session } };
+      try {
+        await this.storage.run(context, async () => {
+          setSystemFields(user, language);
+          await fn();
+        });
+        await trx.commit().execute();
+        return { unsaved: session.modified || context.afterCommit.length > 0 };
+      } catch (error) {
+        if (!trx.isCommitted && !trx.isRolledBack) {
+          await trx.rollback().execute();
+        }
+        throw error;
+      } finally {
+        start(context.afterEnd);
+      }
+    };
+    const result = this.tail.then(run, run);
+    this.tail = result.catch(() => undefined);
+    return result;
+  }
+
+  /** D212: COMMIT WORK of a session: the save sequence of the business objects, then the commit. */
+  private async commitSession(): Promise<void> {
+    const context = this.context();
+    const responses = await context.tx.save();
+    if (responses.hasFailed) {
+      throw new Error(`COMMIT WORK: the save sequence failed (${responses.reported.map((r) => r.message.text).join("; ") || "failed instances"}); COMMIT ENTITIES gives its responses`);
+    }
+    await context.background?.session?.commit();
   }
 
   private newTransaction(db: Kysely<unknown>, user: User): Transaction {

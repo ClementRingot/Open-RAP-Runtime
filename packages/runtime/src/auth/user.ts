@@ -13,7 +13,8 @@ export interface User {
   roles: string[];
   /** Claims of the token the authorizations read (`{claim:agency}` in a role): claim → values. */
   attributes?: Record<string, string[]>;
-  authenticatedBy: "development" | "bearer" | "session";
+  /** `communication`: a technical user of an HTTP service (D212). */
+  authenticatedBy: "development" | "bearer" | "session" | "communication";
   /** Browser sessions: the session identifier (the CSRF token is bound to it). */
   session?: string;
   /**
@@ -31,6 +32,15 @@ export function userTimeZone(user: User | undefined): string {
 /** The preliminary ABAP name of an identifier, before the service gives it its unique name (D114). */
 export function abapUserName(id: string): string {
   return id.toUpperCase().slice(0, 12);
+}
+
+/**
+ * A technical user of the HTTP services (D212): a communication user, or the user of a public
+ * service. Its identifier is never the one of a user of the identity provider, so that nobody
+ * gets its ABAP name by choosing the same.
+ */
+export function technicalUser(name: string, roles: string[]): User {
+  return { id: `communication:${name}`, abapName: abapUserName(name), name, roles, authenticatedBy: "communication" };
 }
 
 /** The initials of a user for an avatar: first and last words of the name, or its first two letters. */

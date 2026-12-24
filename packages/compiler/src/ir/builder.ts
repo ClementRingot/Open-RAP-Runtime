@@ -38,6 +38,7 @@ import { loadAccessControls } from "./access-controls.js";
 import { checkAuthorityChecks, loadAuthorizations, mergeAuthorizations } from "./authorizations.js";
 import { loadNumberRanges, usedServices } from "./number-ranges.js";
 import { abaplintRegistry, attachHandlers, syntaxCheck } from "./handlers.js";
+import { loadHttpServices } from "./http-services.js";
 import { loadJobCatalogs, loadJobTemplates } from "./jobs.js";
 import { loadBusinessConfigurations } from "./configurations.js";
 import { loadMailTemplates } from "./mail-templates.js";
@@ -530,7 +531,7 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
 
   // ------------------------------------------------------- authorization objects and roles (D34)
   // D139: the IAM apps name the service bindings (or definitions) of the project
-  let authorizations = loadAuthorizations(project, diagnostics, { services: [...new Set([...filesOfType(project, "SRVB"), ...filesOfType(project, "SRVD")].map((f) => f.name))] });
+  let authorizations = loadAuthorizations(project, diagnostics, { services: [...new Set([...filesOfType(project, "SRVB"), ...filesOfType(project, "SRVD"), ...filesOfType(project, "HTTP")].map((f) => f.name))] });
   const numberRanges = loadNumberRanges(project, diagnostics);
   // D160: the authorizations and the number range objects of the components whose business
   // objects the application runs (their own diagnostics are those of the component)
@@ -596,6 +597,15 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
     }
     if (own.length > 0) {
       syntaxCheck(project, registry, [...new Set(own.map((c) => c.className))], diagnostics);
+    }
+  }
+  // D212: the HTTP services and their handler classes
+  let httpServices: Model["httpServices"];
+  if (config.http !== undefined || project.files.some((f) => f.type === "HTTP" && f.extension === "xml" && f.component === undefined)) {
+    const registry = abaplintRegistry(project);
+    httpServices = loadHttpServices(project, registry, config, authorizations?.roles.map((r) => r.name) ?? [], diagnostics);
+    if (httpServices.length > 0) {
+      syntaxCheck(project, registry, [...new Set(httpServices.map((h) => h.className))], diagnostics);
     }
   }
   // query classes of the custom entities (D43)
@@ -704,6 +714,7 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
     ...(services === undefined ? {} : { services }),
     ...(events === undefined ? {} : { events }),
     ...(jobs === undefined ? {} : { jobs }),
+    ...(httpServices === undefined || httpServices.length === 0 ? {} : { httpServices }),
     ...(mailTemplates === undefined || mailTemplates.length === 0 ? {} : { mailTemplates }),
   };
   const enumTypes = dictionary.cdsTypeEntries().flatMap((t) => (t.info.enum === undefined ? [] : [t.info.enum]));

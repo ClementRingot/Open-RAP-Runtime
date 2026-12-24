@@ -145,6 +145,7 @@ existing XML file is never changed.
 | `field ( mandatory )` | a hint for the UI, as in RAP | checked on save, one message per field, without a validation to write |
 | Exposed element of a CDS enumerated type | refused as on SAP (CDS021) | OData `EnumType`: `"Status": "OPEN"`, labels and choice list in the UI ([D55](DECISIONS.md)) |
 | Extensions of the generated UI (`ui.extensions`, `ext/`) | refused (UIX004): write a freestyle application | custom sections, columns and actions, not portable to SAP Fiori elements ([D126](DECISIONS.md)) |
+| HTTP service without sign-in (`http.services.<NAME>.public`) | refused (HTTP004): the callers sign in, as on SAP | callable by everybody, for a webhook ([D212](DECISIONS.md)) |
 | Change history of the object page (`ui.changeHistory`) | none (UIX005 for `true`): read the change documents with `cl_chdo_read_tools` | a *Change History* section on the object page of a change documents master ([D146](DECISIONS.md)) |
 
 `rapt check --mode enhanced` (or `build`, `dev`) overrides the mode of the file.
@@ -170,6 +171,7 @@ rapt generate . tableentity ZSHOP_ITEM --root   # table entity: table and entity
 rapt generate . type ZSHOP_NAME                 # CDS simple type
 rapt generate . enum ZSHOP_STATUS               # CDS enumerated type
 rapt generate . bcobject zshop_status           # business configuration of a table of codes (D168)
+rapt generate . http ZSHOP_HOOK                 # HTTP service and its handler class (D212)
 ```
 
 `rapt generate . ` without a type lists the types. Each object is derived from the previous one as
@@ -544,6 +546,83 @@ application of its intent; closed, it is dismissed. Its buttons post the action 
 of `DESTINATION_<ORIGIN>_NOTIF_SERVICEPATH`), as Work Zone does. The application answers the bell
 at `<service path>$notifications`.
 
+**HTTP services** ([D212](DECISIONS.md)). An HTTP service answers the requests to a path of its own,
+`/sap/bc/http/sap/<name>` and the paths below, with an ABAP class: a webhook, a file to download, an
+API that is not OData. As in ADT (*New → HTTP Service*), it is an object (`<name>.http.xml`) that
+names a class with the interface `if_http_service_extension`. `rapt generate <project> http
+ZSHOP_HOOK` writes both:
+
+```abap
+CLASS zcl_shop_hook DEFINITION PUBLIC CREATE PUBLIC.
+  PUBLIC SECTION.
+    INTERFACES if_http_service_extension.
+ENDCLASS.
+
+CLASS zcl_shop_hook IMPLEMENTATION.
+  METHOD if_http_service_extension~handle_request.
+    IF request->get_method( ) <> 'POST'.
+      response->set_status( i_code = 405 i_reason = 'Method Not Allowed' ).
+      RETURN.
+    ENDIF.
+    MODIFY ENTITIES OF zr_shoporder
+      ENTITY Order
+        UPDATE FIELDS ( Status )
+        WITH VALUE #( ( OrderID = request->get_form_field( 'order' ) Status = 'P' ) )
+      FAILED DATA(failed).
+    COMMIT ENTITIES.
+    response->set_status( COND #( WHEN failed IS INITIAL AND sy-subrc = 0 THEN 204 ELSE 422 ) ).
+  ENDMETHOD.
+ENDCLASS.
+```
+
+- **The request**: `get_method`, `get_text`, `get_binary` (the bytes received), `get_header_field`
+  (and `~path_info`, `~query_string`, `~request_uri`, `~script_name`…), `get_form_field` (the query
+  and the fields of a form). **The response**: `set_status`, `set_text`, `set_binary`,
+  `set_header_field`, `set_content_type`; `200` and `text/html` when the class sets nothing.
+- **The LUW**: the class ends it itself, as often as it wants. The changes of business objects need
+  `COMMIT ENTITIES`; without it they are lost, and the log says so. The class may write its own
+  tables with ABAP SQL, committed by `COMMIT WORK` or at the end of the request. An exception the
+  class does not catch undoes what is not committed and answers `500`; its text goes to the log.
+- **The callers sign in**, as on SAP: a user (a bearer token, or the session of the browser with an
+  `X-CSRF-Token` for the methods that change), or a communication user, a technical user of the
+  environment who uses HTTP basic authentication:
+
+  ```sh
+  COMMUNICATION_USER_PARTNER_PASSWORD=<openssl rand -base64 32>
+  COMMUNICATION_USER_PARTNER_ROLES=order_import
+  ```
+
+  The IAM apps of `rapt/authorizations.json` can name the service ([D139](DECISIONS.md)); then only
+  the roles with its business catalog may call it. A signed-in service does not see the
+  `authorization` header field, and no service sees the cookies.
+- **Without sign-in**, in the `enhanced` mode only, for a provider that signs its requests instead of
+  signing in. SAP has no such access: there, put a proxy that signs in in front of the service.
+
+  ```json
+  { "mode": "enhanced", "http": { "services": { "ZSHOP_HOOK": { "public": { "roles": ["order_import"] } } } } }
+  ```
+
+  The class always runs as one technical user, `user` (the name of the service by default), with
+  `roles` (none by default), whoever calls. The server accepts `requestsPerMinute` (120) for all the
+  callers together, then answers `429`, and bodies of `maxBodyKB` (1024). It says at each start
+  which services are public. **The class must check each request itself**, before it does anything
+  else, for example the signature of the body:
+
+  ```abap
+  cl_abap_hmac=>calculate_hmac_for_raw(
+    EXPORTING if_algorithm     = 'SHA256'
+              if_key           = cl_abap_hmac=>string_to_xstring( key )
+              if_data          = request->get_binary( )
+    IMPORTING ef_hmacb64string = DATA(signature) ).
+  IF signature <> request->get_header_field( 'x-signature' ).
+    response->set_status( 401 ).
+    RETURN.
+  ENDIF.
+  ```
+
+A launchpad forwards the HTTP services of its applications at the same paths; the application signs
+their callers in.
+
 **Application jobs** ([D135](DECISIONS.md)). A job catalog entry (`<name>.sajc.json`, the abapGit
 file of an SAJC) names the class of the job and its parameters; a job template
 (`<name>.sajt.json`, an SAJT) gives their values. The class implements `if_apj_rt_run` (its public
@@ -591,7 +670,7 @@ WITH` and `CASE DATA TYPE OF` are not bridged. The bridges and their limits:
 
 | File | Content | Decision |
 |---|---|---|
-| `config.json` | `{ "mode": "standard" \| "enhanced", "ui": { "floorplans": …, "overview": …, "extensions": …, "changeHistory": false, "settings": … }, "components": [{ "name": "core", "source": "../core" }], "released": ["ZBOB_I_RESERVATION"] }` | [D45](DECISIONS.md), [D53](DECISIONS.md), [D146](DECISIONS.md), [D159](DECISIONS.md), [D174](DECISIONS.md) |
+| `config.json` | `{ "mode": "standard" \| "enhanced", "ui": { "floorplans": …, "overview": …, "extensions": …, "changeHistory": false, "settings": … }, "http": { "services": { "ZSHOP_HOOK": { "public": true } } }, "components": [{ "name": "core", "source": "../core" }], "released": ["ZBOB_I_RESERVATION"] }` | [D45](DECISIONS.md), [D53](DECISIONS.md), [D146](DECISIONS.md), [D159](DECISIONS.md), [D174](DECISIONS.md), [D212](DECISIONS.md) |
 | `seed.json` | `{ "table": [ { "field": "value" } ] }`: data loaded on the first start of `rapt dev` (`SEED=auto`); random UUID keys; an `abap_boolean` as `true`/`false` or as ABAP writes it, `"X"`/`""` ([D164](DECISIONS.md)) | [D42](DECISIONS.md) |
 | `seed.sql` | data in SQL | [D42](DECISIONS.md) |
 | `authorizations.json` | roles of the IdP → authorization objects and values (`{claim:agency}`: value read from the token); IAM apps, business catalogs and the catalogs of the roles | [D34](DECISIONS.md), [D139](DECISIONS.md) |
@@ -1426,6 +1505,7 @@ and `rapt floorplan`: `--launchpad <file>` (another launchpad) and `--no-launchp
 | `DESTINATION_<NAME>_REFRESH_TOKEN` | — | OAuth 2.0 refresh token of a remote API, replaced in the database (encrypted) when the provider rotates it (D123) |
 | `MAIL_SMTP_URL`, `MAIL_FROM` | — | e-mails |
 | `EVENTS_URL`, `EVENTS_SOURCE`, `EVENTS_AUTHORIZATION` | —, `/default/open-rap-runtime` | RAP business events with an event binding: the URL the CloudEvents are POSTed to, their `source`, the Authorization header sent (D134) |
+| `COMMUNICATION_USER_<NAME>_PASSWORD`, `COMMUNICATION_USER_<NAME>_ROLES` | —, no role | a technical user who calls the HTTP services with HTTP basic authentication: its password (20 characters or more), its business roles separated by commas (D212) |
 | `JOBS`, `JOBS_POLL_SECONDS` | —, `30` | application jobs: `off` runs no job in this instance; the seconds between two looks for the jobs whose start has come (D135) |
 | `MCP` | — | `off`: no MCP server (of the application, or of the launchpad: D163) |
 | `UI` | — | `off`: no UI |

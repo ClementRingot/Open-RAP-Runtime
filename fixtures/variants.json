@@ -200,6 +200,11 @@
    ]
   }
  },
+ "http": {
+  "description": "Round 3 (D212): the HTTP service ZRT_TRAVEL_HOOK and its handler class: the pseudo header fields, the default content type, the LUWs of a request, an uncommitted change and an exception. Which file does abapGit write for an HTTP service?",
+  "add": "fixtures/variants/http",
+  "files": {}
+ },
  "mail": {
   "description": "Round 3 (D136): the e-mail template ZRT_TRAVEL_ACCEPTED (SMTG), rendered by cl_smtg_email_templ_renderer in acceptTravel; an unknown template raises cx_smtg_email_common.",
   "add": "fixtures/variants/mail",

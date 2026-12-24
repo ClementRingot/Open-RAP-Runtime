@@ -193,6 +193,9 @@ export async function createLaunchpad(options: LaunchpadOptions): Promise<Fastif
   const timeout = options.timeout ?? 120_000;
   const urls = new Map(config.apps.map((a) => [a.id, new URL(options.appUrls?.[a.id] ?? a.url)]));
   const services = config.apps.flatMap((a) => a.servicePaths.map((p) => ({ app: a, root: p.replace(/\/$/, "") })));
+  // D212: the application signs in the callers of its HTTP services (a communication user, a public service)
+  const httpServices = config.apps.flatMap((a) => (a.httpServices ?? []).map((h) => ({ app: a, ...h })));
+  const httpRoutes = new Set(httpServices.flatMap((h) => [h.path, `${h.path}/*`]));
 
   // bodies are forwarded as they came
   app.removeAllContentTypeParsers();
@@ -200,6 +203,9 @@ export async function createLaunchpad(options: LaunchpadOptions): Promise<Fastif
   app.decorateRequest("user", undefined);
 
   app.addHook("onRequest", async (request, reply) => {
+    if (httpRoutes.has(request.routeOptions.url ?? "")) {
+      return;
+    }
     const pathname = request.url.split("?")[0] ?? "/";
     // D142: the identity provider checks its own requests (the login, the tokens, its administration)
     // D163: the MCP server authenticates its requests itself (a bearer token, never the session)
@@ -287,6 +293,14 @@ export async function createLaunchpad(options: LaunchpadOptions): Promise<Fastif
     };
     app.route({ method: methods, url: root, handler });
     app.route({ method: methods, url: `${root}/*`, handler });
+  }
+
+  for (const { app: target, path: root, maxBodyKB } of httpServices) {
+    const handler = async (request: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> =>
+      forward(request, reply, targetUrl(urls.get(target.id) as URL, request.url), { timeout, app: target.id, odata: true });
+    for (const url of [root, `${root}/*`]) {
+      app.route({ method: methods, url, ...(maxBodyKB === undefined ? {} : { bodyLimit: maxBodyKB * 1024 }), handler });
+    }
   }
 
   // D163: one MCP server for the applications of the launchpad

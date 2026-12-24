@@ -10,6 +10,7 @@ import { sql } from "kysely";
 import { setSubrc } from "../abap/bridge.js";
 import { releaseMismatch } from "../db/component-schema.js";
 import { installHttp } from "../abap/http.js";
+import { installHttpServices } from "../abap/http-services.js";
 import { installODataClient } from "../abap/odata-client.js";
 import { installRefreshTokenStore } from "../abap/oauth-store.js";
 import { actionCall, actionRequest, AUTO_CID, BufferDouble, createByAssociationCall, createCall, deleteCall, MockCall, MockDouble, readCall, updateCall, type EmlTarget } from "../abap/bo-doubles.js";
@@ -133,6 +134,8 @@ export function installKernel(runtime: RapRuntime): void {
       return;
     }
     if (current.modifies === true) {
+      const session = runtime.context().background?.session;
+      if (session !== undefined) session.modified = true;
       current.responses.add(await target(current).endModify());
     }
     const any = model.entities.find((e) => same(e.bdef.name, current.bdef));
@@ -318,6 +321,8 @@ export function installKernel(runtime: RapRuntime): void {
 
   // consumption of remote APIs: HTTP client and OData client proxy (D31)
   installHttp(kernel);
+  // the requests of the HTTP services (D212)
+  installHttpServices(kernel, runtime);
   installODataClient(kernel);
   // the refresh tokens a provider replaced, kept in the database of the application (D123)
   installRefreshTokenStore(runtime);

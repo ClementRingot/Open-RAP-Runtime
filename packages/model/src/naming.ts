@@ -134,6 +134,12 @@ export function defaultServicePath(binding: string, serviceDefinition: string, v
   return `/sap/opu/odata4/sap/${binding.toLowerCase()}/srvd/sap/${serviceDefinition.toLowerCase()}/${version}/`;
 }
 
+/** D212: the path of an HTTP service, `/sap/bc/http/sap/<name>` (`/sap/bc/http/<namespace>/<name>` in a namespace). */
+export function httpServicePath(name: string): string {
+  const parts = /^\/([^/]+)\/(.+)$/.exec(name);
+  return `/sap/bc/http/${parts?.[1] ?? "sap"}/${parts?.[2] ?? name}`.toLowerCase();
+}
+
 /** Namespace of the OData schema of a RAP service: com.sap.gateway.srvd.<srvd>.v<version>. */
 export function serviceNamespace(serviceDefinition: string, version: string): string {
   return `com.sap.gateway.srvd.${serviceDefinition.toLowerCase().replace(/\//g, "")}.v${version}`;

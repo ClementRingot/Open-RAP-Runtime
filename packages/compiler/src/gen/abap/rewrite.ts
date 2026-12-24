@@ -488,6 +488,8 @@ export interface RewriteContext {
   testClasses?: Set<string>;
   /** D185: the file is a test include or a global test class: it may write the database. */
   testCode?: boolean;
+  /** D212: a handler class of an HTTP service, which ends its LUWs itself: it may write tables. */
+  tableWrites?: boolean;
   /** Methods the file defines (upper case): a call of one is not a built-in function (D180). */
   methods?: Set<string>;
 }
@@ -684,7 +686,7 @@ function rewriteStatement(kind: string, tokens: Tok[], edits: SourceEdits, conte
   }
   const inSaver = context.current !== undefined && context.saverClasses?.has(context.current.name) === true;
   if (SQL_WRITES.has(kind)) {
-    if (context.testCode !== true && (!inSaver || context.current?.part !== "implementation")) {
+    if (context.testCode !== true && context.tableWrites !== true && (!inSaver || context.current?.part !== "implementation")) {
       throw new RewriteError("ABP007", `${tokens[0]?.upper ?? ""} on a database table is only possible in the saver class (save_modified, with additional or unmanaged save): the RAP runtime writes the business object, change it with EML (MODIFY ENTITIES)`, tokens[0]);
     }
     const mapping = tokens.some((t, n) => t.upper === "MAPPING" && tokens[n + 1]?.upper === "FROM" && tokens[n + 2]?.upper === "ENTITY");

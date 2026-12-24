@@ -32,6 +32,8 @@ import { startDraftCleanup } from "./rap/old-drafts.js";
 import { Notifications } from "./abap/notifications.js";
 import { Administration } from "./admin.js";
 import { belowRoot, registerSecurity } from "./security.js";
+import { CommunicationUsers } from "./auth/communication-users.js";
+import { registerHttpServices } from "./http-services.js";
 
 export interface AppOptions {
   model: Model;
@@ -70,6 +72,8 @@ export interface AppOptions {
    * `$metadata`, on the same RAP runtime and database (`apis/<binding>/` of the build).
    */
   apis?: Array<{ model: Model; metadata: string }>;
+  /** D212: the communication users of the HTTP services (default: none). */
+  communicationUsers?: CommunicationUsers;
   /** Extra plugins (UI, login routes), registered after the service. */
   extend?: (app: FastifyInstance, services: AppServices) => Promise<void> | void;
 }
@@ -184,6 +188,10 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   app.removeAllContentTypeParsers();
   // D133: but the bytes of a PUT that is not JSON (the content of a stream property)
   app.addContentTypeParser("*", { parseAs: "buffer" }, (request, body, done) => {
+    // D212: and the bytes of a request to an HTTP service
+    if (request.routeOptions.config?.rawBody === true) {
+      return done(null, body);
+    }
     const type = String(request.headers["content-type"] ?? "").toLowerCase();
     done(null, request.method === "PUT" && type !== "" && !type.startsWith("application/json") ? body : (body as Buffer).toString("utf8"));
   });
@@ -409,6 +417,22 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
     const apiRoot = api.path.replace(/\/$/, "");
     app.route({ method: ["GET", "HEAD", "POST", "PATCH", "PUT", "DELETE"], url: apiRoot, handler: serveApi });
     app.route({ method: ["GET", "HEAD", "POST", "PATCH", "PUT", "DELETE"], url: `${apiRoot}/*`, handler: serveApi });
+  }
+
+  // D212: the HTTP services, each request answered by its handler class
+  if (options.rap !== undefined && options.model.httpServices !== undefined) {
+    registerHttpServices(app, {
+      services: options.model.httpServices,
+      rap: options.rap,
+      db: options.db as unknown as Kysely<unknown>,
+      authenticator,
+      ...(sessions === undefined ? {} : { sessions }),
+      communicationUsers: options.communicationUsers ?? new CommunicationUsers(),
+      authorizations,
+      abapUsers,
+      ...(businessUsers === undefined ? {} : { businessUsers }),
+      csrf,
+    });
   }
 
   app.get("/health", async () => ({ status: "ok" }));

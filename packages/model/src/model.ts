@@ -202,6 +202,8 @@ export interface Model {
   forms?: FormModel[];
   /** D135: the application job catalog entries (SAJC) and templates (SAJT) of the project. */
   jobs?: { catalogs: JobCatalogModel[]; templates: JobTemplateModel[] };
+  /** D212: the HTTP services (HTTP) of the project and the classes that answer their requests. */
+  httpServices?: HttpServiceModel[];
   /** D134: the local consumers of the RAP business events and the event bindings. */
   events?: { handlers: EventHandlerModel[]; bindings: EventBindingModel[] };
   /** Freestyle OpenUI5 applications of the project (D125): `webapps/<name>/`, served at `/ui/webapps/<name>/`. */
@@ -1035,6 +1037,36 @@ export interface JobValueRangeModel {
   option: string;
   low: string;
   high: string;
+}
+
+// ---------------------------------------------------------------------------------------------
+// HTTP services (D212)
+
+/**
+ * An HTTP service (`<name>.http.xml`): the handler class (IF_HTTP_SERVICE_EXTENSION) that answers
+ * the requests to its path.
+ */
+export interface HttpServiceModel {
+  name: string;
+  text?: string;
+  className: string;
+  /** `/sap/bc/http/sap/<name>`, without a slash at the end. */
+  path: string;
+  /** Enhanced mode: callable without sign-in; absent: the callers sign in, as on SAP. */
+  public?: HttpPublicAccessModel;
+  src?: SourceRef;
+}
+
+/** The access without sign-in to an HTTP service (`http.services.<NAME>.public` of rapt/config.json). */
+export interface HttpPublicAccessModel {
+  /** The technical user the class runs as (sy-uname, created_by). */
+  user: string;
+  /** Its business roles: none by default. */
+  roles: string[];
+  /** Requests accepted per minute, all callers together. */
+  requestsPerMinute: number;
+  /** Largest body accepted, in kilobytes. */
+  maxBodyKB: number;
 }
 
 /** An application job template (`<name>.sajt.json`): a catalog entry and its parameter values. */

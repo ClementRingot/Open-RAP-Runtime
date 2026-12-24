@@ -218,6 +218,15 @@ function interfaceXml(name: string, source: string): string {
   );
 }
 
+/**
+ * An HTTP service (D212): its handler class. The names of the elements are ours: SAP documents
+ * neither the file nor its format, and abapGit may not import it. Create the service in ADT to
+ * bring it to an SAP system; `rapt` reads the file abapGit exports, whatever its elements.
+ */
+export function httpXml(name: string, description: string, handler: string): string {
+  return abapGitXml("HTTP", block("HTTP", [leaf("NAME", name.toUpperCase(), 5), leaf("DESCRIPTION", truncate(description), 5), leaf("HANDLER_CLASS", handler.toUpperCase(), 5)], 3));
+}
+
 /** The XML of one object, from its source files; undefined when it cannot be derived. */
 function objectXml(type: string, name: string, files: SourceFile[]): string | { reason: string } {
   const source = (extension: string): string | undefined => files.find((f) => f.extension === extension)?.content;
