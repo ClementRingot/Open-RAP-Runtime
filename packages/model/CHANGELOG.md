@@ -1,5 +1,11 @@
 # @open-rap/model
 
+## 0.14.6
+
+### Patch Changes
+
+- 9418e2e: A drop-down list in edit mode shows the text of the values following the text arrangement of the field (`@UI.textArrangement`), as in display mode, instead of their code.
+
 ## 0.14.5
 
 No changes in this release.

@@ -1,5 +1,14 @@
 # @open-rap/compiler
 
+## 0.14.6
+
+### Patch Changes
+
+- 9418e2e: A drop-down list in edit mode shows the text of the values following the text arrangement of the field (`@UI.textArrangement`), as in display mode, instead of their code.
+- 41f5d22: The warnings and the information messages of a save or an action that succeeds are shown in a dialog, and the only success message of an action in the toast, as in SAP Fiori elements.
+- Updated dependencies [9418e2e]
+  - @open-rap/model@0.14.6
+
 ## 0.14.5
 
 ### Patch Changes
