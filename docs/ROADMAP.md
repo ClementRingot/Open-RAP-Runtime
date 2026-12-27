@@ -128,7 +128,8 @@ The sections below use the provisional numbers, unless they say "final".
   checked again on the latest versions (2.14.33) and fixed in our layers when possible: exact
   classic SQL writes and `DELETE dbtab FROM @wa` by the kernel, typed aggregates, `SELECT …
   ENDSELECT` with a field list, `int8` loop bounds, enumerated objects as text. No upstream issue
-  (decision of the maintainer). The packed arithmetic of the runtime is exact for `+`, `-`, `*`
+  at the time (decision of the maintainer); since D215, each new workaround is proposed to abaplint
+  as a pull request. The packed arithmetic of the runtime is exact for `+`, `-`, `*`
   and `MOD` since `@abaplint/runtime` 2.14.41 (final D117), and for the division since 2.14.46
   (final D152).
 

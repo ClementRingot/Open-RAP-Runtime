@@ -29,6 +29,12 @@ method if any (`framework.ts`, `runtime/src/abap/bridges.ts`), its tests, and it
 behavior pools keep working: abaplint then reads the construct itself, and the transpiler
 translates it.
 
+## Proposed to abaplint
+
+For each new bridge or workaround, a pull request is proposed to abaplint (AGENTS.md, rule 3;
+[D215](DECISIONS.md)). Its link goes in the line of the bridge or workaround below. The bridge
+does not wait for it: it goes, as above, once the pinned abaplint has the fix.
+
 ## Where the bridges run
 
 1. **Before abaplint parses** (`abaplintRegistry`, packages/compiler/src/ir/handlers.ts): a

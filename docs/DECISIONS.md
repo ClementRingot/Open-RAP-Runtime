@@ -1779,6 +1779,8 @@ _The issues moved to the repository itself once public: see D74._
 
 ## D80 — The gaps of abaplint fixed in our layers, without patch nor upstream issue
 
+- **Changed by D215**: the fixes stay in our layers, and each new workaround is now also proposed
+  to abaplint as a pull request.
 - **Context**: KNOWN_GAPS.md listed gaps of `@abaplint/transpiler` and `@abaplint/runtime`. Each
   one was reproduced again on the latest versions (2.14.33, core 2.120.107, to which the project
   moved first) with a minimal program run on the database client of abaplint: the packed
@@ -6584,3 +6586,18 @@ _The issues moved to the repository itself once public: see D74._
   released); `compiler/test/ir.test.ts` (the calculated keys and the two errors);
   `compiler/test/unit-tests.test.ts` (a component with tests in its behavior pool and in a class the
   project uses); `compiler/test/dcl.test.ts` (the texts).
+
+## D215 — Each workaround of an abaplint gap is proposed to abaplint as a pull request
+
+- **Context**: D80 fixed the gaps of abaplint in our own layers and reported nothing upstream; D2
+  left an upstream contribution to the agreement of the owner of the project. The maintainer of
+  abaplint asked for the workarounds to be submitted upstream (issue 1 of
+  `open-rap-runtime-feedback`), and the owner agreed.
+- **Decision**: from now on, for each workaround of an abaplint gap (a bridge of D180, a rewrite, a
+  kernel method), a pull request is proposed to abaplint. Rule 3 of AGENTS.md says it, and
+  docs/ABAPLINT_BRIDGES.md gives the link of the pull request with the workaround. The rest of
+  D80 stays: the `@abaplint/*` packages are used as published, never patched, and the workaround
+  ships without waiting for the pull request.
+- **Why**: a gap closed at its source serves every user of abaplint, and lets the workaround go
+  sooner.
+- **Tests**: none, a rule of contribution; the probes of D180 still tell when a workaround can go.

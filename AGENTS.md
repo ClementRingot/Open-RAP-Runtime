@@ -55,7 +55,10 @@ after a change to the compiler.
 3. **Do not patch abaplint**: the `@abaplint/*` packages are used as published, never patched.
    An ABAP feature the transpiler or its runtime mishandles is fixed in our own layers (the
    rewriting pass, the kernel, the database adapter: D2, D26, D80), with tests, or documented in
-   KNOWN_GAPS.md with the workaround; no upstream issue is required.
+   KNOWN_GAPS.md with the workaround. **For each workaround, a pull request is proposed to
+   abaplint** (D215) that closes the gap at its source; its link goes with the workaround in
+   [docs/ABAPLINT_BRIDGES.md](docs/ABAPLINT_BRIDGES.md). The workaround does not wait for it, and
+   goes once the pinned abaplint has the fix.
 4. **One decision per feature**: add a `Dnn` entry to docs/DECISIONS.md (context, decision, why,
    tests), update docs/FEATURES.md, docs/DIAGNOSTICS.md (new codes), KNOWN_GAPS.md and the guide.
    A behavior that SAP must confirm (an assumption where its documentation is silent, a new object
