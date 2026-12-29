@@ -55,7 +55,7 @@
     "@abaplint/core": "2.120.145",
     "@abaplint/transpiler": "2.15.2",
     "@open-rap/model": "workspace:*",
-    "chevrotain": "13.3.0",
-    "fast-xml-parser": "5.12.1"
+    "chevrotain": "13.7.0",
+    "fast-xml-parser": "5.12.2"
   }
 }
