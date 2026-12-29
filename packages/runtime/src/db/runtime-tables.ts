@@ -89,7 +89,7 @@ export interface RuntimeMigrationOptions {
 }
 
 /** The version of the runtime tables in the current schema: 0 before the first migration. */
-export async function runtimeTablesVersion(db: Kysely<any>): Promise<number> {
+export async function runtimeTablesVersion<DB>(db: Kysely<DB>): Promise<number> {
   const found = await sql`SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = current_schema() AND c.relname = ${VERSION_TABLE}`.execute(db);
   if (found.rows.length === 0) {
@@ -102,7 +102,7 @@ export async function runtimeTablesVersion(db: Kysely<any>): Promise<number> {
  * Runs the migrations the database does not have yet, all or none (in the given transaction, else
  * in one of its own). Applications that start together on one schema wait for each other.
  */
-export async function migrateRuntimeTables(db: Kysely<any>, options: RuntimeMigrationOptions = {}): Promise<void> {
+export async function migrateRuntimeTables<DB>(db: Kysely<DB>, options: RuntimeMigrationOptions = {}): Promise<void> {
   const migrations = options.migrations ?? RUNTIME_MIGRATIONS;
   const known = migrations.at(-1)?.version ?? 0;
   const found = await runtimeTablesVersion(db);
@@ -113,7 +113,7 @@ export async function migrateRuntimeTables(db: Kysely<any>, options: RuntimeMigr
   if (found >= known) {
     return;
   }
-  const run = async (trx: Kysely<any>): Promise<void> => {
+  const run = async (trx: Kysely<DB>): Promise<void> => {
     await sql`SELECT pg_advisory_xact_lock(hashtext('rapt_schema_version'), hashtext(current_schema()))`.execute(trx);
     await sql.raw("CREATE TABLE IF NOT EXISTS rapt_schema_version (version integer PRIMARY KEY, description text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())").execute(trx);
     const from = await runtimeTablesVersion(trx);

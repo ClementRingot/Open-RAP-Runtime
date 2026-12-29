@@ -127,6 +127,15 @@ describe("e-mail (cl_bcs_mail_message)", () => {
     }
   });
 
+  it("raises cx_bcs_mail for a sender the composer of the mail refuses", async () => {
+    await app.pglite.exec("DELETE FROM rapt_mail");
+    await app.pglite.exec("UPDATE zrt_travel SET description = 'BADSENDER' WHERE travel_id = '00000002'");
+    const result = await action(T2, "sendMail");
+    expect(result.status, JSON.stringify(result.body)).toBe(200);
+    expect(result.description).toContain("Invalid sender");
+    expect(await rows("SELECT * FROM rapt_mail")).toEqual([]);
+  });
+
   it("sends nothing when the LUW is rolled back", async () => {
     await app.pglite.exec("DELETE FROM rapt_mail");
     // the validation of the dates fails on save: the request is rolled back
