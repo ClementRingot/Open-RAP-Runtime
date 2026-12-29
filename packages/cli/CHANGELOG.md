@@ -1,5 +1,14 @@
 # open-rap-runtime
 
+## 0.16.2
+
+### Patch Changes
+
+- 8847cac: Update dependencies: fastify 5.12.10 (security fix GHSA-7qrp-hgc9-5878), chevrotain 13.7.0, nodemailer 11.4.1, fast-xml-parser 5.12.2, kysely 0.29.10 and PGlite 0.6.4. A sender or recipients the mail composer cannot read as addresses raise `cx_bcs_mail` in `cl_bcs_mail_message`.
+- Updated dependencies [8847cac]
+  - @open-rap/compiler@0.16.2
+  - @open-rap/runtime@0.16.2
+
 ## 0.16.1
 
 ### Patch Changes
