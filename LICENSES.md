@@ -35,7 +35,7 @@ No external dependency.
 | `pg` | 8.23.1 | MIT | PostgreSQL driver | 2026-11-09 |
 | `chevrotain` | 13.7.0 | Apache-2.0 | Grammar of the OData URLs (`$filter`, `$orderby`, `$select`, `$expand`) | 2026-12-29 |
 | `jose` | 6.3.1 | MIT | Verification of JWTs and JWKS (OIDC), client assertions of the destinations (D124) | 2026-12-14 |
-| `nodemailer` | 10.6.7 | MIT-0 | MIME composition and SMTP sending of the mails of `cl_bcs_mail_message` (D41) | 2026-12-14 |
+| `nodemailer` | 11.4.1 | MIT-0 | MIME composition and SMTP sending of the mails of `cl_bcs_mail_message` (D41) | 2026-12-29 |
 | `@abaplint/runtime` | 2.15.2 | MIT | Execution of the transpiled JavaScript of the ABP (ABAP types and statements) | 2026-12-14 |
 | `fast-xml-parser` | 5.12.2 | MIT | Reading of the `$metadata` of the remote OData services (client proxy, D31) | 2026-12-29 |
 

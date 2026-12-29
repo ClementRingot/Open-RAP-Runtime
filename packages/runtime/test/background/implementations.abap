@@ -34,7 +34,8 @@
       RESULT DATA(travels).
     TRY.
         DATA(mail) = cl_bcs_mail_message=>create_instance( ).
-        mail->set_sender( 'travel@example.com' ).
+        " BADSENDER: an address the runtime takes for one, but the composer of the mail refuses
+        mail->set_sender( COND #( WHEN travels[ 1 ]-Description = `BADSENDER` THEN '"travel@example.com' ELSE 'travel@example.com' ) ).
         mail->add_recipient( 'alice@example.com' ).
         mail->add_recipient( iv_address = 'bob@example.com' iv_copy = cl_bcs_mail_message=>cc ).
         mail->set_subject( |Travel { travels[ 1 ]-TravelID }| ).

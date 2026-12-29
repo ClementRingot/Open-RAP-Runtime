@@ -51,16 +51,19 @@ export function installMail(kernel: AbapData, runtime: RapRuntime): void {
     const replyTo = abapString(input?.["reply_to"]);
     const to = (kind: string): string[] => recipients.filter((r) => r.kind === kind).map((r) => r.address);
     // the MIME message, composed now (as it will be sent)
-    const composed = await createTransport({ streamTransport: true, buffer: true }).sendMail({
-      from: sender,
-      to: to("T"),
-      cc: to("C"),
-      bcc: to("B"),
-      subject,
-      ...(replyTo === "" ? {} : { replyTo }),
-      ...(main === undefined ? {} : /html/i.test(main.contentType) ? { html: main.content, ...(alternative === undefined ? {} : { text: alternative.content }) } : { text: main.content }),
-      attachments: parts.filter((p) => !p.main && !p.alternative).map((p) => ({ content: p.content, contentType: p.contentType, ...(p.filename === "" ? {} : { filename: p.filename }) })),
-    });
+    const composed = await createTransport({ streamTransport: true, buffer: true })
+      .sendMail({
+        from: sender,
+        to: to("T"),
+        cc: to("C"),
+        bcc: to("B"),
+        subject,
+        ...(replyTo === "" ? {} : { replyTo }),
+        ...(main === undefined ? {} : /html/i.test(main.contentType) ? { html: main.content, ...(alternative === undefined ? {} : { text: alternative.content }) } : { text: main.content }),
+        attachments: parts.filter((p) => !p.main && !p.alternative).map((p) => ({ content: p.content, contentType: p.contentType, ...(p.filename === "" ? {} : { filename: p.filename }) })),
+      })
+      // nodemailer refuses a sender or recipients it cannot read as addresses (EENVELOPE)
+      .catch((e: unknown) => raise("cx_bcs_mail", (e as Error).message));
     const raw = Buffer.isBuffer(composed.message) ? composed.message : Buffer.from(String(composed.message));
     const id = randomUUID().replace(/-/g, "").toUpperCase();
     await sql`INSERT INTO rapt_mail (mail_id, sender, recipients, subject, raw_message, state, mail_user, created_at)
