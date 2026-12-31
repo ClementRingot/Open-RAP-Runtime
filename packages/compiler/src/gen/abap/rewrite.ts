@@ -404,6 +404,7 @@ function derivedTypeName(catalog: BdefCatalog, shape: string, words: string[], p
     case "AUTHORIZATION KEY":
     case "INSTANCE AUTHORIZATION KEY":
     case "INSTANCE FEATURES KEY":
+    case "PERMISSIONS KEY":
       name = table ? derivedType.keys(e) : `ts_e${e}_keys`;
       break;
     case "AUTHORIZATION REQUEST":
@@ -425,6 +426,12 @@ function derivedTypeName(catalog: BdefCatalog, shape: string, words: string[], p
       break;
     case "INSTANCE FEATURES RESULT":
       name = table ? derivedType.instanceFeaturesResult(e) : `ts_e${e}_ifeat_r`;
+      break;
+    case "PERMISSIONS REQUEST":
+      name = table ? fail() : derivedType.permissionsRequest(e);
+      break;
+    case "PERMISSIONS RESULT":
+      name = table ? fail() : derivedType.permissionsResult(e);
       break;
     case "GLOBAL FEATURES REQUEST":
       name = table ? fail() : derivedType.globalFeaturesRequest(e);
@@ -763,9 +770,6 @@ function rewriteStatement(kind: string, tokens: Tok[], edits: SourceEdits, conte
   if (head === "RAISE ENTITY" && tokens[2]?.upper === "EVENT") {
     rewriteRaiseEvent(tokens, edits, context);
     return;
-  }
-  if (head === "GET PERMISSIONS" || head === "SET LOCKS") {
-    throw new RewriteError("ABP007", `${head} is not supported`, tokens[0]);
   }
   if (kind === "ClassDeferred" && context.testClasses?.has(tokens[1]?.upper ?? "") === true) {
     edits.replace(tokens[0] as Tok, last, "");
@@ -1641,6 +1645,16 @@ function emlCode(statement: EmlStatement, context: RewriteContext): string {
         throw new RewriteError("ABP006", `${entity.behavior.alias} of the BO interface ${bdef.behavior.name} has no use ${kind}`, group.entity);
       }
     };
+    if (!("operations" in group)) {
+      const keys = group.keys === undefined ? "" : ` keys = ${source(group.keys, iface, derivedType.keys(e))}`;
+      if ("request" in group && statement.kind === "permissions") {
+        const result = target(group.result, iface, derivedType.permissionsResult(e));
+        calls.push(call("permissions", `${head} only = ${literal(statement.only)}${keys} request = ${source(group.request, iface, derivedType.permissionsRequest(e))}`, changingPart([["result", result]])));
+      } else {
+        calls.push(call("set_locks", `${head}${keys}`, ""));
+      }
+      return;
+    }
     for (const operation of group.operations) {
       if (operation.kind === "create" || operation.kind === "update" || operation.kind === "delete") {
         used(operation.kind);

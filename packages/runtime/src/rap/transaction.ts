@@ -7,7 +7,7 @@
 
 import { randomUUID } from "node:crypto";
 import { sql, type Kysely, type RawBuilder } from "kysely";
-import { abapName, componentRuntimeTable, derivedType, DRAFT_LOCK_MINUTES, getAnnotation, same, storedInDraft, type ActionModel, type DeterminationModel, type EntityModel, type FieldModel, type HandlerRef, type TableModel, type TriggerModel, type ValidationModel } from "@open-rap/model";
+import { abapName, componentRuntimeTable, derivedType, DRAFT_LOCK_MINUTES, getAnnotation, same, storedInDraft, type ActionModel, type DeterminationModel, type EntityModel, type FeatureControl, type FieldModel, type HandlerRef, type TableModel, type TriggerModel, type ValidationModel } from "@open-rap/model";
 import type { AbapBridge } from "../abap/bridge.js";
 import { appendRow, component, getAbapValue, isFlagOn, rowsOf, setAbapValue, setFlag, type AbapData } from "../abap/convert.js";
 import type { TestEnvironments } from "../abap/test-doubles.js";
@@ -555,12 +555,14 @@ export class Transaction {
   }
 
   /** Instance feature control: operations disabled per instance, and read-only fields. */
-  private async instanceFeatures(bo: BoEntity, keys: Row[], requested: { operations: FailedOperation[]; fields: string[] }, mode: AccessMode): Promise<{ disabled: Set<string>; readonly: Map<string, Set<string>> }> {
+  private async instanceFeatures(bo: BoEntity, keys: Row[], requested: { operations: FailedOperation[]; fields: string[] }, mode: AccessMode): Promise<{ disabled: Set<string>; readonly: Map<string, Set<string>>; codes: Map<string, Map<string, number>> }> {
     const disabled = new Set<string>();
     const readonly = new Map<string, Set<string>>();
+    /** The flags IF_ABAP_BEHV=>FC-F of the fields, by instance (D233). */
+    const codes = new Map<string, Map<string, number>>();
     const handler = bo.behavior.instanceFeaturesHandler;
     if (mode.local || handler === undefined || keys.length === 0) {
-      return { disabled, readonly };
+      return { disabled, readonly, codes };
     }
     const request = this.bridge.data(bo, derivedType.instanceFeaturesRequest(bo.index));
     for (const op of requested.operations) {
@@ -585,6 +587,7 @@ export class Transaction {
       for (const field of requested.fields) {
         const value = fields === undefined ? undefined : component(fields, field);
         const code = value === undefined ? "00" : String(value.get());
+        if (code !== "00") codes.set(key, (codes.get(key) ?? new Map<string, number>()).set(field, Number.parseInt(code, 16) || 0));
         // fc-f-read_only '01' and mandatory_and_read_only '03'
         if (code === "01" || code === "03") {
           const set = readonly.get(key) ?? new Set<string>();
@@ -593,7 +596,7 @@ export class Transaction {
         }
       }
     }
-    return { disabled, readonly };
+    return { disabled, readonly, codes };
   }
 
   /** Global feature control: disabled operations. */
@@ -2057,6 +2060,119 @@ export class Transaction {
       }
     }
     return { ...instance, global };
+  }
+
+  /**
+   * GET PERMISSIONS (D233), by the rules of the ABAP Keyword Documentation: the global authorization,
+   * then the instance authorization, the global and the instance features; an operation refused by one
+   * is not asked to the next. The codes: an operation is disabled (01) or not authorized (02); a field
+   * is mandatory (01), read-only (02), mandatory on create (10) or read-only on update (20). An
+   * instance without any restriction is not in the result.
+   */
+  public async permissions(
+    bo: BoEntity,
+    keys: Row[],
+    operations: FailedOperation[],
+    fields: string[],
+    only: string,
+    mode: AccessMode,
+  ): Promise<{ global: Map<string, number>; instances: Array<{ key: Row; codes: Map<string, number> }>; responses: Responses }> {
+    const responses = new Responses();
+    const [first = "", second = ""] = only.split(" ");
+    const scope = first === "GLOBAL" || first === "INSTANCE" ? first : "";
+    const aspect = scope === "" ? first : second;
+    const wants = (s: "GLOBAL" | "INSTANCE", a: "FEATURES" | "AUTHORIZATION"): boolean => (scope === "" || scope === s) && (aspect === "" || aspect === a);
+    const global = new Map<string, number>();
+    const add = (codes: Map<string, number>, id: string, code: number): void => void codes.set(id, (codes.get(id) ?? 0) | code);
+
+    let asked = operations;
+    if (wants("GLOBAL", "AUTHORIZATION") && asked.length > 0) {
+      for (const id of await this.globalAuthorization(bo, asked, mode)) add(global, id, 0x02);
+      asked = asked.filter((o) => !global.has(operationId(o)));
+    }
+    const known = new Map<string, Row>();
+    if (scope !== "GLOBAL") {
+      for (const key of keys) {
+        if ((await this.instance(bo, key)) === undefined) {
+          this.failure(responses, bo, { cause: "not_found", key });
+        } else {
+          known.set(keyString(bo, key), key);
+        }
+      }
+    }
+    const instances = new Map([...known].map(([k, key]) => [k, { key, codes: new Map<string, number>() }]));
+    // neither a creation nor a static action has an instance
+    const forInstances = (list: FailedOperation[]): FailedOperation[] => list.filter((o) => o.kind !== "create" && !(o.kind === "action" && bo.behavior.actions.some((a) => a.static && same(a.name, o.name))));
+    if (wants("INSTANCE", "AUTHORIZATION") && known.size > 0) {
+      for (const operation of forInstances(asked)) {
+        for (const k of await this.instanceAuthorization(bo, [...known.values()], operation, mode)) add(instances.get(k)?.codes ?? new Map(), operationId(operation), 0x02);
+      }
+    }
+    if (wants("GLOBAL", "FEATURES")) {
+      const controlled = asked.filter((o) => this.featuresOf(bo, o) === "global");
+      if (controlled.length > 0) {
+        for (const id of await this.globalFeatures(bo, controlled, mode)) add(global, id, 0x01);
+      }
+      asked = asked.filter((o) => !global.has(operationId(o)));
+    }
+    const dynamicFields = fields.filter((f) => this.bo.characteristics(bo, f).includes("featuresInstance"));
+    if (wants("INSTANCE", "FEATURES") && known.size > 0) {
+      const controlled = forInstances(asked).filter((o) => this.featuresOf(bo, o) === "instance");
+      if (controlled.length > 0 || dynamicFields.length > 0) {
+        const { disabled, codes } = await this.instanceFeatures(bo, [...known.values()], { operations: controlled, fields: dynamicFields }, mode);
+        for (const [k, instance] of instances) {
+          for (const operation of controlled) {
+            if (disabled.has(`${k}|${operationId(operation)}`)) add(instance.codes, operationId(operation), 0x01);
+          }
+          // fc-f: 01 read-only, 02 mandatory, 03 both
+          for (const [field, code] of codes.get(k) ?? []) {
+            const value = ((code & 0x01) !== 0 ? 0x02 : 0) | ((code & 0x02) !== 0 ? 0x01 : 0);
+            if (value !== 0) add(instance.codes, `field:${field}`, value);
+          }
+        }
+      }
+    }
+    // the static features are in the global result; for an instance, a field that cannot be updated is read-only
+    if (aspect !== "AUTHORIZATION") {
+      for (const field of fields) {
+        const characteristics = this.bo.characteristics(bo, field);
+        const code = characteristics.includes("readonly")
+          ? 0x02
+          : (characteristics.includes("readonlyUpdate") ? 0x20 : 0) | (characteristics.includes("mandatory") ? 0x01 : 0) | (characteristics.includes("mandatoryCreate") ? 0x10 : 0);
+        if (code !== 0) add(global, `field:${field}`, code);
+        if ((code & 0x22) !== 0) for (const { codes } of instances.values()) add(codes, `field:${field}`, 0x02);
+      }
+    }
+    // the global results of what an instance has are merged with those of the instance
+    for (const operation of forInstances(operations)) {
+      const code = global.get(operationId(operation));
+      if (code !== undefined) for (const { codes } of instances.values()) add(codes, operationId(operation), code);
+    }
+    return { global, instances: [...instances.values()].filter(({ codes }) => codes.size > 0), responses };
+  }
+
+  /** The dynamic feature control declared for an operation. */
+  private featuresOf(bo: BoEntity, operation: FailedOperation): FeatureControl | undefined {
+    if (operation.kind === "action") {
+      return same(operation.name, "Edit") && bo.behavior.draftEdit !== undefined ? bo.behavior.draftEdit.features : bo.behavior.actions.find((a) => same(a.name, operation.name))?.features;
+    }
+    if (operation.kind === "association") {
+      return bo.behavior.associations.find((a) => same(a.name, operation.name))?.createFeatures;
+    }
+    return bo.behavior.operations.find((o) => o.kind === operation.kind)?.features;
+  }
+
+  /** SET LOCKS (D233): the lock master of each instance is locked until the end of the transaction. */
+  public async setLocks(bo: BoEntity, keys: Row[], mode: AccessMode): Promise<Responses> {
+    const responses = new Responses();
+    for (const key of keys) {
+      if ((await this.instance(bo, key)) === undefined) {
+        this.failure(responses, bo, { cause: "not_found", key });
+      } else if (!(await this.lock(bo, key, mode))) {
+        this.failure(responses, bo, { cause: "locked", key });
+      }
+    }
+    return responses;
   }
 
   /** The operations of an entity the user may perform: global authorization and global features (D36). */

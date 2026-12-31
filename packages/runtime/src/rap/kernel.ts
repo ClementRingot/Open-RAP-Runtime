@@ -30,8 +30,8 @@ import { viewParameterSettings } from "../db/view-parameters.js";
 import { isInitial, type CanonicalValue } from "../values.js";
 import { entityOfTable, type BoEntity } from "./bo.js";
 import type { RapRuntime, Statement } from "./runtime.js";
-import type { CreateRequest } from "./transaction.js";
-import { RapRuntimeError, Responses, type Row } from "./types.js";
+import { operationId, type CreateRequest } from "./transaction.js";
+import { RapRuntimeError, Responses, type FailedOperation, type Row } from "./types.js";
 
 type Input = Record<string, AbapData> | undefined;
 
@@ -171,6 +171,61 @@ export function installKernel(runtime: RapRuntime): void {
         appendRow(result, (r) => bridge.fillRow(r, bo, values, [...bo.keys.map((k) => k.name), ...fields]));
       }
     });
+  };
+
+  // D233: GET PERMISSIONS
+  kernel.permissions = async (input: Input): Promise<void> => {
+    const st = statement();
+    const bo = entityOf(input);
+    if (st.double !== undefined) {
+      throw new RapRuntimeError(`GET PERMISSIONS: not supported on a test double of ${st.bdef}`);
+    }
+    const only = abapString(input?.["only"]).trim();
+    const request = input?.["request"];
+    const on = (structure: AbapData | undefined, name: string): boolean => {
+      const data = structure === undefined ? undefined : component(structure, name);
+      return data !== undefined && !/^0*$/.test(String(data.get()));
+    };
+    const operations: FailedOperation[] = [
+      ...(["create", "update", "delete"] as const).filter((kind) => on(request, `%${kind}`)).map((kind) => ({ kind })),
+      ...[...bo.behavior.actions.map((a) => a.name), ...(bo.behavior.draftEdit === undefined ? [] : ["Edit"])].filter((name) => on(component(request, "%action"), name)).map((name) => ({ kind: "action" as const, name })),
+      ...bo.associations.filter((a) => on(component(request, "%assoc"), a.name)).map((a) => ({ kind: "association" as const, name: a.name })),
+    ];
+    const fields = bo.fields.map((f) => f.name).filter((name) => on(component(request, "%field"), name));
+    const keys = rowsOf(input?.["keys"]).map((row) => bridge.readKey(row, bo));
+    const { global, instances, responses } = await runtime.context().tx.permissions(bo, keys, operations, fields, only, st.mode);
+    st.responses.add(responses);
+    const fill = (structure: AbapData, codes: ReadonlyMap<string, number>): void => {
+      for (const operation of operations) {
+        const group = operation.kind === "action" ? component(structure, "%action") : operation.kind === "association" ? component(structure, "%assoc") : structure;
+        const data = group === undefined ? undefined : component(group, operation.kind === "action" || operation.kind === "association" ? operation.name : `%${operation.kind}`);
+        data?.set((codes.get(operationId(operation)) ?? 0).toString(16).padStart(2, "0"));
+      }
+      const group = component(structure, "%field");
+      for (const name of fields) {
+        if (group !== undefined) component(group, name)?.set((codes.get(`field:${name}`) ?? 0).toString(16).padStart(2, "0"));
+      }
+    };
+    const result = input?.["result"];
+    result.clear();
+    fill(component(result, "global"), global);
+    const table = component(result, "instances");
+    for (const { key, codes } of instances) {
+      appendRow(table, (row) => {
+        bridge.fillKey(row, bo, key);
+        fill(row, codes);
+      });
+    }
+  };
+
+  // D233: SET LOCKS
+  kernel.set_locks = async (input: Input): Promise<void> => {
+    const st = statement();
+    const bo = entityOf(input);
+    if (st.double !== undefined) {
+      throw new RapRuntimeError(`SET LOCKS: not supported on a test double of ${st.bdef}`);
+    }
+    st.responses.add(await runtime.context().tx.setLocks(bo, rowsOf(input?.["keys"]).map((row) => bridge.readKey(row, bo)), st.mode));
   };
 
   kernel.read_by_association = async (input: Input): Promise<void> => {

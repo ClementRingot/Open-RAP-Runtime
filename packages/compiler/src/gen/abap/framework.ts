@@ -43,6 +43,21 @@ const IF_ABAP_BEHV = `INTERFACE if_abap_behv PUBLIC.
       END OF f,
     END OF fc.
   CONSTANTS:
+    BEGIN OF perm,
+      BEGIN OF o,
+        enabled      TYPE t_xflag VALUE '00',
+        disabled     TYPE t_xflag VALUE '01',
+        unauthorized TYPE t_xflag VALUE '02',
+      END OF o,
+      BEGIN OF f,
+        unrestricted     TYPE t_xflag VALUE '00',
+        mandatory        TYPE t_xflag VALUE '01',
+        read_only        TYPE t_xflag VALUE '02',
+        mandatory_create TYPE t_xflag VALUE '10',
+        read_only_update TYPE t_xflag VALUE '20',
+      END OF f,
+    END OF perm.
+  CONSTANTS:
     BEGIN OF cause,
       unspecific   TYPE t_fail_cause VALUE '00',
       unauthorized TYPE t_fail_cause VALUE '01',
@@ -402,6 +417,17 @@ const ZRAP_EML = `CLASS zrap_eml DEFINITION PUBLIC ABSTRACT FINAL.
                 fields TYPE string OPTIONAL
                 keys   TYPE ANY TABLE
       CHANGING  result TYPE ANY TABLE OPTIONAL.
+    CLASS-METHODS permissions
+      IMPORTING bdef    TYPE string
+                entity  TYPE string
+                only    TYPE string
+                keys    TYPE ANY TABLE OPTIONAL
+                request TYPE any
+      CHANGING  result  TYPE any.
+    CLASS-METHODS set_locks
+      IMPORTING bdef   TYPE string
+                entity TYPE string
+                keys   TYPE ANY TABLE.
     CLASS-METHODS read_by_association
       IMPORTING bdef        TYPE string
                 entity      TYPE string
@@ -548,6 +574,12 @@ CLASS zrap_eml IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD read.
+  ENDMETHOD.
+
+  METHOD permissions.
+  ENDMETHOD.
+
+  METHOD set_locks.
   ENDMETHOD.
 
   METHOD read_by_association.

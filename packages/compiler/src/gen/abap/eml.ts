@@ -62,6 +62,19 @@ export type EmlStatement =
       failed?: Operand;
       reported?: Operand;
     }
+  /** D233: `GET PERMISSIONS [ONLY …]`, each entity with its request and its result. */
+  | {
+      kind: "permissions";
+      bdef?: Tok;
+      mode: Mode;
+      /** The words of the ONLY clause (`INSTANCE FEATURES`), empty for all the aspects. */
+      only: string;
+      groups: Array<{ entity: Tok; keys?: Operand; request: Operand; result: Operand }>;
+      failed?: Operand;
+      reported?: Operand;
+    }
+  /** D233: `SET LOCKS`. */
+  | { kind: "locks"; bdef?: Tok; mode: Mode; groups: Array<{ entity: Tok; keys: Operand }>; failed?: Operand; reported?: Operand }
   | {
       kind: "commit";
       simulation: boolean;
@@ -93,7 +106,9 @@ export function isEmlStatement(tokens: readonly Tok[]): boolean {
   return (
     ((a.upper === "READ" || a.upper === "MODIFY") && (b.upper === "ENTITIES" || b.upper === "ENTITY")) ||
     ((a.upper === "COMMIT" || a.upper === "ROLLBACK") && b.upper === "ENTITIES") ||
-    (a.upper === "CONVERT" && b.upper === "KEY")
+    (a.upper === "CONVERT" && b.upper === "KEY") ||
+    (a.upper === "GET" && b.upper === "PERMISSIONS") ||
+    (a.upper === "SET" && b.upper === "LOCKS")
   );
 }
 
@@ -119,6 +134,7 @@ const MODIFY_STOP = new Set([
   "OPERATIONS",
   "REQUEST",
 ]);
+const PERMISSIONS_STOP = new Set(["ENTITY", "FROM", "REQUEST", "RESULT", "FAILED", "REPORTED"]);
 const COMMIT_STOP = new Set(["RESPONSE", "RESPONSES", "FAILED", "REPORTED"]);
 
 class Cursor {
@@ -383,6 +399,23 @@ export function parseEml(tokens: Tok[]): EmlStatement {
     }
     return result;
   }
+  if (c.accept("GET", "PERMISSIONS")) {
+    return permissions(c);
+  }
+  if (c.accept("SET", "LOCKS")) {
+    const bdef = c.accept("OF") ? c.name("a behavior definition") : undefined;
+    const groups: Array<{ entity: Tok; keys: Operand }> = [];
+    while (c.accept("ENTITY")) {
+      const entity = c.name("an entity");
+      c.expect("FROM");
+      groups.push({ entity, keys: c.operand(PERMISSIONS_STOP, "the instances to lock") });
+    }
+    if (groups.length === 0) {
+      throw new EmlSyntaxError("SET LOCKS: a dynamic lock table is not supported, use SET LOCKS ENTITY or SET LOCKS OF", c.peek());
+    }
+    const { failed, reported } = responses(c, PERMISSIONS_STOP, new Set(["FAILED", "REPORTED"]));
+    return { kind: "locks", mode: "default", groups, ...(bdef === undefined ? {} : { bdef }), ...(failed === undefined ? {} : { failed }), ...(reported === undefined ? {} : { reported }) };
+  }
   const kind = c.accept("READ") ? "read" : c.accept("MODIFY") ? "modify" : undefined;
   if (kind === undefined) {
     throw new EmlSyntaxError("not an EML statement", c.peek());
@@ -429,6 +462,46 @@ export function parseEml(tokens: Tok[]): EmlStatement {
   if (failed !== undefined) statement.failed = failed;
   if (reported !== undefined) statement.reported = reported;
   return statement;
+}
+
+const ONLY_CLAUSES = ["GLOBAL FEATURES", "GLOBAL AUTHORIZATION", "GLOBAL", "INSTANCE FEATURES", "INSTANCE AUTHORIZATION", "INSTANCE", "FEATURES", "AUTHORIZATION"];
+
+/** GET PERMISSIONS [[FORWARDING] PRIVILEGED] [ONLY clause] {ENTITY entity … | OF bdef ENTITY entity …} (D233). */
+function permissions(c: Cursor): EmlStatement {
+  c.accept("FORWARDING");
+  const statementMode = mode(c);
+  let only = "";
+  if (c.accept("ONLY")) {
+    const clause = ONLY_CLAUSES.find((words) => c.accept(...words.split(" ")));
+    if (clause === undefined) {
+      throw new EmlSyntaxError("GET PERMISSIONS ONLY: expected GLOBAL, INSTANCE, FEATURES or AUTHORIZATION (a dynamic clause is not supported)", c.peek());
+    }
+    only = clause;
+  }
+  const bdef = c.accept("OF") ? c.name("a behavior definition") : undefined;
+  const groups: Array<{ entity: Tok; keys?: Operand; request: Operand; result: Operand }> = [];
+  while (c.accept("ENTITY")) {
+    const entity = c.name("an entity");
+    const at = c.peek();
+    const keys = c.accept("FROM") ? c.operand(PERMISSIONS_STOP, "the keys") : undefined;
+    // the rule of the ABAP Keyword Documentation
+    if (keys !== undefined && only.startsWith("GLOBAL")) {
+      throw new EmlSyntaxError(`GET PERMISSIONS ONLY ${only} takes no FROM keys`, at);
+    }
+    if (keys === undefined && !only.startsWith("GLOBAL")) {
+      throw new EmlSyntaxError("GET PERMISSIONS needs FROM keys, except with ONLY GLOBAL", at);
+    }
+    c.expect("REQUEST");
+    const request = c.operand(PERMISSIONS_STOP, "the requested permissions");
+    c.expect("RESULT");
+    const result = c.operand(PERMISSIONS_STOP, "the result");
+    groups.push({ entity, request, result, ...(keys === undefined ? {} : { keys }) });
+  }
+  if (groups.length === 0) {
+    throw new EmlSyntaxError("GET PERMISSIONS: a dynamic permission table is not supported, use ENTITY or OF", c.peek());
+  }
+  const { failed, reported } = responses(c, PERMISSIONS_STOP, new Set(["FAILED", "REPORTED"]));
+  return { kind: "permissions", mode: statementMode, only, groups, ...(bdef === undefined ? {} : { bdef }), ...(failed === undefined ? {} : { failed }), ...(reported === undefined ? {} : { reported }) };
 }
 
 /** `DATA(x)` or `FINAL(x)`: the name of an inline declaration, else undefined. */

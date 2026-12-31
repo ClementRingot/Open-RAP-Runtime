@@ -97,7 +97,7 @@ function bridgeStatements(registry: abaplint.Registry): void {
   STATEMENT_BRIDGES.set(registry, result);
 }
 
-const EML_START = /^\s*(?:(?:READ|MODIFY)\s+ENTIT|(?:COMMIT|ROLLBACK)\s+ENTITIES\b|CONVERT\s+KEY\b)/i;
+const EML_START = /^\s*(?:(?:READ|MODIFY)\s+ENTIT|(?:COMMIT|ROLLBACK)\s+ENTITIES\b|CONVERT\s+KEY\b|GET\s+PERMISSIONS\b|SET\s+LOCKS\b)/i;
 
 /**
  * Parser errors of the behavior pools, on the lines of the original sources. The complete check

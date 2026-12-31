@@ -323,6 +323,11 @@ export function generateDerivedTypes(model: Model, behavior: BehaviorModel): Der
     w.structure(derivedType.globalFeaturesRequest(e), featureParts("gfc", "global", ["create", "update", "delete"]));
     w.alias(derivedType.globalFeaturesResult(e), derivedType.globalFeaturesRequest(e));
 
+    // D233: the permissions, of all the operations and fields
+    w.structure(derivedType.permissionsRequest(e), [...flags(["%create", "%update", "%delete"]), ...actionPart, ...assocPart, { component: "%field", type: derivedType.control(e) }]);
+    w.structure(`ts_e${e}_perm_i`, [{ include: derivedType.tky(e), as: "%tky" }, ...flags(["%update", "%delete"]), ...actionPart, ...assocPart, { component: "%field", type: derivedType.control(e) }], `tt_e${e}_perm_i`);
+    w.structure(derivedType.permissionsResult(e), [{ component: "global", type: derivedType.permissionsRequest(e) }, { component: "instances", type: `tt_e${e}_perm_i` }]);
+
     // responses
     const path = ancestors(model, behavior, entity);
     if (path.length > 0) {
