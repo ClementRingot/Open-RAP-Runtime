@@ -54,22 +54,29 @@ What the project deliberately leaves out; the planned work is in
 | ABAP syntax of the releases 9.18 to 9.21 (SAP BAIP 2602 to 2611) that `@abaplint/core` 2.120.145 does not parse or type and no bridge covers: recursive structure references (`TYPES … TYPE REF TO` the structure being defined), `FIELD-SYMBOLS <fs> TYPE ANY STRUCTURE`, `IS COMPATIBLE WITH` and `CASE DATA TYPE OF`, ABAP SQL `MERGE`. | Error ABP004 (syntax or check error) in `rapt check`. | The classic forms: `TYPE any` / `TYPE data` with RTTI, `MODIFY` from a table in the saver. `DELETE DUPLICATES`, a data object as a logical expression and Boolean value expressions are bridged (D180, docs/ABAPLINT_BRIDGES.md). `cl_abap_weak_object_reference` (9.18) is not in the clean-room base either. | Planned (D180) |
 | The built-in functions of 9.15 and 9.16 (`factorial`, `binomial`, `erf`, `erfc`, `erf_inv`, `erfc_inv`, `gamma`, `log_gamma`, `gamma_lower`) are bridged by kernel methods in type `f` (D180). | SAP computes in `decfloat34` when an argument is `decfloat34`: beyond about 15 significant digits the results differ. | Pass `f` arguments, or round the result. | Accepted |
 
+## Debugging (D219)
+
+| Gap | Status | For 1.x |
+|---|---|---|
+| `rapt launchpad dev`, `rapt test` | No debugger: start `rapt dev --inspect` on the application. | Planned (phase 6) |
+| Steps and expressions | A step is a statement of JavaScript (an ABAP statement may need two); the *Watch* view and the conditions of the breakpoints are JavaScript. No change of a variable as ABAP. | Accepted |
+
 ## Behavior pool (ABAP)
 
 | Gap | Status | For 1.x |
 |---|---|---|
 | ABAP SQL writes (`INSERT`, `UPDATE`, `MODIFY`, `DELETE` on a table) outside the saver, `WITH` | Diagnostic ABP007 (D26): the RAP runtime writes the BO, change it with EML. Allowed in `save_modified` (D30) and in the handler class of an HTTP service (D212). | Accepted |
-| Classic ABAP SQL writes of packed numbers (including `TIMESTAMPL`) | Exact for `INSERT|UPDATE|MODIFY|DELETE dbtab FROM @wa`, `FROM TABLE @itab` and `INSERT INTO dbtab VALUES @wa`, written by the kernel (D80), and for `MAPPING FROM ENTITY`. `UPDATE dbtab SET col = @value WHERE …` goes through the abaplint runtime: about 15 significant digits, the microseconds of a timestamp are lost. | Planned (phase 4) |
+| Classic ABAP SQL writes of packed numbers (including `TIMESTAMPL`) | Exact for `INSERT|UPDATE|MODIFY|DELETE dbtab FROM @wa`, `FROM TABLE @itab` and `INSERT INTO dbtab VALUES @wa`, written by the kernel (D80), for `MAPPING FROM ENTITY`, and for `UPDATE dbtab SET col = @value` (D218). In an expression (`SET col = col + @value`), the value goes through the abaplint runtime: about 15 significant digits. | Accepted |
 | `DELETE dbtab FROM @wa` | Deletes the row of the key of the work area, written by the kernel (D80); the transpiler alone would empty the table. A `DELETE` without a condition is refused at runtime. | Accepted |
 | Tables and views outside the project in a `SELECT` (`/dmo/agency`, SAP tables) | Error ABP004: only the tables and CDS entities of the project exist in the generated database. | Planned (phase 5) |
 | `SELECT` and unsaved changes of the LUW | Not visible, as in RAP: `SELECT` reads the database (read the BO with EML to see the buffer). | Accepted |
 | `SELECT` conditions on a date, a UUID, a timestamp or a boolean | Evaluated on the ABAP form computed by the view: no usable index, sequential read of the table (D26). | Accepted |
-| ABAP SQL functions (`concat`, `division`, `dats_days_between`, `tstmp_*`…) | Passed as is: only those that exist under the same name in PostgreSQL work. | Planned (phase 4) |
-| SQL error at runtime | Runtime error (500), no catchable `CX_SY_OPEN_SQL_DB` exception; the transaction of the LUW stays usable (savepoint). | Planned (phase 3) |
-| `SELECT … FOR UPDATE`, `OFFSET`, `CLIENT SPECIFIED`, `USING CLIENT`, secondary connections | Not supported by the transpiler or irrelevant (single tenant, D9). | Accepted |
+| ABAP SQL functions | Those of the ABAP Keyword Documentation for strings, numbers, dates, times and time stamps (D217), except the ones with regular expressions (`LIKE_REGEXPR`, `REPLACE_REGEXPR`…: abaplint does not parse their syntax), `CURRENCY_CONVERSION`, `UNIT_CONVERSION`, the generic functions of dates (`ADD_DAYS`, `IS_VALID`…) and those of `DATN`. Outside of the select list, the functions with keyword parameters take them in the documented order, without `on_error` (ABP007). | Planned (phase 4) |
+| SQL error at runtime | `CX_SY_OPEN_SQL_DB` for the values, the constraints and a subquery with several rows (D216); a statement PostgreSQL refuses, a deadlock or a lost connection stays a runtime error (500). | Accepted |
+| `SELECT … FOR UPDATE`, `UNION`, `CLIENT SPECIFIED`, `USING CLIENT`, secondary connections | Not supported by the transpiler or irrelevant (single tenant, D9). `OFFSET` is supported (D224). | Accepted |
 | Saver class (`lsc_…`) | `save_modified` and `cleanup` for additional and unmanaged save (D30), `adjust_numbers` for late numbering (D109); the other methods are not called (ABP003). The rows of `update` always carry all the values. | Planned (phase 4) |
 | Unmanaged save: database constraints | No child → parent foreign key (the BDEF has no persistent table): `save_modified` deletes the children (`delete` contains them). | Accepted |
-| EML on a projection BDEF (`MODIFY ENTITIES OF zc_travel`) | Diagnostic ABP007: use the base BDEF. | Planned (phase 4) |
+| EML on a projection BDEF (`MODIFY ENTITIES OF zc_travel`, D227) | Run on the base, with what the projection uses; `augment`, prechecks and field characteristics of the projection are not applied. ABP007 for a projection that renames elements of its base: use the base BDEF. Without test double (`cl_botd_…`). | Planned (phase 4) |
 | `MODIFY ENTITIES OPERATIONS` (dynamic EML), `RELATING TO`, `AUGMENTING`, `COMMIT ENTITIES RESPONSES`, `GET PERMISSIONS`, `SET LOCKS` | Diagnostics ABP005/ABP007. | Planned (phase 4) |
 | Late numbering (D109) | Managed BOs without draft: `adjust_numbers` gives the final keys in the late save phase; `CONVERT KEY` gives them in the saver methods and between `COMMIT ENTITIES BEGIN` and `END` (D150), where a preliminary key without final key leaves the target initial. Not yet: in a draft BO (BDEF002: SAP needs the key `DRAFTUUID` in its draft table). Until then the key fields of a created instance hold preliminary values (initial on SAP, with the `%pid`). | Planned (phase 4) |
 | `COMMIT ENTITIES` and `ROLLBACK ENTITIES` in a handler | Runtime error, as in RAP. | Accepted |
@@ -81,16 +88,16 @@ What the project deliberately leaves out; the planned work is in
 
 | Gap | Status | For 1.x |
 |---|---|---|
-| Test doubles of classes and functions: `cl_abap_testdouble`, `cl_abap_behv_test_environment`, `cl_aunit_authority_check`, `cl_function_test_environment`, `cl_amdp_test_environment` | Not provided. Write a local class that implements the interface. | Planned (phase 3) |
+| Test doubles of classes and functions: `cl_abap_behv_test_environment`, `cl_aunit_authority_check`, `cl_function_test_environment`, `cl_amdp_test_environment` | Not provided. | Planned (phase 3) |
+| `cl_abap_testdouble` (D229) | Without `set_answer`, `set_matcher` and `raise_event`; a parameter a call leaves out counts as initial, not as its default value; global interfaces and classes of the project only. | Planned (phase 3) |
 | RAP BO test doubles (D194): the actions handler of the buffer double (`if_botd_bufdbl_actions_handler`), the mock of `SET LOCKS` and `GET PERMISSIONS`, `if_abap_behavior_testdouble` | Not provided: the first has no public signature we could read, the statements are not supported in EML. An action on the buffer double is an error; mock it with `cl_botd_mockemlapi_bo_test_env`. | Planned (phase 3) |
 | RAP BO test doubles where SAP is silent: the buffer after a commit or a rollback, the cause of some failures, a statement without a configuration | Assumptions, asked in round 3 (variant `bodoubles`). | SAP trial |
 | Test doubles of the database (D186): `enable_access_control`, `create_access_control_data`, `null` values (`if_osql_null_values_config`), test data for the currency and unit conversions, parameter values of `create( )` of the test data | Not provided. `disable_access_control` is accepted: ABAP SQL does not apply the access controls here. | Planned (phase 3) |
 | Custom entities in a test environment | Refused: they have no data in the database. | Accepted |
-| CDS entities with parameters in a test environment | As a dependency. Under test, or between the entity under test and its base tables, they find no row: ABAP SQL gives them no parameter (D107). | Planned (phase 4) |
+| CDS entities with parameters in a test environment | As a dependency. Under test, or between the entity under test and its base tables, they find no row (D107). | Planned (phase 4) |
 | Entities of a component (D159) and reference data (`I_Currency`…) in a test environment | As a dependency; not as the entity under test. | Accepted |
 | Draft tables in a test environment | Doubled empty: `insert_test_data` for a draft table is refused, create the draft with EML (`%is_draft`). The draft administration is not doubled. | Accepted |
 | EML with a CDS test environment without `enable_double_redirection( )` | Reads the doubles, but writes the table: use `enable_double_redirection( )` or `create_for_multiple_cds( )`, as the RAP tutorials of SAP do (round 3). | SAP trial |
-| A CDS view entity that only ABAP reads (not exposed, not reached from the service) | Unknown to the ABAP check, in the tests as in the application: `Database table or view not found`. Expose it, or release it. | Planned (phase 4) |
 | `cl_aunit_constraints` | Not provided: write a class that implements `if_constraint` for `assert_that`. | Planned (phase 3) |
 | What follows a commit in a test | bgPF processes, events, e-mails and jobs do not start. | Accepted |
 | Transactional buffer of `class_setup` | Lost before the first test unless `class_setup` commits it (`COMMIT ENTITIES`); each test starts with an empty buffer. | Accepted |
@@ -98,7 +105,7 @@ What the project deliberately leaves out; the planned work is in
 | Risk level, duration, `level` of an assertion | Read, not enforced nor reported: no time limit ends a test. | Accepted |
 | `abort` | As `skip`: the test is reported as skipped. | Accepted |
 | Static attributes | Shared by the test classes of a run: set them in `class_setup`. | Accepted |
-| Coverage, debugging, test seams, test classes of other objects than classes | Not yet. | Planned (phase 6) |
+| Coverage, debugging of a test, test seams, test classes of other objects than classes | Not yet. `rapt dev --inspect` debugs the application (D219). | Planned (phase 6) |
 
 ## Remote APIs (D31)
 
@@ -118,16 +125,17 @@ What the project deliberately leaves out; the planned work is in
 
 | Gap | Status | For 1.x |
 |---|---|---|
-| Expressions in the select list (D67): SQL functions outside the list of D67, application session variables (`$session.bs_…`), only the built-in ones are supported (D103) | Diagnostic CDS002 | Planned (phase 4) |
-| `extend view entity`, external entities | Error CDS002 for the extension: add its elements to the view. Warning CDS002 for an external entity, left out of the application (D196). | Planned (phase 4) |
+| Expressions in the select list (D67, D220): `CURRENCY_CONVERSION`, `UNIT_CONVERSION`, the functions with regular expressions, `BINTOHEX`, `HEXTOBIN`, `FLTP_TO_DEC`, application session variables (`$session.bs_…`), only the built-in ones are supported (D103) | Diagnostic CDS002 | Planned (phase 4) |
+| `extend view entity` (D226) | Elements and associations; not of a view with `UNION` or `GROUP BY` (CDS002). `@AbapCatalog.viewEnhancementCategory` is not checked. | Accepted |
+| External entities | Warning CDS002, left out of the application (D196). | Planned (phase 4) |
 | `$session.client` | Always `100` (one client, D9; also `sy-mandt`). `$session.user`, `system_language`, `user_timezone` and `user_date` are those of the OData request or of the LUW (D131); a read outside a request (background, e-mail) has an empty user and the time zone UTC. | Accepted |
 | Calculated elements read with EML in the behavior pool (D67) | Value of the active view (last save), not recomputed on the changes of the transaction; initial value for a draft instance. | Planned (phase 4) |
 | Association paths in the select list (`_Agency.Name`) | To-one associations, also in an expression and in a projection (D100): read-only, from the active instances of the targets (also for a draft instance); a to-many association or a filter in the path (`_X[…]`): CDS002; in a view entity, an association of its data source it does not declare itself (`as select from ZI_Slot { _Workshop.Name }`): CDS002 (declare the association in the view, or join). | Accepted |
 | Aggregates (D105) | `MAX`, `MIN`, `SUM`, `AVG( … AS type )`, `COUNT( DISTINCT … )`, `COUNT(*)` with `GROUP BY` and `HAVING` in view entities; the reference annotations of the aggregated amounts and quantities are not checked; the analytical annotations (`@Aggregation.default`, D52) are separate. | Accepted |
-| Joins (D104) | Inner and left outer joins of tables and CDS entities, in view entities: the columns of a joined source are read-only (also a key); a left outer join without match gives the initial value, as ABAP reads it. Right outer and cross joins: CDS002. In the draft part of a view with joins, a joined column is read from the first match (an inner join does not remove a draft instance). | Planned (phase 4) |
+| Joins (D104, D223) | Inner, left outer, right outer and cross joins of tables and CDS entities, in view entities: the columns of a joined source are read-only (also a key); an outer join without match gives the initial value, as ABAP reads it. In the draft part of a view with joins, a joined column is read from the first match (an inner join does not remove a draft instance). | Accepted |
 | WHERE clause (D101, D102) | View entities and projections: comparisons, `[NOT] BETWEEN`, `LIKE`, `IS [NOT] NULL`, `IS [NOT] INITIAL`, `AND`/`OR`/`NOT` on the columns, the elements and to-one association paths; also applied to the draft instances. As on SAP, no `IN` list (CDS001). | Accepted |
 | Hierarchies (D108) | `define hierarchy` with START WHERE, SIBLINGS ORDER BY, DEPTH, DIRECTORY … FILTER BY, MULTIPLE PARENTS, ORPHANS, CYCLES and the `$node` attributes; the OData recursive hierarchy (`@OData.hierarchy.recursiveHierarchy`) read by `ancestors`, `descendants`, `orderby` and `Hierarchy.TopLevels`. Not yet: PERIOD (temporal hierarchies) and GENERATE SPANTREE (CDS002), island orphans with ORPHANS ROOT, an OData hierarchy with parameters or on several node elements, the editable treeview beyond the copy action (D118: the reorder action, the hierarchy index field, the ascending and descending associations, the PATCH binding the parent of a node), the tree table in the generated UI (the list report shows the rows as a table). The qualifier and the four hierarchy properties of the `$metadata`, and the distance of the nodes read by `descendants`, are to confirm on SAP BAIP. | Planned (phase 4) |
-| Parameters (D107) | View entities `with parameters`, `$parameters`, `@Environment.systemField` (SYSTEM_DATE, SYSTEM_LANGUAGE, USER, CLIENT), actual parameters of the data source (literals, parameters, session variables); read in OData as `View(p=…)/Set`. Not yet: a projection of a parameterized view, a join or an association to one, parameters in the ABAP SQL of the behavior pools (`SELECT FROM view( p = … )`), two uses of one parameterized view with different values in one query; the form of the `$metadata` (parameter type, `Set` contained) is to confirm on SAP BAIP. | Planned (phase 4) |
+| Parameters (D107) | View entities `with parameters`, `$parameters`, `@Environment.systemField` (SYSTEM_DATE, SYSTEM_LANGUAGE, USER, CLIENT), actual parameters of the data source (literals, parameters, session variables); read in OData as `View(p=…)/Set`. Also in the ABAP SQL of the behavior pools, `SELECT FROM view( p = … )` (D224). Not yet: a projection of a parameterized view, a join or an association to one, two uses of one parameterized view with different values in one query; the form of the `$metadata` (parameter type, `Set` contained) is to confirm on SAP BAIP. | Planned (phase 4) |
 | UNION (D106) | `UNION` and `UNION ALL` of view entities, nested as a chain; associations in a union view: CDS002; the type matrix of SAP is simplified to families (numbers, characters, the same type otherwise; CURR with the same decimals), its warnings are not reported. | Accepted |
 | `EXCEPT` and `INTERSECT` of view entities (D204) | CDS002. | Accepted |
 | Custom entities (D43): parameters, aggregation (`get_aggregation`), nested `$expand`; DCL not applied (the query class filters itself) | Not handled | Accepted |
@@ -136,11 +144,10 @@ What the project deliberately leaves out; the planned work is in
 | DCL access control: EML and ABAP SQL of the behavior pool | Not filtered (like `WITH PRIVILEGED ACCESS`); only the OData reads are (D35). As in RAP, changes go through the instance authorization, not through the DCL. | Accepted |
 | DCL access control: other aspects (`bypass when`, user-defined aspects), paths of several associations | A condition that is not evaluated grants no row (DCL002). The subqueries of `$filter` on a navigation (`_Travel/…`, `any`/`all`) apply the DCL of their target (D82). | Accepted |
 | `@AccessControl.authorizationCheck` | Informative: a role applies if it exists, whatever the value. | Accepted |
-| Included structures (`.INCLUDE`) in the tables | Diagnostic DDIC003 | Planned (phase 4) |
 | Table entities (D55): `@ClientHandling.type` | Read, without effect: no client column (D9). | Accepted |
 | Table entities: `null` columns | The PostgreSQL column keeps its default value (ABAP initial value) like the others; `null` is a distinct state only for the types without an initial value. | Accepted |
 | Table entities: `SOURCE_TYPE` of the abapGit XML written by `rapt abapgit` | `T`, derived from the documentation: to check on the first import; ADT rewrites the XML on activation. | SAP trial |
-| Enumerated types: `CAST( x AS enum )`, constant `Type.#CONST` in a view, `cl_abap_enumdescr` | Not handled: only the `CAST`s to an `abap.xxx` type or a data element are supported (D67). In the behavior pool, an ABAP enumerated object converted to text gives the name of its constant (D80); a CDS enumerated type is its base value. | Planned (phase 4) |
+| Enumerated types: `cl_abap_enumdescr` | Not provided. In a view, `CAST( x AS enum )` and the constant `Type.#CONST` are supported (D222). In the behavior pool, an ABAP enumerated object converted to text gives the name of its constant (D80); a CDS enumerated type is its base value. | Planned (phase 4) |
 | Enumerated types exposed in OData | Refused in `standard` mode as on SAP (CDS021); `EnumType` in `enhanced` mode only. | Accepted |
 | Conversion exits (D150) | ALPHA on a CHAR domain only, at the OData boundary (payloads, keys, `$filter` literals). ISOLA (the ISO code of a language: the fields of type LANG keep their one-letter key), CUNIT (the ISO code of a unit) and the other exits are not applied, with a warning DDIC012; `$search` compares the text with the internal value (with its leading zeros). | Before 1.0 |
 
@@ -240,7 +247,7 @@ What the project deliberately leaves out; the planned work is in
 | Items of `create : data` and `delete : data` | A `KEY` item (`I` or `D`) and one item per relevant field with a value (`J` or `E`), as the classic change documents with field documentation; on SAP the exact items are to be confirmed on the trial. | SAP trial |
 | Reading | `cl_chdo_read_tools=>changedocument_read` (released on SAP BAIP): object class, object IDs, dates and times, user names, change numbers, `only_headers`; not `local_time`, `time_zone` nor the archive. The views `I_ChangeDocument_2` and `C_ChangeDocument_2` (the Fiori display of the RAP guide) are not provided: not released on SAP BAIP (CDS005). | Accepted |
 | Change history of the object page (D146) | An extension of the enhanced mode, not SAP Fiori elements: on SAP BAIP, show the change documents with a function of the BO that reads them with `cl_chdo_read_tools`. The section shows the newest 500 documents; the values of currency and quantity fields are shown as stored, without their currency or unit. | Accepted |
-| Not yet | `for persistent tables` (not in ABAP Cloud: BDEF035), the short syntax `( lock, authorization, etag, changedocuments ) dependent by _Assoc`, change documents in BDEF extensions, long texts, currency and unit keys of the items, `cl_chdo_delete_tools`, the deletion of the documents with the instances. | Planned (phase 4) |
+| Not yet | `for persistent tables` (not in ABAP Cloud: BDEF035), change documents in BDEF extensions, long texts, currency and unit keys of the items, `cl_chdo_delete_tools`, the deletion of the documents with the instances. | Planned (phase 4) |
 
 ## Standard views and value helps (D44)
 
@@ -282,7 +289,7 @@ What the project deliberately leaves out; the planned work is in
 | Advertised actions (D89) | Every action under operation control is advertised (`{}`) in a full representation, available or not, without `title` nor `target`; not in a `$select` naming it. | Accepted |
 | Strict handling (D88) | `Prefer: handling=strict` is answered in `Preference-Applied` as on SAP BAIP, but no warning refuses an action with `412 Precondition Failed` (the confirmation popup of SAP Fiori elements): the warnings are shown once the save or the action is done (D211). | Accepted |
 | Exclusive lock (D188) | Ends 15 minutes after the last change of the draft; no adjustable duration. The number of a new draft is not locked for a direct creation. A draft not changed for 28 days is discarded (D200), without a setting for the duration; the duration on SAP BAIP is to confirm on the trial (round 3). | SAP trial |
-| Field characteristics of a projection BDEF (D207) | A characteristic on a field that the base BDEF already characterizes is a syntax error on SAP; it is accepted here, both apply. | Planned (phase 4) |
+| Field characteristics of a projection BDEF (D207) | A characteristic on a field that the base BDEF already characterizes is a syntax error on SAP; here a warning (BDEF040), both apply. | Accepted |
 | `field ( readonly : create )` (D161) | A value in a new draft (no active instance) is refused with `400`. The generated UI makes the field read-only in create mode only: a new draft reopened later (*Resume*) shows the field editable and its change is refused. No OData term says it, so SAP Fiori elements shows the field editable on create; what SAP BAIP gives is to confirm on the trial (round 3). | SAP trial |
 
 ## Floorplans (D53)

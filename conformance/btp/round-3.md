@@ -228,6 +228,10 @@ and not those of round 2: they all live on the same trial.
    the types of the parameters of `get_properties`, `get_comm_system_id` and `query_ca`, and the
    components of `ty_query`. If the trial offers the app *Communication Arrangements*, create a
    scenario with two additional properties, fill one, and note what `get_properties` returns.
+9h. **Small questions of D216 and D229**, in any repository of the steps above: open
+   `CX_SY_OPEN_SQL_DB` in ADT and note its superclasses and the types of `SQLCODE` and `SQLMSG`; open
+   `CL_ABAP_TESTDOUBLE` and note the parameters of `CREATE` and `CONFIGURE_CALL`, and the interfaces
+   that `CONFIGURE_CALL( )` and `AND_EXPECT( )` return. Copy both into `results/classes.md`.
 10. **Bring back** the `results/` folders to `conformance/btp/<release>/round-3/` (exact texts, no
    user name, key or host).
 

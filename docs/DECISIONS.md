@@ -6601,3 +6601,170 @@ _The issues moved to the repository itself once public: see D74._
 - **Why**: a gap closed at its source serves every user of abaplint, and lets the workaround go
   sooner.
 - **Tests**: none, a rule of contribution; the probes of D180 still tell when a workaround can go.
+
+## D216 — The errors of the database as exceptions of ABAP SQL
+
+- **Context**: an error of the database in ABAP SQL (a division by zero, an overflow, the duplicate
+  key of `INSERT … FROM TABLE`) ended the request: the code could not catch it, although
+  `TRY … CATCH cx_sy_open_sql_db` is what the ABAP documentation shows.
+- **SAP**: `INSERT dbtab FROM TABLE itab` with a key that exists, and the SQL functions with an
+  invalid argument, raise `CX_SY_OPEN_SQL_DB` (ABAP Keyword Documentation).
+- **Decision**: the errors PostgreSQL classes as values (SQLSTATE 22), constraints (23) and
+  cardinality (21) raise `CX_SY_OPEN_SQL_DB`, below `CX_SY_OPEN_SQL_ERROR` and `CX_SY_SQL_ERROR`,
+  with `sqlmsg` (the message of PostgreSQL) and `sqlcode` (the SQLSTATE when it is a number). Every
+  statement already ran in a savepoint, or does now: the LUW goes on after the `CATCH`.
+- **Left as they were**: a lost connection, a deadlock, a lock that is not available and a statement
+  PostgreSQL refuses. The code can do nothing about them, and the runtime handles some itself.
+- **Assumption**: the place of `CX_SY_SQL_ERROR` above `CX_SY_OPEN_SQL_ERROR` (round 3, step 9h).
+- **Tests**: `runtime/test/abap-sql-functions.test.ts`.
+
+## D217 — The SQL functions and the host variables of the select list of ABAP SQL
+
+- **Context**: the SQL functions of ABAP SQL reached PostgreSQL as they were written: only those with
+  the same name there worked, some with other rules (trailing blanks). Two more gaps showed with
+  them, in none of our lists: a host variable inside an expression of the select list
+  (`fee * @rate`) was written as a column name, and two expressions without an alias
+  (`MAX( a ), MAX( b )`) came back as one column.
+- **Decision**:
+  - the compiler writes one function `sql_<name>` in the ABAP SQL schema for each function whose name,
+    arguments or rules differ (strings, `DIV`, `DIVISION`, `ROUND`, dates, times, time stamps,
+    `UTCLONG`), from the rules of the ABAP Keyword Documentation; the runtime calls them. The list
+    is `ABAP_SQL_FUNCTION_NAMES` (packages/model);
+  - the rewrite pass puts a literal in the place of a host variable of the select list and gives its
+    value to the kernel in front of the statement, on the same line;
+  - the expressions without an alias get a name by their position.
+- **Limits**: outside of the select list, the transpiler drops the names of keyword parameters and
+  `on_error`: ABP007 unless the parameters are in the documented order. abaplint does not parse the
+  functions with regular expressions.
+- **Tests**: `runtime/test/abap-sql-functions.test.ts`.
+
+## D218 — Exact values in `UPDATE dbtab SET`
+
+- **Context**: `UPDATE dbtab SET col = @value` wrote a packed number through a JavaScript number:
+  beyond about 15 digits, an amount or the microseconds of a `TIMESTAMPL` were lost.
+- **Decision**: a host variable alone on the right of a `SET` becomes
+  `@( zrap_eml=>sql_value( value ) )`, its exact value as text, which PostgreSQL converts to the type
+  of the column. `SET col = col + @value` stays as the transpiler writes it.
+- **Tests**: `runtime/test/abap-sql-functions.test.ts`, `compiler/test/abap-generate.test.ts`.
+
+## D219 — Debugging the ABAP of a behavior pool
+
+- **Context**: D97 of the roadmap. The transpiler writes source maps, used by `rapt test` only.
+- **Decision**:
+  - `rapt dev --inspect [--inspect-port 9229]` writes the source maps of the modules, which name the
+    ABAP files of the project (the rewrite pass keeps the line numbers), and starts the server with
+    the debugger of Node.js. Any JavaScript debugger then stops on a line of an ABAP file;
+  - the debugger listens on `127.0.0.1` only, whatever `--host` says: who reaches it runs any code
+    on the computer;
+  - the data objects describe themselves to the debugger (`Symbol.for("debug.description")` and
+    `debug.properties`): `'EUR'`, `Table [3]`, the components of a structure under it. Installed when
+    a debugger is open only;
+  - VS Code: *RAP: Debug the ABAP code*, breakpoints in the margin of the ABAP files and the debug
+    type `rapt` for `launch.json`. It starts `rapt dev --inspect` and attaches the JavaScript debugger
+    of VS Code, which attaches again after the rebuild of a save.
+- **Why not a debug adapter of our own**: the one of VS Code already steps, watches and evaluates;
+  what is ABAP is the source maps and the text of the values.
+- **Limits**: the step goes by statement of JavaScript (an ABAP statement may need two); an expression
+  of the *Watch* view is JavaScript; `rapt launchpad dev` and `rapt test` have no debugger yet.
+- **Tests**: `compiler/test/dev-inspect.test.ts` (a breakpoint through the protocol of the debugger, on
+  a creation by OData), `vscode/test/rapt.test.ts`.
+
+## D220 — More SQL functions in the CDS views
+
+- **Context**: D67 left out `instr`, `lpad`, `rpad` and most functions of dates and time stamps.
+- **Decision**: they are supported, with the parameters and the values of `on_error` of the ABAP
+  Keyword Documentation (CDS022 for another value): `dats_is_valid`, `dats_add_months`,
+  `tims_is_valid`, `tstmp_is_valid`, `tstmp_current_utctimestamp`, `tstmp_seconds_between`,
+  `tstmp_add_seconds`, `tstmp_to_dats`, `tstmp_to_tims`, `tstmp_to_dst`, `dats_tims_to_tstmp`,
+  `utcl_current`, `abap_system_timezone`, `abap_user_timezone`. The views call the functions of
+  D217, written in the schema of the application (`rapt_sql_<name>`) when a view needs one: the ABAP
+  SQL schema is dropped at each start. `CAST` converts between `DEC(15)` and a time stamp.
+- **Note**: an initial date or time is stored `NULL` (D55): `'INITIAL'` and `'NULL'` are the same for
+  them. The system time zone is `UTC`.
+- **Tests**: `runtime/test/cds-functions.test.ts`.
+
+## D221 — Included structures in the tables
+
+- **Context**: a table with `include zstruct;` was refused (DDIC003).
+- **Decision**: the fields of the structure take the place of the include, with its suffix
+  (`with suffix _low`), recursively. A `KEY` include makes them all key fields, and only it does; `NOT
+  NULL` stays on a field when the include has it too. A reference field inside the structure becomes
+  the field of the table. DDIC003 now says what is wrong: an unknown structure, one that includes
+  itself, a field that exists twice.
+- **Tests**: `runtime/test/cds-functions.test.ts`.
+
+## D222 — The constants of an enumerated type in a CDS view
+
+- **Decision**: `ZRT_STATUS.#OPEN` is the base value of the constant, in the select list, in a `CASE`
+  and in a condition; CDS004 for an unknown type or constant. `CAST( x AS ZRT_STATUS )` worked already
+  and has a test now.
+- **Tests**: `runtime/test/cds-functions.test.ts`, `compiler/test/ir.test.ts`.
+
+## D223 — Right outer and cross joins
+
+- **Decision**: the joins D104 left out are written as they are to PostgreSQL. In a right outer join,
+  the columns of the first source are `NULL` in a row without a match, so its key fields too: take the
+  key from the other source, as on SAP.
+- **Tests**: `runtime/test/cds-functions.test.ts`.
+
+## D224 — Parameterized views and OFFSET in ABAP SQL
+
+- **Context**: the transpiler dropped, without a word, the actual parameters of
+  `SELECT … FROM view( p = @value )` and `OFFSET`: no row in one case, the wrong ones in the other.
+- **Decision**: the rewrite pass gives both to the kernel in front of the statement. The parameters are
+  set in the transaction for that statement only, with those of the parameterized views the view reads,
+  as for an OData read (D107); a parameter with `@Environment.systemField` may be left out.
+- **Also**: the prefix of a column (`v~a`) goes when the statement has one source: abaplint does not
+  type the inline declaration of the result with it (ABP009).
+- **Limit**: one view twice in a statement with different values (as D107).
+- **Tests**: `runtime/test/abap-sql-views.test.ts`.
+
+## D225 — The views only ABAP reads
+
+- **Context**: a view neither exposed nor released was unknown to the ABAP check
+  (`Database table or view not found`), though it activates and runs on SAP.
+- **Decision**: the CDS entities the classes of the project name are built like the released ones
+  (D165), with what their SQL reads. They are in the database and in the types, not in the service.
+- **Tests**: `runtime/test/abap-sql-views.test.ts`.
+
+## D226 — `extend view entity`
+
+- **Decision**: the elements and associations of an extension are added to the view entity or
+  projection view it extends, after its own; their diagnostics are on the extension. Refused: an unknown
+  view (CDS003), an element that exists already, a view with `UNION` or `GROUP BY` (CDS002).
+- **Not checked**: `@AbapCatalog.viewEnhancementCategory` of the extended view.
+- **Tests**: `compiler/test/ir.test.ts`, `runtime/test/eml-projection.test.ts`.
+
+## D227 — EML on a projection BDEF
+
+- **Context**: `MODIFY ENTITIES OF zc_travel` was refused (ABP007). BO interfaces (D160) already run
+  EML on a base BDEF, restricted to what they use.
+- **Decision**: a projection BDEF the ABAP names is run the same way: the operations, actions and
+  associations it uses, under its names, on its base. Its derived types are written only when a source
+  names it. A projection that renames elements of its base stays refused, and the message lists them.
+- **Not applied**: `augment`, prechecks and field characteristics of the projection, which concern the
+  consumer (D207).
+- **Tests**: `runtime/test/eml-projection.test.ts`.
+
+## D228 — Two rules of the behavior definitions
+
+- **Decision**:
+  - `( lock, authorization, etag, changedocuments ) dependent [by _Assoc]` is read as the options it
+    stands for;
+  - a field characteristic a projection BDEF gives to a field the base BDEF characterizes already is
+    reported (BDEF040). SAP refuses it; it is a warning here, because applications that run would no
+    longer build, and both characteristics are applied (D207).
+- **Tests**: `runtime/test/eml-projection.test.ts`, `compiler/test/bdef-parser.test.ts`.
+
+## D229 — The ABAP OO Test Double Framework
+
+- **Context**: a class that receives an interface could only be tested with a hand-written double.
+- **Decision**: `cl_abap_testdouble` (`create`, `configure_call`, `verify_expectations`) and the
+  configuration of a call: `returning`, `set_parameter`, `ignore_parameter`,
+  `ignore_all_parameters`, `raise_exception`, `times`, `and_expect( )->is_called_times( )`,
+  `is_called_once( )`, `is_never_called( )`. The kernel makes the double from the methods the
+  transpiler describes, for a global interface or class of the project.
+- **Limits**: `set_answer`, `set_matcher` and `raise_event` are not provided; a parameter a call leaves
+  out counts as initial, not as its default value.
+- **Assumption**: the name of the interface `and_expect( )` returns (round 3, step 9h).
+- **Tests**: `runtime/test/oo-doubles.test.ts`.

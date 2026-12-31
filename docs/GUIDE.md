@@ -225,7 +225,8 @@ define table zbx_statust {
   literals, `$projection.Element`, `$session.system_date` and the common SQL functions
   (`concat`, `concat_with_space`, `substring`, `upper`, `lower`, `length`, `left`, `right`,
   `ltrim`, `rtrim`, `replace`, `coalesce`, `div`, `division`, `mod`, `abs`, `round`, `ceil`,
-  `floor`, `dats_days_between`, `dats_add_days`). PostgreSQL computes them in the view; they are
+  `floor`, `dats_days_between`, `dats_add_days`), those of dates, times and time stamps, `instr`,
+  `lpad` and `rpad` ([D220](DECISIONS.md)). PostgreSQL computes them in the view; they are
   read-only (`Core.Computed`, ignored in the writes) and cannot be keys. A projection takes them
   and can define its own:
 
@@ -238,6 +239,11 @@ define table zbx_statust {
   Without a `CAST`, the type is derived from the operands; when it cannot be derived (`NULL`
   alone, calculation on a string), CDS022 asks for a `CAST`. In a draft, the value is computed on
   the values of the draft; read with EML in the behavior pool, it is the one of the last save.
+- `extend view entity ZRT_R_Travel with { … }` in a file of its own adds elements and associations to
+  a view entity or a projection view ([D226](DECISIONS.md)).
+- The constant of an enumerated type, `ZRT_STATUS.#OPEN` ([D222](DECISIONS.md)); inner, left outer,
+  right outer and cross joins ([D223](DECISIONS.md)); `include zrt_s_price with suffix _low;` in a
+  table ([D221](DECISIONS.md)).
 - Still refused (CDS002): association paths (`_Agency.Name`), `$session.user`,
   `$session.client`, `$session.system_language`, `BETWEEN`, aggregates, other SQL functions.
 
@@ -831,6 +837,18 @@ ZBP_RT_R_TRAVEL=>LTC_TRAVEL
   also from the margin of the test include; a failure is shown at its line ([D195](DECISIONS.md)).
 - The exit code is 1 when a test does not pass: `rapt test` fits in the CI of the project.
 
+**Test doubles of classes** ([D229](DECISIONS.md)). A class that receives an interface is tested with
+a double of it, whose calls are configured: the call after `configure_call( )` says which method and
+which parameters.
+
+```abap
+rates ?= cl_abap_testdouble=>create( 'ZRT_IF_RATES' ).
+cl_abap_testdouble=>configure_call( rates )->returning( CONV zrt_if_rates=>ty_rate( 2 ) )->and_expect( )->is_called_once( ).
+rates->rate( source = 'USD' ).
+cl_abap_unit_assert=>assert_equals( act = NEW zrt_cl_pricing( rates )->price( amount = 10 currency = `USD` ) exp = 20 ).
+cl_abap_testdouble=>verify_expectations( rates ).
+```
+
 **Test doubles of the database** ([D186](DECISIONS.md)). A test that needs its own data doubles the
 tables and CDS entities the code reads: they are empty until the test fills them, and the data of
 the application stay out of the test. `cl_osql_test_environment` doubles the names ABAP SQL reads
@@ -1202,6 +1220,19 @@ rapt dev my-project [--port 8080] [--host 0.0.0.0] [--mode enhanced]
 - No sign-in (`AUTH_MODE=none`); `DEV_ROLES` and `DEV_ATTRIBUTES` simulate a user and their
   authorizations.
 
+### Debugging the ABAP code
+
+In VS Code, set a breakpoint in the margin of an ABAP file, then run *RAP: Debug the ABAP code* (or
+press `F5` in an ABAP file and choose *RAP (ABAP)*). The extension starts `rapt dev` with its debugger;
+the next request that reaches the line stops there, with the variables shown as ABAP: `'EUR'`,
+`Table [3]`, the components of a structure ([D219](DECISIONS.md)). A save rebuilds the application, and
+the debugger attaches again.
+
+Another JavaScript debugger does the same: `rapt dev my-project --inspect`, then attach it to
+`127.0.0.1:9229` (`--inspect-port` for another port), for example with `chrome://inspect`. The
+debugger listens on this computer only, whatever `--host` says. The *Watch* expressions and the
+conditions of the breakpoints are JavaScript.
+
 ### Checking with SAP Fiori elements locally
 
 Open RAP Runtime generates an OpenUI5 UI and does not load SAPUI5, which is licensed by SAP
@@ -1474,7 +1505,7 @@ Dockerfile, docker-compose.yml, keycloak/, manifest.yml   container, PostgreSQL,
 | `rapt check <src>` | diagnostics (`file:line:column: severity CODE message`), exit code 1 on error |
 | `rapt build <src> --out <dir>` | generated application |
 | `rapt test <src> [--filter text]… [--list]` | runs the ABAP Unit tests (§5), exit code 1 when one does not pass; `--list`: names them, runs nothing |
-| `rapt dev <src> [--fe-check]` | development loop; `--fe-check`: where to point an SAP Fiori elements application (§7) |
+| `rapt dev <src> [--fe-check] [--inspect [--inspect-port 9229]]` | development loop; `--fe-check`: where to point an SAP Fiori elements application; `--inspect`: a debugger stops in the ABAP files (§7) |
 | `rapt new <src> <Entity> [--prefix ZRT] [--description …] [--binding-type webapi]` | complete BO, added to the launchpad of the workspace; with `--binding-type webapi`, a Web API (no UI, not in the launchpad) |
 | `rapt new <src> --template management [--prefix ZMG] [--mode enhanced]` | a sales management application to start from (D148), added to the launchpad of the workspace |
 | `rapt generate <src> <type> <name> [--from X] [--for Y] [--expose A,B] [--root]` | one object |

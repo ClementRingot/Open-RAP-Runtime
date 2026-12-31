@@ -72,6 +72,19 @@ when part of it can go.
 | `select-aggregate`, `select-sum`, `select-avg`, `select-alias-fields` | abaplint types the inline target of some `SELECT`s `void` (`SELECT_todo`) | D26, D80, D102 | Drop the form from `declareSelectTarget` (rewrite pass) and from `untypedSelectTargets` (ABP009). |
 | `loop-int8-bounds` | `@abaplint/runtime` mixes BigInt and numbers in `LOOP AT … FROM/TO` with an `int8` bound | D102 | Remove `loopBoundsAsIntegers` (rewrite pass). |
 
+The rewrite pass and the database client also stand in for these gaps of `@abaplint/transpiler`, found
+while the SQL functions were added; no probe yet, and **the pull requests to abaplint are to be
+opened** (D215):
+
+| Gap | Decision | Where |
+|---|---|---|
+| A host variable inside an expression of the select list is written as a column name | D217 | `bindSelectHosts` |
+| Two expressions without an alias in the select list come back as one column | D217 | `nameExpressions` (runtime/src/abap/sql.ts) |
+| The keyword parameters and `on_error` of the time stamp functions are dropped in a condition | D217 | `checkNamedSqlFunctions` (refused) |
+| `UPDATE dbtab SET col = @packed` goes through a JavaScript number | D218 | `exactSetValues` |
+| The actual parameters of `FROM view( p = … )` and `OFFSET` are dropped | D224 | `bindViewParameters`, `bindOffset` |
+| `@abaplint/core` reads `REPLACE_REGEXPR`… in the syntax of SAP HANA, not in the one of ABAP SQL (`pcre = …, value = …`) | D217 | not bridged |
+
 ### Realigned
 
 - **Host components after an alias** (`@ls-comp` in a `SELECT` with `t~col`): the transpiler read
