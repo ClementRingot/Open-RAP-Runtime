@@ -709,7 +709,7 @@ function abapSqlWriteTrigger(table: TableModel): string {
  * entity, column names in lower case. Recreated with the schema.
  */
 function abapSqlSchema(model: Model, views: EntityModel[]): string[] {
-  const statements = [`DROP SCHEMA IF EXISTS ${quoteIdentifier(ABAP_SQL_SCHEMA)} CASCADE;\nCREATE SCHEMA ${quoteIdentifier(ABAP_SQL_SCHEMA)};\n`, ABAP_SQL_FUNCTIONS(quoteIdentifier(ABAP_SQL_SCHEMA)), abapSqlFunctions(quoteIdentifier(ABAP_SQL_SCHEMA)), abapConversionFunctions(quoteIdentifier(ABAP_SQL_SCHEMA), conversionData(model))];
+  const statements = [`DROP SCHEMA IF EXISTS ${quoteIdentifier(ABAP_SQL_SCHEMA)} CASCADE;\nCREATE SCHEMA ${quoteIdentifier(ABAP_SQL_SCHEMA)};\n`, ABAP_SQL_FUNCTIONS(quoteIdentifier(ABAP_SQL_SCHEMA)), abapSqlFunctions(quoteIdentifier(ABAP_SQL_SCHEMA)), ...[abapConversionFunctions(quoteIdentifier(ABAP_SQL_SCHEMA), conversionData(model))].filter((s) => s !== "")];
   for (const table of model.tables) {
     const columns = table.columns.filter((c) => !c.client).map((c) => ({ expression: quoteIdentifier(c.name), type: c.type, name: c.name }));
     statements.push(abapSqlViewStatement(table.name, columns, table.name));
@@ -766,7 +766,7 @@ export function generateSql(model: Model): SqlOutput {
   if ([...viewStatements, ...draftViewStatements].some((s) => s.includes(cdsSqlFunction("").slice(0, -1)))) {
     viewStatements.unshift(cdsSqlFunctions());
   }
-  viewStatements.unshift(cdsConversionFunctions(conversionData(model)));
+  viewStatements.unshift(...[cdsConversionFunctions(conversionData(model))].filter((s) => s !== ""));
   const abapSql = abapSqlSchema(model, views);
   const schema = [header, "-- tables", ...tables, ...standardData(model), "-- compositions", ...foreignKeys(model), ...[frameworkTables(model)].filter((t) => t !== ""), ...releaseTable(model), ...draftTables(model), "-- CDS views", drop, ...proxyStatements, ...componentChangeNumbers(model), ...viewStatements, ...draftViewStatements, "-- ABAP SQL of the behavior pools (values in ABAP form)", ...abapSql].join("\n");
   return { schema, tables: own.map((t) => t.name), views: views.map((v) => v.sqlView ?? "") };

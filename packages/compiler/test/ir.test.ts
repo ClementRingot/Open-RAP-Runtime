@@ -276,7 +276,7 @@ describe("calculated elements (D67)", () => {
     expect(message("_Booking.BookingID as FirstBooking")).toEqual(["CDS002 ZRT_R_Travel.FirstBooking: _Booking.BookingID: _Booking is a to-many association: a path in the select list needs one value per instance"]);
     // D105: an aggregate needs a GROUP BY listing the other elements
     expect(message("count( * ) as Bookings")).toEqual(["CDS022 ZRT_R_Travel: aggregate expressions need a GROUP BY clause listing the other elements"]);
-    expect(message("hextobin( description ) as Position")).toEqual(["CDS002 ZRT_R_Travel.Position: the SQL function HEXTOBIN is not supported yet"]);
+    expect(message("sqrt( booking_fee ) as Position")).toEqual(["CDS002 ZRT_R_Travel.Position: the SQL function SQRT is not supported yet"]);
     // D220: on_error is a literal of the function
     expect(message("dats_add_months( begin_date, 1, 'MAYBE' ) as Position")).toEqual(["CDS022 ZRT_R_Travel.Position: DATS_ADD_MONTHS: the last argument on_error is one of the literals 'FAIL', 'NULL', 'INITIAL', 'UNCHANGED'"]);
     // D222: the constant of an enumerated type
