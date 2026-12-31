@@ -157,7 +157,7 @@ async function importCommand(args: string[], options: CommandOptions, out: (line
         : new Authorizations(authorizationsFromJson(JSON.parse(readFileSync(path.resolve(authorizationsFile), "utf8")), model.authorizations?.objects ?? []));
     const rap = model.abap === undefined ? undefined : await RapRuntime.load(model, path.join(dir, "abap"));
     if (rap !== undefined) rap.authorizations = authorizations;
-    app = await createApp({ model, metadata: readFileSync(path.join(dir, "odata", "metadata.xml"), "utf8"), db, auth: { mode: "none", user }, authorizations, jobs: false, logger: false, ...(rap === undefined ? {} : { rap }) });
+    app = await createApp({ model, metadata: readFileSync(path.join(dir, "odata", "metadata.xml"), "utf8"), db, auth: { mode: "none", user }, authorizations, jobs: false, outbox: false, logger: false, ...(rap === undefined ? {} : { rap }) });
     await app.ready();
     const instance = app;
     const headers = { accept: "application/json;IEEE754Compatible=true", "content-type": "application/json;IEEE754Compatible=true", "accept-language": "en" };

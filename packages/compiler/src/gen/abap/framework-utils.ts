@@ -250,7 +250,33 @@ const EXCEPTIONS: FrameworkSource[] = [
   exception("cx_nr_subobject", "cx_number_ranges"),
   textRoot("cx_bali_runtime", "cx_static_check"),
   textRoot("cx_bgmc", "cx_static_check"),
-  textRoot("cx_bgmc_operation", "cx_static_check"),
+  {
+    // D230: RETRY_SETTINGS asks for another run of the operation, DELAY_TIME seconds later
+    fileName: "cx_bgmc_operation.clas.abap",
+    source: `CLASS cx_bgmc_operation DEFINITION PUBLIC INHERITING FROM cx_static_check CREATE PUBLIC.
+  PUBLIC SECTION.
+    TYPES: BEGIN OF ty_retry_settings,
+             do_retry   TYPE abap_bool,
+             delay_time TYPE i,
+           END OF ty_retry_settings.
+    DATA zrap_text TYPE string READ-ONLY.
+    DATA retry_settings TYPE ty_retry_settings READ-ONLY.
+    METHODS constructor
+      IMPORTING textid         LIKE textid OPTIONAL
+                previous       LIKE previous OPTIONAL
+                retry_settings TYPE ty_retry_settings OPTIONAL
+                zrap_text      TYPE string OPTIONAL.
+ENDCLASS.
+
+CLASS cx_bgmc_operation IMPLEMENTATION.
+  METHOD constructor.
+    super->constructor( textid = textid previous = previous ).
+    me->retry_settings = retry_settings.
+    me->zrap_text = zrap_text.
+  ENDMETHOD.
+ENDCLASS.
+`,
+  },
   textRoot("cx_bcs_mail", "cx_static_check"),
   textRoot("cx_apj_rt", "cx_static_check"),
   textRoot("cx_smtg_email_common", "cx_static_check"),

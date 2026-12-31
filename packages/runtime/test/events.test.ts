@@ -9,6 +9,8 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { runOutbox } from "../src/abap/outbox.js";
+import type { RapRuntime } from "../src/rap/runtime.js";
 import { generatedVariant, SERVICE, variantChanges, writableApp, type TestApp } from "./helpers.js";
 
 const JSON_HEADERS = { "content-type": "application/json;charset=UTF-8;IEEE754Compatible=true", accept: "application/json;odata.metadata=minimal;IEEE754Compatible=true", "if-match": "*" };
@@ -78,6 +80,33 @@ describe("RAP business events (D134)", () => {
     expect(changed?.error_text).toMatch(/^ZCL_RT_TRAVEL_EVENTS=>LCL_TRAVEL_EVENTS->on_changed: .*BEHAVIOR_ILLEGAL_STATEMENT/);
     // the second TravelCreated was not raised
     expect(await rows("SELECT event_id FROM rapt_event WHERE event = 'TravelCreated'")).toHaveLength(1);
+  });
+
+  it("are processed after a stop of the application, each handler once, and delivered again (D230)", async () => {
+    const [{ uuid } = { uuid: "" }] = await rows<{ uuid: string }>("SELECT event_key->>'TravelUUID' AS uuid FROM rapt_event WHERE event = 'TravelCreated'");
+    const description = async (): Promise<unknown> => (JSON.parse((await app.app.inject({ method: "GET", url: `${SERVICE}Travel(${uuid})?$select=Description`, headers: JSON_HEADERS })).body) as Record<string, unknown>)["Description"];
+    const url = process.env["EVENTS_URL"] ?? "";
+    const sent = received.length;
+    try {
+      // the application stopped before the handler ran; the broker does not answer
+      await app.pglite.exec("UPDATE rapt_event SET state = 'NEW', delivery = '', consumed = '[]', attempts = 0, next_attempt_at = now() WHERE event = 'TravelCreated'");
+      await app.pglite.exec("UPDATE zrt_travel SET description = 'before' WHERE travel_id = '00000400'");
+      process.env["EVENTS_URL"] = "http://127.0.0.1:1/events";
+      await runOutbox(app.rap as RapRuntime, app.db as never);
+      expect(await description()).toMatch(/^Consumed by/);
+      expect(await rows("SELECT state, delivery, attempts, error_text LIKE 'delivery: %' AS reason FROM rapt_event WHERE event = 'TravelCreated'")).toEqual([{ state: "NEW", delivery: "WAITING", attempts: 1, reason: true }]);
+      // the next attempt delivers, without calling the handler again
+      await app.pglite.exec("UPDATE zrt_travel SET description = 'kept' WHERE travel_id = '00000400'");
+      await app.pglite.exec("UPDATE rapt_event SET next_attempt_at = now() WHERE event = 'TravelCreated'");
+      process.env["EVENTS_URL"] = url;
+      await runOutbox(app.rap as RapRuntime, app.db as never);
+      expect(await rows("SELECT state, delivery, error_text FROM rapt_event WHERE event = 'TravelCreated'")).toEqual([{ state: "PROCESSED", delivery: "SENT", error_text: "" }]);
+      expect(received).toHaveLength(sent + 1);
+      expect(received.at(-1)?.body["id"]).toBe(received[0]?.body["id"]);
+      expect(await description()).toBe("kept");
+    } finally {
+      process.env["EVENTS_URL"] = url;
+    }
   });
 
   it("raises nothing when the LUW is rolled back", async () => {

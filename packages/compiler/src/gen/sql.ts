@@ -1128,7 +1128,14 @@ CREATE TABLE IF NOT EXISTS "rapt_application_log_item" (
   "error_text" text NOT NULL DEFAULT '',
   "process_user" text NOT NULL DEFAULT '',
   "created_at" timestamptz NOT NULL DEFAULT now(),
-  "finished_at" timestamptz
+  "finished_at" timestamptz,
+  "controlled" boolean NOT NULL DEFAULT false,
+  "operation" text,
+  "operation_error" text NOT NULL DEFAULT '',
+  "process_identity" jsonb,
+  "process_language" text NOT NULL DEFAULT '',
+  "attempts" integer NOT NULL DEFAULT 0,
+  "next_attempt_at" timestamptz NOT NULL DEFAULT now()
 );`);
   }
   if (mail) {
@@ -1142,7 +1149,9 @@ CREATE TABLE IF NOT EXISTS "rapt_application_log_item" (
   "error_text" text NOT NULL DEFAULT '',
   "mail_user" text NOT NULL DEFAULT '',
   "created_at" timestamptz NOT NULL DEFAULT now(),
-  "sent_at" timestamptz
+  "sent_at" timestamptz,
+  "attempts" integer NOT NULL DEFAULT 0,
+  "next_attempt_at" timestamptz NOT NULL DEFAULT now()
 );`);
   }
   if (events) {
@@ -1159,7 +1168,14 @@ CREATE TABLE IF NOT EXISTS "rapt_application_log_item" (
   "error_text" text NOT NULL DEFAULT '',
   "event_user" text NOT NULL DEFAULT '',
   "created_at" timestamptz NOT NULL DEFAULT now(),
-  "processed_at" timestamptz
+  "processed_at" timestamptz,
+  "batch" text NOT NULL DEFAULT '',
+  "batch_position" integer NOT NULL DEFAULT 0,
+  "event_identity" jsonb,
+  "event_language" text NOT NULL DEFAULT '',
+  "consumed" jsonb NOT NULL DEFAULT '[]',
+  "attempts" integer NOT NULL DEFAULT 0,
+  "next_attempt_at" timestamptz NOT NULL DEFAULT now()
 );`);
   }
   if (jobs) {
