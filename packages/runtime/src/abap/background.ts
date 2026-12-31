@@ -18,7 +18,7 @@ import type { User } from "../auth/user.js";
 import type { RapRuntime } from "../rap/runtime.js";
 import { RapRuntimeError } from "../rap/types.js";
 import { setSubrc } from "./bridge.js";
-import { abapGlobal, abapString, component, getAbapValue, setAbapValue, type AbapData } from "./convert.js";
+import { abapGlobal, abapString, component, getAbapValue, rowsOf, setAbapValue, type AbapData } from "./convert.js";
 import { HANDOVER_SECONDS, registerOutbox, wakeOutbox } from "./outbox.js";
 import { deserializeObject, serializeObject } from "./serialize.js";
 import type { CanonicalValue } from "../values.js";
@@ -328,6 +328,22 @@ export function installBackground(kernel: AbapData, runtime: RapRuntime): void {
     const bo = runtime.bo.entities.find((e) => same(e.bdef.name, bdef));
     if (bo !== undefined && background.responses !== undefined) {
       await runtime.bridge.writeResponses(bo, background.responses, input?.["failed"], input?.["reported"]);
+    }
+  };
+  // D239: COMMIT ENTITIES RESPONSES [OF roots]
+  kernel.commit_responses = async (input: Input): Promise<void> => {
+    const { background } = runtime.context();
+    const tables = { failed: input?.["failed"], reported: input?.["reported"] };
+    for (const table of Object.values(tables)) table?.clear();
+    const responses = background?.responses;
+    if (responses === undefined) {
+      return;
+    }
+    const names = input?.["roots"] === undefined ? undefined : rowsOf(input["roots"]).map((row: AbapData) => abapString(row));
+    for (const bo of runtime.bo.entities.filter((e) => e.parent === undefined)) {
+      if (names === undefined || names.some((n: string) => same(n, bo.entity.name))) {
+        await runtime.bridge.appendResponses(bo, responses, tables, true);
+      }
     }
   };
   kernel.rollback = async (): Promise<void> => {

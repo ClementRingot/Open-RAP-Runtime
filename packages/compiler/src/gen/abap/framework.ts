@@ -77,6 +77,11 @@ const IF_ABAP_BEHV = `INTERFACE if_abap_behv PUBLIC.
         action    TYPE c LENGTH 1 VALUE 'A',
         create_ba TYPE c LENGTH 1 VALUE 'B',
       END OF m,
+      BEGIN OF r,
+        read     TYPE c LENGTH 1 VALUE 'R',
+        read_ba  TYPE c LENGTH 1 VALUE 'N',
+        function TYPE c LENGTH 1 VALUE 'F',
+      END OF r,
     END OF op.
 ENDINTERFACE.
 `;
@@ -411,6 +416,16 @@ const ZRAP_EML = `CLASS zrap_eml DEFINITION PUBLIC ABSTRACT FINAL.
       CHANGING mapped   TYPE any OPTIONAL
                failed   TYPE any OPTIONAL
                reported TYPE any OPTIONAL.
+    "! The dynamic forms (D239): MODIFY, READ, PERMISSIONS or LOCKS.
+    CLASS-METHODS operations
+      IMPORTING statement  TYPE string
+                local      TYPE abap_bool DEFAULT abap_false
+                privileged TYPE abap_bool DEFAULT abap_false
+                only       TYPE string OPTIONAL
+                operations TYPE ANY TABLE
+      CHANGING  mapped     TYPE ANY TABLE OPTIONAL
+                failed     TYPE ANY TABLE OPTIONAL
+                reported   TYPE ANY TABLE OPTIONAL.
     CLASS-METHODS read
       IMPORTING bdef   TYPE string
                 entity TYPE string
@@ -475,6 +490,11 @@ const ZRAP_EML = `CLASS zrap_eml DEFINITION PUBLIC ABSTRACT FINAL.
       IMPORTING bdef     TYPE string
       CHANGING  failed   TYPE any OPTIONAL
                 reported TYPE any OPTIONAL.
+    "! COMMIT ENTITIES RESPONSES [OF roots] (D239).
+    CLASS-METHODS commit_responses
+      IMPORTING roots    TYPE ANY TABLE OPTIONAL
+      CHANGING  failed   TYPE ANY TABLE OPTIONAL
+                reported TYPE ANY TABLE OPTIONAL.
     CLASS-METHODS rollback.
     "! RAISE ENTITY EVENT bdef~event FROM events (D134): in the late save phase only.
     CLASS-METHODS raise_event
@@ -614,6 +634,12 @@ CLASS zrap_eml IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD commit_response.
+  ENDMETHOD.
+
+  METHOD operations.
+  ENDMETHOD.
+
+  METHOD commit_responses.
   ENDMETHOD.
 
   METHOD rollback.

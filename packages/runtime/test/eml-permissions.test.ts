@@ -183,6 +183,6 @@ describe("GET PERMISSIONS and SET LOCKS (D233)", () => {
     };
     expect(await codes("GET PERMISSIONS ENTITY zrt_r_travel REQUEST VALUE #( ) RESULT DATA(p).")).toEqual([expect.stringContaining("needs FROM keys")]);
     expect(await codes("GET PERMISSIONS ONLY GLOBAL ENTITY zrt_r_travel FROM keys REQUEST VALUE #( ) RESULT DATA(p).")).toEqual([expect.stringContaining("takes no FROM keys")]);
-    expect(await codes("SET LOCKS lock_table.")).toEqual([expect.stringContaining("a dynamic lock table is not supported")]);
+    expect(await codes("SET LOCKS OF zrt_r_travel.")).toEqual([expect.stringContaining("expected ENTITY")]);
   });
 });

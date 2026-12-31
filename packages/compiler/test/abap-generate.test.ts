@@ -87,11 +87,16 @@ describe("EML parser", () => {
     const temporary = parseEml(statementTokens("CONVERT KEY OF zrt_r_order FROM TEMPORARY VALUE #( %pid = m-%pid %tmp = m-%key ) TO key."));
     expect(temporary).toMatchObject({ kind: "convertKey", temporary: true });
     expect(temporary.kind === "convertKey" ? temporary.to.tokens.map((t) => t.str) : []).toEqual(["key"]);
-    expect(() => parseEml(statementTokens("CONVERT KEY OF (name) FROM pid TO key."))).toThrow(/dynamic entity name/);
+    expect(parseEml(statementTokens("CONVERT KEY OF (name) FROM pid TO key."))).toMatchObject({ kind: "convertKey", name: { tokens: [{ str: "name" }] } });
   });
 
-  it("rejects the dynamic form", () => {
-    expect(() => parseEml(statementTokens("MODIFY ENTITIES OPERATIONS lt_operations FAILED DATA(f)."))).toThrow(/OPERATIONS/);
+  it("reads the dynamic forms (D239)", () => {
+    expect(parseEml(statementTokens("MODIFY ENTITIES IN LOCAL MODE OPERATIONS lt_operations FAILED DATA(f)."))).toMatchObject({ kind: "operations", statement: "modify", mode: "local", operations: { tokens: [{ str: "lt_operations" }] } });
+    expect(parseEml(statementTokens("READ ENTITIES OPERATIONS lt_operations."))).toMatchObject({ kind: "operations", statement: "read" });
+    expect(parseEml(statementTokens("GET PERMISSIONS ONLY GLOBAL FEATURES OPERATIONS lt_permissions."))).toMatchObject({ kind: "operations", statement: "permissions", only: "GLOBAL FEATURES" });
+    expect(parseEml(statementTokens("SET LOCKS lt_locks FAILED f."))).toMatchObject({ kind: "operations", statement: "locks" });
+    expect(parseEml(statementTokens("COMMIT ENTITIES RESPONSES OF roots FAILED f."))).toMatchObject({ kind: "commit", dynamic: { roots: { tokens: [{ str: "roots" }] } } });
+    expect(() => parseEml(statementTokens("READ ENTITIES OPERATIONS lt_operations MAPPED m."))).toThrow(/unexpected MAPPED|MAPPED/);
   });
 });
 

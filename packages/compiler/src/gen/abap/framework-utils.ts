@@ -34,6 +34,8 @@ interface Field {
   type?: "INT4" | "CHAR" | "STRG" | "NUMC" | "DATS" | "TIMS";
   length?: number;
   table?: string;
+  /** `REF TO DATA`. */
+  reference?: boolean;
 }
 
 const structure = (name: string, text: string, fields: Field[]): FrameworkSource => ({
@@ -47,7 +49,9 @@ const structure = (name: string, text: string, fields: Field[]): FrameworkSource
    <DD03P_TABLE>
 ${fields
   .map((f) =>
-    f.table !== undefined
+    f.reference === true
+      ? `    <DD03P>\n     <FIELDNAME>${f.name}</FIELDNAME>\n     <ROLLNAME>DATA</ROLLNAME>\n     <DATATYPE>REF</DATATYPE>\n     <REFTYPE>D</REFTYPE>\n     <COMPTYPE>R</COMPTYPE>\n    </DD03P>`
+      : f.table !== undefined
       ? `    <DD03P>\n     <FIELDNAME>${f.name}</FIELDNAME>\n     <ROLLNAME>${f.table}</ROLLNAME>\n     <COMPTYPE>L</COMPTYPE>\n    </DD03P>`
       : `    <DD03P>\n     <FIELDNAME>${f.name}</FIELDNAME>\n     <DATATYPE>${f.type}</DATATYPE>\n     <LENG>${String(f.length ?? 10).padStart(6, "0")}</LENG>\n    </DD03P>`,
   )
@@ -56,12 +60,12 @@ ${fields
 ${DDIC_FOOTER}`,
 });
 
-const tableType = (name: string, text: string, row: { structure: string } | { datatype: "STRG" | "RSTR" }): FrameworkSource => ({
+const tableType = (name: string, text: string, row: { structure: string } | { datatype: "STRG" | "RSTR" } | { element: string }): FrameworkSource => ({
   fileName: `${name.toLowerCase()}.ttyp.xml`,
   source: `${ddicHeader("LCL_OBJECT_TTYP")}   <DD40V>
     <TYPENAME>${name}</TYPENAME>
     <DDLANGUAGE>E</DDLANGUAGE>
-${"structure" in row ? `    <ROWTYPE>${row.structure}</ROWTYPE>\n    <ROWKIND>S</ROWKIND>\n    <DATATYPE>STRU</DATATYPE>` : `    <DATATYPE>${row.datatype}</DATATYPE>`}
+${"structure" in row ? `    <ROWTYPE>${row.structure}</ROWTYPE>\n    <ROWKIND>S</ROWKIND>\n    <DATATYPE>STRU</DATATYPE>` : "element" in row ? `    <ROWTYPE>${row.element}</ROWTYPE>\n    <ROWKIND>E</ROWKIND>` : `    <DATATYPE>${row.datatype}</DATATYPE>`}
     <ACCESSMODE>T</ACCESSMODE>
     <KEYDEF>D</KEYDEF>
     <KEYKIND>N</KEYKIND>
@@ -70,7 +74,23 @@ ${"structure" in row ? `    <ROWTYPE>${row.structure}</ROWTYPE>\n    <ROWKIND>S<
 ${DDIC_FOOTER}`,
 });
 
+/** D239: a table of the dynamic EML: names, and references to the tables of the derived types. */
+const operations = (name: string, text: string, names: string[], references: string[], flags: string[] = []): FrameworkSource[] => [
+  structure(`ABP_BEHV_${name}`, text, [
+    ...flags.map((f): Field => ({ name: f, type: "CHAR", length: 1 })),
+    ...names.map((n): Field => ({ name: n, type: "CHAR", length: 30 })),
+    ...references.map((r): Field => ({ name: r, reference: true })),
+  ]),
+  tableType(`ABP_BEHV_${name}_TAB`, text, { structure: `ABP_BEHV_${name}` }),
+];
+
 const DDIC: FrameworkSource[] = [
+  ...operations("CHANGES", "Operations of MODIFY ENTITIES OPERATIONS", ["ENTITY_NAME", "SUB_NAME"], ["INSTANCES", "REQUEST", "RESULTS"], ["OP"]),
+  ...operations("RETRIEVALS", "Operations of READ ENTITIES OPERATIONS", ["ENTITY_NAME", "SUB_NAME"], ["INSTANCES", "REQUEST", "RESULTS", "LINKS"], ["OP", "FULL"]),
+  ...operations("PERMISSIONS", "Entities of GET PERMISSIONS OPERATIONS", ["ENTITY_NAME"], ["INSTANCES", "REQUEST", "RESULTS"]),
+  ...operations("LOCKS", "Entities of SET LOCKS", ["ENTITY_NAME"], ["INSTANCES"]),
+  ...operations("RESPONSE", "Response of dynamic EML", ["ROOT_NAME", "ENTITY_NAME"], ["ENTRIES"]),
+  tableType("ABP_ENTITY_NAME_TAB", "Entities of business objects", { element: "ABP_ENTITY_NAME" }),
   tableType("STRING_TABLE", "Table of strings", { datatype: "STRG" }),
   // D119: a change document read by cl_chdo_read_tools (the fields SAP documents for it)
   structure("CDREDADD", "Change document with header data", [

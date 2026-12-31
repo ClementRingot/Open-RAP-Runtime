@@ -174,6 +174,69 @@ export function installKernel(runtime: RapRuntime): void {
     });
   };
 
+  // D239: the dynamic forms: the operations of each business object as a statement of their own
+  kernel.operations = async (input: Input): Promise<void> => {
+    const kind = abapString(input?.["statement"]);
+    const name = { MODIFY: "MODIFY ENTITIES OPERATIONS", READ: "READ ENTITIES OPERATIONS", PERMISSIONS: "GET PERMISSIONS OPERATIONS" }[kind] ?? "SET LOCKS";
+    const tables = { failed: input?.["failed"], reported: input?.["reported"], mapped: input?.["mapped"] };
+    for (const table of Object.values(tables)) table?.clear();
+    const statements = new Map<string, { bo: BoEntity; rows: AbapData[] }>();
+    for (const row of rowsOf(input?.["operations"])) {
+      const entity = bridge.readText(row, "entity_name");
+      const bo = model.find(entity);
+      if (bo === undefined) {
+        throw new RapRuntimeError(`${name}: unknown entity ${entity}`);
+      }
+      const group = statements.get(bo.bdef.name) ?? { bo, rows: [] };
+      group.rows.push(row);
+      statements.set(bo.bdef.name, group);
+    }
+    let failed = false;
+    for (const [bdef, { bo, rows }] of statements) {
+      await kernel.begin({ bdef, local: input?.["local"], privileged: input?.["privileged"] });
+      const st = statement();
+      for (const row of rows) {
+        const reference = (component: string, mandatory = false): AbapData | undefined => {
+          const data = row.get()[component]?.getPointer?.();
+          if (data === undefined && mandatory) {
+            throw new RapRuntimeError(`${name}: ${component.toUpperCase()} of ${bridge.readText(row, "entity_name")} is not bound`);
+          }
+          return data;
+        };
+        const entity = bridge.readText(row, "entity_name");
+        const sub = bridge.readText(row, "sub_name");
+        const instances = reference("instances", kind !== "PERMISSIONS");
+        if (kind === "LOCKS") {
+          await kernel.set_locks({ entity, keys: instances });
+        } else if (kind === "PERMISSIONS") {
+          const only = abapString(input?.["only"]);
+          if (instances === undefined && !only.startsWith("GLOBAL")) reference("instances", true);
+          await kernel.permissions({ entity, only, keys: instances, request: reference("request", true), result: reference("results", true) });
+        } else {
+          const op = bridge.readText(row, "op");
+          const calls: Record<string, string> = kind === "READ" ? { R: "read", N: "read_by_association", F: "execute" } : { C: "CREATE", U: "UPDATE", D: "DELETE", B: "create_by_association", A: "execute" };
+          const call = calls[op];
+          if (call === undefined) {
+            throw new RapRuntimeError(`${name}: unknown operation ${op === "" ? "(OP is initial)" : op}, use the constants OP-${kind === "READ" ? "R" : "M"} of IF_ABAP_BEHV`);
+          }
+          const result = reference("results", kind === "READ");
+          if (call === "read") await kernel.read({ entity, keys: instances, result });
+          else if (call === "read_by_association") await kernel.read_by_association({ entity, association: sub, keys: instances, result, link: reference("links") });
+          else if (call === "create_by_association") await kernel.create_by_association({ entity, association: sub, rows: instances });
+          else if (call === "execute") await kernel.execute({ entity, action: sub, rows: instances, result });
+          else await kernel.modify({ entity, operation: call, rows: instances });
+        }
+      }
+      if (st.mock !== undefined) {
+        throw new RapRuntimeError(`${name}: not supported on a mock of ${bdef}`);
+      }
+      await kernel.end({});
+      failed ||= st.responses.failed.length > 0;
+      await bridge.appendResponses(bo, st.responses, tables);
+    }
+    setSubrc(failed ? 4 : 0);
+  };
+
   // D233: GET PERMISSIONS
   kernel.permissions = async (input: Input): Promise<void> => {
     const st = statement();

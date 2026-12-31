@@ -1709,6 +1709,17 @@ function emlCode(statement: EmlStatement, context: RewriteContext): string {
     }
     return joinTokens(operand.tokens);
   };
+  /** The operands of the dynamic forms (D239) have a type of the dictionary. */
+  const dynamicOperand = (operand: Operand, type: string): string => {
+    const hash = inferredTypeToken(operand);
+    return joinTokens(operand.tokens, hash === undefined ? undefined : new Map([[hash, type]]));
+  };
+  const dynamicTarget = (operand: Operand | undefined): string | undefined => {
+    const name = operand === undefined ? undefined : inlineDeclaration(operand);
+    if (name === undefined) return operand === undefined ? undefined : joinTokens(operand.tokens);
+    declarations.push(`DATA ${name} TYPE abp_behv_response_tab.`);
+    return name;
+  };
   const changingPart = (pairs: Array<[string, string | undefined]>): string => {
     const given = pairs.filter((p): p is [string, string] => p[1] !== undefined);
     return given.length === 0 ? "" : ` CHANGING ${given.map(([n, v]) => `${n} = ${v}`).join(" ")}`;
@@ -1725,6 +1736,13 @@ function emlCode(statement: EmlStatement, context: RewriteContext): string {
   }
   if (statement.kind === "convertKey") {
     // D150: the final key of a %pid (or of a %pre with TEMPORARY), known after adjust_numbers
+    if (statement.entity === undefined) {
+      // D239: CONVERT KEY OF (name): the entity is known when it runs
+      if (statement.name === undefined || statement.temporary || inlineDeclaration(statement.to) !== undefined || inferredTypeToken(statement.from) !== undefined) {
+        throw new RewriteError("ABP005", "CONVERT KEY OF (name): FROM a declared %pid TO a declared key, without TEMPORARY", statement.to.tokens[0]);
+      }
+      return `${KERNEL}=>convert_key( EXPORTING bdef = \`\` entity = CONV string( ${joinTokens(statement.name.tokens)} ) pre = ${joinTokens(statement.from.tokens)} CHANGING key = ${joinTokens(statement.to.tokens)} ).`;
+    }
     const resolved = resolvePath(catalog, statement.entity, undefined);
     if (resolved.association !== undefined || resolved.action !== undefined) {
       throw new RewriteError("ABP005", `CONVERT KEY OF names an entity: ${statement.entity.str}`, statement.entity);
@@ -1750,6 +1768,23 @@ function emlCode(statement: EmlStatement, context: RewriteContext): string {
       const reported = response.reported === undefined ? undefined : target(response.reported, bdef.iface, derivedType.reportedLate);
       calls.push(call("commit_response", ` bdef = ${literal(bdef.runtime)}`, changingPart([["failed", failed], ["reported", reported]])));
     }
+    if (statement.dynamic !== undefined) {
+      const { roots, failed, reported } = statement.dynamic;
+      calls.push(call("commit_responses", roots === undefined ? "" : ` roots = ${dynamicOperand(roots, "abp_entity_name_tab")}`, changingPart([["failed", dynamicTarget(failed)], ["reported", dynamicTarget(reported)]])));
+    }
+    return [...declarations, ...calls].join(" ");
+  }
+  if (statement.kind === "operations") {
+    // D239: the entities are known when it runs
+    const table = { modify: "abp_behv_changes_tab", read: "abp_behv_retrievals_tab", permissions: "abp_behv_permissions_tab", locks: "abp_behv_locks_tab" }[statement.statement];
+    const mode = statement.mode === "local" ? " local = abap_true" : statement.mode === "privileged" ? " privileged = abap_true" : "";
+    calls.push(
+      call(
+        "operations",
+        ` statement = \`${statement.statement.toUpperCase()}\`${mode}${statement.only === "" ? "" : ` only = ${literal(statement.only)}`} operations = ${dynamicOperand(statement.operations, table)}`,
+        changingPart([["mapped", dynamicTarget(statement.mapped)], ["failed", dynamicTarget(statement.failed)], ["reported", dynamicTarget(statement.reported)]]),
+      ),
+    );
     return [...declarations, ...calls].join(" ");
   }
 

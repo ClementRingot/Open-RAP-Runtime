@@ -73,6 +73,8 @@ export type EmlStatement =
       failed?: Operand;
       reported?: Operand;
     }
+  /** D239: the dynamic forms, whose operand is a table of operations. */
+  | { kind: "operations"; statement: "modify" | "read" | "permissions" | "locks"; mode: Mode; only: string; operations: Operand; mapped?: Operand; failed?: Operand; reported?: Operand }
   /** D233: `SET LOCKS`. */
   | { kind: "locks"; bdef?: Tok; mode: Mode; groups: Array<{ entity: Tok; keys: Operand }>; failed?: Operand; reported?: Operand }
   | {
@@ -81,11 +83,13 @@ export type EmlStatement =
       /** D150: `COMMIT ENTITIES BEGIN`: the save, the final keys of late numbering kept until `COMMIT ENTITIES END`. */
       begin?: boolean;
       responses: Array<{ bdef: Tok; failed?: Operand; reported?: Operand }>;
+      /** D239: `RESPONSES [OF table]`. */
+      dynamic?: { roots?: Operand; failed?: Operand; reported?: Operand };
     }
   /** D150: `COMMIT ENTITIES END`. */
   | { kind: "commitEnd" }
   /** D150: `CONVERT KEY OF entity FROM [TEMPORARY] pre_key TO final_key`. */
-  | { kind: "convertKey"; entity: Tok; temporary: boolean; from: Operand; to: Operand }
+  | { kind: "convertKey"; entity?: Tok; /** D239: `OF (name)`. */ name?: Operand; temporary: boolean; from: Operand; to: Operand }
   | { kind: "rollback" };
 
 export class EmlSyntaxError extends Error {
@@ -357,16 +361,14 @@ export function parseEml(tokens: Tok[]): EmlStatement {
     return { kind: "rollback" };
   }
   if (c.accept("CONVERT", "KEY", "OF")) {
-    if (c.peek()?.str === "(") {
-      throw new EmlSyntaxError("CONVERT KEY OF (name): a dynamic entity name is not supported", c.peek());
-    }
-    const entity = c.name("an entity");
+    const name = c.peek()?.str === "(" ? c.operand(new Set(["FROM"]), "the name of an entity") : undefined;
+    const entity = name === undefined ? c.name("an entity") : undefined;
     c.expect("FROM");
     const temporary = c.accept("TEMPORARY");
     const from = c.operand(new Set(["TO"]), "the preliminary key");
     c.expect("TO");
     const to = c.operand(new Set(), "the final key");
-    return { kind: "convertKey", entity, temporary, from, to };
+    return { kind: "convertKey", ...(entity === undefined ? {} : { entity }), ...(name === undefined ? {} : { name: { ...name, tokens: name.tokens.slice(1, -1) } }), temporary, from, to };
   }
   if (c.accept("COMMIT", "ENTITIES", "END")) {
     if (!c.done()) {
@@ -391,8 +393,10 @@ export function parseEml(tokens: Tok[]): EmlStatement {
           }
         }
         result.responses.push(response);
-      } else if (c.is("RESPONSES")) {
-        throw new EmlSyntaxError("COMMIT ENTITIES RESPONSES is not supported, use RESPONSE OF", c.peek());
+      } else if (c.accept("RESPONSES")) {
+        const roots = c.accept("OF") ? c.operand(COMMIT_STOP, "the table of the root entities") : undefined;
+        const { failed, reported } = responses(c, COMMIT_STOP, new Set(["FAILED", "REPORTED"]));
+        result.dynamic = { ...(roots === undefined ? {} : { roots }), ...(failed === undefined ? {} : { failed }), ...(reported === undefined ? {} : { reported }) };
       } else {
         throw new EmlSyntaxError(`unexpected ${c.peek()?.str}`, c.peek());
       }
@@ -404,6 +408,9 @@ export function parseEml(tokens: Tok[]): EmlStatement {
   }
   if (c.accept("SET", "LOCKS")) {
     const bdef = c.accept("OF") ? c.name("a behavior definition") : undefined;
+    if (bdef === undefined && !(c.is("ENTITY") && c.peek(2)?.upper === "FROM")) {
+      return operations(c, "locks", "default");
+    }
     const groups: Array<{ entity: Tok; keys: Operand }> = [];
     while (c.accept("ENTITY")) {
       const entity = c.name("an entity");
@@ -411,7 +418,7 @@ export function parseEml(tokens: Tok[]): EmlStatement {
       groups.push({ entity, keys: c.operand(PERMISSIONS_STOP, "the instances to lock") });
     }
     if (groups.length === 0) {
-      throw new EmlSyntaxError("SET LOCKS: a dynamic lock table is not supported, use SET LOCKS ENTITY or SET LOCKS OF", c.peek());
+      throw new EmlSyntaxError("expected ENTITY", c.peek());
     }
     const { failed, reported } = responses(c, PERMISSIONS_STOP, new Set(["FAILED", "REPORTED"]));
     return { kind: "locks", mode: "default", groups, ...(bdef === undefined ? {} : { bdef }), ...(failed === undefined ? {} : { failed }), ...(reported === undefined ? {} : { reported }) };
@@ -425,8 +432,10 @@ export function parseEml(tokens: Tok[]): EmlStatement {
   let statementMode: Mode;
   const groups: Array<EntityGroup<ReadOperation | ModifyOperation>> = [];
   if (c.accept("ENTITIES")) {
-    if (c.is("OPERATIONS")) {
-      throw new EmlSyntaxError(`${kind.toUpperCase()} ENTITIES OPERATIONS (dynamic EML) is not supported`, c.peek());
+    if (!c.is("OF")) c.accept("FORWARDING");
+    const dynamicMode = c.is("OF") ? undefined : mode(c);
+    if (dynamicMode !== undefined && c.accept("OPERATIONS")) {
+      return operations(c, kind, dynamicMode);
     }
     c.expect("OF");
     bdef = c.name("a behavior definition");
@@ -464,6 +473,12 @@ export function parseEml(tokens: Tok[]): EmlStatement {
   return statement;
 }
 
+/** The table of operations of a dynamic form and its responses (D239). */
+function operations(c: Cursor, statement: "modify" | "read" | "permissions" | "locks", statementMode: Mode, only = ""): EmlStatement {
+  const table = c.operand(RESPONSES, "the table of the operations");
+  return { kind: "operations", statement, mode: statementMode, only, operations: table, ...responses(c, RESPONSES, statement === "modify" ? RESPONSES : new Set(["FAILED", "REPORTED"])) };
+}
+
 const ONLY_CLAUSES = ["GLOBAL FEATURES", "GLOBAL AUTHORIZATION", "GLOBAL", "INSTANCE FEATURES", "INSTANCE AUTHORIZATION", "INSTANCE", "FEATURES", "AUTHORIZATION"];
 
 /** GET PERMISSIONS [[FORWARDING] PRIVILEGED] [ONLY clause] {ENTITY entity … | OF bdef ENTITY entity …} (D233). */
@@ -477,6 +492,9 @@ function permissions(c: Cursor): EmlStatement {
       throw new EmlSyntaxError("GET PERMISSIONS ONLY: expected GLOBAL, INSTANCE, FEATURES or AUTHORIZATION (a dynamic clause is not supported)", c.peek());
     }
     only = clause;
+  }
+  if (c.accept("OPERATIONS")) {
+    return operations(c, "permissions", statementMode, only);
   }
   const bdef = c.accept("OF") ? c.name("a behavior definition") : undefined;
   const groups: Array<{ entity: Tok; keys?: Operand; request: Operand; result: Operand }> = [];
@@ -498,7 +516,7 @@ function permissions(c: Cursor): EmlStatement {
     groups.push({ entity, request, result, ...(keys === undefined ? {} : { keys }) });
   }
   if (groups.length === 0) {
-    throw new EmlSyntaxError("GET PERMISSIONS: a dynamic permission table is not supported, use ENTITY or OF", c.peek());
+    throw new EmlSyntaxError("GET PERMISSIONS: expected ENTITY, OF or OPERATIONS", c.peek());
   }
   const { failed, reported } = responses(c, PERMISSIONS_STOP, new Set(["FAILED", "REPORTED"]));
   return { kind: "permissions", mode: statementMode, only, groups, ...(bdef === undefined ? {} : { bdef }), ...(failed === undefined ? {} : { failed }), ...(reported === undefined ? {} : { reported }) };

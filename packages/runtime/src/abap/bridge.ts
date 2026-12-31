@@ -437,6 +437,31 @@ export class AbapBridge {
     }
   }
 
+  /**
+   * D239: the responses of a business object as the dynamic forms give them, a row of
+   * ABP_BEHV_RESPONSE_TAB for each entity that has entries.
+   */
+  public async appendResponses(bo: BoEntity, responses: Responses, tables: { failed?: AbapData; reported?: AbapData; mapped?: AbapData }, late = false): Promise<void> {
+    const of = (kind: "failed" | "reported" | "mapped"): AbapData | undefined => (tables[kind] === undefined || (late && kind === "mapped") ? undefined : this.response(bo, kind, late));
+    const typed = { failed: of("failed"), reported: of("reported"), mapped: of("mapped") };
+    await this.writeResponses(bo, responses, typed.failed, typed.reported, typed.mapped);
+    const entities = this.entitiesOf(bo);
+    const root = entities.find((e) => e.parent === undefined) ?? bo;
+    for (const kind of ["failed", "reported", "mapped"] as const) {
+      const source = typed[kind];
+      if (source === undefined) continue;
+      for (const entity of entities) {
+        const entries = component(source, abapName(entity.behavior.alias));
+        if (entries === undefined || rowsOf(entries).length === 0) continue;
+        appendRow(tables[kind], (row) => {
+          component(row, "root_name")?.set(root.entity.name.toUpperCase());
+          component(row, "entity_name")?.set(entity.entity.name.toUpperCase());
+          component(row, "entries")?.assign(entries);
+        });
+      }
+    }
+  }
+
   // -------------------------------------------------------------------------------------------
   // handlers
 
