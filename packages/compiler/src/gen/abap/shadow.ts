@@ -167,7 +167,13 @@ export function shadowTable(table: TableModel & { structure?: boolean }): Shadow
   const fields = columns.map((column) => {
     // D117: a UTCLONG column stays CHAR 27, as @abaplint/core typed it up to 2.120.107; since
     // 2.120.126 it is utclong, which the database schema of @abaplint/transpiler rejects
-    const t = column.type.kind === "utclong" ? { datatype: "CHAR", length: 27, decimals: undefined } : ddicType(column.type);
+    // D232: the same for a decimal floating point number, a packed one with the most digits
+    const t =
+      column.type.kind === "utclong"
+        ? { datatype: "CHAR", length: 27, decimals: undefined }
+        : table.structure !== true && column.type.kind.startsWith("decfloat")
+          ? { datatype: "DEC", length: 31, decimals: 14 }
+          : ddicType(column.type);
     return [
       "    <DD03P>",
       `     <FIELDNAME>${escape(column.name.toUpperCase())}</FIELDNAME>`,

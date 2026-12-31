@@ -26,7 +26,7 @@ import {
   storedInDraft,
 } from "@open-rap/model";
 import { standardRows, standardSql } from "../standard/index.js";
-import { abapSqlFunctions, cdsSqlFunction, cdsSqlFunctions } from "./sql-abap-functions.js";
+import { abapSqlFunctions, cdsConversionFunctions, cdsSqlFunction, cdsSqlFunctions } from "./sql-abap-functions.js";
 import { calculatedColumn, renderCondition, renderExpression, SESSION_LANGUAGE_SQL, type SqlRefs } from "./sql-expressions.js";
 
 export function quoteIdentifier(name: string): string {
@@ -758,7 +758,8 @@ export function generateSql(model: Model): SqlOutput {
   const draftViewStatements = draftViews(model);
   // D220: the functions of the dates and time stamps, when a view calls one
   if ([...viewStatements, ...draftViewStatements].some((s) => s.includes(cdsSqlFunction("").slice(0, -1)))) {
-    viewStatements.unshift(cdsSqlFunctions());
+    const calls = (name: string): boolean => [...viewStatements, ...draftViewStatements].some((s) => s.includes(`${cdsSqlFunction(name)}(`));
+    viewStatements.unshift(cdsSqlFunctions(), cdsConversionFunctions({ currency: calls("currency_conversion"), unit: calls("unit_conversion") }));
   }
   const abapSql = abapSqlSchema(model, views);
   const schema = [header, "-- tables", ...tables, ...standardData(model), "-- compositions", ...foreignKeys(model), ...[frameworkTables(model)].filter((t) => t !== ""), ...releaseTable(model), ...draftTables(model), "-- CDS views", drop, ...proxyStatements, ...componentChangeNumbers(model), ...viewStatements, ...draftViewStatements, "-- ABAP SQL of the behavior pools (values in ABAP form)", ...abapSql].join("\n");

@@ -1,7 +1,7 @@
 /** PostgreSQL of the calculated elements (D67). */
 
 import { cdsSqlFunction } from "./sql-abap-functions.js";
-import { isCharacterLike, isNumeric, type AbapType, type CdsCondition, type CdsExpression } from "@open-rap/model";
+import { isCharacterLike, isNumeric, isUuid, type AbapType, type CdsCondition, type CdsExpression } from "@open-rap/model";
 
 /** D103: `$session.system_language`, the one-letter language the runtime sets on each read and LUW. */
 export const SESSION_LANGUAGE_SQL = `coalesce(nullif(current_setting('rapt.language', true), ''), 'E')`;
@@ -168,6 +168,23 @@ function functionCall(e: Extract<CdsExpression, { kind: "function" }>, render: (
       return `(${b ?? "NULL"} - ${a})`;
     case "dats_add_days":
       return `(${a} + (${b ?? "0"})::integer)`;
+    case "currency_conversion": {
+      const [, source, target, date, type, round, onError] = e.args;
+      const literal = (x: CdsExpression | undefined): string => (x?.kind === "literal" ? String(x.value).trim() : "");
+      const on = date === undefined ? "NULL" : date.type.kind === "dats" ? render(date) : `${cdsSqlFunction("date")}(${text(render(date))})`;
+      return `${cdsSqlFunction("currency_conversion")}((${a})::numeric, ${text(source === undefined ? "''" : render(source))}, ${text(target === undefined ? "''" : render(target))}, ${on}, ${text(type === undefined ? "'M'" : render(type))}, ${["X", "true"].includes(literal(round))}, '${literal(onError)}')`;
+    }
+    case "unit_conversion": {
+      const onError = e.args[3];
+      return `${cdsSqlFunction("unit_conversion")}((${a})::numeric, ${text(b ?? "''")}, ${text(c ?? "''")}, '${onError?.kind === "literal" ? String(onError.value) : ""}')`;
+    }
+    case "get_numeric_value":
+    case "curr_to_decfloat_amount":
+      return `(${a})::numeric`;
+    case "bintohex":
+      return isUuid(e.args[0]!.type) ? `upper(replace((${a})::text, '-', ''))` : `upper(encode(${a}, 'hex'))`;
+    case "hextobin":
+      return isUuid(e.type) ? `nullif(lower(${text(a)}), '')::uuid` : `decode(${text(a)}, 'hex')`;
     case "instr":
       return `strpos(rtrim(${text(a)}), ${text(b ?? "''")})`;
     case "lpad":

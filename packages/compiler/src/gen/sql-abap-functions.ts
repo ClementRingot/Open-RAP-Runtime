@@ -27,6 +27,69 @@ export function cdsSqlFunctions(): string {
     .replace(/ AS\s+\$f\$/g, (m) => ` SET search_path FROM CURRENT${m}`);
 }
 
+/**
+ * D232: the conversions of the CDS views, in the schema of the application, from its reference data
+ * (`rapt_exchrate`, `rapt_currency`, `rapt_uomconv`), as the tables TCUR… and T006… on SAP. The
+ * rate is the last one valid at the date, else that of the opposite direction, inverted; a negative
+ * rate is an indirect quotation. The result has the decimals of the target currency.
+ */
+export function cdsConversionFunctions(used: { currency: boolean; unit: boolean }): string {
+  const error = (value: string, message: string): string => `    IF on_error = 'SET_TO_NULL' THEN RETURN NULL; END IF;
+    IF on_error = 'KEEP_UNCONVERTED' THEN RETURN ${value}; END IF;
+    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = ${message};`;
+  const parts: string[] = [];
+  if (used.currency) {
+    parts.push(`CREATE OR REPLACE FUNCTION ${cdsSqlFunction("currency_conversion")}(amount numeric, source_currency text, target_currency text, rate_date date, rate_type text, rounded boolean, on_error text)
+RETURNS numeric LANGUAGE plpgsql STABLE SET search_path FROM CURRENT AS $f$
+DECLARE
+  factor numeric;
+  places integer;
+  result numeric;
+BEGIN
+  IF amount IS NULL THEN RETURN NULL; END IF;
+  SELECT "currdec" INTO places FROM "rapt_currency" WHERE "waers" = target_currency;
+  IF NOT FOUND OR NOT EXISTS (SELECT 1 FROM "rapt_currency" WHERE "waers" = source_currency) THEN
+${error("amount", "format('currency conversion: unknown currency %s or %s', source_currency, target_currency)")}
+  END IF;
+  IF source_currency = target_currency THEN
+    factor := 1;
+  ELSE
+    SELECT CASE WHEN "ukurs" < 0 THEN 1 / abs("ukurs") ELSE "ukurs" END * coalesce(nullif("tfact", 0), 1) / coalesce(nullif("ffact", 0), 1) INTO factor
+      FROM "rapt_exchrate" WHERE "kurst" = rate_type AND "fcurr" = source_currency AND "tcurr" = target_currency AND "gdatu" <= rate_date AND "ukurs" <> 0 ORDER BY "gdatu" DESC LIMIT 1;
+    IF NOT FOUND THEN
+      SELECT CASE WHEN "ukurs" < 0 THEN abs("ukurs") ELSE 1 / "ukurs" END * coalesce(nullif("ffact", 0), 1) / coalesce(nullif("tfact", 0), 1) INTO factor
+        FROM "rapt_exchrate" WHERE "kurst" = rate_type AND "fcurr" = target_currency AND "tcurr" = source_currency AND "gdatu" <= rate_date AND "ukurs" <> 0 ORDER BY "gdatu" DESC LIMIT 1;
+    END IF;
+  END IF;
+  IF factor IS NULL THEN
+${error("amount", "format('currency conversion: no exchange rate %s from %s to %s on %s', rate_type, source_currency, target_currency, rate_date)")}
+  END IF;
+  result := amount * factor;
+  RETURN CASE WHEN rounded THEN round(result, places) ELSE trunc(result, places) END;
+END
+$f$;
+`);
+  }
+  if (used.unit) {
+    parts.push(`CREATE OR REPLACE FUNCTION ${cdsSqlFunction("unit_conversion")}(quantity numeric, source_unit text, target_unit text, on_error text)
+RETURNS numeric LANGUAGE plpgsql STABLE SET search_path FROM CURRENT AS $f$
+DECLARE
+  factor numeric;
+BEGIN
+  IF quantity IS NULL THEN RETURN NULL; END IF;
+  SELECT s."zaehl"::numeric * t."nennr" / (s."nennr"::numeric * t."zaehl") INTO factor
+    FROM "rapt_uomconv" AS s JOIN "rapt_uomconv" AS t ON t."dimid" = s."dimid" WHERE s."msehi" = source_unit AND t."msehi" = target_unit;
+  IF factor IS NULL THEN
+${error("quantity", "format('unit conversion: no conversion from %s to %s', source_unit, target_unit)")}
+  END IF;
+  RETURN round(quantity * factor, 14);
+END
+$f$;
+`);
+  }
+  return parts.join("");
+}
+
 /** The functions, `schema` being the quoted name of the ABAP SQL schema. */
 export function abapSqlFunctions(schema: string): string {
   const define = (signature: string, returns: string, body: string, options = "IMMUTABLE STRICT"): string =>

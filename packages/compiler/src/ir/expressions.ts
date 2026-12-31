@@ -82,6 +82,12 @@ const FUNCTIONS: Record<CdsFunctionName, number> = {
   utcl_current: 0,
   abap_system_timezone: 2,
   abap_user_timezone: 3,
+  currency_conversion: 7,
+  unit_conversion: 4,
+  get_numeric_value: 1,
+  curr_to_decfloat_amount: 1,
+  bintohex: 1,
+  hextobin: 1,
 };
 
 /** The values of the parameter on_error of the date and time functions of CDS (D220). */
@@ -95,6 +101,8 @@ const ON_ERROR: Partial<Record<CdsFunctionName, readonly string[]>> = {
   dats_tims_to_tstmp: ["FAIL", "NULL", "INITIAL"],
   abap_system_timezone: ["FAIL", "NULL", "INITIAL"],
   abap_user_timezone: ["FAIL", "NULL", "INITIAL"],
+  currency_conversion: ["FAIL_ON_ERROR", "SET_TO_NULL", "KEEP_UNCONVERTED"],
+  unit_conversion: ["FAIL_ON_ERROR", "SET_TO_NULL", "KEEP_UNCONVERTED"],
 };
 
 const INT_RANK: Partial<Record<AbapType["kind"], number>> = { int1: 1, int2: 2, int4: 3, int8: 4 };
@@ -501,6 +509,41 @@ class Resolver {
       case "tstmp_is_valid":
         type = { kind: "int4" };
         break;
+      case "currency_conversion":
+        if (a.type.kind !== "curr" && a.type.kind !== "decfloat34") {
+          throw new ExpressionIssue("CDS022", "CURRENCY_CONVERSION: amount has the type CURR or DECFLOAT34");
+        }
+        if (args[3]?.type.kind !== "dats" && args[3]?.kind !== "literal") {
+          throw new ExpressionIssue("CDS022", "CURRENCY_CONVERSION: exchange_rate_date has the type DATS");
+        }
+        type = plain(a.type);
+        break;
+      case "unit_conversion":
+        this.numeric(a, "UNIT_CONVERSION");
+        type = a.type.kind.startsWith("decfloat") ? plain(a.type) : { kind: "quan", length: 31, decimals: 14 };
+        break;
+      case "get_numeric_value":
+      case "curr_to_decfloat_amount":
+        this.numeric(a, fn.toUpperCase());
+        if (fn === "curr_to_decfloat_amount" && a.type.kind !== "curr") {
+          throw new ExpressionIssue("CDS022", "CURR_TO_DECFLOAT_AMOUNT takes a field of type CURR");
+        }
+        type = { kind: "decfloat34" };
+        break;
+      case "bintohex":
+        if (a.type.kind !== "raw") {
+          throw new ExpressionIssue("CDS022", "BINTOHEX takes a value of type RAW");
+        }
+        type = { kind: "char", length: 2 * (a.type.length ?? 16) };
+        break;
+      case "hextobin": {
+        const length = charLength(a);
+        if (length === undefined || length % 2 !== 0) {
+          throw new ExpressionIssue("CDS022", "HEXTOBIN takes a value of type CHAR with an even length");
+        }
+        type = { kind: "raw", length: length / 2 };
+        break;
+      }
       case "lpad":
       case "rpad": {
         const length = intLiteral(b);
@@ -511,10 +554,16 @@ class Resolver {
         break;
       }
     }
+    if (fn === "currency_conversion") {
+      const round = args[5];
+      if (!(round?.kind === "literal" && ["X", "true", "", "false"].includes(String(round.value).trim()))) {
+        throw new ExpressionIssue("CDS022", "CURRENCY_CONVERSION: round is one of the literals 'X', 'true', ' ' and 'false'");
+      }
+    }
     const allowed = ON_ERROR[fn];
     const onError = args[args.length - 1];
     if (allowed !== undefined && !(onError?.kind === "literal" && allowed.includes(String(onError.value)))) {
-      throw new ExpressionIssue("CDS022", `${fn.toUpperCase()}: the last argument on_error is one of the literals ${allowed.map((v) => `'${v}'`).join(", ")}`);
+      throw new ExpressionIssue("CDS022", `${fn.toUpperCase()}: the last argument ${fn.endsWith("_conversion") ? "error_handling" : "on_error"} is one of the literals ${allowed.map((v) => `'${v}'`).join(", ")}`);
     }
     return { kind: "function", name: fn, args, type };
   }

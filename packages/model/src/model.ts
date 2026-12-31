@@ -570,7 +570,14 @@ export type CdsFunctionName =
   | "dats_tims_to_tstmp"
   | "utcl_current"
   | "abap_system_timezone"
-  | "abap_user_timezone";
+  | "abap_user_timezone"
+  // D232: the conversions; the keyword parameters are in the order of CONVERSIONS (compiler, cds/expression-ast.ts)
+  | "currency_conversion"
+  | "unit_conversion"
+  | "get_numeric_value"
+  | "curr_to_decfloat_amount"
+  | "bintohex"
+  | "hextobin";
 
 /** A condition of a searched CASE (D67). */
 export type CdsCondition =
