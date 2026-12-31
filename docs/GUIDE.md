@@ -225,7 +225,8 @@ define table zbx_statust {
   literals, `$projection.Element`, `$session.system_date` and the common SQL functions
   (`concat`, `concat_with_space`, `substring`, `upper`, `lower`, `length`, `left`, `right`,
   `ltrim`, `rtrim`, `replace`, `coalesce`, `div`, `division`, `mod`, `abs`, `round`, `ceil`,
-  `floor`, `dats_days_between`, `dats_add_days`). PostgreSQL computes them in the view; they are
+  `floor`, `dats_days_between`, `dats_add_days`), those of dates, times and time stamps, `instr`,
+  `lpad` and `rpad` ([D220](DECISIONS.md)). PostgreSQL computes them in the view; they are
   read-only (`Core.Computed`, ignored in the writes) and cannot be keys. A projection takes them
   and can define its own:
 
@@ -238,6 +239,14 @@ define table zbx_statust {
   Without a `CAST`, the type is derived from the operands; when it cannot be derived (`NULL`
   alone, calculation on a string), CDS022 asks for a `CAST`. In a draft, the value is computed on
   the values of the draft; read with EML in the behavior pool, it is the one of the last save.
+- `currency_conversion( amount => …, source_currency => …, target_currency => …, exchange_rate_date => … )`
+  on the rates of `I_ExchangeRate` (table `rapt_exchrate`, to load yourself), and `unit_conversion( … )`
+  ([D232](DECISIONS.md)).
+- `extend view entity ZRT_R_Travel with { … }` in a file of its own adds elements and associations to
+  a view entity or a projection view ([D226](DECISIONS.md)).
+- The constant of an enumerated type, `ZRT_STATUS.#OPEN` ([D222](DECISIONS.md)); inner, left outer,
+  right outer and cross joins ([D223](DECISIONS.md)); `include zrt_s_price with suffix _low;` in a
+  table ([D221](DECISIONS.md)).
 - Still refused (CDS002): association paths (`_Agency.Name`), `$session.user`,
   `$session.client`, `$session.system_language`, `BETWEEN`, aggregates, other SQL functions.
 
@@ -332,7 +341,7 @@ draft tables, but SAP needs the one the BDEF names, so `rapt check` requires it 
 each element of the entity, named as the element and of the same type, and no other; the admin
 include `SYCH_BDL_DRAFT_ADMIN_INC` (in a table entity `include SYCH_BDL_DRAFT_ADMIN_INC.* signature
 only;`, and no annotation nor association); the client first in a dictionary table; the key
-`DRAFTUUID` (RAW 16) with `late numbering`. `rapt abapgit` writes it (`<name>.tabl.xml`) when the
+`DRAFTUUID` (RAW 16) with `late numbering`, and `PARENTDRAFTUUID` in the table of a child. `rapt abapgit` writes it (`<name>.tabl.xml`) when the
 project does not define it, and leaves it to the project after that: after a change of the entity,
 delete it and run `rapt abapgit` again, or change it as BDEF039 says ([D164](DECISIONS.md)). The service has the `IsActiveEntity` key, `HasDraftEntity`,
 `DraftAdministrativeData` (to the entity set `I_DraftAdministrativeData`, as on SAP BAIP, [D87](DECISIONS.md)) and the actions of SAP; determinations and validations run on
@@ -375,8 +384,8 @@ false }` in `rapt/config.json` removes it.
 again when it is activated, with the key of the draft: as on SAP, it maps the rows that already have
 their key as they are, before it numbers the others.
 
-**Late numbering** ([D109](DECISIONS.md)): `late numbering` on the entities of a managed BO
-without draft; the saver class redefines `adjust_numbers`, which gives the final keys in the late
+**Late numbering** ([D109](DECISIONS.md)): `late numbering` on the entities of a managed BO;
+the saver class redefines `adjust_numbers`, which gives the final keys in the late
 save phase, and the OData responses carry them. A transaction owner (a background operation, an
 application job) reads the final keys of its creations with `CONVERT KEY`
 ([D150](DECISIONS.md)), between `COMMIT ENTITIES BEGIN` and `COMMIT ENTITIES END`, as on SAP:
@@ -389,6 +398,10 @@ COMMIT ENTITIES BEGIN.
 CONVERT KEY OF zr_order FROM mapped-order[ 1 ]-%pid TO DATA(final_key).
 COMMIT ENTITIES END.
 ```
+
+With draft ([D240](DECISIONS.md)), the entity sets have the key `DraftUUID` besides `IsActiveEntity`: a
+new draft shows its key fields initial, and `Activate` answers the instance with its number. The
+`DraftUUID` of an active instance is the initial GUID.
 
 `FROM TEMPORARY VALUE #( %pid = … %tmp = … )` converts a `%pre`; the saver methods of another BO
 use `CONVERT KEY` without the `COMMIT ENTITIES` block.
@@ -830,6 +843,21 @@ ZBP_RT_R_TRAVEL=>LTC_TRAVEL
 - In VS Code, the *Testing* view shows the test classes and their methods and runs what you select,
   also from the margin of the test include; a failure is shown at its line ([D195](DECISIONS.md)).
 - The exit code is 1 when a test does not pass: `rapt test` fits in the CI of the project.
+- `rapt test <src> --coverage` ([D237](DECISIONS.md)) adds the ABAP statements the tests run, with the lines
+  nothing ran, and writes `.rapt/test/coverage/lcov.info` for a CI server; in VS Code, *Run Test with
+  Coverage* shows them in the margin.
+
+**Test doubles of classes** ([D229](DECISIONS.md)). A class that receives an interface is tested with
+a double of it, whose calls are configured: the call after `configure_call( )` says which method and
+which parameters.
+
+```abap
+rates ?= cl_abap_testdouble=>create( 'ZRT_IF_RATES' ).
+cl_abap_testdouble=>configure_call( rates )->returning( CONV zrt_if_rates=>ty_rate( 2 ) )->and_expect( )->is_called_once( ).
+rates->rate( source = 'USD' ).
+cl_abap_unit_assert=>assert_equals( act = NEW zrt_cl_pricing( rates )->price( amount = 10 currency = `USD` ) exp = 20 ).
+cl_abap_testdouble=>verify_expectations( rates ).
+```
 
 **Test doubles of the database** ([D186](DECISIONS.md)). A test that needs its own data doubles the
 tables and CDS entities the code reads: they are empty until the test fills them, and the data of
@@ -1202,6 +1230,23 @@ rapt dev my-project [--port 8080] [--host 0.0.0.0] [--mode enhanced]
 - No sign-in (`AUTH_MODE=none`); `DEV_ROLES` and `DEV_ATTRIBUTES` simulate a user and their
   authorizations.
 
+### Debugging the ABAP code
+
+In VS Code, set a breakpoint in the margin of an ABAP file, then run *RAP: Debug the ABAP code* (or
+press `F5` in an ABAP file and choose *RAP (ABAP)*). The extension starts `rapt dev` with its debugger;
+the next request that reaches the line stops there, with the variables shown as ABAP: `'EUR'`,
+`Table [3]`, the components of a structure ([D219](DECISIONS.md)). A save rebuilds the application, and
+the debugger attaches again.
+
+The tests of the Testing view have *Debug Test* ([D231](DECISIONS.md)); an application of a launchpad
+that runs (`rapt launchpad dev`) is debugged there.
+
+Another JavaScript debugger does the same: `rapt dev my-project --inspect`, then attach it to
+`127.0.0.1:9229` (`--inspect-port` for another port), for example with `chrome://inspect`. `rapt test my-project
+--inspect` waits for the debugger before the first test. The
+debugger listens on this computer only, whatever `--host` says. The *Watch* expressions and the
+conditions of the breakpoints are JavaScript.
+
 ### Checking with SAP Fiori elements locally
 
 Open RAP Runtime generates an OpenUI5 UI and does not load SAPUI5, which is licensed by SAP
@@ -1473,8 +1518,8 @@ Dockerfile, docker-compose.yml, keycloak/, manifest.yml   container, PostgreSQL,
 |---|---|
 | `rapt check <src>` | diagnostics (`file:line:column: severity CODE message`), exit code 1 on error |
 | `rapt build <src> --out <dir>` | generated application |
-| `rapt test <src> [--filter text]… [--list]` | runs the ABAP Unit tests (§5), exit code 1 when one does not pass; `--list`: names them, runs nothing |
-| `rapt dev <src> [--fe-check]` | development loop; `--fe-check`: where to point an SAP Fiori elements application (§7) |
+| `rapt test <src> [--filter text]… [--list] [--coverage] [--inspect]` | runs the ABAP Unit tests (§5), exit code 1 when one does not pass; `--list`: names them, runs nothing; `--coverage`: the statements they run (D237); `--inspect`: they wait for a debugger (D231) |
+| `rapt dev <src> [--fe-check] [--inspect [--inspect-port 9229]]` | development loop; `--fe-check`: where to point an SAP Fiori elements application; `--inspect`: a debugger stops in the ABAP files (§7) |
 | `rapt new <src> <Entity> [--prefix ZRT] [--description …] [--binding-type webapi]` | complete BO, added to the launchpad of the workspace; with `--binding-type webapi`, a Web API (no UI, not in the launchpad) |
 | `rapt new <src> --template management [--prefix ZMG] [--mode enhanced]` | a sales management application to start from (D148), added to the launchpad of the workspace |
 | `rapt generate <src> <type> <name> [--from X] [--for Y] [--expose A,B] [--root]` | one object |
@@ -1530,6 +1575,7 @@ and `rapt floorplan`: `--launchpad <file>` (another launchpad) and `--no-launchp
 | `EVENTS_URL`, `EVENTS_SOURCE`, `EVENTS_AUTHORIZATION` | —, `/default/open-rap-runtime` | RAP business events with an event binding: the URL the CloudEvents are POSTed to, their `source`, the Authorization header sent (D134) |
 | `COMMUNICATION_ARRANGEMENT_<SCENARIO>` | — | the additional properties of a communication scenario, which the ABAP code reads with `cl_com_arrangement_factory`: a JSON object, a text or a list of texts for each property. `<SCENARIO>` in upper case, other characters than letters and digits as `_` (D213) |
 | `COMMUNICATION_USER_<NAME>_PASSWORD`, `COMMUNICATION_USER_<NAME>_ROLES` | —, no role | a technical user who calls the HTTP services with HTTP basic authentication: its password (20 characters or more), its business roles separated by commas (D212) |
+| `OUTBOX`, `OUTBOX_POLL_SECONDS` | —, `30` | the background processes, events and e-mails an application that stopped left, and their retries: `off` does none in this instance; the seconds between two looks (D230) |
 | `JOBS`, `JOBS_POLL_SECONDS` | —, `30` | application jobs: `off` runs no job in this instance; the seconds between two looks for the jobs whose start has come (D135) |
 | `MCP` | — | `off`: no MCP server (of the application, or of the launchpad: D163) |
 | `UI` | — | `off`: no UI |

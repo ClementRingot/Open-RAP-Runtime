@@ -194,6 +194,37 @@ MON|MON|TIME|0|Month
 JHR|ANN|TIME|0|Year
 KWH|KWH|ENERGY|3|Kilowatt hour`;
 
+/** Unit | numerator | denominator: how many SI units of its dimension it is (D232). */
+export const UNIT_FACTORS = `ST|1|1
+EA|1|1
+PAK|1|1
+KAR|1|1
+PAL|1|1
+%|1|100
+KG|1|1
+G|1|1000
+MG|1|1000000
+TO|1000|1
+LB|45359237|100000000
+M|1|1
+CM|1|100
+MM|1|1000
+KM|1000|1
+IN|254|10000
+FT|3048|10000
+M2|1|1
+M3|1|1
+L|1|1000
+ML|1|1000000
+S|1|1
+MIN|60|1
+H|3600|1
+TAG|86400|1
+WCH|604800|1
+MON|2592000|1
+JHR|31536000|1
+KWH|3600000|1`;
+
 /** Language (SAP key) | ISO code | name. */
 export const LANGUAGES = `E|EN|English
 D|DE|German

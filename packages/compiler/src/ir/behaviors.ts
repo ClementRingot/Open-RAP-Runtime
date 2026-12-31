@@ -42,6 +42,9 @@ const FIELD_CHARACTERISTICS: Record<string, FieldCharacteristic> = {
 /** The actions of a draft BO, provided by the runtime (D54). */
 export const DRAFT_ACTIONS = new Set(["edit", "activate", "discard", "resume", "prepare", "share"]);
 
+/** D228: where a projection BDEF characterizes a field, checked once its base is known. */
+export const projectionCharacteristics = new WeakMap<EntityBehaviorModel, Map<string, { file: string; line: number; column: number }>>();
+
 export interface BehaviorContext {
   diagnostics: Diagnostics;
   dictionary: Dictionary;
@@ -567,6 +570,10 @@ function buildItem(
         const name = checkField(f.text, f.loc, "field");
         if (name !== undefined) {
           const existing = model.fieldCharacteristics[name] ?? [];
+          if (isProjection && characteristics.length > 0) {
+            const locations = projectionCharacteristics.get(model) ?? new Map<string, ReturnType<typeof at>>();
+            projectionCharacteristics.set(model, locations.set(name, at(f.loc)));
+          }
           model.fieldCharacteristics[name] = [...new Set([...existing, ...characteristics])];
         }
       }

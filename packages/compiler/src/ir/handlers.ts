@@ -7,7 +7,7 @@ import * as abaplint from "@abaplint/core";
 import { same, type BehaviorModel, type EntityBehaviorModel, type EntityModel, type HandlerParamRole, type HandlerRef, type SaverModel } from "@open-rap/model";
 import type { Diagnostics } from "../diagnostics.js";
 import type { Project } from "../input/project.js";
-import { BridgeError, bridgeStatement } from "../gen/abap/bridges.js";
+import { BridgeError, bridgeSqlLiterals, bridgeStatement } from "../gen/abap/bridges.js";
 import { SourceEdits, toks, type Tok } from "../gen/abap/tokens.js";
 
 const ABAP_TYPES = new Set(["CLAS", "INTF", "BDEF", "DDLS", "DDLX", "TABL", "DTEL", "DOMA", "SRVD", "MSAG", "DEVC", "TTYP"]);
@@ -61,7 +61,7 @@ function bridgeStatements(registry: abaplint.Registry): void {
     }
     for (const file of object.getABAPFiles()) {
       // DELETE DUPLICATES FROM itab without COMPARING parses as DELETE itab FROM idx (of a table named duplicates)
-      const candidates = file.getStatements().filter((s) => s.get() instanceof abaplint.Unknown || /^DELETE DUPLICATES FROM$/i.test(s.getTokens().slice(0, 3).map((t) => t.getStr()).join(" ")));
+      const candidates = file.getStatements().filter((s) => s.get() instanceof abaplint.Unknown || /^DELETE DUPLICATES FROM$/i.test(s.getTokens().slice(0, 3).map((t) => t.getStr()).join(" ")) || (SQL_STATEMENT.test(s.get().constructor.name) && s.getTokens().some((t) => /^['`].*\\/.test(t.getStr()))));
       if (candidates.length === 0) {
         continue;
       }
@@ -69,6 +69,11 @@ function bridgeStatements(registry: abaplint.Registry): void {
       for (const statement of candidates) {
         const tokens = toks(statement.getTokens());
         try {
+          if (SQL_STATEMENT.test(statement.get().constructor.name)) {
+            const text = bridgeSqlLiterals(tokens);
+            if (text !== undefined) edits.replace(tokens[0] as Tok, tokens[tokens.length - 1] as Tok, text);
+            continue;
+          }
           const bridged = bridgeStatement(tokens);
           if (bridged !== undefined) {
             edits.replace(tokens[0] as Tok, tokens[tokens.length - 1] as Tok, bridged.text);
@@ -97,7 +102,10 @@ function bridgeStatements(registry: abaplint.Registry): void {
   STATEMENT_BRIDGES.set(registry, result);
 }
 
-const EML_START = /^\s*(?:(?:READ|MODIFY)\s+ENTIT|(?:COMMIT|ROLLBACK)\s+ENTITIES\b|CONVERT\s+KEY\b)/i;
+/** The ABAP SQL statements abaplint parses. */
+const SQL_STATEMENT = /^(Select|SelectLoop|UpdateDatabase|DeleteDatabase)$/;
+
+const EML_START = /^\s*(?:(?:READ|MODIFY)\s+ENTIT|(?:COMMIT|ROLLBACK)\s+ENTITIES\b|CONVERT\s+KEY\b|GET\s+PERMISSIONS\b|SET\s+LOCKS\b)/i;
 
 /**
  * Parser errors of the behavior pools, on the lines of the original sources. The complete check

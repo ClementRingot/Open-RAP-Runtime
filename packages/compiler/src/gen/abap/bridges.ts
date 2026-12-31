@@ -9,6 +9,7 @@
  */
 
 import * as abaplint from "@abaplint/core";
+import { ABAP_SQL_REGEX_FUNCTIONS } from "@open-rap/model";
 import { joinTokens, type Tok } from "./tokens.js";
 
 /** A construct the rewrite pass bridges, with the probe that shows abaplint does not know it. */
@@ -26,6 +27,13 @@ export interface Bridge {
 }
 
 export const BRIDGES: readonly Bridge[] = [
+  {
+    id: "sql-regular-expressions",
+    construct: "The ABAP SQL functions with regular expressions (LIKE_REGEXPR, REPLACE_REGEXPR…) and their keyword parameters",
+    release: "7.81",
+    probe: "SELECT a FROM zprobe WHERE like_regexpr( pcre = 'a', value = 'b' ) = 1 INTO TABLE @DATA(rows).",
+    fails: "parser",
+  },
   {
     id: "delete-duplicates",
     construct: "DELETE DUPLICATES FROM itab [COMPARING {comp1 comp2 …}|{ALL FIELDS}]",
@@ -297,8 +305,66 @@ export function bridgeStatement(tokens: readonly Tok[], expressions: ReadonlyMap
     return undefined;
   }
   const body = tokens.slice(0, -1);
-  const bridged = createForTesting(body) ?? deferredForTesting(body) ?? deleteDuplicates(body) ?? condition(body, expressions) ?? booleanValue(body, expressions);
+  const bridged = regexFunctions(body) ?? createForTesting(body) ?? deferredForTesting(body) ?? deleteDuplicates(body) ?? condition(body, expressions) ?? booleanValue(body, expressions);
   return bridged !== undefined && parses(bridged.text) ? bridged : undefined;
+}
+
+/**
+ * The literals with a backslash of an ABAP SQL statement, as host expressions (D238): the transpiler
+ * writes a literal as it is into a string of JavaScript, where `\d` is `d` and `\1` an error. The one of
+ * ESCAPE has to stay a literal.
+ */
+function backslashLiterals(body: readonly Tok[]): Map<Tok, string> {
+  return new Map(body.filter((t, i) => /^['`].*\\/.test(t.str) && body[i - 1]?.upper !== "ESCAPE" && body[i - 2]?.str !== "@").map((t) => [t, `@( ${t.str} )`]));
+}
+
+/** An ABAP SQL statement abaplint parses, whose literals the transpiler would change. */
+export function bridgeSqlLiterals(tokens: readonly Tok[]): string | undefined {
+  const texts = backslashLiterals(tokens);
+  return texts.size === 0 ? undefined : joinTokens(tokens, texts);
+}
+
+/**
+ * The ABAP SQL functions with regular expressions (D238): abaplint reads their names with the syntax
+ * of SAP HANA. COALESCE takes any number of SQL expressions: it carries the arguments, behind a
+ * literal that names the function and its parameters, which the kernel turns back into the call.
+ */
+function regexFunctions(body: readonly Tok[]): BridgedStatement | undefined {
+  const texts = new Map<Tok, string>();
+  const dropped = new Set<Tok>();
+  body.forEach((t, i) => {
+    const definition = ABAP_SQL_REGEX_FUNCTIONS[t.str.toLowerCase()];
+    if (definition === undefined || body[i + 1]?.str !== "(") {
+      return;
+    }
+    const names: Tok[] = [];
+    let depth = 0;
+    for (let j = i + 1; j < body.length; j++) {
+      const token = body[j] as Tok;
+      depth += isOpen(token) ? 1 : isClose(token) ? -1 : 0;
+      if (depth === 0) break;
+      if (depth !== 1 || j === i + 1 || (j !== i + 2 && body[j - 1]?.str !== ",")) continue;
+      const name = token.str.toLowerCase();
+      if (body[j + 1]?.str !== "=" || (!definition.mandatory.includes(name) && !definition.optional.includes(name))) {
+        throw new BridgeError(`${t.upper}: ${token.str} is not one of its parameters (${[...definition.mandatory, ...definition.optional].join(", ")})`, token);
+      }
+      names.push(token);
+      dropped.add(body[j + 1] as Tok);
+      if (names.length > 1) dropped.add(token);
+    }
+    const given = names.map((n) => n.str.toLowerCase());
+    const missing = definition.mandatory.filter((m) => !given.includes(m));
+    if (missing.length > 0) {
+      throw new BridgeError(`${t.upper} without its parameter ${missing.join(", ")}`, t);
+    }
+    texts.set(t, "coalesce");
+    texts.set(names[0] as Tok, `'#rapt:fn:${t.str.toLowerCase()}:${given.join(",")}#',`);
+  });
+  if (texts.size === 0) {
+    return undefined;
+  }
+  backslashLiterals(body).forEach((text, t) => texts.set(t, text));
+  return { text: `${joinTokens(body.filter((t) => !dropped.has(t)), texts)}.` };
 }
 
 /** CREATE OBJECT oref FOR TESTING (D185): the handler classes are plain classes here, created as any other. */

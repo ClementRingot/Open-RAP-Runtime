@@ -40,6 +40,11 @@ export interface DevOptions extends Omit<GenerateOptions, "scaffold" | "transpil
    * application, run by the user locally under their own SAP license (no SAPUI5 is served).
    */
   feCheck?: boolean;
+  /**
+   * `rapt dev --inspect` (D219): the port, on this computer only, where a JavaScript debugger stops
+   * the ABAP of the behavior pools: the modules get source maps to the ABAP files of the project.
+   */
+  inspect?: number;
 }
 
 export type DiagnosticCounts = Record<Diagnostic["severity"], number>;
@@ -52,7 +57,7 @@ export type DevEvent =
   | { type: "error"; message: string }
   | { type: "failed"; running: boolean }
   | { type: "database-reset" }
-  | { type: "ready"; url: string }
+  | { type: "ready"; url: string; inspect?: number }
   | { type: "fe-check"; origin: string; service: string; metadata: string }
   | { type: "server-failed" }
   | { type: "server-stopped"; code: number }
@@ -74,7 +79,7 @@ export function formatDevEvent(event: DevEvent): { line: string; error: boolean 
     case "database-reset":
       return { line: "rapt dev: the tables could not be adjusted to the new schema, the development database is reset", error: false };
     case "ready":
-      return { line: `rapt dev: ready at ${event.url}`, error: false };
+      return { line: `rapt dev: ready at ${event.url}${event.inspect === undefined ? "" : `, debugger on 127.0.0.1:${event.inspect}`}`, error: false };
     case "fe-check":
       return undefined; // several lines, see devEventLines
     case "server-failed":
@@ -182,8 +187,8 @@ export class DevSession {
     }
     let result: Awaited<ReturnType<typeof generateApplication>>;
     try {
-      const { outDir: _out, port: _port, host: _host, env: _env, out: _o, err: _e, events: _ev, feCheck: _fe, ...generate } = this.options;
-      result = await generateApplication(loadProject(this.root), { ...generate, scaffold: false });
+      const { outDir: _out, port: _port, host: _host, env: _env, out: _o, err: _e, events: _ev, feCheck: _fe, inspect, ...generate } = this.options;
+      result = await generateApplication(loadProject(this.root), { ...generate, scaffold: false, ...(inspect === undefined ? {} : { sourceMaps: true }) });
     } catch (e) {
       this.emit({ type: "error", message: (e as Error).message });
       return this.failed();
@@ -222,7 +227,7 @@ export class DevSession {
     // the schema of the database, once the server has adjusted it
     writeFileSync(path.join(this.outDir, SCHEMA_STAMP), schema.content);
     this.model = result.model;
-    this.emit({ type: "ready", url: this.uiUrl });
+    this.emit({ type: "ready", url: this.uiUrl, ...(this.options.inspect === undefined ? {} : { inspect: this.options.inspect }) });
     this.showFeCheck(result.model);
     return { ok: true, diagnostics };
   }
@@ -406,7 +411,10 @@ export class DevSession {
       SCHEMA: this.env["SCHEMA"] ?? "convert",
       ...(dir === undefined ? {} : { PGLITE_DIR: dir }),
     };
-    const child = spawn(process.execPath, [path.join(this.outDir, "dev-server.mjs")], { cwd: this.outDir, env, stdio: ["ignore", "pipe", "pipe", "ipc"] });
+    const inspect = this.options.inspect;
+    // the debugger runs any code in the server: never reachable from the network
+    const debug = inspect === undefined ? [] : ["--enable-source-maps", `--inspect=127.0.0.1:${inspect}`];
+    const child = spawn(process.execPath, [...debug, path.join(this.outDir, "dev-server.mjs")], { cwd: this.outDir, env, stdio: ["ignore", "pipe", "pipe", "ipc"] });
     this.schemaFailed = false;
     this.server = child;
     return new Promise((resolve) => {

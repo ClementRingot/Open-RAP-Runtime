@@ -1,4 +1,5 @@
 export * from "./abap-types.js";
+export * from "./abap-sql.js";
 export * from "./annotations.js";
 export * from "./lookup.js";
 export * from "./model.js";

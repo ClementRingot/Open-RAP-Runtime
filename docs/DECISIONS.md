@@ -2677,8 +2677,7 @@ _The issues moved to the repository itself once public: see D74._
     created instance left without final key is a runtime error, as on SAP.
   - OData: the response of a create, its `Location` and the parts of a changeset are rendered with
     the final keys.
-  - Not yet: late numbering in a draft BO (BDEF002; SAP needs the key `DRAFTUUID` in the draft
-    table). `CONVERT KEY` came with D150. Different from SAP: during the interaction phase the key fields hold the
+  - With draft: D240. `CONVERT KEY` came with D150. Different from SAP: during the interaction phase the key fields hold the
     preliminary values instead of initial ones.
 - **Tests**: `ir.test.ts` (the model, BDEF032 on a child without late numbering, ABP002 without
   `adjust_numbers`); `rap-late-numbering.test.ts` (a deep create numbered by `adjust_numbers`, the
@@ -6601,3 +6600,366 @@ _The issues moved to the repository itself once public: see D74._
 - **Why**: a gap closed at its source serves every user of abaplint, and lets the workaround go
   sooner.
 - **Tests**: none, a rule of contribution; the probes of D180 still tell when a workaround can go.
+
+## D216 — The errors of the database as exceptions of ABAP SQL
+
+- **Context**: an error of the database in ABAP SQL (a division by zero, an overflow, the duplicate
+  key of `INSERT … FROM TABLE`) ended the request: the code could not catch it, although
+  `TRY … CATCH cx_sy_open_sql_db` is what the ABAP documentation shows.
+- **SAP**: `INSERT dbtab FROM TABLE itab` with a key that exists, and the SQL functions with an
+  invalid argument, raise `CX_SY_OPEN_SQL_DB` (ABAP Keyword Documentation).
+- **Decision**: the errors PostgreSQL classes as values (SQLSTATE 22), constraints (23) and
+  cardinality (21) raise `CX_SY_OPEN_SQL_DB`, below `CX_SY_OPEN_SQL_ERROR` and `CX_SY_SQL_ERROR`,
+  with `sqlmsg` (the message of PostgreSQL) and `sqlcode` (the SQLSTATE when it is a number). Every
+  statement already ran in a savepoint, or does now: the LUW goes on after the `CATCH`.
+- **Left as they were**: a lost connection, a deadlock, a lock that is not available and a statement
+  PostgreSQL refuses. The code can do nothing about them, and the runtime handles some itself.
+- **Assumption**: the place of `CX_SY_SQL_ERROR` above `CX_SY_OPEN_SQL_ERROR` (round 3, step 9h).
+- **Tests**: `runtime/test/abap-sql-functions.test.ts`.
+
+## D217 — The SQL functions and the host variables of the select list of ABAP SQL
+
+- **Context**: the SQL functions of ABAP SQL reached PostgreSQL as they were written: only those with
+  the same name there worked, some with other rules (trailing blanks). Two more gaps showed with
+  them, in none of our lists: a host variable inside an expression of the select list
+  (`fee * @rate`) was written as a column name, and two expressions without an alias
+  (`MAX( a ), MAX( b )`) came back as one column.
+- **Decision**:
+  - the compiler writes one function `sql_<name>` in the ABAP SQL schema for each function whose name,
+    arguments or rules differ (strings, `DIV`, `DIVISION`, `ROUND`, dates, times, time stamps,
+    `UTCLONG`), from the rules of the ABAP Keyword Documentation; the runtime calls them. The list
+    is `ABAP_SQL_FUNCTION_NAMES` (packages/model);
+  - the rewrite pass puts a literal in the place of a host variable of the select list and gives its
+    value to the kernel in front of the statement, on the same line;
+  - the expressions without an alias get a name by their position.
+- **Limits**: outside of the select list, the transpiler drops the names of keyword parameters and
+  `on_error`: ABP007 unless the parameters are in the documented order. abaplint does not parse the
+  functions with regular expressions.
+- **Tests**: `runtime/test/abap-sql-functions.test.ts`.
+
+## D218 — Exact values in `UPDATE dbtab SET`
+
+- **Context**: `UPDATE dbtab SET col = @value` wrote a packed number through a JavaScript number:
+  beyond about 15 digits, an amount or the microseconds of a `TIMESTAMPL` were lost.
+- **Decision**: a host variable alone on the right of a `SET` becomes
+  `@( zrap_eml=>sql_value( value ) )`, its exact value as text, which PostgreSQL converts to the type
+  of the column. `SET col = col + @value` stays as the transpiler writes it.
+- **Tests**: `runtime/test/abap-sql-functions.test.ts`, `compiler/test/abap-generate.test.ts`.
+
+## D219 — Debugging the ABAP of a behavior pool
+
+- **Context**: D97 of the roadmap. The transpiler writes source maps, used by `rapt test` only.
+- **Decision**:
+  - `rapt dev --inspect [--inspect-port 9229]` writes the source maps of the modules, which name the
+    ABAP files of the project (the rewrite pass keeps the line numbers), and starts the server with
+    the debugger of Node.js. Any JavaScript debugger then stops on a line of an ABAP file;
+  - the debugger listens on `127.0.0.1` only, whatever `--host` says: who reaches it runs any code
+    on the computer;
+  - the data objects describe themselves to the debugger (`Symbol.for("debug.description")` and
+    `debug.properties`): `'EUR'`, `Table [3]`, the components of a structure under it. Installed when
+    a debugger is open only;
+  - VS Code: *RAP: Debug the ABAP code*, breakpoints in the margin of the ABAP files and the debug
+    type `rapt` for `launch.json`. It starts `rapt dev --inspect` and attaches the JavaScript debugger
+    of VS Code, which attaches again after the rebuild of a save.
+- **Why not a debug adapter of our own**: the one of VS Code already steps, watches and evaluates;
+  what is ABAP is the source maps and the text of the values.
+- **Limits**: the step goes by statement of JavaScript (an ABAP statement may need two); an expression
+  of the *Watch* view is JavaScript; `rapt launchpad dev` and `rapt test` have no debugger yet.
+- **Tests**: `compiler/test/dev-inspect.test.ts` (a breakpoint through the protocol of the debugger, on
+  a creation by OData), `vscode/test/rapt.test.ts`.
+
+## D220 — More SQL functions in the CDS views
+
+- **Context**: D67 left out `instr`, `lpad`, `rpad` and most functions of dates and time stamps.
+- **Decision**: they are supported, with the parameters and the values of `on_error` of the ABAP
+  Keyword Documentation (CDS022 for another value): `dats_is_valid`, `dats_add_months`,
+  `tims_is_valid`, `tstmp_is_valid`, `tstmp_current_utctimestamp`, `tstmp_seconds_between`,
+  `tstmp_add_seconds`, `tstmp_to_dats`, `tstmp_to_tims`, `tstmp_to_dst`, `dats_tims_to_tstmp`,
+  `utcl_current`, `abap_system_timezone`, `abap_user_timezone`. The views call the functions of
+  D217, written in the schema of the application (`rapt_sql_<name>`) when a view needs one: the ABAP
+  SQL schema is dropped at each start. `CAST` converts between `DEC(15)` and a time stamp.
+- **Note**: an initial date or time is stored `NULL` (D55): `'INITIAL'` and `'NULL'` are the same for
+  them. The system time zone is `UTC`.
+- **Tests**: `runtime/test/cds-functions.test.ts`.
+
+## D221 — Included structures in the tables
+
+- **Context**: a table with `include zstruct;` was refused (DDIC003).
+- **Decision**: the fields of the structure take the place of the include, with its suffix
+  (`with suffix _low`), recursively. A `KEY` include makes them all key fields, and only it does; `NOT
+  NULL` stays on a field when the include has it too. A reference field inside the structure becomes
+  the field of the table. DDIC003 now says what is wrong: an unknown structure, one that includes
+  itself, a field that exists twice.
+- **Tests**: `runtime/test/cds-functions.test.ts`.
+
+## D222 — The constants of an enumerated type in a CDS view
+
+- **Decision**: `ZRT_STATUS.#OPEN` is the base value of the constant, in the select list, in a `CASE`
+  and in a condition; CDS004 for an unknown type or constant. `CAST( x AS ZRT_STATUS )` worked already
+  and has a test now.
+- **Tests**: `runtime/test/cds-functions.test.ts`, `compiler/test/ir.test.ts`.
+
+## D223 — Right outer and cross joins
+
+- **Decision**: the joins D104 left out are written as they are to PostgreSQL. In a right outer join,
+  the columns of the first source are `NULL` in a row without a match, so its key fields too: take the
+  key from the other source, as on SAP.
+- **Tests**: `runtime/test/cds-functions.test.ts`.
+
+## D224 — Parameterized views and OFFSET in ABAP SQL
+
+- **Context**: the transpiler dropped, without a word, the actual parameters of
+  `SELECT … FROM view( p = @value )` and `OFFSET`: no row in one case, the wrong ones in the other.
+- **Decision**: the rewrite pass gives both to the kernel in front of the statement. The parameters are
+  set in the transaction for that statement only, with those of the parameterized views the view reads,
+  as for an OData read (D107); a parameter with `@Environment.systemField` may be left out.
+- **Also**: the prefix of a column (`v~a`) goes when the statement has one source: abaplint does not
+  type the inline declaration of the result with it (ABP009).
+- **Limit**: one view twice in a statement with different values (as D107).
+- **Tests**: `runtime/test/abap-sql-views.test.ts`.
+
+## D225 — The views only ABAP reads
+
+- **Context**: a view neither exposed nor released was unknown to the ABAP check
+  (`Database table or view not found`), though it activates and runs on SAP.
+- **Decision**: the CDS entities the classes of the project name are built like the released ones
+  (D165), with what their SQL reads. They are in the database and in the types, not in the service.
+- **Tests**: `runtime/test/abap-sql-views.test.ts`.
+
+## D226 — `extend view entity`
+
+- **Decision**: the elements and associations of an extension are added to the view entity or
+  projection view it extends, after its own; their diagnostics are on the extension. Refused: an unknown
+  view (CDS003), an element that exists already, a view with `UNION` or `GROUP BY` (CDS002).
+- **Not checked**: `@AbapCatalog.viewEnhancementCategory` of the extended view.
+- **Tests**: `compiler/test/ir.test.ts`, `runtime/test/eml-projection.test.ts`.
+
+## D227 — EML on a projection BDEF
+
+- **Context**: `MODIFY ENTITIES OF zc_travel` was refused (ABP007). BO interfaces (D160) already run
+  EML on a base BDEF, restricted to what they use.
+- **Decision**: a projection BDEF the ABAP names is run the same way: the operations, actions and
+  associations it uses, under its names, on its base. Its derived types are written only when a source
+  names it. A projection that renames elements of its base stays refused, and the message lists them.
+- **Not applied**: `augment`, prechecks and field characteristics of the projection, which concern the
+  consumer (D207).
+- **Tests**: `runtime/test/eml-projection.test.ts`.
+
+## D228 — Two rules of the behavior definitions
+
+- **Decision**:
+  - `( lock, authorization, etag, changedocuments ) dependent [by _Assoc]` is read as the options it
+    stands for;
+  - a field characteristic a projection BDEF gives to a field the base BDEF characterizes already is
+    reported (BDEF040). SAP refuses it; it is a warning here, because applications that run would no
+    longer build, and both characteristics are applied (D207).
+- **Tests**: `runtime/test/eml-projection.test.ts`, `compiler/test/bdef-parser.test.ts`.
+
+## D229 — The ABAP OO Test Double Framework
+
+- **Context**: a class that receives an interface could only be tested with a hand-written double.
+- **Decision**: `cl_abap_testdouble` (`create`, `configure_call`, `verify_expectations`) and the
+  configuration of a call: `returning`, `set_parameter`, `ignore_parameter`,
+  `ignore_all_parameters`, `raise_exception`, `times`, `and_expect( )->is_called_times( )`,
+  `is_called_once( )`, `is_never_called( )`. The kernel makes the double from the methods the
+  transpiler describes, for a global interface or class of the project.
+- **Limits**: `set_answer`, `set_matcher` and `raise_event` are not provided; a parameter a call leaves
+  out counts as initial, not as its default value.
+- **Assumption**: the name of the interface `and_expect( )` returns (round 3, step 9h).
+- **Tests**: `runtime/test/oo-doubles.test.ts`.
+
+## D230 — The work after a commit survives a stop, and is tried again
+
+- **Context**: the background processes (D41), the RAP events (D134) and the e-mails were rows written
+  in the LUW, but the work itself was in memory: an application that stopped between the commit and the
+  work never did it, and a failure of the mail server or of the event broker was final.
+- **SAP**: bgPF runs a process exactly once; an operation that raises `CX_BGMC_OPERATION` with
+  `RETRY_SETTINGS` (`do_retry`, `delay_time` in seconds) runs again, up to three times (SAP Help,
+  *Implementing Automatic Retry of Failed Operations*).
+- **Decision**:
+  - a loop of the application (`abap/outbox.ts`) looks for what is left at its start, every
+    `OUTBOX_POLL_SECONDS` seconds (30; `OUTBOX=off`: not in this instance), and when a retry is due.
+    The application that wrote a row has one minute to begin before another instance may take it;
+  - **bgPF**: the operation is kept with the process: the instance attributes of the object and of the
+    objects it refers to, as JSON (`abap/serialize.ts`). The changes of the operation and the end of the
+    process are one database transaction, and the row is locked meanwhile: the operation runs once. An
+    operation with a reference to a data object cannot be kept: it runs after the commit as before, and
+    ends `ERRONEOUS`, with the reason, when the application stopped first;
+  - **events**: each handler once (its changes and the note that it ran are committed together); a
+    delivery to `EVENTS_URL` that fails is tried again after 1, 5, 15 and 60 minutes, with the same `id`;
+  - **e-mails**: the same delays, for an error that may pass (no connection, a 4xx answer of the
+    server); a refusal for good (5xx, a wrong address, the login) ends in `ERROR` at once.
+- **At least once**: a mail or an event whose sending ends just as the application stops may leave
+  twice: the other side cannot be part of the transaction. A receiver of events knows the `id`.
+- **Tests**: `runtime/test/background.test.ts`, `runtime/test/events.test.ts`.
+
+## D231 — Debugging the ABAP Unit tests and the applications of a launchpad
+
+- **Decision**: `rapt test --inspect [--inspect-port n]`: the tests wait for a debugger, then stop at
+  the breakpoints of the ABAP files; in VS Code, *Debug Test* in the Testing view, on the port after
+  `rapt.debug.port`. `rapt launchpad dev --inspect`: a debugger for each application, the ports in the
+  order of `launchpad.json`; *RAP: Debug the ABAP code* on an application of a running launchpad starts it
+  again with its debuggers. As D219: on this computer only.
+- **Tests**: `compiler/test/dev-inspect.test.ts`, `compiler/test/launchpad-dev.test.ts`,
+  `vscode/test/tests.test.ts`.
+
+## D232 — The conversions of currencies and units in the CDS views
+
+- **SAP**: *CDS DDL - CDS View Entity, Conversion Functions for Units and Currencies*.
+- **Decision**:
+  - `CURRENCY_CONVERSION` with its keyword parameters: the last rate of `I_ExchangeRate` valid at the
+    date, else the one of the opposite direction, inverted; a negative rate is an indirect quotation; the
+    factors of the rate; rounded, or cut with `round => 'false'`, to the decimals of the target currency;
+  - `UNIT_CONVERSION` between units of one dimension, with the factors of a new table of the reference
+    data, `rapt_uomconv`: a new table, because the rows of an existing one are not changed;
+  - `error_handling`: `'FAIL_ON_ERROR'`, `'SET_TO_NULL'`, `'KEEP_UNCONVERTED'`;
+  - `GET_NUMERIC_VALUE`, `CURR_TO_DECFLOAT_AMOUNT`, `BINTOHEX`, `HEXTOBIN`, `FLTP_TO_DEC`.
+- **Without effect**: `client` (one client, D9), `decimal_shift` and `decimal_shift_back`: an amount
+  is stored with the decimals of its currency here (no TCURX), there is nothing to shift.
+- **Assumptions**: no rate through a third currency (TCURV-BWAER); a month is 30 days, a year 365.
+- **Also**: an element of type DECFLOAT34 (a quotient, `GET_NUMERIC_VALUE`) made the build of an
+  application with ABAP fail (ABP008): the database schema of the transpiler does not know the type. ABAP
+  sees it as a packed number with 14 decimals.
+- **Tests**: `runtime/test/cds-conversions.test.ts`.
+
+## D233 — GET PERMISSIONS and SET LOCKS
+
+- **SAP**: `ABAPGET_PERMISSIONS…` and `ABAPSET_LOCKS…` of the ABAP Keyword Documentation.
+- **Decision**: the short and the long form, `ONLY` and its eight clauses, `PRIVILEGED`, the derived
+  types `PERMISSIONS KEY`, `REQUEST` and `RESULT`, the constants `IF_ABAP_BEHV=>PERM`. The handlers are
+  asked in the order of the documentation (global authorization, instance authorization, global then
+  instance features), and not for what one before refused. The result: 01 disabled, 02 not authorized,
+  03 both; for a field 01 mandatory, 02 read-only, 20 read-only on update; the static features in both
+  parts, `mandatory` in the global one only; an instance without restriction is left out. `SET LOCKS`
+  locks the lock master until the end of the transaction, `CAUSE-LOCKED` when another one has it.
+- **Not supported**: the dynamic forms (ABP005), test doubles of a business object.
+- **Assumptions** (round 3, step 9h): the value 10 of a field mandatory on create, the names of the
+  components of `PERM-F`, `CAUSE-NOT_FOUND` for a key without an instance.
+- **Tests**: `runtime/test/eml-permissions.test.ts`.
+
+## D234 — UNION, INTERSECT, EXCEPT and WITH in ABAP SQL
+
+- **Context**: the transpiler read the first `SELECT` of a `UNION` only, without a word: rows were
+  missing. `WITH` was refused (ABP007).
+- **Decision**: the SELECTs behind the first go to the kernel as text, and the database client writes
+  them behind it, in front of `ORDER BY` and `UP TO`. A query with common table expressions is run by the
+  kernel as a whole, `INTO TABLE` or `APPENDING TABLE` a declared internal table. The host variables are
+  bound as in D217, quoted in a condition.
+- **Not supported there** (ABP007): a ranges table (`IN @range`), `IS INITIAL`, a parameterized view,
+  `SELECT SINGLE`; `WITH` into a work area, in a loop, or into an inline declaration.
+- **Tests**: `runtime/test/abap-sql-views.test.ts`.
+
+## D235 — More transformations of $apply
+
+- **Context**: D52 took filters, then one `groupby` or `aggregate`. The analytical requests of OpenUI5
+  filter the groups, ask for the first ones, and for their number, in one request.
+- **Decision**: a sequence of transformations, each on the rows of the one before: `filter`, `search`,
+  `groupby`, `aggregate` (also twice), `orderby`, `topcount`, `bottomcount`, `skip`, `top`, `identity`,
+  and `concat` as the last one, whose sequences each give rows with their own properties.
+- **Not supported**: `compute`, `toppercent`, `topsum`, `join`, `expand` (501); a sequence without
+  `groupby` or `aggregate` (400: `$orderby` and `$top` do it).
+- **Tests**: `runtime/test/odata-apply.test.ts`.
+
+## D236 — CURRENCY_CONVERSION and UNIT_CONVERSION in ABAP SQL
+
+- **SAP**: *ABAP SQL, Functions for Conversion Between Currencies and Units*: keyword parameters,
+  `on_error` with the enumerated types of `SQL_CURRENCY_CONVERSION` and `SQL_UNIT_CONVERSION`
+  (`c_on_error-fail`, `set_to_null`, and for units `keep_unconverted`).
+- **Decision**: the functions of D232 behind two functions of the ABAP SQL schema, with the same rules
+  and the same reference data, which a class that converts brings into the application. An error is a
+  `CX_SY_OPEN_SQL_DB` (D216). `decimal_shift` and `decimal_shift_back` have no effect, as in D232.
+- **Limits**: outside of the select list, only the parameters without default, in the order of the
+  documentation (ABP007); the literals of the types CUKY and UNIT are not tested; the result needs a declared target, as the
+  other functions (D217); the documentation names no exchange rate type for ABAP SQL in the text we
+  read: `exchange_rate_type`, `M` by default, is the name of the CDS function.
+- **Tests**: `runtime/test/abap-sql-conversions.test.ts`.
+
+## D237 — The coverage of the ABAP Unit tests
+
+- **SAP**: ADT, *Run As → ABAP Unit Test With… → Coverage*: branch, procedure and statement coverage.
+- **Decision**: `rapt test --coverage` counts the statements and the methods. V8 counts the blocks of the
+  transpiled modules (`NODE_V8_COVERAGE`); their source maps lead to the statements abaplint reads in the
+  sources. Nothing is added to the ABAP code, and a test runs as without coverage. The command prints
+  each class with the lines nothing ran, `--json` gives them all, and `.rapt/test/coverage/lcov.info` is
+  read by CI servers and editors. In VS Code: *Run Test with Coverage*.
+- **What counts**: the statements between `METHOD` and `ENDMETHOD` of the classes of the project,
+  without the declarations, the ends of blocks, `ELSE`, `WHEN`, `TRY` and `CATCH`; not the test classes nor the
+  components of the workspace. The percentages may differ from those of ADT by what it counts.
+- **Not done**: branch coverage; a condition on several branches of one statement (`COND`, `AND`) counts
+  as one statement.
+- **Tests**: `compiler/test/unit-tests.test.ts`, `vscode/test/tests.test.ts`.
+
+## D238 — The SQL functions with regular expressions
+
+- **Context**: D217 left them out, abaplint reads `REPLACE_REGEXPR` in the syntax of SAP HANA only, and
+  the CDS function was refused (CDS002).
+- **SAP**: *ABAP SQL, String Functions*: `LIKE_REGEXPR`, `OCCURRENCES_REGEXPR`, `LOCATE_REGEXPR`,
+  `LOCATE_REGEXPR_AFTER`, `SUBSTRING_REGEXPR`, `REPLACE_REGEXPR`, all with PCRE syntax and keyword
+  parameters; in CDS `REPLACE_REGEXPR` with its literal options.
+- **Decision**: functions of the ABAP SQL schema, written in PL/pgSQL. `sql_pcre` translates the pattern
+  from PCRE into the regular expressions of PostgreSQL: leading options (`(?i)`…), `\b`, `\B`, `\h`, `\N`,
+  `\R`, `\x..`, named groups, comments. The bridge `sql-regular-expressions` hides the parameters from
+  abaplint, and the database client writes the call. A literal with a backslash in an ABAP SQL statement
+  is bound as a value: the transpiler wrote it without escape into the JavaScript text.
+- **Why**: a pattern PostgreSQL would read differently must not give another result: what has no
+  equivalent is an error of the database (`CX_SY_OPEN_SQL_DB`, D216): possessive quantifiers, atomic
+  groups, `\K`, `\p`, `\Q`, recursion, verbs, and greedy with lazy quantifiers in one pattern where the
+  text of the match counts.
+- **Limits**: between alternatives (`a|ab`), PostgreSQL takes the longest one and PCRE the first one; the
+  result needs a declared target, as the other functions (D217).
+- **Assumptions** (round 3, step 9j): `LOCATE_REGEXPR_AFTER` gives the position behind the match; four
+  backslashes in a CDS literal are one in the pattern.
+- **Tests**: `runtime/test/sql-regular-expressions.test.ts`, `runtime/test/cds-conversions.test.ts`.
+
+## D239 — The dynamic forms of EML
+
+- **Context**: generic code (a framework of the application, a mass change) names the business object at
+  runtime. The forms were ABP005.
+- **SAP**: *ABAP EML, dynamic forms*: `MODIFY ENTITIES OPERATIONS`, `READ ENTITIES OPERATIONS`,
+  `GET PERMISSIONS OPERATIONS`, `SET LOCKS`, `COMMIT ENTITIES RESPONSES`, with the types
+  `ABP_BEHV_CHANGES_TAB`, `ABP_BEHV_RETRIEVALS_TAB`, `ABP_BEHV_PERMISSIONS_TAB`,
+  `ABP_BEHV_RESPONSE_TAB`… and data references to tables of derived types.
+- **Decision**: a statement becomes one call of the kernel with the operations table. Each row runs as the
+  static statement on its entity (`root_name`, `entity_name`, `op`, `sub_name`, `instances`, `results`,
+  `links`), so the authorizations, the locks and the responses are the same. `COMMIT ENTITIES RESPONSES`
+  gives a row for each root with something to say. `CONVERT KEY OF (name)` takes the entity from a variable.
+- **Limits**: not on a test double of a business object; the fields come from `%control`;
+  `RELATING TO`, `AUGMENTING` and a dynamic `ONLY` clause are still not supported; `CONVERT KEY OF (name)`
+  needs declared operands and has no `TEMPORARY`.
+- **Assumptions** (round 3, step 9h): the values of the constants `IF_ABAP_BEHV=>OP`.
+- **Tests**: `runtime/test/eml-dynamic.test.ts`.
+
+## D240 — Late numbering with draft
+
+- **Context**: D109 refused it (BDEF002): a new draft has no key, and the key names the instance in the
+  service, in the draft table and in the state messages.
+- **SAP**: RAP documentation, *Late Numbering* and *Draft Database Table*: the key `DRAFTUUID` in the draft
+  table, `PARENTDRAFTUUID` for a child, `%pid` names a draft instance; the entity sets of the service have
+  the key `DraftUUID` besides `IsActiveEntity`.
+- **Decision**:
+  - The service: a new draft shows its key fields initial and its `DraftUUID`; two new drafts differ by it.
+    An active instance has the initial GUID there; the draft `Edit` makes keeps the key fields and gets a
+    `DraftUUID` of its own.
+  - Inside, as in the buffer of D109, a draft instance has a preliminary key that no other one has: the
+    compositions, the determinations, the messages and the locks go by it, and the draft view shows the
+    initial values instead. Its `%pid` is the `DraftUUID`.
+  - The activation creates the active instance with the same `%pid`, then `adjust_numbers` gives the key,
+    in the response and in the `Location`. An error on the way names the draft instance.
+  - BDEF039 asks for `parentdraftuuid : sysuuid_x16` in the draft table of a child; `rapt abapgit` writes it.
+  - A creation in a draft gives its content ID to the changeset (`$1/_Item`), for every draft.
+- **Limits**: as in D109, ABAP code reads the preliminary value in the key fields, not the initial one.
+- **Assumptions** (round 3, step 9j): the initial GUID for `DraftUUID` of an active instance.
+- **Tests**: `runtime/test/rap-late-numbering.test.ts` (requests and browser), `compiler/test/ir.test.ts`.
+
+## D241 — The secondary keys of the derived types
+
+- **Context**: `links[ KEY id source-%tky = item-%tky ]` and `LOOP AT keys … USING KEY entity`, common in the
+  behavior pools of SAP, stopped at runtime: the tables had no such key.
+- **SAP**: *Secondary Table Keys of BDEF Derived Types*: standard tables with an empty primary key and
+  sorted keys: `entity` (`%key`), `cid` (`%cid` or `%cid_ref`), `draft` (`%is_draft`, `%key`, `%pid`), `pid`
+  (`%pid`), and `id`, an alias of one of them.
+- **Decision**: the generated types have them, not unique; `id` is `draft` in a draft business object, else
+  `pid` with late numbering, else `entity`. The table of `LINK` has them on `source`.
+- **Limits**: the exact components vary by type on SAP (F2 in ADT); a key we have and SAP has not would be
+  accepted here only.
+- **Tests**: `runtime/test/rap-late-numbering.test.ts`, `compiler/test/abap-generate.test.ts`.

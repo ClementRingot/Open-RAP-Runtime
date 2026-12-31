@@ -12,6 +12,8 @@
  * Only the objects a project uses are given to the transpiler (frameworkClosure).
  */
 
+import { ABAP_SQL_ON_ERROR } from "@open-rap/model";
+
 import type { FrameworkSource } from "./framework.js";
 import { UNIT_FRAMEWORK_SOURCES } from "./framework-unit.js";
 
@@ -32,6 +34,8 @@ interface Field {
   type?: "INT4" | "CHAR" | "STRG" | "NUMC" | "DATS" | "TIMS";
   length?: number;
   table?: string;
+  /** `REF TO DATA`. */
+  reference?: boolean;
 }
 
 const structure = (name: string, text: string, fields: Field[]): FrameworkSource => ({
@@ -45,7 +49,9 @@ const structure = (name: string, text: string, fields: Field[]): FrameworkSource
    <DD03P_TABLE>
 ${fields
   .map((f) =>
-    f.table !== undefined
+    f.reference === true
+      ? `    <DD03P>\n     <FIELDNAME>${f.name}</FIELDNAME>\n     <ROLLNAME>DATA</ROLLNAME>\n     <DATATYPE>REF</DATATYPE>\n     <REFTYPE>D</REFTYPE>\n     <COMPTYPE>R</COMPTYPE>\n    </DD03P>`
+      : f.table !== undefined
       ? `    <DD03P>\n     <FIELDNAME>${f.name}</FIELDNAME>\n     <ROLLNAME>${f.table}</ROLLNAME>\n     <COMPTYPE>L</COMPTYPE>\n    </DD03P>`
       : `    <DD03P>\n     <FIELDNAME>${f.name}</FIELDNAME>\n     <DATATYPE>${f.type}</DATATYPE>\n     <LENG>${String(f.length ?? 10).padStart(6, "0")}</LENG>\n    </DD03P>`,
   )
@@ -54,12 +60,12 @@ ${fields
 ${DDIC_FOOTER}`,
 });
 
-const tableType = (name: string, text: string, row: { structure: string } | { datatype: "STRG" | "RSTR" }): FrameworkSource => ({
+const tableType = (name: string, text: string, row: { structure: string } | { datatype: "STRG" | "RSTR" } | { element: string }): FrameworkSource => ({
   fileName: `${name.toLowerCase()}.ttyp.xml`,
   source: `${ddicHeader("LCL_OBJECT_TTYP")}   <DD40V>
     <TYPENAME>${name}</TYPENAME>
     <DDLANGUAGE>E</DDLANGUAGE>
-${"structure" in row ? `    <ROWTYPE>${row.structure}</ROWTYPE>\n    <ROWKIND>S</ROWKIND>\n    <DATATYPE>STRU</DATATYPE>` : `    <DATATYPE>${row.datatype}</DATATYPE>`}
+${"structure" in row ? `    <ROWTYPE>${row.structure}</ROWTYPE>\n    <ROWKIND>S</ROWKIND>\n    <DATATYPE>STRU</DATATYPE>` : "element" in row ? `    <ROWTYPE>${row.element}</ROWTYPE>\n    <ROWKIND>E</ROWKIND>` : `    <DATATYPE>${row.datatype}</DATATYPE>`}
     <ACCESSMODE>T</ACCESSMODE>
     <KEYDEF>D</KEYDEF>
     <KEYKIND>N</KEYKIND>
@@ -68,7 +74,23 @@ ${"structure" in row ? `    <ROWTYPE>${row.structure}</ROWTYPE>\n    <ROWKIND>S<
 ${DDIC_FOOTER}`,
 });
 
+/** D239: a table of the dynamic EML: names, and references to the tables of the derived types. */
+const operations = (name: string, text: string, names: string[], references: string[], flags: string[] = []): FrameworkSource[] => [
+  structure(`ABP_BEHV_${name}`, text, [
+    ...flags.map((f): Field => ({ name: f, type: "CHAR", length: 1 })),
+    ...names.map((n): Field => ({ name: n, type: "CHAR", length: 30 })),
+    ...references.map((r): Field => ({ name: r, reference: true })),
+  ]),
+  tableType(`ABP_BEHV_${name}_TAB`, text, { structure: `ABP_BEHV_${name}` }),
+];
+
 const DDIC: FrameworkSource[] = [
+  ...operations("CHANGES", "Operations of MODIFY ENTITIES OPERATIONS", ["ENTITY_NAME", "SUB_NAME"], ["INSTANCES", "REQUEST", "RESULTS"], ["OP"]),
+  ...operations("RETRIEVALS", "Operations of READ ENTITIES OPERATIONS", ["ENTITY_NAME", "SUB_NAME"], ["INSTANCES", "REQUEST", "RESULTS", "LINKS"], ["OP", "FULL"]),
+  ...operations("PERMISSIONS", "Entities of GET PERMISSIONS OPERATIONS", ["ENTITY_NAME"], ["INSTANCES", "REQUEST", "RESULTS"]),
+  ...operations("LOCKS", "Entities of SET LOCKS", ["ENTITY_NAME"], ["INSTANCES"]),
+  ...operations("RESPONSE", "Response of dynamic EML", ["ROOT_NAME", "ENTITY_NAME"], ["ENTRIES"]),
+  tableType("ABP_ENTITY_NAME_TAB", "Entities of business objects", { element: "ABP_ENTITY_NAME" }),
   tableType("STRING_TABLE", "Table of strings", { datatype: "STRG" }),
   // D119: a change document read by cl_chdo_read_tools (the fields SAP documents for it)
   structure("CDREDADD", "Change document with header data", [
@@ -186,7 +208,56 @@ ENDCLASS.
 `,
 });
 
+/**
+ * The errors of ABAP SQL (D216): the database error of a statement, with its code and its message.
+ * CX_SY_SQL_ERROR holds them for all the classes below it, as on SAP.
+ */
+const sqlError = (name: string, superclass: string): FrameworkSource => ({
+  fileName: `${name}.clas.abap`,
+  source: `CLASS ${name} DEFINITION PUBLIC INHERITING FROM ${superclass} CREATE PUBLIC.
+  PUBLIC SECTION.
+${superclass === "cx_dynamic_check" ? "    DATA zrap_text TYPE string READ-ONLY.\n    DATA sqlcode TYPE i READ-ONLY.\n    DATA sqlmsg TYPE string READ-ONLY.\n" : ""}    METHODS constructor
+      IMPORTING textid   LIKE textid OPTIONAL
+                previous LIKE previous OPTIONAL
+                sqlcode  TYPE i OPTIONAL
+                sqlmsg   TYPE string OPTIONAL.
+ENDCLASS.
+
+CLASS ${name} IMPLEMENTATION.
+  METHOD constructor.
+${
+    superclass === "cx_dynamic_check"
+      ? "    super->constructor( textid = textid previous = previous ).\n    me->sqlcode = sqlcode.\n    me->sqlmsg = sqlmsg.\n    me->zrap_text = sqlmsg."
+      : "    super->constructor( textid = textid previous = previous sqlcode = sqlcode sqlmsg = sqlmsg )."
+  }
+  ENDMETHOD.
+ENDCLASS.
+`,
+});
+
+/** D217: the classes of the parameter on_error of the time stamp functions of ABAP SQL,
+ * and of its conversions (D236), whose constants are in a structure, as SAP writes them. */
+const SQL_ON_ERROR: FrameworkSource[] = Object.entries(ABAP_SQL_ON_ERROR).map(([name, constants]) => ({
+  fileName: `${name}.clas.abap`,
+  source: `CLASS ${name} DEFINITION PUBLIC FINAL CREATE PRIVATE.
+  PUBLIC SECTION.
+    TYPES: BEGIN OF ENUM on_error${name.endsWith("_conversion") ? " STRUCTURE c_on_error" : ""},
+${constants.map((c) => `             ${c},`).join("\n")}
+           END OF ENUM on_error${name.endsWith("_conversion") ? " STRUCTURE c_on_error" : ""}.
+ENDCLASS.
+
+CLASS ${name} IMPLEMENTATION.
+ENDCLASS.
+`,
+}));
+
 const EXCEPTIONS: FrameworkSource[] = [
+  sqlError("cx_sy_sql_error", "cx_dynamic_check"),
+  sqlError("cx_sy_open_sql_error", "cx_sy_sql_error"),
+  sqlError("cx_sy_open_sql_db", "cx_sy_open_sql_error"),
+  sqlError("cx_sy_dynamic_osql_error", "cx_sy_open_sql_error"),
+  sqlError("cx_sy_dynamic_osql_semantics", "cx_sy_dynamic_osql_error"),
+  sqlError("cx_sy_dynamic_osql_syntax", "cx_sy_dynamic_osql_error"),
   textRoot("cx_sy_conversion_codepage", "cx_sy_conversion_error"),
   textRoot("cx_sy_compression_error", "cx_dynamic_check"),
   textRoot("cx_sy_regex", "cx_dynamic_check"),
@@ -200,7 +271,33 @@ const EXCEPTIONS: FrameworkSource[] = [
   exception("cx_nr_subobject", "cx_number_ranges"),
   textRoot("cx_bali_runtime", "cx_static_check"),
   textRoot("cx_bgmc", "cx_static_check"),
-  textRoot("cx_bgmc_operation", "cx_static_check"),
+  {
+    // D230: RETRY_SETTINGS asks for another run of the operation, DELAY_TIME seconds later
+    fileName: "cx_bgmc_operation.clas.abap",
+    source: `CLASS cx_bgmc_operation DEFINITION PUBLIC INHERITING FROM cx_static_check CREATE PUBLIC.
+  PUBLIC SECTION.
+    TYPES: BEGIN OF ty_retry_settings,
+             do_retry   TYPE abap_bool,
+             delay_time TYPE i,
+           END OF ty_retry_settings.
+    DATA zrap_text TYPE string READ-ONLY.
+    DATA retry_settings TYPE ty_retry_settings READ-ONLY.
+    METHODS constructor
+      IMPORTING textid         LIKE textid OPTIONAL
+                previous       LIKE previous OPTIONAL
+                retry_settings TYPE ty_retry_settings OPTIONAL
+                zrap_text      TYPE string OPTIONAL.
+ENDCLASS.
+
+CLASS cx_bgmc_operation IMPLEMENTATION.
+  METHOD constructor.
+    super->constructor( textid = textid previous = previous ).
+    me->retry_settings = retry_settings.
+    me->zrap_text = zrap_text.
+  ENDMETHOD.
+ENDCLASS.
+`,
+  },
   textRoot("cx_bcs_mail", "cx_static_check"),
   textRoot("cx_apj_rt", "cx_static_check"),
   textRoot("cx_smtg_email_common", "cx_static_check"),
@@ -4675,6 +4772,7 @@ export const UTILS_FRAMEWORK_SOURCES: FrameworkSource[] = [
   ...UNIT_FRAMEWORK_SOURCES,
   { fileName: "abap.type.abap", source: TYPE_POOL_ABAP },
   ...EXCEPTIONS,
+  ...SQL_ON_ERROR,
   clas("/ui2/cl_json", UI2_CL_JSON),
   intf("if_xco_cp_json_transformation", IF_XCO_CP_JSON_TRANSFORMATION),
   clas("zrap_cl_xco_json_trafo", ZRAP_CL_XCO_JSON_TRANSFORMATION),

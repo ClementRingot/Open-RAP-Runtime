@@ -65,6 +65,45 @@ const FUNCTIONS: Record<CdsFunctionName, number> = {
   floor: 1,
   dats_days_between: 2,
   dats_add_days: 3,
+  instr: 2,
+  lpad: 3,
+  rpad: 3,
+  dats_is_valid: 1,
+  dats_add_months: 3,
+  tims_is_valid: 1,
+  tstmp_is_valid: 1,
+  tstmp_current_utctimestamp: 0,
+  tstmp_seconds_between: 3,
+  tstmp_add_seconds: 3,
+  tstmp_to_dats: 4,
+  tstmp_to_tims: 4,
+  tstmp_to_dst: 4,
+  dats_tims_to_tstmp: 5,
+  utcl_current: 0,
+  abap_system_timezone: 2,
+  abap_user_timezone: 3,
+  currency_conversion: 7,
+  unit_conversion: 4,
+  get_numeric_value: 1,
+  curr_to_decfloat_amount: 1,
+  bintohex: 1,
+  hextobin: 1,
+  replace_regexpr: 9,
+};
+
+/** The values of the parameter on_error of the date and time functions of CDS (D220). */
+const ON_ERROR: Partial<Record<CdsFunctionName, readonly string[]>> = {
+  dats_add_months: ["FAIL", "NULL", "INITIAL", "UNCHANGED"],
+  tstmp_seconds_between: ["FAIL", "NULL", "INITIAL"],
+  tstmp_add_seconds: ["FAIL", "NULL", "INITIAL"],
+  tstmp_to_dats: ["FAIL", "NULL", "INITIAL"],
+  tstmp_to_tims: ["FAIL", "NULL", "INITIAL"],
+  tstmp_to_dst: ["FAIL", "NULL", "INITIAL"],
+  dats_tims_to_tstmp: ["FAIL", "NULL", "INITIAL"],
+  abap_system_timezone: ["FAIL", "NULL", "INITIAL"],
+  abap_user_timezone: ["FAIL", "NULL", "INITIAL"],
+  currency_conversion: ["FAIL_ON_ERROR", "SET_TO_NULL", "KEEP_UNCONVERTED"],
+  unit_conversion: ["FAIL_ON_ERROR", "SET_TO_NULL", "KEEP_UNCONVERTED"],
 };
 
 const INT_RANK: Partial<Record<AbapType["kind"], number>> = { int1: 1, int2: 2, int4: 3, int8: 4 };
@@ -222,6 +261,18 @@ class Resolver {
         throw new ExpressionIssue("CDS004", `${text}: no hierarchy attribute ${rest[1] ?? ""} (hierarchy_rank, hierarchy_tree_size, hierarchy_parent_rank, hierarchy_level, hierarchy_is_cycle, hierarchy_is_orphan, node_id, parent_id)`);
       }
       return { kind: "node", attribute: node.attribute, type: { ...node.type } };
+    }
+    // D222: `Type.#CONSTANT`, a constant of a CDS enumerated type: its base value
+    if (rest.length === 2 && (rest[1] ?? "").startsWith("#")) {
+      const enumType = this.scope.dictionary.dataElement(rest[0] ?? "")?.enum;
+      if (enumType === undefined) {
+        throw new ExpressionIssue("CDS004", `${text}: ${rest[0] ?? ""} is no CDS enumerated type of the sources`);
+      }
+      const constant = enumType.values.find((v) => v.name.toUpperCase() === (rest[1] ?? "").slice(1).toUpperCase());
+      if (constant === undefined) {
+        throw new ExpressionIssue("CDS004", `${text}: ${enumType.name} has no constant ${(rest[1] ?? "").slice(1)} (${enumType.values.map((v) => v.name).join(", ")})`);
+      }
+      return { kind: "literal", value: constant.value, type: { ...enumType.base, enumType: enumType.name.toUpperCase() } };
     }
     if (head === "$SESSION") {
       const variable = (rest[1] ?? "").toLowerCase();
@@ -430,8 +481,104 @@ class Resolver {
         type = plain(a.type);
         break;
       case "dats_add_days":
+      case "dats_add_months":
+      case "tstmp_to_dats":
         type = { kind: "dats", length: 8 };
         break;
+      case "tstmp_to_tims":
+        type = { kind: "tims", length: 6 };
+        break;
+      case "tstmp_to_dst":
+        type = { kind: "char", length: 1 };
+        break;
+      case "abap_system_timezone":
+      case "abap_user_timezone":
+        type = { kind: "char", length: 6 };
+        break;
+      case "utcl_current":
+        type = { kind: "utclong" };
+        break;
+      case "tstmp_current_utctimestamp":
+      case "tstmp_seconds_between":
+      case "tstmp_add_seconds":
+      case "dats_tims_to_tstmp":
+        type = { kind: "dec", length: 15 };
+        break;
+      case "instr":
+      case "dats_is_valid":
+      case "tims_is_valid":
+      case "tstmp_is_valid":
+        type = { kind: "int4" };
+        break;
+      case "currency_conversion":
+        if (a.type.kind !== "curr" && a.type.kind !== "decfloat34") {
+          throw new ExpressionIssue("CDS022", "CURRENCY_CONVERSION: amount has the type CURR or DECFLOAT34");
+        }
+        if (args[3]?.type.kind !== "dats" && args[3]?.kind !== "literal") {
+          throw new ExpressionIssue("CDS022", "CURRENCY_CONVERSION: exchange_rate_date has the type DATS");
+        }
+        type = plain(a.type);
+        break;
+      case "unit_conversion":
+        this.numeric(a, "UNIT_CONVERSION");
+        type = a.type.kind.startsWith("decfloat") ? plain(a.type) : { kind: "quan", length: 31, decimals: 14 };
+        break;
+      case "get_numeric_value":
+      case "curr_to_decfloat_amount":
+        this.numeric(a, fn.toUpperCase());
+        if (fn === "curr_to_decfloat_amount" && a.type.kind !== "curr") {
+          throw new ExpressionIssue("CDS022", "CURR_TO_DECFLOAT_AMOUNT takes a field of type CURR");
+        }
+        type = { kind: "decfloat34" };
+        break;
+      case "replace_regexpr": {
+        // D238: pcre, value, with, result_length, occurrence, case_sensitive, single_line, multi_line, ungreedy
+        const length = args[3] === undefined ? undefined : intLiteral(args[3]);
+        if (length === undefined || length < 1 || length > 1333) {
+          throw new ExpressionIssue("CDS022", "REPLACE_REGEXPR needs an integer literal from 1 to 1333 as result_length");
+        }
+        for (const flag of args.slice(5)) {
+          if (!(flag.kind === "literal" && ["X", "true", "", "false"].includes(String(flag.value).trim()))) {
+            throw new ExpressionIssue("CDS022", "REPLACE_REGEXPR: case_sensitive, single_line, multi_line and ungreedy are one of the literals 'X', 'true', ' ' and 'false'");
+          }
+        }
+        type = charOf(length);
+        break;
+      }
+      case "bintohex":
+        if (a.type.kind !== "raw") {
+          throw new ExpressionIssue("CDS022", "BINTOHEX takes a value of type RAW");
+        }
+        type = { kind: "char", length: 2 * (a.type.length ?? 16) };
+        break;
+      case "hextobin": {
+        const length = charLength(a);
+        if (length === undefined || length % 2 !== 0) {
+          throw new ExpressionIssue("CDS022", "HEXTOBIN takes a value of type CHAR with an even length");
+        }
+        type = { kind: "raw", length: length / 2 };
+        break;
+      }
+      case "lpad":
+      case "rpad": {
+        const length = intLiteral(b);
+        if (length === undefined || length < 1 || length > 1333) {
+          throw new ExpressionIssue("CDS022", `${fn.toUpperCase()} needs an integer literal from 1 to 1333 as length`);
+        }
+        type = charOf(length);
+        break;
+      }
+    }
+    if (fn === "currency_conversion") {
+      const round = args[5];
+      if (!(round?.kind === "literal" && ["X", "true", "", "false"].includes(String(round.value).trim()))) {
+        throw new ExpressionIssue("CDS022", "CURRENCY_CONVERSION: round is one of the literals 'X', 'true', ' ' and 'false'");
+      }
+    }
+    const allowed = ON_ERROR[fn];
+    const onError = args[args.length - 1];
+    if (allowed !== undefined && !(onError?.kind === "literal" && allowed.includes(String(onError.value)))) {
+      throw new ExpressionIssue("CDS022", `${fn.toUpperCase()}: the last argument ${fn.endsWith("_conversion") ? "error_handling" : "on_error"} is one of the literals ${allowed.map((v) => `'${v}'`).join(", ")}`);
     }
     return { kind: "function", name: fn, args, type };
   }

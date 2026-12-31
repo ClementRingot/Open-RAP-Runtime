@@ -15,6 +15,7 @@ import {
   type ODataProperty,
   type ODataService,
 } from "@open-rap/model";
+import { viewParameterSettings } from "../db/view-parameters.js";
 import { alphaOutput, literalToCanonical, type CanonicalValue } from "../values.js";
 import { badRequest, notFound } from "./errors.js";
 import type { Expr, KeyPredicate } from "./uri/ast.js";
@@ -179,29 +180,9 @@ export class ServiceRuntime {
       }
       given.set(name, literalToCanonical(parameter.type, property.edm, value.literal, name));
     }
-    const settings: Array<[string, string]> = [];
-    const system = (field: string | undefined): CanonicalValue | undefined =>
-      field === "system_date" ? session.date : field === "user" ? session.user : field === "system_language" ? session.language : field === "client" ? "100" : undefined;
-    const visit = (entity: EntityModel, values: Map<string, CanonicalValue>, depth: number): void => {
-      for (const parameter of entity.parameters ?? []) {
-        const value = values.get(parameter.name) ?? system(parameter.systemField);
-        if (value === undefined || value === null) {
-          throw badRequest(`The parameter ${parameter.name} of ${entity.name} is needed: ${info.set.name}(${parameter.name}=…)/Set`);
-        }
-        settings.push([`rapt.p_${entity.name.toLowerCase().replace(/[^a-z0-9_]/g, "_")}__${parameter.name.toLowerCase()}`, String(value)]);
-      }
-      const source = entity.source === undefined ? undefined : findEntity(this.model, entity.source);
-      if (source !== undefined && depth < 20) {
-        const next = new Map<string, CanonicalValue>();
-        for (const { name, value } of entity.sourceParameters ?? []) {
-          const v = value.kind === "literal" ? value.value : value.kind === "parameter" ? values.get(value.name) ?? system(entity.parameters?.find((p) => p.name === value.name)?.systemField) : value.kind === "session" ? system(value.variable) : undefined;
-          if (v !== undefined && v !== null) next.set(name, typeof v === "number" ? v : String(v));
-        }
-        visit(source, next, depth + 1);
-      }
-    };
-    visit(info.entity, given, 0);
-    return settings;
+    return viewParameterSettings(this.model, info.entity, given, session, (entity, parameter) => {
+      throw badRequest(`The parameter ${parameter} of ${entity.name} is needed: ${info.set.name}(${parameter}=…)/Set`);
+    });
   }
 
   private literal(info: TypeInfo, name: string, value: Expr): CanonicalValue {

@@ -26,6 +26,7 @@ import {
   storedInDraft,
 } from "@open-rap/model";
 import { standardRows, standardSql } from "../standard/index.js";
+import { abapConversionFunctions, abapSqlFunctions, cdsConversionFunctions, cdsSqlFunction, cdsSqlFunctions } from "./sql-abap-functions.js";
 import { calculatedColumn, renderCondition, renderExpression, SESSION_LANGUAGE_SQL, type SqlRefs } from "./sql-expressions.js";
 
 export function quoteIdentifier(name: string): string {
@@ -317,7 +318,7 @@ function componentBoTables(model: Model): ComponentProxy[] {
       if (entity === undefined || entityBehavior.draftTable === undefined || result.some((t) => t.name === entityBehavior.draftTable)) {
         continue;
       }
-      result.push({ name: entityBehavior.draftTable, component: behavior.component as string, columns: [...draftColumns(entity), ...DRAFT_COLUMNS] });
+      result.push({ name: entityBehavior.draftTable, component: behavior.component as string, columns: [...draftColumns(entity), ...DRAFT_COLUMNS, ...(entityBehavior.lateNumbering === undefined ? [] : LATE_DRAFT_COLUMNS)] });
     }
   }
   // the draft administration of the component: its drafts are its own, for its users too
@@ -382,6 +383,9 @@ const DRAFT_RUNTIME_COLUMNS: Record<string, string[]> = {
 
 const DRAFT_COLUMNS = ["DraftUUID", "HasActiveEntity", "DraftEntityCreationDateTime", "DraftEntityLastChangeDateTime"];
 
+/** D240: with late numbering. */
+const LATE_DRAFT_COLUMNS = ["DraftInstanceUUID", "DraftParentUUID", "PreliminaryKey"];
+
 /** The columns of the draft table of an entity of a draft BO, before the draft columns. */
 function draftColumns(entity: EntityModel): string[] {
   return entity.fields.filter(storedInDraft).map((f) => f.name);
@@ -405,6 +409,8 @@ function createView(model: Model, entity: EntityModel): string {
   const branches = (entity.union ?? []).map((u) => `\nUNION${u.all ? " ALL" : ""}\n${selectSql(model, u.branch, first)}`).join("");
   return `CREATE VIEW ${quoteIdentifier(entity.sqlView ?? "")} AS ${selectSql(model, entity)}${branches};\n`;
 }
+
+const JOIN_KEYWORDS = { inner: "INNER JOIN", left: "LEFT OUTER JOIN", right: "RIGHT OUTER JOIN" } as const;
 
 /** The SELECT of a view entity; `castTo`: the fields of the first branch of a UNION (D106). */
 function selectSql(model: Model, entity: EntityModel, castTo?: FieldModel[]): string {
@@ -448,7 +454,10 @@ function selectSql(model: Model, entity: EntityModel, castTo?: FieldModel[]): st
     entity.joins === undefined
       ? ""
       : ` AS ${quoteIdentifier(entity.joins.alias.toLowerCase())}${entity.joins.sources
-          .map((j) => `\n${j.kind === "left" ? "LEFT OUTER JOIN" : "INNER JOIN"} ${quoteIdentifier(joinedRelation(model, j))} AS ${quoteIdentifier(j.alias.toLowerCase())} ON ${j.on === undefined ? "TRUE" : renderCondition(j.on, sqlType, refs)}`)
+          .map((j) => {
+            const relation = `${quoteIdentifier(joinedRelation(model, j))} AS ${quoteIdentifier(j.alias.toLowerCase())}`;
+            return j.kind === "cross" ? `\nCROSS JOIN ${relation}` : `\n${JOIN_KEYWORDS[j.kind]} ${relation} ON ${j.on === undefined ? "TRUE" : renderCondition(j.on, sqlType, refs)}`;
+          })
           .join("")}`;
   // D105: GROUP BY and HAVING of a view entity with aggregates
   const groupBy = entity.groupBy === undefined ? "" : `\nGROUP BY ${entity.groupBy.map((g) => renderExpression(g, sqlType, refs)).join(", ")}`;
@@ -703,7 +712,7 @@ function abapSqlWriteTrigger(table: TableModel): string {
  * entity, column names in lower case. Recreated with the schema.
  */
 function abapSqlSchema(model: Model, views: EntityModel[]): string[] {
-  const statements = [`DROP SCHEMA IF EXISTS ${quoteIdentifier(ABAP_SQL_SCHEMA)} CASCADE;\nCREATE SCHEMA ${quoteIdentifier(ABAP_SQL_SCHEMA)};\n`, ABAP_SQL_FUNCTIONS(quoteIdentifier(ABAP_SQL_SCHEMA))];
+  const statements = [`DROP SCHEMA IF EXISTS ${quoteIdentifier(ABAP_SQL_SCHEMA)} CASCADE;\nCREATE SCHEMA ${quoteIdentifier(ABAP_SQL_SCHEMA)};\n`, ABAP_SQL_FUNCTIONS(quoteIdentifier(ABAP_SQL_SCHEMA)), abapSqlFunctions(quoteIdentifier(ABAP_SQL_SCHEMA)), ...[abapConversionFunctions(quoteIdentifier(ABAP_SQL_SCHEMA), conversionData(model))].filter((s) => s !== "")];
   for (const table of model.tables) {
     const columns = table.columns.filter((c) => !c.client).map((c) => ({ expression: quoteIdentifier(c.name), type: c.type, name: c.name }));
     statements.push(abapSqlViewStatement(table.name, columns, table.name));
@@ -720,6 +729,12 @@ function abapSqlSchema(model: Model, views: EntityModel[]): string[] {
     statements.push(abapSqlViewStatement(entity.name, columns, entity.sqlView ?? ""));
   }
   return statements;
+}
+
+/** D232, D236: the reference data of the conversions the application has: a view or a class that converts brings them. */
+function conversionData(model: Model): { currency: boolean; unit: boolean } {
+  const has = (name: string): boolean => model.tables.some((t) => t.component === undefined && t.name.toLowerCase() === name);
+  return { currency: has("rapt_currency") && has("rapt_exchrate"), unit: has("rapt_uomconv") };
 }
 
 export interface SqlOutput {
@@ -749,8 +764,14 @@ export function generateSql(model: Model): SqlOutput {
       : `-- the release of the component ${t.component} the application is built on (D160)\n${releaseLine(t.component, t.release)}${componentRelation(t.component, t.name, t.columns, t.source)}`,
   );
   const viewStatements = [...(views.some((v) => v.hierarchy !== undefined) ? [HIERARCHY_ERROR] : []), ...views.map((v) => createView(model, v))];
+  const draftViewStatements = draftViews(model);
+  // D220: the functions of the dates and time stamps, when a view calls one
+  if ([...viewStatements, ...draftViewStatements].some((s) => s.includes(cdsSqlFunction("").slice(0, -1)))) {
+    viewStatements.unshift(cdsSqlFunctions());
+  }
+  viewStatements.unshift(...[cdsConversionFunctions(conversionData(model))].filter((s) => s !== ""));
   const abapSql = abapSqlSchema(model, views);
-  const schema = [header, "-- tables", ...tables, ...standardData(model), "-- compositions", ...foreignKeys(model), ...[frameworkTables(model)].filter((t) => t !== ""), ...releaseTable(model), ...draftTables(model), "-- CDS views", drop, ...proxyStatements, ...componentChangeNumbers(model), ...viewStatements, ...draftViews(model), "-- ABAP SQL of the behavior pools (values in ABAP form)", ...abapSql].join("\n");
+  const schema = [header, "-- tables", ...tables, ...standardData(model), "-- compositions", ...foreignKeys(model), ...[frameworkTables(model)].filter((t) => t !== ""), ...releaseTable(model), ...draftTables(model), "-- CDS views", drop, ...proxyStatements, ...componentChangeNumbers(model), ...viewStatements, ...draftViewStatements, "-- ABAP SQL of the behavior pools (values in ABAP form)", ...abapSql].join("\n");
   return { schema, tables: own.map((t) => t.name), views: views.map((v) => v.sqlView ?? "") };
 }
 
@@ -795,6 +816,11 @@ function draftTables(model: Model): string[] {
         .filter(storedInDraft)
         .map((f) => `  ${columnDefinition({ name: f.name, type: f.type, key: f.key, notNull: f.key, client: false })}`);
       lines.push('  "DraftUUID" uuid NOT NULL', '  "HasActiveEntity" boolean NOT NULL DEFAULT false', '  "DraftEntityCreationDateTime" timestamptz(6) NOT NULL DEFAULT now()', '  "DraftEntityLastChangeDateTime" timestamptz(6) NOT NULL DEFAULT now()');
+      if (entityBehavior.lateNumbering !== undefined) {
+        // D240: the identifier of the draft instance, the one of its parent, and its key fields
+        // that have a preliminary value (`,OrderNo,`)
+        lines.push('  "DraftInstanceUUID" uuid NOT NULL DEFAULT gen_random_uuid()', '  "DraftParentUUID" uuid', `  "PreliminaryKey" text NOT NULL DEFAULT ''`);
+      }
       lines.push(`  PRIMARY KEY (${entity.fields.filter((f) => f.key && f.draft !== true).map((f) => quoteIdentifier(f.name)).join(", ")})`);
       statements.push(`CREATE TABLE IF NOT EXISTS ${quoteIdentifier(entityBehavior.draftTable)} (\n${lines.join(",\n")}\n);\nCREATE INDEX IF NOT EXISTS ${quoteIdentifier(`${entityBehavior.draftTable}_draft_idx`)} ON ${quoteIdentifier(entityBehavior.draftTable)} ("DraftUUID");\n`);
     }
@@ -849,15 +875,22 @@ function draftViews(model: Model): string[] {
     const fields = entity.fields.filter((f) => f.draft !== true);
     const baseName = (f: FieldModel): string => baseFieldOf(model, entity, f)?.name ?? f.name;
     const keys = fields.filter((f) => f.key);
-    const exists = keys.map((k) => `d.${quoteIdentifier(baseName(k))} = a.${quoteIdentifier(k.name)}`).join(" AND ");
+    const late = draft.late === true;
+    // D240: a preliminary key is not the one of an active instance
+    const exists = [...(late ? ['d."HasActiveEntity"'] : []), ...keys.map((k) => `d.${quoteIdentifier(baseName(k))} = a.${quoteIdentifier(k.name)}`)].join(" AND ");
+    const none = "'00000000-0000-0000-0000-000000000000'::uuid";
+    const masked = (f: FieldModel): string => {
+      const value = draftFieldSql(model, entity, f);
+      return late && f.expression === undefined ? `CASE WHEN d."PreliminaryKey" LIKE '%,${baseName(f)},%' THEN ${initialSql(f.type)} ELSE ${value} END` : value;
+    };
     statements.push(`CREATE VIEW ${quoteIdentifier(draft.view)} AS
 SELECT ${fields.map((f) => `a.${quoteIdentifier(f.name)}`).join(", ")}, TRUE AS "IsActiveEntity", FALSE AS "HasActiveEntity",
   EXISTS (SELECT 1 FROM ${quoteIdentifier(draft.table)} d WHERE ${exists}) AS "HasDraftEntity",
-  (SELECT d."DraftUUID" FROM ${quoteIdentifier(draft.table)} d WHERE ${exists} LIMIT 1) AS "DraftUUID",
+  (SELECT d."DraftUUID" FROM ${quoteIdentifier(draft.table)} d WHERE ${exists} LIMIT 1) AS ${late ? `"DraftAdminUUID", ${none} AS "DraftUUID", ${none} AS "ParentDraftUUID"` : '"DraftUUID"'},
   NULL::timestamptz(6) AS "DraftEntityCreationDateTime", NULL::timestamptz(6) AS "DraftEntityLastChangeDateTime"
 FROM ${quoteIdentifier(entity.sqlView ?? "")} a
 UNION ALL
-SELECT ${fields.map((f) => `${draftFieldSql(model, entity, f)} AS ${quoteIdentifier(f.name)}`).join(", ")}, FALSE, d."HasActiveEntity", FALSE, d."DraftUUID",
+SELECT ${fields.map((f) => `${masked(f)} AS ${quoteIdentifier(f.name)}`).join(", ")}, FALSE, d."HasActiveEntity", FALSE, d."DraftUUID",${late ? ` d."DraftInstanceUUID", coalesce(d."DraftParentUUID", ${none}),` : ""}
   d."DraftEntityCreationDateTime", d."DraftEntityLastChangeDateTime"
 FROM ${quoteIdentifier(draft.table)} d${draftWhere(model, entity).length === 0 ? "" : `\nWHERE ${draftWhere(model, entity).join(" AND ")}`};
 `);
@@ -947,6 +980,16 @@ function draftTableOf(model: Model, entity: EntityModel): string | undefined {
     if (table !== undefined) return table;
   }
   return undefined;
+}
+
+/** The initial value of a type as SQL (D240: the key fields a draft does not have yet). */
+function initialSql(type: FieldModel["type"]): string {
+  const target = sqlType(type);
+  if (/^uuid/i.test(target)) return `'00000000-0000-0000-0000-000000000000'::uuid`;
+  if (type.kind === "numc") return `'${"0".repeat(type.length ?? 1)}'::${target}`;
+  if (/^(int|smallint|bigint|numeric|double|real)/i.test(target)) return `0::${target}`;
+  if (/^(char|varchar|text)/i.test(target)) return `''::${target}`;
+  return `NULL::${target}`;
 }
 
 /**
@@ -1117,7 +1160,14 @@ CREATE TABLE IF NOT EXISTS "rapt_application_log_item" (
   "error_text" text NOT NULL DEFAULT '',
   "process_user" text NOT NULL DEFAULT '',
   "created_at" timestamptz NOT NULL DEFAULT now(),
-  "finished_at" timestamptz
+  "finished_at" timestamptz,
+  "controlled" boolean NOT NULL DEFAULT false,
+  "operation" text,
+  "operation_error" text NOT NULL DEFAULT '',
+  "process_identity" jsonb,
+  "process_language" text NOT NULL DEFAULT '',
+  "attempts" integer NOT NULL DEFAULT 0,
+  "next_attempt_at" timestamptz NOT NULL DEFAULT now()
 );`);
   }
   if (mail) {
@@ -1131,7 +1181,9 @@ CREATE TABLE IF NOT EXISTS "rapt_application_log_item" (
   "error_text" text NOT NULL DEFAULT '',
   "mail_user" text NOT NULL DEFAULT '',
   "created_at" timestamptz NOT NULL DEFAULT now(),
-  "sent_at" timestamptz
+  "sent_at" timestamptz,
+  "attempts" integer NOT NULL DEFAULT 0,
+  "next_attempt_at" timestamptz NOT NULL DEFAULT now()
 );`);
   }
   if (events) {
@@ -1148,7 +1200,14 @@ CREATE TABLE IF NOT EXISTS "rapt_application_log_item" (
   "error_text" text NOT NULL DEFAULT '',
   "event_user" text NOT NULL DEFAULT '',
   "created_at" timestamptz NOT NULL DEFAULT now(),
-  "processed_at" timestamptz
+  "processed_at" timestamptz,
+  "batch" text NOT NULL DEFAULT '',
+  "batch_position" integer NOT NULL DEFAULT 0,
+  "event_identity" jsonb,
+  "event_language" text NOT NULL DEFAULT '',
+  "consumed" jsonb NOT NULL DEFAULT '[]',
+  "attempts" integer NOT NULL DEFAULT 0,
+  "next_attempt_at" timestamptz NOT NULL DEFAULT now()
 );`);
   }
   if (jobs) {

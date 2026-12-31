@@ -553,7 +553,32 @@ export type CdsFunctionName =
   | "ceil"
   | "floor"
   | "dats_days_between"
-  | "dats_add_days";
+  | "dats_add_days"
+  | "instr"
+  | "lpad"
+  | "rpad"
+  | "dats_is_valid"
+  | "dats_add_months"
+  | "tims_is_valid"
+  | "tstmp_is_valid"
+  | "tstmp_current_utctimestamp"
+  | "tstmp_seconds_between"
+  | "tstmp_add_seconds"
+  | "tstmp_to_dats"
+  | "tstmp_to_tims"
+  | "tstmp_to_dst"
+  | "dats_tims_to_tstmp"
+  | "utcl_current"
+  | "abap_system_timezone"
+  | "abap_user_timezone"
+  // D232: the conversions; the keyword parameters are in the order of CONVERSIONS (compiler, cds/expression-ast.ts)
+  | "currency_conversion"
+  | "unit_conversion"
+  | "replace_regexpr"
+  | "get_numeric_value"
+  | "curr_to_decfloat_amount"
+  | "bintohex"
+  | "hextobin";
 
 /** A condition of a searched CASE (D67). */
 export type CdsCondition =
@@ -638,8 +663,9 @@ export interface EntityModel {
    * Draft (D54). On an exposed entity of a draft BO: the SQL view of its active instances and drafts
    * (`IsActiveEntity`), the draft table, the base entity. `admin`: the synthetic entity
    * DraftAdministrativeData.
+   * `late` (D240): late numbering, the key DraftUUID identifies a draft whose key fields are initial.
    */
-  draft?: { view: string; table: string; base: string; root: boolean; collaborative?: true } | { admin: true };
+  draft?: { view: string; table: string; base: string; root: boolean; collaborative?: true; late?: true } | { admin: true };
   fields: FieldModel[];
   associations: AssociationModel[];
   annotations: Annotations;

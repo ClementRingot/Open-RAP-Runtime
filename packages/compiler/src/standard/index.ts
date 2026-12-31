@@ -6,7 +6,7 @@
  * D44). The element names are those of SAP, the tables are Open RAP Runtime's own.
  */
 
-import { COUNTRIES, CURRENCIES, LANGUAGES, REGIONS, rows, TIMEZONES, UNITS } from "./data.js";
+import { COUNTRIES, CURRENCIES, LANGUAGES, REGIONS, rows, TIMEZONES, UNIT_FACTORS, UNITS } from "./data.js";
 
 export interface StandardObject {
   /** Object name, upper case. */
@@ -121,6 +121,15 @@ define view entity I_CurrencyText
   isocode : abap.char(3);
   dimid : abap.char(6);
   andec : abap.int2;`,
+  ),
+  // D232: a unit is zaehl / nennr times the SI unit of its dimension (UNIT_CONVERSION), as in T006
+  table(
+    "rapt_uomconv",
+    "Conversion of the units of measure (UNIT_CONVERSION)",
+    `  key msehi : abap.unit(3) not null;
+  dimid : abap.char(6);
+  zaehl : abap.dec(15,0);
+  nennr : abap.dec(15,0);`,
   ),
   table(
     "rapt_uomt",
@@ -594,6 +603,11 @@ export function standardObjectsFor(sources: Array<{ type: string; name: string; 
     for (const match of source.content.matchAll(REFERENCE)) {
       add(match[1] ?? "");
     }
+    // D232, D236: the reference data of the conversions of the CDS views and of ABAP SQL
+    if (source.type === "DDLS" || source.type === "CLAS") {
+      if (/\bcurrency_conversion\s*\(/i.test(source.content)) ["RAPT_CURRENCY", "RAPT_EXCHRATE"].forEach(add);
+      if (/\bunit_conversion\s*\(/i.test(source.content)) add("RAPT_UOMCONV");
+    }
   }
   return STANDARD_OBJECTS.filter((o) => needed.has(o.name));
 }
@@ -608,6 +622,13 @@ export function standardRows(tableName: string): Array<Record<string, string | n
       return rows(CURRENCIES).map(([code = "", , name = ""]) => ({ spras: "E", waers: code, ktext: short(name, 15), ltext: short(name, 40) }));
     case "rapt_uom":
       return rows(UNITS).map(([unit = "", iso = "", dimension = "", decimals = "0"]) => ({ msehi: unit, isocode: iso, dimid: dimension, andec: Number(decimals) }));
+    case "rapt_uomconv":
+      return rows(UNIT_FACTORS).map(([unit = "", numerator = "1", denominator = "1"]) => ({
+        msehi: unit,
+        dimid: rows(UNITS).find(([u]) => u === unit)?.[2] ?? "",
+        zaehl: Number(numerator),
+        nennr: Number(denominator),
+      }));
     case "rapt_uomt":
       return rows(UNITS).map(([unit = "", , , , name = ""]) => ({ spras: "E", msehi: unit, mseht: short(name, 10), msehl: short(name, 30) }));
     case "rapt_country":

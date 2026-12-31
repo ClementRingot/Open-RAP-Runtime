@@ -249,7 +249,7 @@ export function installForms(kernel: AbapData, runtime: RapRuntime): void {
     const conditions = [];
     for (const row of rowsOf(input?.["keys"])) {
       const name = abapString(component(row, "name")).trim();
-      if (same(name, "IsActiveEntity")) {
+      if (same(name, "IsActiveEntity") || same(name, "DraftUUID")) {
         continue; // the active instances are read (KNOWN_GAPS)
       }
       const field = root.entity.fields.find((f) => same(f.name, name) && f.draft !== true);

@@ -109,7 +109,8 @@ function operand(node: abaplint.Nodes.ExpressionNode): CdsExprAst {
 function stringLiteral(node: abaplint.Nodes.ExpressionNode): CdsExprAst {
   const tokens = node.getAllTokens().map((t) => t.getStr());
   const quoted = tokens[tokens.length - 1] ?? "''";
-  const value = quoted.startsWith("'") ? quoted.slice(1, -1).replace(/''/g, "'") : quoted;
+  // '' and \' are a quote, \\ is a backslash
+  const value = quoted.startsWith("'") ? quoted.slice(1, -1).replace(/''|\\(['\\])/g, (_, escaped?: string) => escaped ?? "'") : quoted;
   const prefix = tokens.slice(0, -1).join("");
   const raw = tokens.join("");
   return prefix === "" ? { kind: "literal", value, text: raw } : { kind: "literal", value, typed: prefix.toLowerCase(), text: raw };
@@ -199,8 +200,58 @@ function cast(node: abaplint.Nodes.ExpressionNode): CdsExprAst {
   return { kind: "cast", operand: operand(value), type: typeNode.concatTokens().replace(/\s+/g, "") };
 }
 
+/**
+ * D232: the functions with keyword parameters, in the order the model keeps them, with the literals
+ * of the optional ones. `client` is the current one, and the amounts are stored with the decimals of
+ * their currency here, so that there is nothing to shift: these parameters have no effect.
+ */
+const CONVERSIONS: Readonly<Record<string, { parameters: Array<[name: string, optional?: string]>; ignored: string[] }>> = {
+  currency_conversion: {
+    parameters: [["amount"], ["source_currency"], ["target_currency"], ["exchange_rate_date"], ["exchange_rate_type", "M"], ["round", "X"], ["error_handling", "FAIL_ON_ERROR"]],
+    ignored: ["client", "decimal_shift", "decimal_shift_back"],
+  },
+  unit_conversion: { parameters: [["quantity"], ["source_unit"], ["target_unit"], ["error_handling", "FAIL_ON_ERROR"]], ignored: ["client"] },
+  // D238
+  replace_regexpr: {
+    parameters: [["pcre"], ["value"], ["with"], ["result_length"], ["occurrence", "0"], ["case_sensitive", "X"], ["single_line", "false"], ["multi_line", "false"], ["ungreedy", "false"]],
+    ignored: [],
+  },
+};
+
+function conversion(name: string, node: abaplint.Nodes.ExpressionNode): CdsExprAst {
+  const { parameters, ignored } = CONVERSIONS[name] as (typeof CONVERSIONS)[string];
+  const given = new Map<string, CdsExprAst>();
+  let parameter = "";
+  for (const child of node.getChildren()) {
+    if (!(child instanceof abaplint.Nodes.ExpressionNode)) continue;
+    if (child.get() instanceof E.CDSName) {
+      parameter = child.concatTokens().toLowerCase();
+      if (!parameters.some(([p]) => p === parameter) && !ignored.includes(parameter)) {
+        throw new CdsExpressionError(`the parameter ${parameter} of ${name.toUpperCase()}`);
+      }
+    } else if (child.get() instanceof E.CDSFunctionInput) {
+      const boolean = /^#cdsboolean\.(true|false)$/.exec(compact(child));
+      given.set(parameter, boolean === null ? new ItemParser(flatten(child), compact(child)).arithmeticOnly() : { kind: "literal", value: boolean[1] ?? "", text: `'${boolean[1] ?? ""}'` });
+    }
+  }
+  const args = parameters.map(([p, value]): CdsExprAst => {
+    const found = given.get(p);
+    if (found !== undefined) return found;
+    if (value === undefined) throw new CdsExpressionError(`${name.toUpperCase()} without its parameter ${p}`);
+    return { kind: "literal", value, text: `'${value}'` };
+  });
+  return { kind: "function", name, args };
+}
+
 function functionCall(node: abaplint.Nodes.ExpressionNode): CdsExprAst {
   const name = text(node).toLowerCase();
+  if (CONVERSIONS[name] !== undefined) {
+    return conversion(name, node);
+  }
+  if (name === "fltp_to_dec") {
+    // FLTP_TO_DEC( arg AS dtype ): a CAST of a binary floating point number
+    return cast(node);
+  }
   const args = node.findDirectExpressions(E.CDSFunctionInput).map((input) => {
     const items = flatten(input);
     return new ItemParser(items, compact(input)).arithmeticOnly();

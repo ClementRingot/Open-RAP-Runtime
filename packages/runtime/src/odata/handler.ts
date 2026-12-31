@@ -448,10 +448,11 @@ export class ODataHandler {
       const aggregated = await this.read.readAggregated(info, target.options, scope);
       const groups = aggregated.rows.map((row) => {
         const item: Record<string, unknown> = {};
-        for (const name of aggregated.properties) {
+        // a sequence of concat has its own properties (D235)
+        for (const name of aggregated.properties.filter((n) => Object.hasOwn(row, n))) {
           item[name] = toJson(this.service.property(info, name).property.edm, (row[name] ?? null) as CanonicalValue, ctx.ieee754);
         }
-        for (const name of aggregated.aliases) {
+        for (const name of aggregated.aliases.filter((n) => Object.hasOwn(row, n))) {
           item[name] = row[name] ?? 0;
         }
         return item;

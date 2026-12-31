@@ -70,6 +70,9 @@ export const derivedType = {
   globalFeaturesResult: (e: number) => `ts_e${e}_gfeat_res`,
   instanceFeaturesRequest: (e: number) => `ts_e${e}_ifeat_req`,
   instanceFeaturesResult: (e: number) => `tt_e${e}_ifeat_res`,
+  /** D233: GET PERMISSIONS: the operations, actions, associations and fields; the result, `global` and `instances`. */
+  permissionsRequest: (e: number) => `ts_e${e}_perm_req`,
+  permissionsResult: (e: number) => `ts_e${e}_perm_res`,
   numbering: (e: number) => `tt_e${e}_num`,
   failedRows: (e: number) => `tt_e${e}_failed`,
   reportedRows: (e: number) => `tt_e${e}_reported`,
@@ -173,4 +176,9 @@ export function authorizationClaims(authorizations: { roles: Array<{ authorizati
     }
   }
   return [...names];
+}
+
+/** D107: the setting of the transaction the views read an input parameter of a view entity from. */
+export function viewParameterSetting(entity: string, parameter: string): string {
+  return `rapt.p_${entity.toLowerCase().replace(/[^a-z0-9_]/g, "_")}__${parameter.toLowerCase()}`;
 }

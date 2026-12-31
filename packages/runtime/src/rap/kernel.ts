@@ -26,11 +26,13 @@ import { installMailTemplates } from "../abap/mail-templates.js";
 import { installForms } from "../abap/forms.js";
 import { installNotifications } from "../abap/notifications.js";
 import { abapGlobal, abapString, appendRow, component, getAbapValue, rowsOf, type AbapData } from "../abap/convert.js";
-import { isInitial } from "../values.js";
+import { viewParameterSettings } from "../db/view-parameters.js";
+import { isInitial, type CanonicalValue } from "../values.js";
 import { entityOfTable, type BoEntity } from "./bo.js";
 import type { RapRuntime, Statement } from "./runtime.js";
-import type { CreateRequest } from "./transaction.js";
-import { RapRuntimeError, Responses, type Row } from "./types.js";
+import { SET_OPERATIONS, type AbapSqlClient } from "../abap/sql.js";
+import { operationId, type CreateRequest } from "./transaction.js";
+import { RapRuntimeError, Responses, type FailedOperation, type Row } from "./types.js";
 
 type Input = Record<string, AbapData> | undefined;
 
@@ -170,6 +172,124 @@ export function installKernel(runtime: RapRuntime): void {
         appendRow(result, (r) => bridge.fillRow(r, bo, values, [...bo.keys.map((k) => k.name), ...fields]));
       }
     });
+  };
+
+  // D239: the dynamic forms: the operations of each business object as a statement of their own
+  kernel.operations = async (input: Input): Promise<void> => {
+    const kind = abapString(input?.["statement"]);
+    const name = { MODIFY: "MODIFY ENTITIES OPERATIONS", READ: "READ ENTITIES OPERATIONS", PERMISSIONS: "GET PERMISSIONS OPERATIONS" }[kind] ?? "SET LOCKS";
+    const tables = { failed: input?.["failed"], reported: input?.["reported"], mapped: input?.["mapped"] };
+    for (const table of Object.values(tables)) table?.clear();
+    const statements = new Map<string, { bo: BoEntity; rows: AbapData[] }>();
+    for (const row of rowsOf(input?.["operations"])) {
+      const entity = bridge.readText(row, "entity_name");
+      const bo = model.find(entity);
+      if (bo === undefined) {
+        throw new RapRuntimeError(`${name}: unknown entity ${entity}`);
+      }
+      const group = statements.get(bo.bdef.name) ?? { bo, rows: [] };
+      group.rows.push(row);
+      statements.set(bo.bdef.name, group);
+    }
+    let failed = false;
+    for (const [bdef, { bo, rows }] of statements) {
+      await kernel.begin({ bdef, local: input?.["local"], privileged: input?.["privileged"] });
+      const st = statement();
+      for (const row of rows) {
+        const reference = (component: string, mandatory = false): AbapData | undefined => {
+          const data = row.get()[component]?.getPointer?.();
+          if (data === undefined && mandatory) {
+            throw new RapRuntimeError(`${name}: ${component.toUpperCase()} of ${bridge.readText(row, "entity_name")} is not bound`);
+          }
+          return data;
+        };
+        const entity = bridge.readText(row, "entity_name");
+        const sub = bridge.readText(row, "sub_name");
+        const instances = reference("instances", kind !== "PERMISSIONS");
+        if (kind === "LOCKS") {
+          await kernel.set_locks({ entity, keys: instances });
+        } else if (kind === "PERMISSIONS") {
+          const only = abapString(input?.["only"]);
+          if (instances === undefined && !only.startsWith("GLOBAL")) reference("instances", true);
+          await kernel.permissions({ entity, only, keys: instances, request: reference("request", true), result: reference("results", true) });
+        } else {
+          const op = bridge.readText(row, "op");
+          const calls: Record<string, string> = kind === "READ" ? { R: "read", N: "read_by_association", F: "execute" } : { C: "CREATE", U: "UPDATE", D: "DELETE", B: "create_by_association", A: "execute" };
+          const call = calls[op];
+          if (call === undefined) {
+            throw new RapRuntimeError(`${name}: unknown operation ${op === "" ? "(OP is initial)" : op}, use the constants OP-${kind === "READ" ? "R" : "M"} of IF_ABAP_BEHV`);
+          }
+          const result = reference("results", kind === "READ");
+          if (call === "read") await kernel.read({ entity, keys: instances, result });
+          else if (call === "read_by_association") await kernel.read_by_association({ entity, association: sub, keys: instances, result, link: reference("links") });
+          else if (call === "create_by_association") await kernel.create_by_association({ entity, association: sub, rows: instances });
+          else if (call === "execute") await kernel.execute({ entity, action: sub, rows: instances, result });
+          else await kernel.modify({ entity, operation: call, rows: instances });
+        }
+      }
+      if (st.mock !== undefined) {
+        throw new RapRuntimeError(`${name}: not supported on a mock of ${bdef}`);
+      }
+      await kernel.end({});
+      failed ||= st.responses.failed.length > 0;
+      await bridge.appendResponses(bo, st.responses, tables);
+    }
+    setSubrc(failed ? 4 : 0);
+  };
+
+  // D233: GET PERMISSIONS
+  kernel.permissions = async (input: Input): Promise<void> => {
+    const st = statement();
+    const bo = entityOf(input);
+    if (st.double !== undefined) {
+      throw new RapRuntimeError(`GET PERMISSIONS: not supported on a test double of ${st.bdef}`);
+    }
+    const only = abapString(input?.["only"]).trim();
+    const request = input?.["request"];
+    const on = (structure: AbapData | undefined, name: string): boolean => {
+      const data = structure === undefined ? undefined : component(structure, name);
+      return data !== undefined && !/^0*$/.test(String(data.get()));
+    };
+    const operations: FailedOperation[] = [
+      ...(["create", "update", "delete"] as const).filter((kind) => on(request, `%${kind}`)).map((kind) => ({ kind })),
+      ...[...bo.behavior.actions.map((a) => a.name), ...(bo.behavior.draftEdit === undefined ? [] : ["Edit"])].filter((name) => on(component(request, "%action"), name)).map((name) => ({ kind: "action" as const, name })),
+      ...bo.associations.filter((a) => on(component(request, "%assoc"), a.name)).map((a) => ({ kind: "association" as const, name: a.name })),
+    ];
+    const fields = bo.fields.map((f) => f.name).filter((name) => on(component(request, "%field"), name));
+    const keys = rowsOf(input?.["keys"]).map((row) => bridge.readKey(row, bo));
+    const { global, instances, responses } = await runtime.context().tx.permissions(bo, keys, operations, fields, only, st.mode);
+    st.responses.add(responses);
+    const fill = (structure: AbapData, codes: ReadonlyMap<string, number>): void => {
+      for (const operation of operations) {
+        const group = operation.kind === "action" ? component(structure, "%action") : operation.kind === "association" ? component(structure, "%assoc") : structure;
+        const data = group === undefined ? undefined : component(group, operation.kind === "action" || operation.kind === "association" ? operation.name : `%${operation.kind}`);
+        data?.set((codes.get(operationId(operation)) ?? 0).toString(16).padStart(2, "0"));
+      }
+      const group = component(structure, "%field");
+      for (const name of fields) {
+        if (group !== undefined) component(group, name)?.set((codes.get(`field:${name}`) ?? 0).toString(16).padStart(2, "0"));
+      }
+    };
+    const result = input?.["result"];
+    result.clear();
+    fill(component(result, "global"), global);
+    const table = component(result, "instances");
+    for (const { key, codes } of instances) {
+      appendRow(table, (row) => {
+        bridge.fillKey(row, bo, key);
+        fill(row, codes);
+      });
+    }
+  };
+
+  // D233: SET LOCKS
+  kernel.set_locks = async (input: Input): Promise<void> => {
+    const st = statement();
+    const bo = entityOf(input);
+    if (st.double !== undefined) {
+      throw new RapRuntimeError(`SET LOCKS: not supported on a test double of ${st.bdef}`);
+    }
+    st.responses.add(await runtime.context().tx.setLocks(bo, rowsOf(input?.["keys"]).map((row) => bridge.readKey(row, bo)), st.mode));
   };
 
   kernel.read_by_association = async (input: Input): Promise<void> => {
@@ -402,6 +522,72 @@ export function installKernel(runtime: RapRuntime): void {
     }
     const member = members.find(([, v]) => v.trim() === value || (/^-?\d+$/.test(value) && /^-?\d+$/.test(v.trim()) && Number(v) === Number(value)));
     return new abap.types.String().set(member === undefined ? "<illegal enum value>" : member[0].slice(0, 30));
+  };
+
+  // a host variable of UPDATE dbtab SET col = @value (D218): a packed number keeps all its digits
+  // (its value goes through a JavaScript number in the transpiled statement)
+  const sqlText = (source: AbapData): string => {
+    const value = source instanceof abap.types.FieldSymbol ? source.getPointer() : source;
+    return value instanceof abap.types.Packed ? String(getAbapValue(value, { kind: "dec", length: 31, decimals: value.getDecimals() }) ?? "0") : abapString(value);
+  };
+  kernel.sql_value = (input: Input): AbapData => new abap.types.String().set(sqlText(input?.["value"]));
+
+  // a host variable in an expression of a select list (D217): its value, as SQL, for the SELECT that follows
+  kernel.sql_bind = (input: Input): void => {
+    const source = input?.["value"];
+    const value = source instanceof abap.types.FieldSymbol ? source.getPointer() : source;
+    const text = sqlText(value);
+    const number = value instanceof abap.types.Packed || value instanceof abap.types.Integer || value instanceof abap.types.Integer8;
+    (runtime.context().sqlValues ??= new Map()).set(abapString(input?.["name"]), number && !isTrue(input?.["quoted"]) ? text.trim() : `'${text.replace(/'/g, "''")}'`);
+  };
+
+  // D234: the SELECTs behind the first of a set operation; WITH
+  kernel.sql_set_operations = (input: Input): void => {
+    (runtime.context().sqlValues ??= new Map()).set(SET_OPERATIONS, abapString(input?.["text"]));
+  };
+  kernel.sql_query = async (input: Input): Promise<void> => {
+    const { rows } = await (abap.context.databaseConnections["DEFAULT"] as AbapSqlClient).select({ select: abapString(input?.["text"]) });
+    const result = input?.["result"];
+    const table = result instanceof abap.types.FieldSymbol ? result.getPointer() : result;
+    const set = (target: AbapData, value: unknown): void => void (value === null || value === undefined ? target.clear() : target.set(value));
+    if (!isTrue(input?.["appending"])) table.clear();
+    for (const row of rows) {
+      appendRow(table, (line) => {
+        const components = (line instanceof abap.types.Structure ? line.get() : undefined) as Record<string, AbapData> | undefined;
+        if (components === undefined) {
+          set(line, Object.values(row)[0]);
+        } else if (isTrue(input?.["corresponding"])) {
+          for (const [name, value] of Object.entries(row)) if (components[name.toLowerCase()] !== undefined) set(components[name.toLowerCase()], value);
+        } else {
+          const values = Object.values(row);
+          Object.values(components).slice(0, values.length).forEach((c, n) => set(c, values[n]));
+        }
+      });
+    }
+    abap.builtin.sy.get().dbcnt.set(rows.length);
+    setSubrc(rows.length === 0 ? 4 : 0);
+  };
+
+  // an actual parameter of a view entity: SELECT … FROM view( p = @value ) (D224)
+  kernel.sql_parameter = (input: Input): void => {
+    const view = abapString(input?.["view"]);
+    const name = abapString(input?.["name"]);
+    const entity = model.model.entities.find((e) => same(e.name, view));
+    const parameter = entity?.parameters?.find((p) => same(p.name, name));
+    if (entity === undefined || parameter === undefined) {
+      throw new RapRuntimeError(`SELECT … FROM ${view}( ${name} = … ): ${view} has no parameter ${name}`);
+    }
+    const source = input?.["value"];
+    const value = getAbapValue(source instanceof abap.types.FieldSymbol ? source.getPointer() : source, parameter.type);
+    const context = runtime.context();
+    const views = (context.sqlViews ??= new Map());
+    const given = views.get(entity.name) ?? new Map<string, CanonicalValue>();
+    views.set(entity.name, given.set(parameter.name, value));
+    const session = { user: context.user.abapName, language: context.language, date: new Date().toISOString().slice(0, 10) };
+    // the parameters with a system field may be left out; those of the views it reads follow
+    for (const [setting, text] of viewParameterSettings(model.model, entity, given, session, () => undefined)) {
+      (context.sqlParameters ??= new Map()).set(setting, text);
+    }
   };
 
   // INSERT|UPDATE|MODIFY|DELETE dbtab FROM [TABLE] @source, without MAPPING FROM ENTITY (D102)

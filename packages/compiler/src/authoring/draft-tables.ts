@@ -11,6 +11,7 @@ import { getAnnotation, type AbapType, type EntityModel, type Model } from "@ope
 import { parseTableSource, tableSourceToXml } from "../ddic/table-source.js";
 import type { Project } from "../input/project.js";
 import { buildModel } from "../ir/builder.js";
+import { parentIsLate } from "../ir/draft-tables.js";
 
 /**
  * D164: the draft tables the BDEFs of the project name and it does not define, as a dictionary
@@ -39,7 +40,7 @@ export function draftTableFiles(model: Model, defined: Set<string>): Array<{ nam
       if (cds === undefined) {
         continue;
       }
-      const source = draftTableSource(table, cds, entity.lateNumbering !== undefined);
+      const source = draftTableSource(table, cds, entity.lateNumbering !== undefined, parentIsLate(behavior, cds));
       const parsed = parseTableSource(source);
       const errors = parsed.issues.filter((i) => i.severity === "error").map((i) => `${table}: ${i.message} (line ${i.line})`);
       const xml = parsed.table === undefined ? "" : withAdminGroup(tableSourceToXml(parsed.table));
@@ -50,9 +51,9 @@ export function draftTableFiles(model: Model, defined: Set<string>): Array<{ nam
 }
 
 /** The source of the draft table of an entity, in the syntax of `define table`. */
-export function draftTableSource(table: string, entity: EntityModel, lateNumbering = false): string {
+export function draftTableSource(table: string, entity: EntityModel, lateNumbering = false, lateParent = false): string {
   const fields = entity.fields.filter((f) => f.draft !== true);
-  const width = Math.max(6, ...fields.map((f) => f.name.length)) + 4;
+  const width = Math.max(lateParent ? 15 : 6, ...fields.map((f) => f.name.length)) + 4;
   const lines = [
     `@EndUserText.label : '${`Draft of ${entity.name}`.slice(0, 60)}'`,
     "@AbapCatalog.enhancement.category : #EXTENSIBLE_ANY",
@@ -73,6 +74,9 @@ export function draftTableSource(table: string, entity: EntityModel, lateNumberi
       lines.push(`  @Semantics.${field.type.kind === "quan" ? "quantity.unitOfMeasure" : "amount.currencyCode"} : '${table}.${reference.toLowerCase()}'`);
     }
     lines.push(`  ${`${field.key ? "key " : ""}${name}`.padEnd(width)} : ${typeText(field.type)}${field.key ? " not null" : ""};`);
+  }
+  if (lateParent) {
+    lines.push(`  ${"parentdraftuuid".padEnd(width)} : sysuuid_x16;`);
   }
   // the admin include (its group %ADMIN is added to the XML: the table source has no named include)
   lines.push("  include sych_bdl_draft_admin_inc;", "}");

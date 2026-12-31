@@ -36,6 +36,18 @@ function escapeLike(value: string): string {
   return value.replace(/[\\%_]/g, (c) => `\\${c}`);
 }
 
+/** The rows of a transformation of `$apply` (D235): their SQL, and what they have. */
+interface Relation {
+  sql: RawBuilder<unknown>;
+  /** The type of the rows, for the filters on them. */
+  info: TypeInfo;
+  properties: string[];
+  /** The aggregates: numbers. */
+  aliases: string[];
+  order: RawBuilder<unknown>[];
+  grouped: boolean;
+}
+
 export class ReadEngine {
   /** The query classes of the custom entities (D43), when the application has a RAP runtime. */
   public queries?: CustomQueries;
@@ -497,7 +509,7 @@ export class ReadEngine {
       return undefined;
     }
     const user = currentReader()?.abapName ?? "";
-    return sql`(${sql.ref(`${alias}.IsActiveEntity`)} OR EXISTS (SELECT 1 FROM "rapt_draft_admin" "dra" WHERE "dra"."DraftUUID" = ${sql.ref(`${alias}.DraftUUID`)} AND ("dra"."InProcessByUser" = ${user} OR EXISTS (SELECT 1 FROM "rapt_draft_user" "dru" WHERE "dru"."DraftUUID" = "dra"."DraftUUID" AND "dru"."UserID" = ${user}))))`;
+    return sql`(${sql.ref(`${alias}.IsActiveEntity`)} OR EXISTS (SELECT 1 FROM "rapt_draft_admin" "dra" WHERE "dra"."DraftUUID" = ${sql.ref(`${alias}.${info.entity.draft.late === true ? "DraftAdminUUID" : "DraftUUID"}`)} AND ("dra"."InProcessByUser" = ${user} OR EXISTS (SELECT 1 FROM "rapt_draft_user" "dru" WHERE "dru"."DraftUUID" = "dra"."DraftUUID" AND "dru"."UserID" = ${user}))))`;
   }
 
   /** The join of a navigation, target `inner` to source `outer`; SiblingEntity (D81): the opposite IsActiveEntity. */
@@ -686,25 +698,109 @@ export class ReadEngine {
   }
 
   /**
-   * `$apply` (D52): the groups of the dimensions with their aggregates, after the filters of
-   * `$apply` and `$filter` (on the instances), with the access controls; `$orderby` on the
-   * dimensions and the aliases, `$top`, `$skip`, `$count` (number of groups).
+   * `$apply` (D52, D235): the transformations one after the other, each on the rows of the one
+   * before, from the instances the filters and the access controls leave. `$filter` and `$search`
+   * are on the instances; `$orderby`, `$skip`, `$top` and `$count` on the result. `concat` gives
+   * the rows of its sequences one after the other, each with its own properties.
    */
   public async readAggregated(info: TypeInfo, options: QueryOptions, scope: RawBuilder<unknown>[] = []): Promise<{ rows: Array<Record<string, CanonicalValue | number>>; count?: number; properties: string[]; aliases: string[] }> {
     if (info.entity.kind === "custom") {
       throw notImplemented("$apply on a custom entity");
     }
     const steps = options.apply ?? [];
-    const alias = "t0";
-    const filters = steps.filter((s): s is Extract<ApplyStep, { kind: "filter" }> => s.kind === "filter").map((s) => this.condition(info, alias, s.filter));
-    const grouping = steps.find((s): s is Extract<ApplyStep, { kind: "groupby" | "aggregate" }> => s.kind === "groupby" || s.kind === "aggregate");
-    const dimensions = grouping?.kind === "groupby" ? grouping.properties : [];
-    const items = grouping === undefined ? [] : grouping.aggregate;
-    for (const d of dimensions) {
-      if (!info.properties.has(d)) {
-        throw badRequest(`$apply: ${info.type.name} has no property ${d}`, d);
-      }
+    const last = steps.at(-1);
+    if (last?.kind !== "concat") {
+      const relation = this.transform(info, steps, options, scope);
+      return this.readRelation(info, relation, options);
     }
+    if (options.orderby !== undefined) {
+      throw notImplemented("$orderby with $apply=concat(…): order each sequence with orderby(…)");
+    }
+    const { top: _top, skip: _skip, count: _count, ...rest } = options;
+    const parts = [];
+    for (const branch of last.branches) {
+      parts.push(await this.readAggregated(info, { ...rest, apply: [...steps.slice(0, -1), ...branch] }, scope));
+    }
+    const rows = parts.flatMap((p) => p.rows);
+    return {
+      rows: rows.slice(options.skip ?? 0, (options.skip ?? 0) + (options.top ?? rows.length)),
+      properties: [...new Set(parts.flatMap((p) => p.properties))],
+      aliases: [...new Set(parts.flatMap((p) => p.aliases))],
+      ...(options.count === true ? { count: rows.length } : {}),
+    };
+  }
+
+  /** The rows of a sequence of transformations as SQL, with the properties they have. */
+  private transform(info: TypeInfo, steps: readonly ApplyStep[], options: QueryOptions, scope: RawBuilder<unknown>[]): Relation {
+    // the instances: the filters in front of the first other transformation are theirs
+    const first = steps.findIndex((s) => s.kind !== "filter" && s.kind !== "search" && s.kind !== "identity");
+    const own = first < 0 ? steps : steps.slice(0, first);
+    const alias = "t0";
+    const filters = own.filter((s): s is Extract<ApplyStep, { kind: "filter" }> => s.kind === "filter").map((s) => this.condition(info, alias, s.filter));
+    const searches = own.filter((s): s is Extract<ApplyStep, { kind: "search" }> => s.kind === "search").map((s) => s.search);
+    if (searches.length + (options.search === undefined ? 0 : 1) > 1) {
+      throw notImplemented("$apply: more than one search");
+    }
+    const where = this.where(info, alias, searches[0] === undefined ? options : { ...options, search: searches[0] }, [...scope, ...filters]);
+    let relation: Relation = { sql: sql`SELECT * FROM ${sql.table(info.view)} AS ${sql.id(alias)} ${where}`, info, properties: [...info.properties.keys()], aliases: [], order: [], grouped: false };
+    for (const step of first < 0 ? [] : steps.slice(first)) {
+      relation = this.apply(relation, step);
+    }
+    if (!relation.grouped) {
+      throw badRequest("$apply: groupby or aggregate is needed");
+    }
+    return relation;
+  }
+
+  private apply(relation: Relation, step: ApplyStep): Relation {
+    const from = sql`FROM (${relation.sql}) AS "g"`;
+    const orderBy = (order: RawBuilder<unknown>[]): RawBuilder<unknown> => (order.length === 0 ? sql`` : sql`ORDER BY ${sql.join(order)}`);
+    /** The other properties make the order of equal rows the same in every request. */
+    const stable = (order: RawBuilder<unknown>[]): RawBuilder<unknown>[] => [...order, ...(relation.grouped ? relation.properties : []).map((p) => sql`${sql.id(p)} ASC`)];
+    switch (step.kind) {
+      case "identity":
+        return relation;
+      case "filter":
+        return { ...relation, sql: sql`SELECT * ${from} WHERE ${this.condition(relation.info, "g", step.filter)}` };
+      case "groupby":
+      case "aggregate":
+        return this.group(relation, step.kind === "groupby" ? step.properties : [], step.aggregate);
+      case "orderby":
+        return { ...relation, order: this.relationOrder(relation, step.orderby, "$apply: orderby") };
+      case "skip":
+        return { ...relation, sql: sql`SELECT * ${from} ${orderBy(stable(relation.order))} OFFSET ${step.count}` };
+      case "top":
+        return { ...relation, sql: sql`SELECT * ${from} ${orderBy(stable(relation.order))} LIMIT ${step.count}` };
+      case "topcount":
+      case "bottomcount": {
+        const order = this.relationOrder(relation, [{ path: [step.property], descending: step.kind === "topcount" }], `$apply: ${step.kind}`);
+        return { ...relation, sql: sql`SELECT * ${from} ${orderBy(stable(order))} LIMIT ${step.count}` };
+      }
+      default:
+        throw notImplemented(`$apply: ${step.kind} here`);
+    }
+  }
+
+  private relationOrder(relation: Relation, items: readonly OrderItem[], what: string): RawBuilder<unknown>[] {
+    return items.map((o) => {
+      const name = o.path.join("/");
+      if (!relation.properties.includes(name) && !relation.aliases.includes(name)) {
+        throw badRequest(`${what}: ${name} is not a property or an alias of $apply`);
+      }
+      return sql`${sql.id(name)} ${sql.raw(o.descending ? "DESC NULLS LAST" : "ASC NULLS FIRST")}`;
+    });
+  }
+
+  private group(relation: Relation, dimensions: string[], items: readonly AggregateItem[]): Relation {
+    const { info } = relation;
+    const known = new Set([...relation.properties, ...relation.aliases]);
+    const property = (name: string): string => {
+      if (!known.has(name)) {
+        throw badRequest(relation.grouped ? `$apply: ${name} is not a property or an alias of the transformation before` : `$apply: ${info.type.name} has no property ${name}`, name);
+      }
+      return name;
+    };
+    dimensions.forEach(property);
     const aliases = items.map((i) => i.alias);
     if (new Set([...dimensions, ...aliases]).size !== dimensions.length + aliases.length) {
       throw badRequest("$apply: an alias repeats a property or another alias");
@@ -713,11 +809,7 @@ export class ReadEngine {
       if (item.method === "count") {
         return sql`count(*)`;
       }
-      const name = item.property ?? "";
-      if (!info.properties.has(name)) {
-        throw badRequest(`$apply: ${info.type.name} has no property ${name}`, name);
-      }
-      const column = sql.ref(`${alias}.${name}`);
+      const column = sql.ref(`g.${property(item.property ?? "")}`);
       switch (item.method) {
         case "sum":
           return sql`coalesce(sum(${column}), 0)`;
@@ -729,31 +821,34 @@ export class ReadEngine {
           return sql`${sql.raw(item.method)}(${column})`;
       }
     };
-    const columns = [...dimensions.map((d) => sql.ref(`${alias}.${d}`) as RawBuilder<unknown>), ...items.map((i) => sql`${aggregate(i)} AS ${sql.id(i.alias)}`)];
+    const columns = [...dimensions.map((d) => sql.ref(`g.${d}`) as RawBuilder<unknown>), ...items.map((i) => sql`${aggregate(i)} AS ${sql.id(i.alias)}`)];
     if (columns.length === 0) {
       throw badRequest("$apply: groupby or aggregate is needed");
     }
-    const where = this.where(info, alias, options, [...scope, ...filters]);
-    const groupBy = dimensions.length === 0 ? sql`` : sql`GROUP BY ${sql.join(dimensions.map((d) => sql.ref(`${alias}.${d}`)))}`;
-    const order = (options.orderby ?? []).map((o) => {
-      const name = o.path.join("/");
-      if (!dimensions.includes(name) && !aliases.includes(name)) {
-        throw badRequest(`$orderby: ${name} is not a property or an alias of $apply`);
-      }
-      return sql`${sql.id(name)} ${sql.raw(o.descending ? "DESC NULLS LAST" : "ASC NULLS FIRST")}`;
-    });
-    for (const d of dimensions) {
-      order.push(sql`${sql.id(d)} ASC`);
+    const groupBy = dimensions.length === 0 ? sql`` : sql`GROUP BY ${sql.join(dimensions.map((d) => sql.ref(`g.${d}`)))}`;
+    // the aliases are numbers, for the filters behind
+    const properties: TypeInfo["properties"] = new Map(dimensions.map((d) => [d, info.properties.get(d)] as const).filter((e): e is [string, NonNullable<(typeof e)[1]>] => e[1] !== undefined));
+    for (const name of aliases) {
+      const type = { kind: "decfloat34" as const };
+      properties.set(name, { property: { name, edm: { type: "Edm.Decimal" }, nullable: true } as never, field: { name, type, key: false } as never });
+    }
+    return { sql: sql`SELECT ${sql.join(columns)} FROM (${relation.sql}) AS "g" ${groupBy}`, info: { ...info, properties }, properties: dimensions.filter((d) => !relation.aliases.includes(d)), aliases: [...dimensions.filter((d) => relation.aliases.includes(d)), ...aliases], order: [], grouped: true };
+  }
+
+  private async readRelation(info: TypeInfo, relation: Relation, options: QueryOptions): Promise<{ rows: Array<Record<string, CanonicalValue | number>>; count?: number; properties: string[]; aliases: string[] }> {
+    const { properties, aliases } = relation;
+    const order = options.orderby === undefined ? [...relation.order] : this.relationOrder(relation, options.orderby, "$orderby");
+    for (const p of properties) {
+      order.push(sql`${sql.id(p)} ASC`);
     }
     const orderBy = order.length === 0 ? sql`` : sql`ORDER BY ${sql.join(order)}`;
-    const inner = sql`SELECT ${sql.join(columns)} FROM ${sql.table(info.view)} AS ${sql.id(alias)} ${where} ${groupBy}`;
     const limit = Math.min(options.top ?? MAX_PAGE_SIZE, MAX_PAGE_SIZE);
-    const { rows } = await this.run((db) => sql<Record<string, unknown>>`SELECT * FROM (${inner}) AS "g" ${orderBy} LIMIT ${limit} OFFSET ${options.skip ?? 0}`.execute(db));
+    const { rows } = await this.run((db) => sql<Record<string, unknown>>`SELECT * FROM (${relation.sql}) AS "g" ${orderBy} LIMIT ${limit} OFFSET ${options.skip ?? 0}`.execute(db));
     const result: { rows: Array<Record<string, CanonicalValue | number>>; count?: number; properties: string[]; aliases: string[] } = {
       rows: rows.map((raw) => {
         const row: Record<string, CanonicalValue | number> = {};
-        for (const d of dimensions) {
-          row[d] = fromSql(this.service.property(info, d).field.type, raw[d]);
+        for (const p of properties) {
+          row[p] = fromSql(this.service.property(info, p).field.type, raw[p]);
         }
         for (const a of aliases) {
           const value = raw[a];
@@ -761,11 +856,11 @@ export class ReadEngine {
         }
         return row;
       }),
-      properties: dimensions,
+      properties,
       aliases,
     };
     if (options.count === true) {
-      const counted = await this.run((db) => sql<{ n: string | number }>`SELECT count(*) AS n FROM (${inner}) AS "g"`.execute(db));
+      const counted = await this.run((db) => sql<{ n: string | number }>`SELECT count(*) AS n FROM (${relation.sql}) AS "g"`.execute(db));
       result.count = Number(counted.rows[0]?.n ?? 0);
     }
     return result;
@@ -901,6 +996,11 @@ export class ReadEngine {
     return result.rows[0];
   }
 
+  /** The type of a field of a join: a property, or an internal field of the draft (D240). */
+  private joinType(info: TypeInfo, name: string): FieldModel["type"] {
+    return (info.internal.get(name) ?? this.service.property(info, name).field).type;
+  }
+
   /** Scope of a navigation from a source instance: conditions on the target alias t0. */
   public async navigationScope(source: TypeInfo, key: Key, navigation: string): Promise<{ target: TypeInfo; scope: RawBuilder<unknown>[]; collection: boolean } | undefined> {
     const { navigation: nav, target } = this.service.navigationTarget(source, navigation);
@@ -912,9 +1012,9 @@ export class ReadEngine {
       return { target, scope: [this.customScope(this.equalities(target, nav.on.map((p) => p.target), nav.on.map((p) => parent[p.source] as CanonicalValue)))], collection: nav.collection };
     }
     const scope = nav.on.map((p) => {
-      const { field } = this.service.property(target, p.target);
+      const type = this.joinType(target, p.target);
       const value = parent[p.source] as CanonicalValue;
-      return value === null ? sql`${sql.ref(`t0.${p.target}`)} IS NULL` : sql`${sql.ref(`t0.${p.target}`)} = ${toSql(field.type, value)}`;
+      return value === null ? sql`${sql.ref(`t0.${p.target}`)} IS NULL` : sql`${sql.ref(`t0.${p.target}`)} = ${toSql(type, value)}`;
     });
     if (nav.sibling === true) {
       scope.push(sql`${sql.ref("t0.IsActiveEntity")} = ${parent["IsActiveEntity"] !== true}`);
@@ -983,7 +1083,7 @@ export class ReadEngine {
         continue;
       }
       const inCondition = sql`(${sql.join(targetFields.map((f) => sql.ref(`${alias}.${f}`)))}) IN (${sql.join(
-        distinct.map((t) => sql`(${sql.join(t.map((v, i) => sql`${toSql(this.service.property(target, targetFields[i] as string).field.type, v)}`))})`),
+        distinct.map((t) => sql`(${sql.join(t.map((v, i) => sql`${toSql(this.joinType(target, targetFields[i] as string), v)}`))})`),
       )})`;
       const where = this.where(target, alias, item.options, [inCondition]);
       const columns = this.columns(target, alias, properties);
@@ -1003,7 +1103,7 @@ export class ReadEngine {
       if (navigation.collection && item.options.count === true) {
         const countWhere = this.where(target, alias, { ...(item.options.filter === undefined ? {} : { filter: item.options.filter }) }, [inCondition]);
         const grouped = await this.run((db) => sql<Record<string, unknown>>`SELECT ${sql.join(targetFields.map((f) => sql.ref(`${alias}.${f}`)))}, count(*) AS "__n" FROM ${sql.table(target.view)} AS ${sql.id(alias)} ${countWhere} GROUP BY ${sql.join(targetFields.map((f) => sql.ref(`${alias}.${f}`)))}`.execute(db));
-        const counts = grouped.rows.map((g) => ({ key: targetFields.map((f) => fromSql(this.service.property(target, f).field.type, g[f])), n: Number(g["__n"]) }));
+        const counts = grouped.rows.map((g) => ({ key: targetFields.map((f) => fromSql(this.joinType(target, f), g[f])), n: Number(g["__n"]) }));
         for (const row of rows) {
           const found = counts.find((c) => navigation.on.every((p, i) => c.key[i] === row[p.source]));
           row[`${navigation.name}@odata.count`] = found?.n ?? 0;

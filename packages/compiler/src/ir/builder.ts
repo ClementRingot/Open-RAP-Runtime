@@ -30,7 +30,7 @@ import { readMsagXml } from "../ddic/xml.js";
 import { Diagnostics } from "../diagnostics.js";
 import { filesOfType, STANDARD_FOLDER, type Project, type SourceFile } from "../input/project.js";
 import { COMPILER_VERSION } from "../version.js";
-import { buildBehavior } from "./behaviors.js";
+import { buildBehavior, projectionCharacteristics } from "./behaviors.js";
 import { Dictionary } from "./dictionary.js";
 import { checkDraftTables, draftTableNames } from "./draft-tables.js";
 import { EntityResolver } from "./entities.js";
@@ -48,7 +48,7 @@ import { loadConfig } from "./config.js";
 import { loadWebapps } from "./webapps.js";
 import { loadFormDataProviders, loadForms } from "./forms.js";
 import { checkChangeHistory, checkExtensions } from "./ui-extensions.js";
-import { COMPONENT_SAVE_TYPES, componentInternalReads, componentUses, isComponentPath, ownReleasedObjects, releaseFingerprint, type ComponentUse } from "../input/components.js";
+import { COMPONENT_SAVE_TYPES, componentInternalReads, componentUses, entitiesReadByAbap, isComponentPath, ownReleasedObjects, releaseFingerprint, type ComponentUse } from "../input/components.js";
 
 /**
  * D159: an entity of a component as the application reads it: its plain associations only (its
@@ -351,7 +351,9 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
   // D165: the views the project releases are read by other applications in its database: they
   // are built, with what their SQL reads, even when its service does not reach them
   const ownReleased = ownReleasedObjects(project);
-  const releasedViews = filesOfType(project, "DDLS").filter((f) => f.component === undefined && f.standard !== true && ownReleased.has(f.name)).map((f) => f.name);
+  // D225: and those its own classes read with ABAP SQL, or type their data with
+  const releasedViews = entitiesReadByAbap(project.files);
+  releasedViews.push(...filesOfType(project, "DDLS").filter((f) => f.component === undefined && f.standard !== true && ownReleased.has(f.name)).map((f) => f.name));
   while (releasedViews.length > 0) {
     const name = releasedViews.shift() as string;
     if (required.has(name.toUpperCase())) {
@@ -787,7 +789,7 @@ export const DRAFT_USER_VH_VIEW = "rapt_draft_user_vh";
  * IsActiveEntity too, and it is read from a view of its active instances and its drafts.
  */
 function applyDraft(model: Model, diagnostics: Diagnostics): void {
-  const drafted = new Map<string, { table: string; root: boolean; collaborative: boolean }>();
+  const drafted = new Map<string, { table: string; root: boolean; collaborative: boolean; late: boolean }>();
   for (const behavior of model.behaviors.filter((b) => b.implementationType === "managed" && b.draft === true)) {
     const collaborative = behavior.collaborativeDraft === true;
     const root = behavior.entities.find((e) => e.root);
@@ -805,7 +807,7 @@ function applyDraft(model: Model, diagnostics: Diagnostics): void {
         diagnostics.error("BDEF028", `${entity.entity}: draft needs a persistent table (or an unmanaged save)`, entity.src);
         continue;
       }
-      drafted.set(entity.entity.toUpperCase(), { table: entity.draftTable, root: entity.root, collaborative });
+      drafted.set(entity.entity.toUpperCase(), { table: entity.draftTable, root: entity.root, collaborative, late: entity.lateNumbering !== undefined });
     }
   }
   if (drafted.size === 0) {
@@ -816,17 +818,25 @@ function applyDraft(model: Model, diagnostics: Diagnostics): void {
   const bool: FieldModel["type"] = { kind: "bool" };
   for (const entity of exposed.filter(isDrafted)) {
     const base = baseEntityOf(model, entity);
-    const info = drafted.get(base.name.toUpperCase()) as { table: string; root: boolean; collaborative: boolean };
+    const info = drafted.get(base.name.toUpperCase()) as { table: string; root: boolean; collaborative: boolean; late: boolean };
     const hidden = { ui: { hidden: true } };
     // D92: as on SAP BTP, the draft fields are not offered in the filter bar
     const unfiltered = { ...hidden, consumption: { filter: { hidden: true } } };
     // D94: the dates of a draft are filtered by a single interval (FilterExpressionRestrictions)
     const dates = { ...hidden, consumption: { filter: { hidden: true, selectiontype: "#INTERVAL", multipleselections: false } } };
     entity.fields.push(
+      // D240: with late numbering, the key fields of a new draft are initial: as on SAP, DraftUUID is a key
+      ...(info.late ? ([{ name: "DraftUUID", type: { kind: "raw", length: 16 }, key: true, annotations: { endusertext: { label: "Draft UUID" }, ...unfiltered }, draft: true }] satisfies FieldModel[]) : []),
       { name: "IsActiveEntity", type: bool, key: true, annotations: { endusertext: { label: "Is active" }, ...unfiltered }, draft: true },
       { name: "HasActiveEntity", type: bool, key: false, annotations: { endusertext: { label: "Has active" }, ...unfiltered }, draft: true },
       { name: "HasDraftEntity", type: bool, key: false, annotations: { endusertext: { label: "Has Draft" }, ...unfiltered }, draft: true },
-      { name: "DraftUUID", type: { kind: "raw", length: 16 }, key: false, annotations: { endusertext: { label: "Draft" }, ...hidden }, draft: true, internal: true },
+      // D240: the draft an instance belongs to, and the draft of its parent, when DraftUUID is a key
+      ...(info.late
+        ? ([
+            { name: "DraftAdminUUID", type: { kind: "raw", length: 16 }, key: false, annotations: { endusertext: { label: "Draft" }, ...hidden }, draft: true, internal: true },
+            { name: "ParentDraftUUID", type: { kind: "raw", length: 16 }, key: false, annotations: { endusertext: { label: "Parent draft" }, ...hidden }, draft: true, internal: true },
+          ] satisfies FieldModel[])
+        : ([{ name: "DraftUUID", type: { kind: "raw", length: 16 }, key: false, annotations: { endusertext: { label: "Draft" }, ...hidden }, draft: true, internal: true }] satisfies FieldModel[])),
       // D87: as on SAP, the creation and last change of the draft instance (none for an active one)
       { name: "DraftEntityCreationDateTime", type: { kind: "timestampl" }, key: false, annotations: { endusertext: { label: "Draft Created On" }, ...dates }, draft: true },
       { name: "DraftEntityLastChangeDateTime", type: { kind: "timestampl" }, key: false, annotations: { endusertext: { label: "Draft Last Changed On" }, ...dates }, draft: true },
@@ -835,13 +845,18 @@ function applyDraft(model: Model, diagnostics: Diagnostics): void {
       const target = exposed.find((e) => same(e.name, association.target));
       if ((association.kind === "composition" || association.kind === "toParent") && target !== undefined && isDrafted(target)) {
         association.on.push({ source: "IsActiveEntity", target: "IsActiveEntity" });
+        // D240: the parent of a draft without final key (its children have late numbering too: BDEF032)
+        const parent = association.kind === "composition" ? entity : target;
+        if (drafted.get(baseEntityOf(model, parent).name.toUpperCase())?.late === true) {
+          association.on.push(association.kind === "composition" ? { source: "DraftUUID", target: "ParentDraftUUID" } : { source: "ParentDraftUUID", target: "DraftUUID" });
+        }
       }
     }
-    entity.associations.push({ name: DRAFT_ADMIN_NAVIGATION, target: DRAFT_ADMIN_ENTITY, kind: "association", cardinality: { min: 0, max: 1 }, on: [{ source: "DraftUUID", target: "DraftUUID" }] });
+    entity.associations.push({ name: DRAFT_ADMIN_NAVIGATION, target: DRAFT_ADMIN_ENTITY, kind: "association", cardinality: { min: 0, max: 1 }, on: [{ source: info.late ? "DraftAdminUUID" : "DraftUUID", target: "DraftUUID" }] });
     // SiblingEntity (D81): the draft of an active instance, or the active instance of a draft
     const keys = entity.fields.filter((f) => f.key && f.draft !== true).map((f) => ({ source: f.name, target: f.name }));
     entity.associations.push({ name: SIBLING_ENTITY, target: entity.name, kind: "association", cardinality: { min: 0, max: 1 }, on: keys, sibling: true });
-    entity.draft = { view: `${entity.sqlView ?? sqlName(entity.name)}_all`.slice(0, 63), table: info.table, base: base.name, root: info.root, ...(info.collaborative ? { collaborative: true as const } : {}) };
+    entity.draft = { view: `${entity.sqlView ?? sqlName(entity.name)}_all`.slice(0, 63), table: info.table, base: base.name, root: info.root, ...(info.collaborative ? { collaborative: true as const } : {}), ...(info.late ? { late: true as const } : {}) };
   }
   const text = (length: number): FieldModel["type"] => ({ kind: "char", length });
   const stamp: FieldModel["type"] = { kind: "timestampl" };
@@ -981,9 +996,6 @@ function checkBusinessObjects(entities: EntityModel[], behaviors: BehaviorModel[
             diagnostics.error("BDEF032", `${child.entity}: the child of ${entity.name}, which has late numbering, needs late numbering too`, child.src);
           }
         }
-        if (behavior.draft === true) {
-          diagnostics.error("BDEF002", `${entity.name}: late numbering in a draft BO is not supported yet`, entityBehavior.src);
-        }
         if (entityBehavior.earlyNumbering) {
           diagnostics.error("BDEF032", `${entity.name}: early numbering and late numbering exclude each other`, entityBehavior.src);
         }
@@ -1023,6 +1035,15 @@ function checkBusinessObjects(entities: EntityModel[], behaviors: BehaviorModel[
         }
         if (projected.alias !== projected.entity && !same(projected.alias, base.entity.alias)) {
           diagnostics.error("BDEF026", `${projected.entity}: the alias ${projected.alias} of a BO interface is the alias of its base entity (${base.entity.alias}, D160)`, projected.src);
+        }
+      }
+      // D228: a projection BDEF gives a characteristic to a field that has none in the base (D207)
+      for (const [name, location] of projectionCharacteristics.get(projected) ?? []) {
+        const field = entity.fields.find((f) => same(f.name, name));
+        const baseName = field?.baseField ?? name;
+        const own = base.entity.fieldCharacteristics[baseName] ?? [];
+        if (own.length > 0) {
+          diagnostics.warning("BDEF040", `${projected.entity}: ${base.entity.entity} already gives field characteristics to ${baseName}; SAP refuses others in the projection BDEF (both are applied here)`, location);
         }
       }
       for (const operation of projected.operations) {

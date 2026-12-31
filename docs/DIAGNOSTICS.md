@@ -16,8 +16,8 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | SRVD007 | info | Several service definitions: the one with a binding is built (the others, of a service consumption model for example, are not) |
 | SRVD008 | error | `--binding-type` other than `ui` or `webapi` (D60) |
 | CDS001 | error | Unreadable CDS source |
-| CDS002 | error or warning | Unsupported CDS construct; a table function or an `extend view entity`, used or not, and a warning for an external entity, left out of the application (D196); `EXCEPT` and `INTERSECT` of a view entity (D204); in a calculated element or a WHERE condition (D101), the message names the construct (to-many association path, session variable other than `$session.system_date`, `BETWEEN`, aggregate, unsupported SQL function) (D67, D100); in a CDS hierarchy, PERIOD and GENERATE SPANTREE, and an OData recursive hierarchy with parameters or several node elements (D108); `localized` outside a projection view, or on a path whose target is not a text provider view (D168) |
-| CDS003 | error | Unknown data source or projected entity |
+| CDS002 | error or warning | Unsupported CDS construct; a table function, used or not, an `extend view entity` of a view with `UNION` or `GROUP BY` or with an element that exists already (D226), and a warning for an external entity, left out of the application (D196); `EXCEPT` and `INTERSECT` of a view entity (D204); in a calculated element or a WHERE condition (D101), the message names the construct (to-many association path, session variable other than `$session.system_date`, `BETWEEN`, aggregate, unsupported SQL function) (D67, D100); in a CDS hierarchy, PERIOD and GENERATE SPANTREE, and an OData recursive hierarchy with parameters or several node elements (D108); `localized` outside a projection view, or on a path whose target is not a text provider view (D168) |
+| CDS003 | error | Unknown data source, projected entity or view extended by `extend view entity` (D226) |
 | CDS004 | error | Unknown element in the source |
 | CDS005 | error | Unknown association or redirection target |
 | CDS006 | warning | Metadata extension for an unknown entity |
@@ -45,7 +45,7 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | TYPE003 | error | Wrong CDS enumerated type: base type (`abap.int1`, `int2`, `int4`, `char(1..8)`, `numc(1..8)`), not exactly one `initial` constant, value outside the base type, duplicate constants or values (D55) |
 | DDIC001 | error | Unknown data element |
 | DDIC002 | error | Unsupported data type |
-| DDIC003 | error | Unsupported included structure |
+| DDIC003 | error | Included structure of a table (D221): not in the sources, one that includes itself, or a field that exists twice (`with suffix` gives its fields another name) |
 | DDIC004 | warning | Table class other than transparent |
 | DDIC005 | info | Table of the project left out of the database (it cannot be built and no entity uses it, or it is a draft table of a BDEF, for SAP: D164) |
 | DDIC010 | error | Unreadable table definition |
@@ -54,7 +54,7 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | TABL001 | error | Error in the source of a table (`.tabl.astabl`): syntax, unknown type, name different from the one of the file, table without a key |
 | TABL002 | warning | Construct of the source of a table not carried over to the abapGit XML (the value help of a field, `with value help`); foreign keys are carried over (D168) |
 | BDEF001 | error | BDEF syntax error |
-| BDEF002 | error | Out-of-scope feature (unmanaged, late numbering in a draft BO…) |
+| BDEF002 | error | Out-of-scope feature (unmanaged…) |
 | BDEF003 | warning | Construct ignored |
 | BDEF004 | error | Unknown CDS entity |
 | BDEF005 | error | Unknown element |
@@ -90,15 +90,16 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | BDEF035 | error | Change documents refused by SAP (D119): without strict mode or persistent table, `changedocuments` twice, more than one change documents master, a dependent without master, not below it or whose parent is not enabled, `by` an association that does not lead to the master, `for persistent tables` (not in ABAP Cloud) or an unknown addition |
 | BDEF036 | error | Logging options of change documents refused by SAP (D119): without `changedocuments master` or `dependent`, empty, an operation twice, an unknown operation or option, `update : key` |
 | BDEF037 | error | Unknown change document object in `changedocuments master ( … )`: its abapGit file `<name>.chdo.xml` is missing (D119) |
-| BDEF039 | error | Draft table SAP refuses (D164): not defined in the sources (as a table or a table entity), no field for an element, a field that is not an element, another type, length or key, no client field first (table), no admin include `SYCH_BDL_DRAFT_ADMIN_INC`, no key `DRAFTUUID` RAW 16 with late numbering, annotations or associations in a draft table entity. A warning in `enhanced` mode |
+| BDEF039 | error | Draft table SAP refuses (D164): not defined in the sources (as a table or a table entity), no field for an element, a field that is not an element, another type, length or key, no client field first (table), no admin include `SYCH_BDL_DRAFT_ADMIN_INC`, no key `DRAFTUUID` RAW 16 with late numbering, or no `PARENTDRAFTUUID` in the table of a child (D240), annotations or associations in a draft table entity. A warning in `enhanced` mode |
+| BDEF040 | warning | A projection BDEF gives a characteristic to a field the base BDEF characterizes already (D228): SAP refuses it, both are applied here |
 | BDEF038 | error | Event refused (D134): its name is the one of another event or an action of the entity, or its parameter is not a CDS abstract entity |
 | ABP001 | error | Behavior pool not found |
 | ABP002 | error | Missing handler method, or missing saver class (with `save_modified`) for additional or unmanaged save, or without `adjust_numbers` for late numbering (D109) |
 | ABP003 | warning | Handler or saver method without a matching BDEF element (including an undeclared precheck, a saver without additional or unmanaged save): it is not called |
 | ABP004 | error | ABAP error (abaplint): syntax of the original sources, complete check of the rewritten sources, at the original line |
-| ABP005 | error | Malformed EML statement or unsupported form (`OPERATIONS`, `RELATING TO`…) |
+| ABP005 | error | Malformed EML statement or unsupported form (`RELATING TO`…) |
 | ABP006 | error | Unknown name in the EML or a derived type: BDEF, entity, field, association, action; on a BO interface, an operation it does not use, or `IN LOCAL MODE` (D160) |
-| ABP007 | error | Unsupported construct: ABAP SQL write outside the saver class (allowed in the handler class of an HTTP service, D212), `WITH`, `SELECT … ENDSELECT` with a field list into an inline target, a list of targets or by `PACKAGE SIZE`, EML on a projection, `GET PERMISSIONS`, out-of-scope derived type or handler |
+| ABP007 | error | Unsupported construct: ABAP SQL write outside the saver class (allowed in the handler class of an HTTP service, D212), `WITH` into something else than a declared internal table (D234), a ranges table, `IS INITIAL` or a parameterized view behind `UNION`, `SELECT … ENDSELECT` with a field list into an inline target, a list of targets or by `PACKAGE SIZE`, EML on a projection that renames elements of its base (D227), a time stamp function outside of the select list with `on_error` or parameters in another order (D217), out-of-scope derived type or handler |
 | ABP008 | error | Internal error (generated ABAP) or error of the transpiler |
 | ABP009 | error | Result of a `SELECT` abaplint does not type (literal, aggregate other than `COUNT(*)`, `MAX` and `MIN`, expression) in an inline declaration: declare the target |
 | ABP010 | error | `AUTHORITY-CHECK` on a field the authorization object does not have |

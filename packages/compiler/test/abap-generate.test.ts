@@ -87,11 +87,16 @@ describe("EML parser", () => {
     const temporary = parseEml(statementTokens("CONVERT KEY OF zrt_r_order FROM TEMPORARY VALUE #( %pid = m-%pid %tmp = m-%key ) TO key."));
     expect(temporary).toMatchObject({ kind: "convertKey", temporary: true });
     expect(temporary.kind === "convertKey" ? temporary.to.tokens.map((t) => t.str) : []).toEqual(["key"]);
-    expect(() => parseEml(statementTokens("CONVERT KEY OF (name) FROM pid TO key."))).toThrow(/dynamic entity name/);
+    expect(parseEml(statementTokens("CONVERT KEY OF (name) FROM pid TO key."))).toMatchObject({ kind: "convertKey", name: { tokens: [{ str: "name" }] } });
   });
 
-  it("rejects the dynamic form", () => {
-    expect(() => parseEml(statementTokens("MODIFY ENTITIES OPERATIONS lt_operations FAILED DATA(f)."))).toThrow(/OPERATIONS/);
+  it("reads the dynamic forms (D239)", () => {
+    expect(parseEml(statementTokens("MODIFY ENTITIES IN LOCAL MODE OPERATIONS lt_operations FAILED DATA(f)."))).toMatchObject({ kind: "operations", statement: "modify", mode: "local", operations: { tokens: [{ str: "lt_operations" }] } });
+    expect(parseEml(statementTokens("READ ENTITIES OPERATIONS lt_operations."))).toMatchObject({ kind: "operations", statement: "read" });
+    expect(parseEml(statementTokens("GET PERMISSIONS ONLY GLOBAL FEATURES OPERATIONS lt_permissions."))).toMatchObject({ kind: "operations", statement: "permissions", only: "GLOBAL FEATURES" });
+    expect(parseEml(statementTokens("SET LOCKS lt_locks FAILED f."))).toMatchObject({ kind: "operations", statement: "locks" });
+    expect(parseEml(statementTokens("COMMIT ENTITIES RESPONSES OF roots FAILED f."))).toMatchObject({ kind: "commit", dynamic: { roots: { tokens: [{ str: "roots" }] } } });
+    expect(() => parseEml(statementTokens("READ ENTITIES OPERATIONS lt_operations MAPPED m."))).toThrow(/unexpected MAPPED|MAPPED/);
   });
 });
 
@@ -125,6 +130,17 @@ describe("ABAP generation of the fixture", () => {
     }
     // the failed responses keep it
     expect(structure("ts_e1_failr")).toContain("%assoc");
+  });
+
+  it("gives the tables of the derived types the secondary keys of SAP (D241)", () => {
+    const project = loadProject(FIXTURE_DIR);
+    const { model } = buildModel(project);
+    if (model === undefined) throw new Error("no model");
+    const types = abapSources(project, model, new Diagnostics()).find((s) => s.fileName.startsWith(I))?.content ?? "";
+    const keys = (table: string): string[] => [...(new RegExp(`\\b${table} TYPE STANDARD TABLE OF \\w+ WITH EMPTY KEY([^.,]*)`).exec(types)?.[1] ?? "").matchAll(/SORTED KEY (.+?) COMPONENTS (.+)/g)].map((m) => `${m[1]}: ${m[2]}`);
+    expect(keys("tt_e1_keys")).toEqual(["entity: traveluuid", "id: traveluuid"]);
+    expect(keys("tt_e1_cre")).toEqual(["cid: %cid", "entity: traveluuid", "id: traveluuid"]);
+    expect(keys("tt_e1_b1_link")).toEqual(["entity: source-traveluuid", "id: source-traveluuid"]);
   });
 
   it("keeps the line numbers of the original sources", async () => {
@@ -188,11 +204,14 @@ describe("ABAP generation of the fixture", () => {
     expect(readFixture(ABP).split("\n")[(error?.line ?? 0) - 1]).toContain("%element-EndDate");
   });
 
-  it("reports EML on a projection and unsupported statements", async () => {
+  it("accepts EML on a projection (D227) and reports unsupported statements", async () => {
     const projection = await generate({ [ABP]: (c) => c.replace("MODIFY ENTITIES OF zrt_r_travel IN LOCAL MODE\n      ENTITY Travel\n        EXECUTE reCalcTotalPrice\n        FROM CORRESPONDING #( keys ).", "MODIFY ENTITIES OF zrt_c_travel\n      ENTITY Travel\n        EXECUTE acceptTravel\n        FROM CORRESPONDING #( keys ).") });
-    expect(projection.diagnostics).toContainEqual(expect.objectContaining({ code: "ABP007", message: expect.stringContaining("projection ZRT_C_TRAVEL") }));
-    const permissions = await generate({ [ABP]: (c) => c.replace("    DELETE travels WHERE OverallStatus IS NOT INITIAL.", "    GET PERMISSIONS ONLY GLOBAL AUTHORIZATION ENTITY zrt_r_travel REQUEST VALUE #( %update = if_abap_behv=>mk-on ) RESULT DATA(p).\n    DELETE travels WHERE OverallStatus IS NOT INITIAL.") });
-    expect(permissions.diagnostics).toContainEqual(expect.objectContaining({ code: "ABP007", message: "GET PERMISSIONS is not supported" }));
+    expect(projection.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    const renamed = await generate({
+      [ABP]: (c) => c.replace("MODIFY ENTITIES OF zrt_r_travel IN LOCAL MODE\n      ENTITY Travel\n        EXECUTE reCalcTotalPrice\n        FROM CORRESPONDING #( keys ).", "MODIFY ENTITIES OF zrt_c_travel\n      ENTITY Travel\n        EXECUTE acceptTravel\n        FROM CORRESPONDING #( keys )."),
+      "zrt_c_travel.ddls.asddls": (c) => c.replace("      CreatedBy,", "      CreatedBy as Author,"),
+    });
+    expect(renamed.diagnostics).toContainEqual(expect.objectContaining({ code: "ABP007", message: expect.stringContaining("Author") }));
     const write = await generate({ [ABP]: (c) => c.replace("    DELETE travels WHERE OverallStatus IS NOT INITIAL.", "    UPDATE zrt_travel SET description = 'x' WHERE travel_id = '1'.\n    DELETE travels WHERE OverallStatus IS NOT INITIAL.") });
     expect(write.diagnostics).toContainEqual(expect.objectContaining({ code: "ABP007", message: expect.stringContaining("UPDATE on a database table is only possible in the saver class") }));
     const loop = await generate({ [ABP]: (c) => c.replace("    DELETE travels WHERE OverallStatus IS NOT INITIAL.", "    SELECT travel_id FROM zrt_travel INTO @DATA(one_id).\n    ENDSELECT.\n    DELETE travels WHERE OverallStatus IS NOT INITIAL.") });
@@ -265,7 +284,7 @@ describe("ABAP generation of the fixture", () => {
       "    UPDATE zrt_travel FROM TABLE @update-travel INDICATORS SET STRUCTURE %control MAPPING FROM ENTITY.",
       "    DELETE zrt_booking FROM TABLE @delete-booking MAPPING FROM ENTITY.",
       "    DATA ls_travel TYPE zrt_travel.",
-      "    UPDATE zrt_travel SET description = @ls_travel-description WHERE travel_uuid = @ls_travel-travel_uuid.",
+      "    UPDATE zrt_travel SET description = @( zrap_eml=>sql_value( ls_travel-description ) ) WHERE travel_uuid = @ls_travel-travel_uuid.",
       "    INSERT zrt_travel FROM @ls_travel.",
       "    MODIFY zrt_travel FROM TABLE @( VALUE #( ( ls_travel ) ) ).",
       "    INSERT INTO zrt_travel VALUES @ls_travel.",
@@ -286,7 +305,8 @@ describe("ABAP generation of the fixture", () => {
     expect(rewritten).toContain("zrap_eml=>sql_write_table( operation = `MODIFY` table = `ZRT_TRAVEL` rows = VALUE #( ( ls_travel ) ) ).");
     expect(rewritten).toContain("zrap_eml=>sql_write_table( operation = `DELETE` table = `ZRT_TRAVEL` row = ls_travel ).");
     expect(rewritten.match(/sql_write_table\( operation = `INSERT`/g)).toHaveLength(2);
-    expect(rewritten).toContain("UPDATE zrt_travel SET description = @ls_travel-description WHERE travel_uuid = @ls_travel-travel_uuid.");
+    // D218: the value of a SET, exactly
+    expect(rewritten).toContain("UPDATE zrt_travel SET description = @( zrap_eml=>sql_value( ls_travel-description ) ) WHERE travel_uuid = @ls_travel-travel_uuid.");
     // no saver, a saver without save option
     const missing = await generate({ "zrt_r_travel.bdef.asbdef": additional });
     expect(missing.diagnostics).toContainEqual(expect.objectContaining({ code: "ABP002", message: expect.stringContaining("needs a saver class") }));

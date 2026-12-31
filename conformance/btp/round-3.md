@@ -228,6 +228,26 @@ and not those of round 2: they all live on the same trial.
    the types of the parameters of `get_properties`, `get_comm_system_id` and `query_ca`, and the
    components of `ty_query`. If the trial offers the app *Communication Arrangements*, create a
    scenario with two additional properties, fill one, and note what `get_properties` returns.
+9h. **Small questions of D216 and D229**, in any repository of the steps above: open
+   `CX_SY_OPEN_SQL_DB` in ADT and note its superclasses and the types of `SQLCODE` and `SQLMSG`; open
+   `CL_ABAP_TESTDOUBLE` and note the parameters of `CREATE` and `CONFIGURE_CALL`, and the interfaces
+   that `CONFIGURE_CALL( )` and `AND_EXPECT( )` return. Open
+   `IF_ABAP_BEHV` and note the constants `PERM` (D233) and `OP` (D239) with their values. Open
+   `CX_BGMC_OPERATION` and note the type of `RETRY_SETTINGS` (D230). In the ABAP documentation of the
+   release, or with a `GET PERMISSIONS` on `ZRT_R_TRAVEL`, note the names of the components of
+   `PERM-F` and what a key without an instance gives in `FAILED`. Copy them into `results/classes.md`.
+9i. **Conversions of the CDS views** ([D232](../../docs/DECISIONS.md)), if the trial has exchange rates: with
+   a view entity that selects `currency_conversion( … )` in both directions of a pair whose rate is
+   kept in one only, note whether the inverted rate is used; and with `unit_conversion( … )`, what one
+   month in days and one year in days give. Into `results/conversions.md`.
+9j. **Regular expressions and late numbering with draft** ([D238](../../docs/DECISIONS.md),
+   [D240](../../docs/DECISIONS.md)): in a class run with F9, `SELECT SINGLE` from `I_Language` with
+   `locate_regexpr_after( pcre = 'b', value = 'abc' )` and with `replace_regexpr( pcre = 'a|ab', value = 'ab',
+   with = 'x' )`; in a view entity, `replace_regexpr( pcre => '\\\\d', … )` on a value with a digit, and on one
+   with a backslash. With a managed business object with draft and `late numbering`: the key of the
+   entity type in the `$metadata`, the URL of an active instance and of a new draft in the preview, and
+   with F2 on `DATA(links)` of `READ … LINK`, on `keys` and on `mapped` the secondary keys and their
+   components (D241). Into `results/late-draft.md`.
 10. **Bring back** the `results/` folders to `conformance/btp/<release>/round-3/` (exact texts, no
    user name, key or host).
 

@@ -13,6 +13,7 @@ import type { UnitTestPlan, UnitTestResult } from "@open-rap/model";
 import { newBusinessObject } from "../src/authoring/new.js";
 import { generateApplication } from "../src/build.js";
 import { main } from "../src/cli.js";
+import { formatCoverage } from "../src/coverage.js";
 import { loadProject } from "../src/input/project.js";
 import { runTests } from "../src/test.js";
 import { FIXTURE_DIR, fixtureVariant, lf } from "./helpers.js";
@@ -179,6 +180,77 @@ describe("rapt test", () => {
       expect(existsSync(path.join(plain.dir, ".rapt", "test", "abap", "tests.json"))).toBe(true);
     } finally {
       plain.cleanup();
+    }
+  });
+});
+
+describe("rapt test --coverage (D237)", () => {
+  it("counts the ABAP statements the tests run, by method and line, and writes them as LCOV", async () => {
+    const main = `CLASS zrt_cl_round3_unit DEFINITION PUBLIC FINAL CREATE PUBLIC.
+  PUBLIC SECTION.
+    METHODS sign IMPORTING number TYPE i RETURNING VALUE(result) TYPE string.
+    METHODS total IMPORTING up_to TYPE i RETURNING VALUE(result) TYPE i.
+    METHODS never.
+ENDCLASS.
+CLASS zrt_cl_round3_unit IMPLEMENTATION.
+  METHOD sign.
+    DATA text TYPE string.
+    IF number < 0.
+      text = 'minus'.
+    ELSEIF number = 0.
+      text = 'zero'.
+    ELSE.
+      text = 'plus'.
+    ENDIF.
+    result = text.
+    IF number > 100. RETURN. ENDIF.
+  ENDMETHOD.
+  METHOD total.
+    DO up_to TIMES.
+      result = result + sy-index.
+    ENDDO.
+    CHECK result > 1000.
+    result = 1000.
+  ENDMETHOD.
+  METHOD never.
+    RETURN.
+  ENDMETHOD.
+ENDCLASS.
+`;
+    const tests = `CLASS ltc_cover DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
+  PRIVATE SECTION.
+    METHODS signs FOR TESTING.
+ENDCLASS.
+CLASS ltc_cover IMPLEMENTATION.
+  METHOD signs.
+    DATA(cut) = NEW zrt_cl_round3_unit( ).
+    cl_abap_unit_assert=>assert_equals( act = cut->sign( 5 ) exp = 'plus' ).
+    cl_abap_unit_assert=>assert_equals( act = cut->sign( -5 ) exp = 'minus' ).
+    cl_abap_unit_assert=>assert_equals( act = cut->total( 3 ) exp = 6 ).
+  ENDMETHOD.
+ENDCLASS.
+`;
+    const covered = unitVariant({ "zrt_cl_round3_unit.clas.abap": main, [TESTS]: tests });
+    try {
+      const result = await runTests(covered.dir, { coverage: true, filter: "LTC_COVER" });
+      expect(result.diagnostics.errors()).toEqual([]);
+      expect(result.error).toBeUndefined();
+      expect(result.tests).toMatchObject([{ status: "passed" }]);
+      const file = result.coverage?.find((f) => f.file === "src/zrt_cl_round3_unit.clas.abap");
+      expect(file?.methods).toEqual([
+        { name: "ZRT_CL_ROUND3_UNIT->SIGN", line: 8, statements: 8, covered: 6 },
+        { name: "ZRT_CL_ROUND3_UNIT->TOTAL", line: 20, statements: 4, covered: 3 },
+        { name: "ZRT_CL_ROUND3_UNIT->NEVER", line: 27, statements: 1, covered: 0 },
+      ]);
+      expect(Object.fromEntries((file?.lines ?? []).map((l) => [l.line, l.hits]))).toMatchObject({ 10: 2, 11: 1, 13: 0, 15: 1, 17: 2, 18: 0, 22: 3, 25: 0, 28: 0 });
+      // the test classes are not counted
+      expect(result.coverage?.some((f) => f.file.includes("testclasses"))).toBe(false);
+      const lcov = readFileSync(result.lcov as string, "utf8");
+      expect(lcov).toContain("SF:src/zrt_cl_round3_unit.clas.abap\nFN:8,ZRT_CL_ROUND3_UNIT->SIGN\nFNDA:1,ZRT_CL_ROUND3_UNIT->SIGN");
+      expect(lcov).toContain("DA:13,0");
+      expect(formatCoverage(result.coverage ?? [])).toContain("ZRT_CL_ROUND3_UNIT->TOTAL: line 25");
+    } finally {
+      covered.cleanup();
     }
   });
 });

@@ -5,6 +5,8 @@
       RESULT DATA(travels).
     DATA(travel) = travels[ 1 ].
     TRY.
+        " D230: fails and runs again until the others have written the travel
+        cl_bgmc_process_factory=>get_default( )->create( )->set_name( `retried` )->set_operation( NEW lcl_job_retried( travel = travel-TravelUUID ) )->save_for_execution( ).
         DATA(controlled) = cl_bgmc_process_factory=>get_default( )->create(
           )->set_name( `controlled` )->set_operation( NEW lcl_job_controlled( travel = travel-TravelUUID text = `set in the background (controlled)` )
           )->save_for_execution( ).

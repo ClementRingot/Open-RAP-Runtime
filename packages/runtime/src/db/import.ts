@@ -395,9 +395,14 @@ function keyPredicate(type: ODataEntityType, values: Record<string, unknown>, ac
     const value = values[property];
     return edm === "Edm.String" ? `'${String(value).replace(/'/g, "''")}'` : String(value);
   };
-  const keys = type.keys.filter((k) => k !== "IsActiveEntity");
+  const keys = type.keys.filter((k) => k !== "IsActiveEntity" && k !== "DraftUUID");
   if (active === undefined && keys.length === 1) return `(${encodeURIComponent(literal(keys[0] as string))})`;
-  return `(${[...keys.map((k) => `${k}=${encodeURIComponent(literal(k))}`), ...(active === undefined ? [] : [`IsActiveEntity=${active}`])].join(",")})`;
+  return `(${[
+    ...keys.map((k) => `${k}=${encodeURIComponent(literal(k))}`),
+    // D240: the initial DraftUUID, of an active instance or of the draft that Edit made of it
+    ...(type.keys.includes("DraftUUID") ? ["DraftUUID=00000000-0000-0000-0000-000000000000"] : []),
+    ...(active === undefined ? [] : [`IsActiveEntity=${active}`]),
+  ].join(",")})`;
 }
 
 /**
@@ -487,7 +492,7 @@ export async function importRecords(model: Model, service: ODataService, setName
       fail(errors.join("; "));
       continue;
     }
-    const keys = type.keys.filter((k) => k !== "IsActiveEntity");
+    const keys = type.keys.filter((k) => k !== "IsActiveEntity" && k !== "DraftUUID");
     const keyed = keys.every((k) => body[k] !== undefined);
     try {
       // an existing instance: changed (update)
@@ -540,7 +545,7 @@ export async function importRecords(model: Model, service: ODataService, setName
           const theirs = parentType.properties.find((p) => p.field === pair.target || p.name === pair.target);
           if (own !== undefined && theirs !== undefined && body[own.name] !== undefined) parentKeys[theirs.name] = body[own.name];
         }
-        const parentKeyNames = parentType.keys.filter((k) => k !== "IsActiveEntity");
+        const parentKeyNames = parentType.keys.filter((k) => k !== "IsActiveEntity" && k !== "DraftUUID");
         if (!parentKeyNames.every((k) => parentKeys[k] !== undefined)) {
           fail(`the keys of the parent ${parentSet.name} (${toParent.on.map((p) => type.properties.find((x) => x.field === p.source || x.name === p.source)?.name ?? p.source).join(", ")}) are required`);
           continue;

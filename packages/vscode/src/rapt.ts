@@ -331,7 +331,7 @@ export type AppDevEvent =
   | { type: "error"; message: string }
   | { type: "failed"; running: boolean }
   | { type: "database-reset" }
-  | { type: "ready"; url: string }
+  | { type: "ready"; url: string; inspect?: number }
   | { type: "server-failed" }
   | { type: "server-stopped"; code: number }
   | { type: "log"; stream: "stdout" | "stderr"; line: string };
@@ -346,13 +346,37 @@ export type DevEvent =
   | { type: "launchpad-failed"; message: string };
 
 /** `rapt dev <root>`: one application. */
-export function devArgs(root: string, port: number): string[] {
-  return ["dev", root, "--port", String(port), "--json"];
+export function devArgs(root: string, port: number, inspect?: number): string[] {
+  return ["dev", root, "--port", String(port), "--json", ...(inspect === undefined ? [] : ["--inspect", "--inspect-port", String(inspect)])];
+}
+
+/**
+ * The debug session of a business object (D219): the JavaScript debugger of VS Code on the server
+ * of `rapt dev --inspect`. Its breakpoints are in the ABAP files, by the source maps of the
+ * modules; it steps over what is not ABAP of the project (the runtime, the generated classes) and
+ * attaches again when a save has restarted the server.
+ */
+export function debugConfiguration(root: string, inspect: number, name = "RAP: debug the ABAP code", folder: "dev" | "test" = "dev"): Record<string, unknown> & { type: string; request: string; name: string } {
+  const generated = `${root.replace(/\\/g, "/")}/.rapt/${folder}`;
+  return {
+    type: "node",
+    request: "attach",
+    name,
+    address: "127.0.0.1",
+    port: inspect,
+    // rapt dev restarts its server at each save; rapt test ends, and waits for the debugger to begin (D231)
+    ...(folder === "dev" ? { restart: true } : { continueOnAttach: true }),
+    timeout: 60_000,
+    sourceMaps: true,
+    outFiles: [`${generated}/abap/**/*.mjs`],
+    resolveSourceMapLocations: [`${generated}/abap/**`],
+    skipFiles: ["<node_internals>/**", "**/node_modules/**", `${generated}/*.mjs`, `${generated}/abap/src/**`, "**/packages/runtime/**", "**/vendor/**"],
+  };
 }
 
 /** `rapt launchpad dev <launchpad.json>`: the launchpad and each application with sources (D75). */
-export function launchpadDevArgs(file: string): string[] {
-  return ["launchpad", "dev", file, "--json"];
+export function launchpadDevArgs(file: string, inspect?: number): string[] {
+  return ["launchpad", "dev", file, "--json", ...(inspect === undefined ? [] : ["--inspect", "--inspect-port", String(inspect)])];
 }
 
 /** The session of rapt dev of the extension: one application, or the launchpad of the workspace. */
@@ -561,6 +585,8 @@ export interface TestRunResult extends RaptResult {
     duration: number;
     alerts: Array<{ message: string; expected?: string; actual?: string; differences?: string[]; file?: string; line?: number }>;
   }>;
+  /** `rapt test --coverage` (D237). */
+  coverage?: Array<{ path: string; statements: number; covered: number; methods: Array<{ name: string; line: number; statements: number; covered: number }>; lines: Array<{ line: number; hits: number }> }>;
 }
 
 /** Runs `rapt <command> … --json` and returns its result; `signal` stops it, `onStderr` gets what it writes meanwhile. */

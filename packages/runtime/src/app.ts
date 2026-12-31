@@ -28,6 +28,7 @@ import { BUSINESS_USER_TABLE, BusinessUsers } from "./auth/business-users.js";
 import { AbapUsers } from "./auth/abap-users.js";
 import type { Kysely } from "kysely";
 import { startJobScheduler } from "./abap/jobs.js";
+import { startOutbox } from "./abap/outbox.js";
 import { startDraftCleanup } from "./rap/old-drafts.js";
 import { Notifications } from "./abap/notifications.js";
 import { Administration } from "./admin.js";
@@ -49,6 +50,8 @@ export interface AppOptions {
   csrfSecret?: string;
   /** D135: the scheduler of the application jobs (default true; false for a command, D144). */
   jobs?: boolean;
+  /** D230: the work left after a commit by an application that stopped, and its retries (default true; false for a command). */
+  outbox?: boolean;
   logger?: FastifyServerOptions["logger"];
   /** Factory of the write handler, given the service and the reads (default: the managed RAP runtime of `rap`). */
   writes?: (service: ServiceRuntime, read: ReadEngine, db: Database) => WriteHandler;
@@ -128,6 +131,16 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
     let stop: () => void = () => undefined;
     app.addHook("onReady", async () => {
       stop = startJobScheduler(rap, db);
+    });
+    app.addHook("onClose", async () => stop());
+  }
+  // D230: the background processes, events and e-mails an application that stopped left behind
+  if (options.rap !== undefined && options.db !== undefined && options.outbox !== false) {
+    const rap = options.rap;
+    const db = options.db as unknown as Kysely<unknown>;
+    let stop: () => Promise<void> = async () => undefined;
+    app.addHook("onReady", async () => {
+      stop = startOutbox(rap, db);
     });
     app.addHook("onClose", async () => stop());
   }

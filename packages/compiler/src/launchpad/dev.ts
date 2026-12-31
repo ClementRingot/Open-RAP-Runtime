@@ -111,6 +111,8 @@ export interface LaunchpadDevOptions {
   /** @open-rap/runtime package (default: next to the compiler). */
   runtimeDir?: string;
   env?: Record<string, string | undefined>;
+  /** `rapt launchpad dev --inspect` (D231): the port of the debugger of the first application, the next ones follow. */
+  inspect?: number;
   out?: (line: string) => void;
   err?: (line: string) => void;
   /** Events (`rapt launchpad dev --json`); replaces the text output. */
@@ -267,6 +269,8 @@ export class LaunchpadDevSession {
         env: { ...this.env, ...this.appEnv(app.id) },
         ...(app.service === undefined ? {} : { service: app.service }),
         ...(this.options.runtimeDir === undefined ? {} : { runtimeDir: this.options.runtimeDir }),
+        // each application is a process of its own: a debugger each, in the order of launchpad.json
+        ...(this.options.inspect === undefined ? {} : { inspect: this.options.inspect + plan.apps.indexOf(app) }),
         events: (event) => this.onAppEvent(app, event),
       });
       this.sessions.set(app.id, { app, session });

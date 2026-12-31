@@ -20,8 +20,9 @@ import {
   type HierarchyModel,
   type TableModel,
   isNumeric,
+  viewParameterSetting,
 } from "@open-rap/model";
-import { parseCds, type CdsElementAst, type CdsEntityAst, type CdsMetadataExtensionAst } from "../cds/adapter.js";
+import { parseCds, type CdsElementAst, type CdsEntityAst, type CdsLoc, type CdsMetadataExtensionAst } from "../cds/adapter.js";
 import { parseBuiltInType } from "../ddic/catalog.js";
 import type { Diagnostics } from "../diagnostics.js";
 import { filesOfType, type Project, type SourceFile } from "../input/project.js";
@@ -60,6 +61,7 @@ export class EntityResolver {
     private readonly dictionary: Dictionary,
     private diagnostics: Diagnostics,
   ) {
+    const viewExtensions: ParsedEntity[] = [];
     for (const file of filesOfType(project, "DDLS").filter((f) => f.extension === "asddls")) {
       const result = parseCds(file.fileName, file.content);
       if (!result.ok) {
@@ -67,11 +69,14 @@ export class EntityResolver {
       } else if ("entity" in result) {
         if (result.entity.kind === "other") this.unsupported(result.entity, file);
         // an extension has the name of the view it extends: it is not its definition
-        if (result.entity.statement !== VIEW_EXTENSION) {
+        if (result.entity.statement === VIEW_EXTENSION) {
+          viewExtensions.push({ ast: result.entity, file });
+        } else {
           this.parsed.set(result.entity.name.toUpperCase(), { ast: result.entity, file });
         }
       }
     }
+    for (const extension of viewExtensions) this.extend(extension);
     for (const file of filesOfType(project, "DDLX").filter((f) => f.extension === "asddlxs")) {
       const result = parseCds(file.fileName, file.content);
       if (!result.ok) {
@@ -102,12 +107,51 @@ export class EntityResolver {
     const at = { file: file.path, ...ast.loc };
     if (ast.statement === TABLE_FUNCTION) {
       this.diagnostics.error("CDS002", `${ast.name}: table functions are not supported (AMDP runs SQLScript, the language of SAP HANA)`, at);
-    } else if (ast.statement === VIEW_EXTENSION) {
-      this.diagnostics.error("CDS002", `${ast.name}: extend view entity is not supported: add its elements to the view`, at);
-    } else {
+    } else if (ast.statement !== VIEW_EXTENSION) {
       const words = ast.statement.replace(/^CDS/, "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
       this.diagnostics.warning("CDS002", `${ast.name}: "${words}" is not supported: this source is ignored`, at);
     }
+  }
+
+  /**
+   * D226: `extend view entity V with { … }`: its elements and associations are those of the view,
+   * after its own, whatever file they are in; their diagnostics are on the extension.
+   */
+  private extend({ ast, file }: ParsedEntity): void {
+    const at = { file: file.path, line: ast.loc.line, column: ast.loc.column };
+    const view = this.parsed.get(ast.name.toUpperCase());
+    if (view === undefined) {
+      this.diagnostics.error("CDS003", `extend view entity ${ast.name}: unknown view ${ast.name} (no DDLS in the sources)`, at);
+      return;
+    }
+    if ((view.ast.kind !== "view" && view.ast.kind !== "projection") || view.file.component !== file.component) {
+      this.diagnostics.error("CDS002", `extend view entity ${ast.name}: only a view entity or a projection view of the project can be extended`, at);
+      return;
+    }
+    if ((view.ast.unions ?? []).length > 0 || view.ast.groupBy !== undefined) {
+      this.diagnostics.error("CDS002", `extend view entity ${ast.name}: the extension of a view with UNION or GROUP BY is not supported`, at);
+      return;
+    }
+    const taken = new Set([...view.ast.elements.map((e) => e.name.toUpperCase()), ...view.ast.associations.map((a) => a.alias.toUpperCase())]);
+    const own = <T extends { loc: CdsLoc }>(items: T[], name: (item: T) => string): T[] =>
+      items.flatMap((item) => {
+        const loc = { ...item.loc, file: file.path };
+        if (taken.has(name(item).toUpperCase())) {
+          this.diagnostics.error("CDS002", `extend view entity ${ast.name}: the element ${name(item)} exists already`, { file: file.path, line: loc.line, column: loc.column });
+          return [];
+        }
+        return [{ ...item, loc }];
+      });
+    // `Travel.Field`: an element of the data source, by its name or its alias
+    const prefixes = [view.ast.source, view.ast.sourceAlias].flatMap((p) => (p === undefined ? [] : [p.toUpperCase()]));
+    for (const element of ast.elements) {
+      if (element.path !== undefined && element.path.length > 1 && prefixes.includes((element.path[0] ?? "").toUpperCase())) element.path = element.path.slice(1);
+    }
+    // an association of the extension is listed in its elements too, as an exposure
+    const associations = own(ast.associations, (a) => a.alias);
+    const exposed = new Set(ast.associations.map((a) => a.alias.toUpperCase()));
+    view.ast.elements.push(...own(ast.elements.filter((e) => !(e.path?.length === 1 && exposed.has((e.path[0] ?? "").toUpperCase()))), (e) => e.name));
+    view.ast.associations.push(...associations);
   }
 
   public has(name: string): boolean {
@@ -205,8 +249,8 @@ export class EntityResolver {
 
   // -------------------------------------------------------------------------------------------
 
-  private loc(file: SourceFile, loc: { line: number; column: number }): { file: string; line: number; column: number } {
-    return { file: file.path, line: loc.line, column: loc.column };
+  private loc(file: SourceFile, loc: CdsLoc): { file: string; line: number; column: number } {
+    return { file: loc.file ?? file.path, line: loc.line, column: loc.column };
   }
 
   private entityAnnotations(parsed: ParsedEntity): Annotations {
@@ -382,10 +426,6 @@ export class EntityResolver {
     // D104: the joined data sources, by alias
     const joined = new Map<string, { kind: "inner" | "left" | "right" | "cross"; alias: string; table?: TableModel; entity?: EntityModel; ast: NonNullable<CdsEntityAst["joins"]>[number] }>();
     for (const join of ast.joins ?? []) {
-      if (join.kind === "right" || join.kind === "cross") {
-        this.diagnostics.error("CDS002", `${ast.name}: ${join.kind === "right" ? "right outer" : "cross"} joins are not supported yet (inner and left outer joins are)`, this.loc(file, join.loc));
-        continue;
-      }
       if (join.error !== undefined) {
         this.diagnostics.error("CDS002", `${ast.name}: ON condition of the join of ${join.source}: ${join.error} is not supported yet`, this.loc(file, join.loc));
         continue;
@@ -444,7 +484,8 @@ export class EntityResolver {
         continue; // association exposure
       }
       // D107: $parameters.x, $session.x: an expression of the select list
-      if (path.length > 1 && (path[0] ?? "").startsWith("$")) {
+      // D222: Type.#CONSTANT, a constant of an enumerated type
+      if (path.length > 1 && ((path[0] ?? "").startsWith("$") || (path.length === 2 && (path[1] ?? "").startsWith("#")))) {
         slots.push(asPathElement(element, path));
         continue;
       }
@@ -502,7 +543,7 @@ export class EntityResolver {
       joined: joinedColumn,
       parameter: (name) => {
         const p = parameters.find((x) => same(x.name, name));
-        return p === undefined ? undefined : { name: p.name, setting: parameterSetting(ast.name, p.name), type: p.type };
+        return p === undefined ? undefined : { name: p.name, setting: viewParameterSetting(ast.name, p.name), type: p.type };
       },
       column: (name) => {
         if (table !== undefined) {
@@ -525,7 +566,7 @@ export class EntityResolver {
         try {
           const on = source.ast.on === undefined ? undefined : resolveCondition(source.ast.on, { ...scope, dictionary: this.dictionary, element: () => undefined });
           joins.sources.push({
-            kind: source.kind as "inner" | "left",
+            kind: source.kind,
             alias: source.alias,
             ...(source.table === undefined ? {} : { table: source.table.name }),
             ...(source.entity === undefined ? {} : { entity: source.entity.name }),
@@ -763,7 +804,7 @@ export class EntityResolver {
       element: () => undefined,
       parameter: (name) => {
         const p = parameters.find((x) => same(x.name, name));
-        return p === undefined ? undefined : { name: p.name, setting: parameterSetting(ast.name, p.name), type: p.type };
+        return p === undefined ? undefined : { name: p.name, setting: viewParameterSetting(ast.name, p.name), type: p.type };
       },
       node: attributeType,
       dictionary: this.dictionary,
@@ -1441,8 +1482,4 @@ function unionCompatible(first: AbapType, other: AbapType): boolean {
   return first.kind === other.kind;
 }
 
-/** D107: the setting of the transaction a parameter of an entity is read from. */
-export function parameterSetting(entity: string, parameter: string): string {
-  return `rapt.p_${entity.toLowerCase().replace(/[^a-z0-9_]/g, "_")}__${parameter.toLowerCase()}`;
-}
 

@@ -16,6 +16,8 @@ Source code, issues and releases: [GitHub](https://github.com/ClementRingot/Open
 - **Testing** view: the ABAP Unit tests of the projects (test includes `.clas.testclasses.abap` and
   global test classes), run all together, by class or one by one, also from the margin of the
   editor; a failure is shown at the line of its assertion, with the expected and actual values.
+  *Debug Test* stops at the breakpoints of the tests and of the ABAP code they call; *Run Test with
+  Coverage* shows the ABAP statements they run.
 - **RAP Objects** view: the objects of the project grouped as in the project explorer of ADT
   (dictionary, data definitions, behavior definitions, services…); each service binding shows
   its kind, `UI` or `Web API`.
@@ -29,6 +31,10 @@ Source code, issues and releases: [GitHub](https://github.com/ClementRingot/Open
 - **RAP: Start rapt dev**: the application runs with a PGlite database and is rebuilt on each
   save. The status bar shows the state (building, ready, errors) and opens the application in one
   click.
+- **RAP: Debug the ABAP code**: set a breakpoint in the margin of an ABAP file, run the command, and
+  the next request that reaches the line stops there, with the variables shown as ABAP. `F5` with a
+  configuration of type `rapt` does the same. On an application of a launchpad that runs, the
+  launchpad starts again with a debugger for each application.
 - **RAP: Start the launchpad (rapt dev, all the applications)**: `rapt launchpad dev`, every
   application of `launchpad.json` in development on the port of its URL (8081, 8082…), behind the
   launchpad on `http://localhost:8090/`; each save rebuilds its application. Also in the context
@@ -104,6 +110,7 @@ the `rapt` command of the PATH.
 | `rapt.checkOnSave` | `true` | check on each save |
 | `rapt.dev.port` | `8080` | port of the application |
 | `rapt.dev.openUi` | `true` | open the browser when rapt dev starts |
+| `rapt.debug.port` | `9229` | port of the debugger, on this computer only; the tests take the next one, the applications of a launchpad one each from this one on |
 | `rapt.new.prefix` | `Z` | prefix proposed for a new business object |
 | `rapt.terminal.addToPath` | `true` | `rapt` on the PATH of the integrated terminals |
 | `rapt.agent.enabled` | `true` | MCP server of rapt for the agent mode of VS Code |

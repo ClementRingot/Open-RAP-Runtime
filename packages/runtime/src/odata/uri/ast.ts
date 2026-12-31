@@ -32,7 +32,7 @@ export interface QueryOptions {
   skip?: number;
   count?: boolean;
   search?: string;
-  /** `$apply` (data aggregation, D52): filter, then one groupby or aggregate. */
+  /** `$apply` (data aggregation, D52, D235). */
   apply?: ApplyStep[];
   /**
    * D133: the stream property whose content is read (never from the URL); the others are read as
@@ -58,6 +58,11 @@ export type ApplyStep =
   /** D108: the transformations of a recursive hierarchy, as OpenUI5 sends them. */
   | { kind: "search"; search: string }
   | { kind: "orderby"; orderby: OrderItem[] }
+  /** D235: the first `count` rows, by a property (topcount, bottomcount) or in the order so far. */
+  | { kind: "topcount" | "bottomcount"; count: number; property: string }
+  | { kind: "skip" | "top"; count: number }
+  | { kind: "identity" }
+  | { kind: "concat"; branches: ApplyStep[][] }
   | HierarchyStep;
 
 /**

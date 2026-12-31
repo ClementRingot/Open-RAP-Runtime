@@ -43,6 +43,21 @@ const IF_ABAP_BEHV = `INTERFACE if_abap_behv PUBLIC.
       END OF f,
     END OF fc.
   CONSTANTS:
+    BEGIN OF perm,
+      BEGIN OF o,
+        enabled      TYPE t_xflag VALUE '00',
+        disabled     TYPE t_xflag VALUE '01',
+        unauthorized TYPE t_xflag VALUE '02',
+      END OF o,
+      BEGIN OF f,
+        unrestricted     TYPE t_xflag VALUE '00',
+        mandatory        TYPE t_xflag VALUE '01',
+        read_only        TYPE t_xflag VALUE '02',
+        mandatory_create TYPE t_xflag VALUE '10',
+        read_only_update TYPE t_xflag VALUE '20',
+      END OF f,
+    END OF perm.
+  CONSTANTS:
     BEGIN OF cause,
       unspecific   TYPE t_fail_cause VALUE '00',
       unauthorized TYPE t_fail_cause VALUE '01',
@@ -62,6 +77,11 @@ const IF_ABAP_BEHV = `INTERFACE if_abap_behv PUBLIC.
         action    TYPE c LENGTH 1 VALUE 'A',
         create_ba TYPE c LENGTH 1 VALUE 'B',
       END OF m,
+      BEGIN OF r,
+        read     TYPE c LENGTH 1 VALUE 'R',
+        read_ba  TYPE c LENGTH 1 VALUE 'N',
+        function TYPE c LENGTH 1 VALUE 'F',
+      END OF r,
     END OF op.
 ENDINTERFACE.
 `;
@@ -396,12 +416,33 @@ const ZRAP_EML = `CLASS zrap_eml DEFINITION PUBLIC ABSTRACT FINAL.
       CHANGING mapped   TYPE any OPTIONAL
                failed   TYPE any OPTIONAL
                reported TYPE any OPTIONAL.
+    "! The dynamic forms (D239): MODIFY, READ, PERMISSIONS or LOCKS.
+    CLASS-METHODS operations
+      IMPORTING statement  TYPE string
+                local      TYPE abap_bool DEFAULT abap_false
+                privileged TYPE abap_bool DEFAULT abap_false
+                only       TYPE string OPTIONAL
+                operations TYPE ANY TABLE
+      CHANGING  mapped     TYPE ANY TABLE OPTIONAL
+                failed     TYPE ANY TABLE OPTIONAL
+                reported   TYPE ANY TABLE OPTIONAL.
     CLASS-METHODS read
       IMPORTING bdef   TYPE string
                 entity TYPE string
                 fields TYPE string OPTIONAL
                 keys   TYPE ANY TABLE
       CHANGING  result TYPE ANY TABLE OPTIONAL.
+    CLASS-METHODS permissions
+      IMPORTING bdef    TYPE string
+                entity  TYPE string
+                only    TYPE string
+                keys    TYPE ANY TABLE OPTIONAL
+                request TYPE any
+      CHANGING  result  TYPE any.
+    CLASS-METHODS set_locks
+      IMPORTING bdef   TYPE string
+                entity TYPE string
+                keys   TYPE ANY TABLE.
     CLASS-METHODS read_by_association
       IMPORTING bdef        TYPE string
                 entity      TYPE string
@@ -449,6 +490,11 @@ const ZRAP_EML = `CLASS zrap_eml DEFINITION PUBLIC ABSTRACT FINAL.
       IMPORTING bdef     TYPE string
       CHANGING  failed   TYPE any OPTIONAL
                 reported TYPE any OPTIONAL.
+    "! COMMIT ENTITIES RESPONSES [OF roots] (D239).
+    CLASS-METHODS commit_responses
+      IMPORTING roots    TYPE ANY TABLE OPTIONAL
+      CHANGING  failed   TYPE ANY TABLE OPTIONAL
+                reported TYPE ANY TABLE OPTIONAL.
     CLASS-METHODS rollback.
     "! RAISE ENTITY EVENT bdef~event FROM events (D134): in the late save phase only.
     CLASS-METHODS raise_event
@@ -488,6 +534,29 @@ const ZRAP_EML = `CLASS zrap_eml DEFINITION PUBLIC ABSTRACT FINAL.
                 table     TYPE string
                 rows      TYPE ANY TABLE OPTIONAL
                 row       TYPE any OPTIONAL.
+    "! A host variable in an expression of a select list (D217): its value for the next SELECT.
+    CLASS-METHODS sql_bind
+      IMPORTING name   TYPE string
+                value  TYPE any
+                quoted TYPE abap_bool DEFAULT abap_false.
+    "! The SELECTs behind UNION, INTERSECT or EXCEPT, for the next SELECT (D234).
+    CLASS-METHODS sql_set_operations
+      IMPORTING text TYPE string.
+    "! A query with common table expressions, WITH (D234).
+    CLASS-METHODS sql_query
+      IMPORTING text          TYPE string
+                corresponding TYPE abap_bool DEFAULT abap_false
+                appending     TYPE abap_bool DEFAULT abap_false
+      CHANGING  result        TYPE ANY TABLE.
+    "! An actual parameter of a view entity in FROM (D224), for the next SELECT.
+    CLASS-METHODS sql_parameter
+      IMPORTING view  TYPE string
+                name  TYPE string
+                value TYPE any.
+    "! A host variable of UPDATE dbtab SET col = @value (D218): its exact value as text.
+    CLASS-METHODS sql_value
+      IMPORTING value       TYPE any
+      RETURNING VALUE(text) TYPE string.
     "! DELETE DUPLICATES FROM itab [COMPARING …] (D180, ABAP 9.19): comparing is empty for the
     "! primary key, * for ALL FIELDS, else the components; the first row of each value stays.
     CLASS-METHODS delete_duplicates
@@ -537,6 +606,12 @@ CLASS zrap_eml IMPLEMENTATION.
   METHOD read.
   ENDMETHOD.
 
+  METHOD permissions.
+  ENDMETHOD.
+
+  METHOD set_locks.
+  ENDMETHOD.
+
   METHOD read_by_association.
   ENDMETHOD.
 
@@ -561,6 +636,12 @@ CLASS zrap_eml IMPLEMENTATION.
   METHOD commit_response.
   ENDMETHOD.
 
+  METHOD operations.
+  ENDMETHOD.
+
+  METHOD commit_responses.
+  ENDMETHOD.
+
   METHOD rollback.
   ENDMETHOD.
 
@@ -578,6 +659,26 @@ CLASS zrap_eml IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD sql_write.
+  ENDMETHOD.
+
+  METHOD sql_bind.
+    RETURN.
+  ENDMETHOD.
+
+  METHOD sql_set_operations.
+    RETURN.
+  ENDMETHOD.
+
+  METHOD sql_query.
+    RETURN.
+  ENDMETHOD.
+
+  METHOD sql_parameter.
+    RETURN.
+  ENDMETHOD.
+
+  METHOD sql_value.
+    RETURN.
   ENDMETHOD.
 
   METHOD sql_write_table.

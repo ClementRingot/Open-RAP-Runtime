@@ -80,6 +80,12 @@ export class SourceEdits {
     this.edits.push({ start: this.offset(first.row, first.col), end: this.offset(last.endRow, last.endCol), text });
   }
 
+  /** Inserts text before a token, which another edit may replace. */
+  public insertBefore(token: Tok, text: string): void {
+    const at = this.offset(token.row, token.col);
+    this.edits.push({ start: at, end: at, text });
+  }
+
   /** Replaces the text between two positions (1-based row/column, the end excluded), unless it overlaps an edit. */
   public replaceRange(start: { row: number; col: number }, end: { row: number; col: number }, text: string): boolean {
     const from = this.offset(start.row, start.col);
@@ -96,7 +102,7 @@ export class SourceEdits {
   }
 
   public apply(): string {
-    const sorted = [...this.edits].sort((a, b) => a.start - b.start);
+    const sorted = [...this.edits].sort((a, b) => a.start - b.start || a.end - b.end);
     let result = "";
     let position = 0;
     for (const edit of sorted) {

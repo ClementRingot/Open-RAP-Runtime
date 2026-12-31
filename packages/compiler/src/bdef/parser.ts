@@ -6,7 +6,7 @@
  * builder can report them precisely instead of failing with an opaque syntax error.
  */
 
-import { EmbeddedActionsParser, type IToken, type TokenType } from "chevrotain";
+import { EmbeddedActionsParser, EOF, type IToken, type TokenType } from "chevrotain";
 import type {
   BdefAst,
   BehaviorAst,
@@ -304,6 +304,10 @@ class BdefParser extends EmbeddedActionsParser {
     this.MANY(() => {
       const option = this.SUBRULE(this.entityOption);
       this.ACTION(() => {
+        if (option.kind === "dependentGroup") {
+          options.push(...option.options);
+          return;
+        }
         const previous = options[options.length - 1];
         if (option.kind === "unknown" && previous?.kind === "unknown") {
           previous.text = `${previous.text} ${option.text}`;
@@ -326,6 +330,13 @@ class BdefParser extends EmbeddedActionsParser {
     }
     return behavior;
   });
+
+  /** `( lock, … ) dependent`: the parentheses of other options belong to them. */
+  private isDependentGroup(): boolean {
+    let i = 2;
+    while (this.LA(i).tokenType !== RParen && this.LA(i).tokenType !== EOF && i < 12) i++;
+    return this.LA(i).tokenType === RParen && this.LA(i + 1).tokenType === K.dependent;
+  }
 
   private entityOption = this.RULE("entityOption", (): EntityOptionAst => {
     const start = locOf(this.LA(1));
@@ -508,6 +519,37 @@ class BdefParser extends EmbeddedActionsParser {
               by = nameOf(this.consume(11, Name));
             });
             return by === undefined ? { kind: "changeDocumentsDependent", loc: start } : { kind: "changeDocumentsDependent", by, loc: start };
+          },
+        },
+        {
+          // D228: ( lock, authorization, etag, changedocuments ) dependent [by _Assoc]
+          GATE: () => this.LA(1).tokenType === LParen && this.isDependentGroup(),
+          ALT: (): EntityOptionAst => {
+            this.consume(20, LParen);
+            const names: IToken[] = [];
+            this.MANY2({
+              GATE: () => this.LA(1).tokenType !== RParen,
+              DEF: () => {
+                names.push(this.consume(21, Any));
+              },
+            });
+            this.consume(22, RParen);
+            this.consume(23, K.dependent);
+            let by: NameAst | undefined;
+            this.OPTION8(() => {
+              this.consume(24, K.by);
+              by = nameOf(this.consume(25, Name));
+            });
+            const suffix = by === undefined ? {} : { by };
+            const kinds: Record<string, "lockDependent" | "authorizationDependent" | "etagDependent" | "changeDocumentsDependent"> = { lock: "lockDependent", authorization: "authorizationDependent", etag: "etagDependent", changedocuments: "changeDocumentsDependent" };
+            return {
+              kind: "dependentGroup",
+              options: names.filter((t) => img(t) !== ",").map((t): EntityOptionAst => {
+                const kind = kinds[img(t).toLowerCase()];
+                return kind === undefined ? { kind: "unknown", text: img(t), loc: locOf(t) } : { kind, ...suffix, loc: locOf(t) };
+              }),
+              loc: start,
+            };
           },
         },
         {

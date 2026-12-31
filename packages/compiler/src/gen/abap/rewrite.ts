@@ -99,7 +99,7 @@ export interface BdefInfo {
   entities: EntityInfo[];
   /** The BDEF the runtime runs: its own, or the base of a BO interface (D160). */
   runtime: string;
-  /** D160: a BO interface (`interface;`) on the managed BDEF `runtime`. */
+  /** D160: a BO interface (`interface;`) on the managed BDEF `runtime`; D227: a projection BDEF, run as one. */
   isInterface?: true;
 }
 
@@ -115,7 +115,14 @@ export interface AssociationInfo {
 export class BdefCatalog {
   public readonly bdefs: BdefInfo[] = [];
 
-  public constructor(public readonly model: Model) {
+  /** D227: the projection BDEFs EML cannot run, with the reason. */
+  private readonly refused = new Map<string, string>();
+
+  /** `projections`: the projection BDEFs the ABAP names (upper case): EML runs them on their base (D227). */
+  public constructor(
+    public readonly model: Model,
+    projections: ReadonlySet<string> = new Set(),
+  ) {
     for (const behavior of model.behaviors.filter((b) => b.implementationType === "managed")) {
       const info: BdefInfo = { behavior, iface: derivedTypesInterfaceName(behavior.name).toLowerCase(), entities: [], runtime: behavior.name };
       behavior.entities.forEach((entity, i) => {
@@ -126,8 +133,10 @@ export class BdefCatalog {
       });
       this.bdefs.push(info);
     }
-    // D160: the BO interfaces, with the behavior of their base restricted to what they use
-    for (const behavior of model.behaviors.filter((b) => b.implementationType === "interface" && b.base !== undefined)) {
+    // D160: the BO interfaces, with the behavior of their base restricted to what they use; D227:
+    // the projection BDEFs the same way
+    const reused = model.behaviors.flatMap((b) => (b.implementationType === "interface" && b.base !== undefined ? [b] : b.implementationType === "projection" && projections.has(b.name.toUpperCase()) ? this.projection(b) : []));
+    for (const behavior of reused) {
       const effective = interfaceBehavior(model, behavior);
       if (effective === undefined) {
         continue;
@@ -142,6 +151,24 @@ export class BdefCatalog {
       });
       this.bdefs.push(info);
     }
+  }
+
+  /** D227: a projection BDEF with its base; none when its elements have other names than those of the base. */
+  private projection(behavior: BehaviorModel): BehaviorModel[] {
+    const root = behavior.entities.map((e) => findEntity(this.model, e.entity)).find((e) => e?.source !== undefined);
+    const base = this.model.behaviors.find((b) => b.implementationType === "managed" && b.entities.some((e) => same(e.entity, root?.source ?? "")));
+    const renamed = behavior.entities.flatMap((e) => (findEntity(this.model, e.entity)?.fields ?? []).filter((f) => f.expression === undefined && f.draft !== true && f.baseField !== undefined && !same(f.baseField, f.name)).map((f) => `${e.entity}.${f.name}`));
+    if (base === undefined) return [];
+    if (renamed.length > 0) {
+      this.refused.set(behavior.name.toUpperCase(), `it renames elements of its base (${renamed.join(", ")})`);
+      return [];
+    }
+    return [{ ...behavior, base: base.name }];
+  }
+
+  /** Why EML cannot run a projection BDEF (D227). */
+  public refusal(name: string): string {
+    return this.refused.get(name.toUpperCase()) ?? "it has no managed base";
   }
 
   public bdef(name: string): BdefInfo | undefined {
@@ -259,7 +286,7 @@ function resolvePath(catalog: BdefCatalog, token: Tok, pool: BdefInfo | undefine
 
 function unknownBdef(catalog: BdefCatalog, name: string, token: Tok): RewriteError {
   if (catalog.isProjection(name)) {
-    return new RewriteError("ABP007", `EML and derived types of the projection ${name.toUpperCase()} are not supported: use the base behavior definition`, token);
+    return new RewriteError("ABP007", `EML and derived types of the projection ${name.toUpperCase()} are not supported, ${catalog.refusal(name)}: use the base behavior definition`, token);
   }
   return new RewriteError("ABP006", `unknown behavior definition or entity ${name} (it must be a managed BDEF of the service)`, token);
 }
@@ -377,6 +404,7 @@ function derivedTypeName(catalog: BdefCatalog, shape: string, words: string[], p
     case "AUTHORIZATION KEY":
     case "INSTANCE AUTHORIZATION KEY":
     case "INSTANCE FEATURES KEY":
+    case "PERMISSIONS KEY":
       name = table ? derivedType.keys(e) : `ts_e${e}_keys`;
       break;
     case "AUTHORIZATION REQUEST":
@@ -398,6 +426,12 @@ function derivedTypeName(catalog: BdefCatalog, shape: string, words: string[], p
       break;
     case "INSTANCE FEATURES RESULT":
       name = table ? derivedType.instanceFeaturesResult(e) : `ts_e${e}_ifeat_r`;
+      break;
+    case "PERMISSIONS REQUEST":
+      name = table ? fail() : derivedType.permissionsRequest(e);
+      break;
+    case "PERMISSIONS RESULT":
+      name = table ? fail() : derivedType.permissionsResult(e);
       break;
     case "GLOBAL FEATURES REQUEST":
       name = table ? fail() : derivedType.globalFeaturesRequest(e);
@@ -700,14 +734,26 @@ function rewriteStatement(kind: string, tokens: Tok[], edits: SourceEdits, conte
   if (kind === "MethodDef" && inSaver && context.current?.part === "definition" && rewriteSaverMethod(tokens, edits, context)) {
     return;
   }
+  if (kind === "With") {
+    commonTableExpressions(tokens, edits, context);
+    return;
+  }
   if (SQL_CTE.has(kind)) {
-    throw new RewriteError("ABP007", "common table expressions (WITH) are not supported by the transpiler", tokens[0]);
+    throw new RewriteError("ABP007", "WITH into a work area or in a loop (ENDWITH) is not supported: read the result INTO TABLE", tokens[0]);
   }
   if (kind === "EndSelect") {
     if (context.selectLoops?.pop() === true) {
       edits.replace(tokens[0] as Tok, tokens[0] as Tok, "ENDLOOP");
     }
     return;
+  }
+  if (kind === "Select" || kind === "SelectLoop") {
+    tokens = bindUnion(tokens, edits, context);
+    bindSelectHosts(tokens, edits, context);
+    bindViewParameters(tokens, edits);
+    plainColumns(tokens, edits);
+    bindOffset(tokens, edits);
+    checkNamedSqlFunctions(tokens);
   }
   if (kind === "SelectLoop") {
     const rewritten = !selectsAllFields(tokens);
@@ -729,9 +775,6 @@ function rewriteStatement(kind: string, tokens: Tok[], edits: SourceEdits, conte
   if (head === "RAISE ENTITY" && tokens[2]?.upper === "EVENT") {
     rewriteRaiseEvent(tokens, edits, context);
     return;
-  }
-  if (head === "GET PERMISSIONS" || head === "SET LOCKS") {
-    throw new RewriteError("ABP007", `${head} is not supported`, tokens[0]);
   }
   if (kind === "ClassDeferred" && context.testClasses?.has(tokens[1]?.upper ?? "") === true) {
     edits.replace(tokens[0] as Tok, last, "");
@@ -874,6 +917,9 @@ function lowerTableWrite(tokens: Tok[], edits: SourceEdits): void {
     isTable = tokens[3]?.upper === "TABLE";
     sourceStart = isTable ? 4 : 3;
   } else {
+    if (operation === "UPDATE" && tokens[2]?.upper === "SET") {
+      exactSetValues(tokens, edits);
+    }
     return;
   }
   const source = tokens.slice(sourceStart, end);
@@ -891,6 +937,26 @@ function lowerTableWrite(tokens: Tok[], edits: SourceEdits): void {
   }
   const close = last.str === "." ? (tokens[tokens.length - 2] as Tok) : last;
   edits.replace(tokens[0] as Tok, close, `${KERNEL}=>sql_write_table( operation = ${literal(operation)} table = ${literal(table.str)} ${isTable ? "rows" : "row"} = ${operand} )`);
+}
+
+/**
+ * `UPDATE dbtab SET col = @value, … WHERE …` (D218): the transpiler writes a packed number (an
+ * amount, a TIMESTAMPL) through a JavaScript number, about 15 significant digits. A host variable
+ * alone on the right of a SET becomes `@( zrap_eml=>sql_value( value ) )`, its exact value as
+ * text; the database converts it to the type of the column.
+ */
+function exactSetValues(tokens: Tok[], edits: SourceEdits): void {
+  for (let i = 3; i < tokens.length && tokens[i]?.upper !== "WHERE"; i++) {
+    if (tokens[i]?.str !== "=" || tokens[i + 1]?.str !== "@" || tokens[i + 2]?.str === "(") continue;
+    let last = i + 2;
+    while ((tokens[last + 1]?.str === "-" || tokens[last + 1]?.str === "->") && tokens[last + 2] !== undefined && adjacent(tokens[last] as Tok, tokens[last + 1] as Tok)) {
+      last += 2;
+    }
+    const after = tokens[last + 1];
+    if (after === undefined || after.str === "," || after.str === "." || after.upper === "WHERE" || tokens[last + 2]?.str === "=") {
+      edits.replace(tokens[i + 1] as Tok, tokens[last] as Tok, `@( ${KERNEL}=>sql_value( ${joinTokens(tokens.slice(i + 2, last + 1))} ) )`);
+    }
+  }
 }
 
 /**
@@ -927,6 +993,372 @@ function selectLoopAsTable(tokens: Tok[], edits: SourceEdits, context: RewriteCo
   if (period.str === ".") {
     edits.replace(period, period, `. LOOP AT ${table} INTO ${variable}.`);
   }
+}
+
+/** Nesting depth change of a token of ABAP SQL: `(`, `)`, also inside a token (`(*)`, `*)`). */
+const parenDelta = (t: Tok): number => (/^['`|]/.test(t.str) ? 0 : t.str.split("(").length - t.str.split(")").length);
+
+/** The tokens of the select list: after FIELDS, or between SELECT and FROM. */
+function selectList(tokens: Tok[]): Tok[] {
+  let depth = 0;
+  let start = -1;
+  const from = tokens.findIndex((t) => {
+    depth += parenDelta(t);
+    return depth === 0 && t.upper === "FROM";
+  });
+  if (from < 0) return [];
+  const fields = tokens.findIndex((t, n) => n > from && t.upper === "FIELDS" && tokens[n - 1]?.upper !== "CORRESPONDING");
+  if (fields < 0) {
+    start = 1;
+    while (tokens[start]?.upper === "SINGLE" || tokens[start]?.upper === "DISTINCT" || (tokens[start]?.upper === "FOR" && tokens[start + 1]?.upper === "UPDATE")) {
+      start += tokens[start]?.upper === "FOR" ? 2 : 1;
+    }
+    return tokens.slice(start, from);
+  }
+  depth = 0;
+  let end = fields + 1;
+  for (; end < tokens.length; end++) {
+    const t = tokens[end] as Tok;
+    depth += parenDelta(t);
+    if (depth === 0 && (SELECT_CLAUSES.has(t.upper) || t.str === ".")) break;
+  }
+  return tokens.slice(fields + 1, end);
+}
+
+/**
+ * The host variables inside the expressions of a select list (`division( fee, @rate, 2 )`,
+ * `fee * @factor`, `CASE WHEN fee > @limit …`): the transpiler writes their name into the SQL
+ * (D217). Each one becomes a literal that stands for it, `'#rapt:n#'`, whose value the kernel
+ * takes in front of the statement (`zrap_eml=>sql_bind( )`) and writes into the SQL. A host
+ * variable alone (`@abap_true AS found`) is left to the transpiler.
+ */
+function bindSelectHosts(tokens: Tok[], edits: SourceEdits, context: RewriteContext): void {
+  const list = selectList(tokens);
+  let binds = "";
+  let depth = 0;
+  for (let i = 0; i < list.length; i++) {
+    const t = list[i] as Tok;
+    depth += parenDelta(t);
+    if (t.str !== "@") continue;
+    let last = i + 1;
+    let source: string;
+    if (list[last]?.str === "(") {
+      let inner = 0;
+      do {
+        inner += parenDelta(list[last] as Tok);
+        last++;
+      } while (inner > 0 && last < list.length);
+      last--;
+      source = joinTokens(list.slice(i + 2, last));
+    } else {
+      while (["-", "->", "=>"].includes(list[last + 1]?.str ?? "") && list[last + 2] !== undefined && adjacent(list[last] as Tok, list[last + 1] as Tok) && adjacent(list[last + 1] as Tok, list[last + 2] as Tok)) {
+        last += 2;
+      }
+      source = joinTokens(list.slice(i + 1, last + 1));
+    }
+    const before = list[i - 1];
+    const after = list[last + 1];
+    const alone = depth === 0 && (before === undefined || before.str === ",") && (after === undefined || after.str === "," || after.upper === "AS");
+    if (!alone) {
+      const name = `#rapt:${(context.generated = (context.generated ?? 0) + 1)}#`;
+      edits.replace(t, list[last] as Tok, `'${name}'`);
+      binds += `${KERNEL}=>sql_bind( name = \`${name}\` value = ${source} ). `;
+    }
+    i = last;
+  }
+  if (binds !== "") {
+    edits.insertBefore(tokens[0] as Tok, binds);
+  }
+}
+
+/**
+ * D224: `FROM view( p_a = value, p_b = @host ) [AS alias]`, also in a join: the transpiler drops
+ * the actual parameters, so the kernel takes them in front of the statement and sets them for it.
+ */
+function bindViewParameters(tokens: Tok[], edits: SourceEdits): void {
+  tokens.forEach((t, i) => {
+    const view = tokens[i + 1];
+    const open = tokens[i + 2];
+    if ((t.upper !== "FROM" && t.upper !== "JOIN") || view === undefined || !/^[\w/]+$/.test(view.str) || open?.str !== "(" || !adjacent(view, open)) {
+      return;
+    }
+    let depth = 0;
+    let start = i + 3;
+    let binds = "";
+    const add = (end: number): void => {
+      const [name, equals, ...value] = tokens.slice(start, end);
+      if (name === undefined || equals?.str !== "=" || value.length === 0) return;
+      const source = value[0]?.str === "@" ? (value[1]?.str === "(" ? value.slice(2, -1) : value.slice(1)) : value;
+      binds += `${KERNEL}=>sql_parameter( view = ${literal(view.str)} name = ${literal(name.str)} value = ${joinTokens(source)} ). `;
+    };
+    let j = i + 2;
+    for (; j < tokens.length; j++) {
+      depth += parenDelta(tokens[j] as Tok);
+      if (depth === 1 && tokens[j]?.str === ",") {
+        add(j);
+        start = j + 1;
+      }
+      if (depth === 0) break;
+    }
+    add(j);
+    edits.replace(open, tokens[j] as Tok, "");
+    edits.insertBefore(tokens[0] as Tok, binds);
+  });
+}
+
+/**
+ * `SELECT FROM dbtab AS t FIELDS t~a, t~b`: abaplint does not type the inline declaration of the
+ * result when the only source has an alias; without a join, the prefix says nothing, so it goes.
+ */
+function plainColumns(tokens: Tok[], edits: SourceEdits): void {
+  const from = tokens.findIndex((t) => t.upper === "FROM");
+  let as = from + 2;
+  if (tokens[as]?.str === "(") {
+    while (as < tokens.length && tokens[as]?.str !== ")") as++;
+    as++;
+  }
+  const alias = tokens[as]?.upper === "AS" ? tokens[as + 1]?.upper : undefined;
+  if (from < 0 || alias === undefined || tokens.some((t) => t.upper === "JOIN")) return;
+  const list = selectList(tokens);
+  list.forEach((t, i) => {
+    // whole items only: the edits of the expressions (their host variables) are others
+    const whole = (i === 0 || list[i - 1]?.str === ",") && (list[i + 1] === undefined || list[i + 1]?.str === "," || list[i + 1]?.upper === "AS");
+    if (whole && t.upper.startsWith(`${alias}~`)) edits.replace(t, t, t.str.slice(alias.length + 1));
+  });
+}
+
+/** The host variable or expression that begins at `at` (`@var`, `@struct-comp`, `@( expression )`): its ABAP source and its last token. */
+function hostAt(tokens: readonly Tok[], at: number): { source: string; last: number } {
+  let last = at + 1;
+  if (tokens[last]?.str === "(") {
+    let inner = 0;
+    do {
+      inner += parenDelta(tokens[last] as Tok);
+      last++;
+    } while (inner > 0 && last < tokens.length);
+    last--;
+    return { source: joinTokens(tokens.slice(at + 2, last)), last };
+  }
+  while (["-", "->", "=>"].includes(tokens[last + 1]?.str ?? "") && tokens[last + 2] !== undefined && adjacent(tokens[last] as Tok, tokens[last + 1] as Tok) && adjacent(tokens[last + 1] as Tok, tokens[last + 2] as Tok)) {
+    last += 2;
+  }
+  return { source: joinTokens(tokens.slice(at + 1, last + 1)), last };
+}
+
+/**
+ * D234: a part of an ABAP SQL query as the text the database client translates, for what the
+ * transpiler does not write: the tables with the schema of the ABAP SQL views (`"@"`), the host
+ * variables as the literals that stand for their values (D217), FIELDS in front of FROM, the names
+ * of the common table expressions in quotes. `binds`: the statements that give the values.
+ */
+function queryText(tokens: readonly Tok[], context: RewriteContext): { text: string; binds: string } {
+  let binds = "";
+  /** The text of the tokens from `from` up to the parenthesis that closes them. */
+  const query = (list: readonly Tok[]): string => {
+    let text = "";
+    let previous: Tok | undefined;
+    const put = (t: Tok, str: string, last = t): void => {
+      text += previous !== undefined && adjacent(previous, t) ? str : `${text === "" ? "" : " "}${str}`;
+      previous = last;
+    };
+    let condition = false;
+    let from = -1;
+    for (let i = 0; i < list.length; i++) {
+      const t = list[i] as Tok;
+      const next = list[i + 1];
+      if (t.upper === "SELECT") {
+        condition = false;
+        put(t, t.str);
+        if (["DISTINCT", "SINGLE"].includes(next?.upper ?? "")) {
+          if (next?.upper === "SINGLE") throw new RewriteError("ABP007", "SELECT SINGLE in a set operation or a common table expression is not supported", next);
+          put(next as Tok, (next as Tok).str);
+          i++;
+        }
+        from = text.length;
+        continue;
+      }
+      if (t.upper === "FIELDS" && from >= 0) {
+        // SELECT FROM source FIELDS list: the list goes before FROM
+        const source = text.slice(from);
+        text = text.slice(0, from);
+        let depth = 0;
+        let end = i + 1;
+        for (; end < list.length; end++) {
+          const f = list[end] as Tok;
+          if (depth === 0 && (SELECT_CLAUSES.has(f.upper) || f.str === ")" || f.upper === "UNION" || f.upper === "INTERSECT" || f.upper === "EXCEPT")) break;
+          depth += parenDelta(f);
+        }
+        previous = undefined;
+        text += ` ${query(list.slice(i + 1, end))}${source}`;
+        from = -1;
+        i = end - 1;
+        previous = undefined;
+        continue;
+      }
+      if (t.upper === "WHERE" || t.upper === "HAVING" || t.upper === "ON" || t.upper === "WHEN") condition = true;
+      if (t.upper === "THEN" || t.upper === "GROUP" || t.upper === "UNION") condition = false;
+      if (t.str === "@") {
+        if (list[i - 1]?.upper === "IN") throw new RewriteError("ABP007", "a ranges table (IN @range) in a set operation or a common table expression is not supported", t);
+        const { source, last } = hostAt(list, i);
+        const name = `#rapt:${(context.generated = (context.generated ?? 0) + 1)}#`;
+        binds += `${KERNEL}=>sql_bind( name = \`${name}\` value = ${source}${condition ? " quoted = abap_true" : ""} ). `;
+        put(t, `'${name}'`, list[last]);
+        i = last;
+        continue;
+      }
+      if ((t.upper === "FROM" || t.upper === "JOIN") && next !== undefined && next.str !== "(") {
+        put(t, t.str);
+        const after = list[i + 2];
+        if (after?.str === "(" && adjacent(next, after)) {
+          throw new RewriteError("ABP007", "a view with parameters in a set operation or a common table expression is not supported", next);
+        }
+        if (next.str === "+" || next.str.startsWith("+")) continue;
+        put(next, `"@"."${next.str.toLowerCase()}"`);
+        i++;
+        continue;
+      }
+      if (t.upper === "INITIAL" || t.upper === "CORRESPONDING") {
+        throw new RewriteError("ABP007", `${t.upper === "INITIAL" ? "IS INITIAL" : t.upper} in a set operation or a common table expression is not supported`, t);
+      }
+      if (t.str === "+" && next !== undefined && adjacent(t, next) && (list[i - 1] === undefined || !adjacent(list[i - 1] as Tok, t))) {
+        // +name, +name~column
+        put(t, next.str.replace(/^\w+/, (n) => `"+${n.toLowerCase()}"`), next);
+        i++;
+        continue;
+      }
+      if (/^\+\w/.test(t.str)) {
+        put(t, t.str.replace(/^\+(\w+)/, (_, n: string) => `"+${n.toLowerCase()}"`));
+        continue;
+      }
+      put(t, t.str.startsWith("`") ? `'${t.str.slice(1, -1).replace(/``/g, "`").replace(/'/g, "''")}'` : t.str);
+    }
+    return text;
+  };
+  return { text: query(tokens), binds };
+}
+
+/** A text as an ABAP expression, in parts that fit a literal. */
+function textLiteral(text: string): string {
+  return (text.match(/[\s\S]{1,200}/g) ?? [""]).map((part) => `\`${part.replace(/`/g, "``")}\``).join(" && ");
+}
+
+/** The first token outside of parentheses that `test` accepts, from `start` on. */
+function topLevel(tokens: readonly Tok[], start: number, test: (t: Tok, i: number) => boolean): number {
+  let depth = 0;
+  for (let i = start; i < tokens.length; i++) {
+    const t = tokens[i] as Tok;
+    depth += parenDelta(t);
+    if (depth === 0 && test(t, i)) return i;
+  }
+  return -1;
+}
+
+/**
+ * D234: `SELECT … UNION [ALL|DISTINCT] SELECT …`, also INTERSECT and EXCEPT: the transpiler reads the
+ * first SELECT only. The others go to the kernel in front of the statement, and the database client
+ * writes them behind the first. Returns the tokens of the statement without them.
+ */
+function bindUnion(tokens: Tok[], edits: SourceEdits, context: RewriteContext): Tok[] {
+  const start = topLevel(tokens, 1, (t, i) => ["UNION", "INTERSECT", "EXCEPT"].includes(t.upper) && (tokens[i + 1]?.str === "(" || ["SELECT", "ALL", "DISTINCT"].includes(tokens[i + 1]?.upper ?? "")));
+  if (start < 0) return tokens;
+  const end = topLevel(tokens, start, (t, i) => t.str === "." || ["INTO", "APPENDING", "OFFSET"].includes(t.upper) || (t.upper === "ORDER" && tokens[i + 1]?.upper === "BY") || (t.upper === "UP" && tokens[i + 1]?.upper === "TO"));
+  const { text, binds } = queryText(tokens.slice(start, end), context);
+  edits.replace(tokens[start] as Tok, tokens[end - 1] as Tok, "");
+  edits.insertBefore(tokens[0] as Tok, `${binds}${KERNEL}=>sql_set_operations( ${textLiteral(text)} ). `);
+  return [...tokens.slice(0, start), ...tokens.slice(end)];
+}
+
+/**
+ * D234: `WITH +name AS ( SELECT … ) SELECT … INTO TABLE …`: the whole query is run by the kernel,
+ * which fills the internal table. abaplint reads any other target as a loop, WITH … ENDWITH.
+ */
+function commonTableExpressions(tokens: Tok[], edits: SourceEdits, context: RewriteContext): void {
+  const period = tokens.length - 1;
+  const into = topLevel(tokens, 1, (t) => t.upper === "INTO" || t.upper === "APPENDING");
+  const corresponding = tokens[into + 1]?.upper === "CORRESPONDING";
+  const at = into + (corresponding ? 5 : 2);
+  const name = tokens[at + 1];
+  if (into < 0 || tokens[at - 1]?.upper !== "TABLE") {
+    throw new RewriteError("ABP007", "WITH is supported with INTO TABLE only", tokens[into] ?? tokens[0]);
+  }
+  if (tokens[at]?.str !== "@" || name === undefined || /^(DATA|FINAL)(\(|$)/.test(name.upper)) {
+    throw new RewriteError("ABP007", "WITH … INTO TABLE an inline declaration is not supported: declare the table before", tokens[at]);
+  }
+  const { source, last } = hostAt(tokens, at);
+  // what follows INTO: UP TO n ROWS, OFFSET n
+  const { text, binds } = queryText([...tokens.slice(0, into), ...tokens.slice(last + 1, period)], context);
+  edits.replace(
+    tokens[0] as Tok,
+    tokens[period] as Tok,
+    `${binds}${KERNEL}=>sql_query( EXPORTING text = ${textLiteral(text)}${corresponding ? " corresponding = abap_true" : ""}${tokens[into]?.upper === "APPENDING" ? " appending = abap_true" : ""} CHANGING result = ${source} ).`,
+  );
+}
+
+/** D224: `OFFSET n` of the main query, which the transpiler drops: taken by the kernel, written by the database client. */
+function bindOffset(tokens: Tok[], edits: SourceEdits): void {
+  let depth = 0;
+  tokens.forEach((t, i) => {
+    depth += parenDelta(t);
+    if (depth !== 0 || t.upper !== "OFFSET" || i < 3) return;
+    let last = i + 1;
+    let source: Tok[];
+    if (tokens[last]?.str === "@") {
+      last++;
+      if (tokens[last]?.str === "(") {
+        let inner = 0;
+        const open = last;
+        do {
+          inner += parenDelta(tokens[last] as Tok);
+          last++;
+        } while (inner > 0 && last < tokens.length);
+        last--;
+        source = tokens.slice(open + 1, last);
+      } else {
+        while (["-", "->", "=>"].includes(tokens[last + 1]?.str ?? "") && tokens[last + 2] !== undefined && adjacent(tokens[last] as Tok, tokens[last + 1] as Tok)) last += 2;
+        source = tokens.slice(i + 2, last + 1);
+      }
+    } else if (/^\d+$/.test(tokens[last]?.str ?? "")) {
+      source = tokens.slice(last, last + 1);
+    } else {
+      return;
+    }
+    edits.replace(t, tokens[last] as Tok, "");
+    edits.insertBefore(tokens[0] as Tok, `${KERNEL}=>sql_bind( name = \`#rapt:offset#\` value = CONV i( ${joinTokens(source)} ) ). `);
+  });
+}
+
+/** The keyword parameters of the time stamp functions of ABAP SQL, in the order of their documentation. */
+const NAMED_SQL_FUNCTIONS: Record<string, string[]> = {
+  TSTMP_SECONDS_BETWEEN: ["TSTMP1", "TSTMP2"],
+  TSTMP_ADD_SECONDS: ["TSTMP", "SECONDS"],
+  TSTMP_TO_DATS: ["TSTMP", "TZONE"],
+  TSTMP_TO_TIMS: ["TSTMP", "TZONE"],
+  TSTMP_TO_DST: ["TSTMP", "TZONE"],
+  DATS_TIMS_TO_TSTMP: ["DATE", "TIME", "TZONE"],
+  CURRENCY_CONVERSION: ["AMOUNT", "SOURCE_CURRENCY", "TARGET_CURRENCY", "EXCHANGE_RATE_DATE"],
+  UNIT_CONVERSION: ["QUANTITY", "SOURCE_UNIT", "TARGET_UNIT"],
+};
+
+/**
+ * Outside of the select list, the transpiler writes the arguments of these functions without their
+ * names and drops on_error (D217): only the documented order without on_error means the same.
+ */
+function checkNamedSqlFunctions(tokens: Tok[]): void {
+  const list = new Set(selectList(tokens));
+  tokens.forEach((t, i) => {
+    const parameters = NAMED_SQL_FUNCTIONS[t.upper];
+    if (parameters === undefined || tokens[i + 1]?.str !== "(" || list.has(t)) return;
+    const names: string[] = [];
+    let depth = 0;
+    for (let j = i + 1; j < tokens.length; j++) {
+      depth += parenDelta(tokens[j] as Tok);
+      if (depth === 0) break;
+      if (depth === 1 && tokens[j + 1]?.str === "=" && (tokens[j - 1]?.str === "(" || tokens[j - 1]?.str === ",")) names.push((tokens[j] as Tok).upper);
+    }
+    if (names.some((n, k) => n !== parameters[k])) {
+      throw new RewriteError("ABP007", `${t.upper} outside of the select list: only its parameters ${parameters.join(", ").toLowerCase()}, in this order, are supported (no on_error)`, t);
+    }
+  });
 }
 
 const LOOP_CLAUSES = new Set(["FROM", "TO", "STEP", "WHERE", "USING", "INTO", "ASSIGNING", "REFERENCE", "TRANSPORTING", "GROUP", "."]);
@@ -1277,6 +1709,17 @@ function emlCode(statement: EmlStatement, context: RewriteContext): string {
     }
     return joinTokens(operand.tokens);
   };
+  /** The operands of the dynamic forms (D239) have a type of the dictionary. */
+  const dynamicOperand = (operand: Operand, type: string): string => {
+    const hash = inferredTypeToken(operand);
+    return joinTokens(operand.tokens, hash === undefined ? undefined : new Map([[hash, type]]));
+  };
+  const dynamicTarget = (operand: Operand | undefined): string | undefined => {
+    const name = operand === undefined ? undefined : inlineDeclaration(operand);
+    if (name === undefined) return operand === undefined ? undefined : joinTokens(operand.tokens);
+    declarations.push(`DATA ${name} TYPE abp_behv_response_tab.`);
+    return name;
+  };
   const changingPart = (pairs: Array<[string, string | undefined]>): string => {
     const given = pairs.filter((p): p is [string, string] => p[1] !== undefined);
     return given.length === 0 ? "" : ` CHANGING ${given.map(([n, v]) => `${n} = ${v}`).join(" ")}`;
@@ -1293,6 +1736,13 @@ function emlCode(statement: EmlStatement, context: RewriteContext): string {
   }
   if (statement.kind === "convertKey") {
     // D150: the final key of a %pid (or of a %pre with TEMPORARY), known after adjust_numbers
+    if (statement.entity === undefined) {
+      // D239: CONVERT KEY OF (name): the entity is known when it runs
+      if (statement.name === undefined || statement.temporary || inlineDeclaration(statement.to) !== undefined || inferredTypeToken(statement.from) !== undefined) {
+        throw new RewriteError("ABP005", "CONVERT KEY OF (name): FROM a declared %pid TO a declared key, without TEMPORARY", statement.to.tokens[0]);
+      }
+      return `${KERNEL}=>convert_key( EXPORTING bdef = \`\` entity = CONV string( ${joinTokens(statement.name.tokens)} ) pre = ${joinTokens(statement.from.tokens)} CHANGING key = ${joinTokens(statement.to.tokens)} ).`;
+    }
     const resolved = resolvePath(catalog, statement.entity, undefined);
     if (resolved.association !== undefined || resolved.action !== undefined) {
       throw new RewriteError("ABP005", `CONVERT KEY OF names an entity: ${statement.entity.str}`, statement.entity);
@@ -1318,6 +1768,23 @@ function emlCode(statement: EmlStatement, context: RewriteContext): string {
       const reported = response.reported === undefined ? undefined : target(response.reported, bdef.iface, derivedType.reportedLate);
       calls.push(call("commit_response", ` bdef = ${literal(bdef.runtime)}`, changingPart([["failed", failed], ["reported", reported]])));
     }
+    if (statement.dynamic !== undefined) {
+      const { roots, failed, reported } = statement.dynamic;
+      calls.push(call("commit_responses", roots === undefined ? "" : ` roots = ${dynamicOperand(roots, "abp_entity_name_tab")}`, changingPart([["failed", dynamicTarget(failed)], ["reported", dynamicTarget(reported)]])));
+    }
+    return [...declarations, ...calls].join(" ");
+  }
+  if (statement.kind === "operations") {
+    // D239: the entities are known when it runs
+    const table = { modify: "abp_behv_changes_tab", read: "abp_behv_retrievals_tab", permissions: "abp_behv_permissions_tab", locks: "abp_behv_locks_tab" }[statement.statement];
+    const mode = statement.mode === "local" ? " local = abap_true" : statement.mode === "privileged" ? " privileged = abap_true" : "";
+    calls.push(
+      call(
+        "operations",
+        ` statement = \`${statement.statement.toUpperCase()}\`${mode}${statement.only === "" ? "" : ` only = ${literal(statement.only)}`} operations = ${dynamicOperand(statement.operations, table)}`,
+        changingPart([["mapped", dynamicTarget(statement.mapped)], ["failed", dynamicTarget(statement.failed)], ["reported", dynamicTarget(statement.reported)]]),
+      ),
+    );
     return [...declarations, ...calls].join(" ");
   }
 
@@ -1387,6 +1854,16 @@ function emlCode(statement: EmlStatement, context: RewriteContext): string {
         throw new RewriteError("ABP006", `${entity.behavior.alias} of the BO interface ${bdef.behavior.name} has no use ${kind}`, group.entity);
       }
     };
+    if (!("operations" in group)) {
+      const keys = group.keys === undefined ? "" : ` keys = ${source(group.keys, iface, derivedType.keys(e))}`;
+      if ("request" in group && statement.kind === "permissions") {
+        const result = target(group.result, iface, derivedType.permissionsResult(e));
+        calls.push(call("permissions", `${head} only = ${literal(statement.only)}${keys} request = ${source(group.request, iface, derivedType.permissionsRequest(e))}`, changingPart([["result", result]])));
+      } else {
+        calls.push(call("set_locks", `${head}${keys}`, ""));
+      }
+      return;
+    }
     for (const operation of group.operations) {
       if (operation.kind === "create" || operation.kind === "update" || operation.kind === "delete") {
         used(operation.kind);

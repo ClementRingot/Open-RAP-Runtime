@@ -11,6 +11,7 @@
  * LUW's transaction usable.
  */
 
+import { ABAP_SQL_FUNCTION_NAMES, abapSqlFunction, type AbapSqlFunctionName } from "@open-rap/model";
 import { sql, type Kysely } from "kysely";
 import { quotedAbapSqlSchema } from "../db/abap-schema.js";
 import { withSavepoint } from "../db/database.js";
@@ -72,6 +73,122 @@ function tokenize(text: string): Token[] {
   return tokens;
 }
 
+const FUNCTIONS: ReadonlySet<string> = new Set(ABAP_SQL_FUNCTION_NAMES);
+
+/**
+ * D217: the calls of the SQL functions of ABAP SQL become calls of the functions of the ABAP SQL
+ * schema, their keyword parameters (`tstmp = x`) named arguments (`"tstmp" => x`); `a && b`
+ * becomes `a || b`. Changes `tokens`.
+ */
+function abapFunctions(tokens: Token[]): Token[] {
+  const next = (from: number, step = 1): number => {
+    let j = from;
+    while (tokens[j]?.kind === "space") {
+      j += step;
+    }
+    return j;
+  };
+  tokens.forEach((t, i) => {
+    if (t.kind === "symbol" && t.text === "&" && tokens[i + 1]?.text === "&") {
+      t.text = "|";
+      (tokens[i + 1] as Token).text = "|";
+      return;
+    }
+    const open = next(i + 1);
+    // D238: a function abaplint does not parse, carried by coalesce( '#rapt:fn:name:parameters#', … )
+    const carried = t.kind === "word" && t.text.toLowerCase() === "coalesce" && tokens[open]?.text === "(" ? next(open + 1) : -1;
+    const [, name, parameters] = /^'#rapt:fn:(\w+):([\w,]+)#'$/.exec(tokens[carried]?.text ?? "") ?? [];
+    if (name !== undefined && parameters !== undefined) {
+      carriedFunction(tokens, i, carried, name, parameters.split(","));
+      return;
+    }
+    const before = tokens[next(i - 1, -1)]?.text;
+    if (t.kind !== "word" || !FUNCTIONS.has(t.text.toLowerCase()) || tokens[open]?.text !== "(" || before === "." || before === "~") {
+      return;
+    }
+    t.text = `${quotedAbapSqlSchema()}."${abapSqlFunction(t.text.toLowerCase() as AbapSqlFunctionName)}"`;
+    t.kind = "identifier";
+    let depth = 1;
+    for (let j = open + 1; j < tokens.length && depth > 0; j++) {
+      const text = tokens[j]?.kind === "symbol" ? tokens[j]?.text : undefined;
+      depth += text === "(" ? 1 : text === ")" ? -1 : 0;
+      const parameter = tokens[j] as Token;
+      const equals = tokens[next(j + 1)];
+      const start = tokens[next(j - 1, -1)]?.text;
+      if (depth === 1 && (parameter.kind === "word" || parameter.kind === "identifier") && equals?.text === "=" && (start === "(" || start === ",")) {
+        parameter.text = `"${unquoted(parameter.text).toLowerCase()}"`;
+        parameter.kind = "identifier";
+        equals.text = "=>";
+      }
+    }
+  });
+  return tokens;
+}
+
+/** The arguments behind the literal at `carried` become the named arguments of the function. Changes `tokens`. */
+function carriedFunction(tokens: Token[], at: number, carried: number, name: string, parameters: string[]): void {
+  tokens[at] = { kind: "identifier", text: `${quotedAbapSqlSchema()}."${abapSqlFunction(name as AbapSqlFunctionName)}"` };
+  let depth = 1;
+  let n = 0;
+  for (let j = carried; j < tokens.length && depth > 0; j++) {
+    const token = tokens[j] as Token;
+    if (token.kind !== "symbol") continue;
+    depth += token.text === "(" ? 1 : token.text === ")" ? -1 : 0;
+    if (depth === 1 && token.text === ",") {
+      // the first comma follows the literal
+      token.text = `${n === 0 ? "" : ", "}"${parameters[n] ?? ""}" => `;
+      n++;
+    }
+  }
+  tokens[carried] = { kind: "space", text: " " };
+}
+
+/**
+ * The database returns the rows by column name, ABAP fills a list of targets by position: two
+ * expressions without an alias would come back as one column (`MAX( a ), MAX( b )`). They get a
+ * name by their position, `#n`, which no column can have. Changes `tokens`.
+ */
+function nameExpressions(tokens: Token[]): Token[] {
+  let depth = 0;
+  let begin = -1;
+  const items: Array<{ first: number; last: number }> = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i] as Token;
+    if (t.kind === "space") continue;
+    const upper = t.kind === "word" ? t.text.toUpperCase() : t.text;
+    if (depth === 0 && upper === "SELECT") {
+      // behind the common table expressions of WITH (D234)
+      items.length = 0;
+      begin = -1;
+      continue;
+    }
+    if (depth === 0 && begin < 0) {
+      if (upper === "SELECT" || upper === "DISTINCT" || upper === "SINGLE") continue;
+      begin = i;
+    }
+    if (t.kind === "symbol") depth += t.text === "(" ? 1 : t.text === ")" ? -1 : 0;
+    if (depth === 0 && (upper === "FROM" || (t.kind === "symbol" && t.text === ","))) {
+      let last = i - 1;
+      while (tokens[last]?.kind === "space") last--;
+      items.push({ first: begin, last });
+      begin = -1;
+      if (upper === "FROM") break;
+    }
+  }
+  const unnamed = items.map((item, n) => ({ ...item, n })).filter(({ first, last }) => {
+    const parts = tokens.slice(first, last + 1).filter((t) => t.kind !== "space");
+    const alias = parts[parts.length - 2];
+    const column = parts.every((t, k) => (k % 2 === 0 ? t.kind === "word" || t.kind === "identifier" || t.text === "*" : t.text === "." || t.text === "~"));
+    return !column && !(alias?.kind === "word" && alias.text.toUpperCase() === "AS");
+  });
+  if (unnamed.length > 1) {
+    for (const { last, n } of unnamed.reverse()) {
+      tokens.splice(last + 1, 0, { kind: "word", text: ` AS "#${n}"` });
+    }
+  }
+  return tokens;
+}
+
 /** The schema of the test double of a table or CDS entity (D186), undefined without one. */
 export type AbapSqlSource = (name: string) => string | undefined;
 
@@ -87,8 +204,8 @@ const ORDER: Record<string, string> = { ASCENDING: "ASC", DESCENDING: "DESC" };
  * Only the views of the ABAP SQL schema can be read; `source` replaces that schema for the test
  * doubles (D186).
  */
-export function translateSelect(text: string, primaryKey: string[] = [], source: AbapSqlSource = () => undefined): string {
-  const tokens = tokenize(text);
+export function translateSelect(text: string, primaryKey: string[] = [], source: AbapSqlSource = () => undefined, values?: ReadonlyMap<string, string>): string {
+  const tokens = nameExpressions(abapFunctions(tokenize(text)));
   const word = (t: Token | undefined, value: string): boolean => t?.kind === "word" && t.text.toUpperCase() === value;
   const significant = (from: number): number => {
     let j = from;
@@ -103,6 +220,10 @@ export function translateSelect(text: string, primaryKey: string[] = [], source:
     const t = tokens[i] as Token;
     if (t.kind === "symbol" && t.text === "~") {
       out.push({ kind: "symbol", text: "." });
+      continue;
+    }
+    if (t.kind === "literal" && /^'#rapt:\d+#'$/.test(t.text)) {
+      out.push({ kind: "literal", text: values?.get(t.text.slice(1, -1)) ?? "NULL" });
       continue;
     }
     if (t.kind !== "word") {
@@ -140,6 +261,11 @@ export function translateSelect(text: string, primaryKey: string[] = [], source:
     if (upper === "FROM" || upper === "JOIN") {
       const from = significant(i + 1);
       const dot = tokens[from + 1];
+      // a common table expression (D234), a subquery of a set operation
+      if (tokens[from]?.text.startsWith('"+') === true || tokens[from]?.text === "(") {
+        out.push(t);
+        continue;
+      }
       if (tokens[from]?.text !== quotedAbapSqlSchema() || dot?.text !== ".") {
         const name = tokens.slice(from, from + 3).map((x) => x.text).join("");
         throw new AbapSqlError(`ABAP SQL: ${name} is not a table or a CDS entity of the application`);
@@ -162,7 +288,7 @@ export function translateSelect(text: string, primaryKey: string[] = [], source:
 
 /** A condition or SET list of the transpiler's ABAP SQL as PostgreSQL (identifiers, `~`, EQ…). */
 export function translateFragment(text: string): string {
-  return tokenize(text)
+  return abapFunctions(tokenize(text))
     .map((t) => {
       if (t.kind === "symbol" && t.text === "~") {
         return ".";
@@ -204,12 +330,58 @@ function abapValue(value: unknown): AbapSqlValue {
   return String(value);
 }
 
+/**
+ * D216: the error of a statement that ABAP raises as CX_SY_OPEN_SQL_DB: the values (SQLSTATE class
+ * 22: a division by zero, an overflow, an invalid time stamp), the constraints (23: a duplicate key)
+ * and a subquery with several rows (21). The other errors (the connection, a deadlock, a statement
+ * PostgreSQL refuses) stay what they are: they end the request.
+ */
+export async function abapSqlException(error: unknown): Promise<unknown> {
+  const { code, message } = (error ?? {}) as { code?: string; message?: string };
+  const exception = (globalThis as { abap?: { Classes: Record<string, unknown>; types: Record<string, unknown> } }).abap;
+  if (code === undefined || !/^2[123]/.test(code) || exception?.Classes["CX_SY_OPEN_SQL_DB"] === undefined) {
+    return error;
+  }
+  return openSqlDb(message ?? code, /^\d+$/.test(code) ? Number(code) : 0);
+}
+
+/** A CX_SY_OPEN_SQL_DB: `sqlmsg` the message of the database, `sqlcode` its SQLSTATE when it is a number. */
+export async function openSqlDb(message: string, code: number): Promise<unknown> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const abap = (globalThis as any).abap;
+  return new abap.Classes["CX_SY_OPEN_SQL_DB"]().constructor_({ sqlcode: new abap.types.Integer().set(code), sqlmsg: new abap.types.String().set(message) });
+}
+
+/** The literal that stands for the OFFSET of the next SELECT (D224). */
+const OFFSET = "#rapt:offset#";
+/** The SELECTs behind the first one of the next SELECT (D234). */
+export const SET_OPERATIONS = "#rapt:union#";
+
+/** Puts the text of a set operation behind the first SELECT: in front of its ORDER BY and UP TO. */
+function withSetOperations(select: string, tail: string): string {
+  let depth = 0;
+  let at = 0;
+  for (const t of tokenize(select)) {
+    if (t.kind === "symbol") depth += t.text === "(" ? 1 : t.text === ")" ? -1 : 0;
+    if (depth === 0 && t.kind === "word" && ["ORDER", "UP"].includes(t.text.toUpperCase())) {
+      return `${select.slice(0, at)} ${tail} ${select.slice(at)}`;
+    }
+    // a run of blanks is one token
+    at += t.kind === "space" ? (/^\s+/.exec(select.slice(at))?.[0].length ?? 1) : t.text.length;
+  }
+  return `${select} ${tail}`;
+}
+
 const READ_ONLY = "ABAP SQL writes are only possible in save_modified (with additional or unmanaged save): the RAP runtime writes the business objects, the handlers change them with EML";
 
 /** The transaction of the running LUW, and whether its saver runs (writes allowed). */
 export interface AbapSqlLuw {
   db: Kysely<unknown>;
   writable: boolean;
+  /** The host variables in the expressions of the select list, by the literal that stands for each (D217). */
+  values?: Map<string, string>;
+  /** The parameters of the view entities of the next SELECT (D224). */
+  parameters?: { settings: Map<string, string>; views?: Map<string, unknown> | undefined };
   /** An ABAP Unit test runs (D185): it may end its LUW itself. */
   unit?: { commit(): Promise<void>; rollback(): Promise<void>; source: AbapSqlSource };
   /** The handler class of an HTTP service runs (D212): it ends its LUWs itself. */
@@ -248,7 +420,7 @@ export class AbapSqlClient {
       if ((error as { code?: string }).code === "23505") {
         return { subrc: 4, dbcnt: 0 };
       }
-      throw error;
+      throw await abapSqlException(error);
     }
   }
 
@@ -302,9 +474,27 @@ export class AbapSqlClient {
   }
 
   public async select(options: AbapSelectOptions): Promise<{ rows: AbapSqlRow[] }> {
-    const text = translateSelect(options.select, options.primaryKey, this.luw().unit?.source);
+    const { unit, values, parameters } = this.luw();
+    const offset = values?.get(OFFSET);
+    const tail = values?.get(SET_OPERATIONS);
+    values?.delete(SET_OPERATIONS);
+    // the kernel writes the schema of the views as "@" (D234)
+    const select = (tail === undefined ? options.select : withSetOperations(options.select, tail)).replace(/"@"\./g, `${quotedAbapSqlSchema()}.`);
+    const text = `${translateSelect(select, options.primaryKey, unit?.source, values)}${offset === undefined ? "" : ` OFFSET ${offset}`}`;
+    values?.delete(OFFSET);
     const db = this.connection();
-    const result = await withSavepoint(db, () => sql.raw<Record<string, unknown>>(text).execute(db));
+    // D224: set for this statement only
+    const settings = [...(parameters?.settings.entries() ?? [])];
+    parameters?.settings.clear();
+    parameters?.views?.clear();
+    const configure = async (to: (value: string) => string): Promise<void> => {
+      if (settings.length > 0) await sql`SELECT ${sql.join(settings.map(([name, value]) => sql`set_config(${name}, ${to(value)}, true)`))}`.execute(db);
+    };
+    await configure((value) => value);
+    const result = await withSavepoint(db, () => sql.raw<Record<string, unknown>>(text).execute(db)).catch(async (error: unknown) => {
+      throw await abapSqlException(error);
+    });
+    await configure(() => "");
     return { rows: result.rows.map((row) => Object.fromEntries(Object.entries(row).map(([name, value]) => [name, abapValue(value)]))) };
   }
 

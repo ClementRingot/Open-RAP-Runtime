@@ -11,6 +11,8 @@ type Node = abaplint.INode;
 const E = abaplint.ExpressionsCDS;
 
 export interface CdsLoc {
+  /** The file, when it is not the one of the entity: an element of an extension (D226). */
+  file?: string;
   line: number;
   column: number;
 }
@@ -219,6 +221,8 @@ class AdapterContext {
       if (base !== undefined) {
         entity.source = base.concatTokens();
       }
+      const alias = tree.findDirectExpression(E.CDSAs)?.findDirectExpression(E.CDSName);
+      if (alias !== undefined) entity.sourceAlias = alias.concatTokens();
       const contract = tree.findDirectExpression(E.CDSProviderContract);
       if (contract !== undefined) {
         const parts = contract.concatTokens().split(/\s+/);
@@ -263,6 +267,13 @@ class AdapterContext {
       const withParameters = tree.findDirectExpression(E.CDSWithParameters);
       if (withParameters !== undefined) entity.parameters = this.parameterList(withParameters);
       this.hierarchy(entity, tree);
+      return entity;
+    }
+
+    if (statement instanceof E.CDSExtendView) {
+      // D226: `extend view entity V with { elements }`
+      entity.elements = tree.findDirectExpressions(E.CDSElement).map((e) => this.element(e));
+      entity.associations = this.associations(tree);
       return entity;
     }
 

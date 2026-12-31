@@ -72,6 +72,24 @@ when part of it can go.
 | `select-aggregate`, `select-sum`, `select-avg`, `select-alias-fields` | abaplint types the inline target of some `SELECT`s `void` (`SELECT_todo`) | D26, D80, D102 | Drop the form from `declareSelectTarget` (rewrite pass) and from `untypedSelectTargets` (ABP009). |
 | `loop-int8-bounds` | `@abaplint/runtime` mixes BigInt and numbers in `LOOP AT … FROM/TO` with an `int8` bound | D102 | Remove `loopBoundsAsIntegers` (rewrite pass). |
 
+The rewrite pass and the database client also stand in for these gaps of `@abaplint/transpiler`, found
+while the SQL functions were added; no probe yet. *Proposed* is the branch written for abaplint (D215),
+with its tests: its pull request takes its place here once it is open.
+
+| Gap | Decision | Where | Proposed |
+|---|---|---|---|
+| A host variable inside an expression of the select list is written as a column name | D217 | `bindSelectHosts` | [select-host-in-expression](https://github.com/ClementRingot/transpiler/tree/select-host-in-expression) |
+| Two expressions without an alias in the select list come back as one column | D217 | `nameExpressions` (runtime/src/abap/sql.ts) | [select-into-list-column-names](https://github.com/ClementRingot/transpiler/tree/select-into-list-column-names) |
+| The keyword parameters and `on_error` of the time stamp functions are dropped in a condition | D217 | `checkNamedSqlFunctions` (refused) | |
+| `UPDATE dbtab SET col = @packed` goes through a JavaScript number | D218 | `exactSetValues` | [#2386](https://github.com/abaplint/transpiler/pull/2386) |
+| `OFFSET` is dropped | D224 | `bindOffset` | [select-offset](https://github.com/ClementRingot/transpiler/tree/select-offset) |
+| The actual parameters of `FROM view( p = … )` are dropped | D224 | `bindViewParameters` | |
+| The SELECTs behind a `UNION` are dropped (`INTERSECT`, `EXCEPT` too) | D234 | `bindUnion` | [select-union](https://github.com/ClementRingot/transpiler/tree/select-union) (`UNION`) |
+| `WITH` is not translated; `@abaplint/core` reads `WITH … INTO wa` as the start of a loop | D234 | `commonTableExpressions` (`INTO TABLE` only) | |
+| A column of type DECFLOAT34 is refused in the database schema | D232 | `shadow.ts` (packed, 14 decimals) | |
+| `@abaplint/core` reads `REPLACE_REGEXPR`… in the syntax of SAP HANA, not in the one of ABAP SQL (`pcre = …, value = …`) | D238 | `regexFunctions` (`sql-regular-expressions`) | |
+| A literal with a backslash or a double quote in an ABAP SQL statement is written without escape | D238 | `bridgeSqlLiterals` (a host expression) | [select-literal-backslash](https://github.com/ClementRingot/transpiler/tree/select-literal-backslash) |
+
 ### Realigned
 
 - **Host components after an alias** (`@ls-comp` in a `SELECT` with `t~col`): the transpiler read

@@ -10,15 +10,22 @@
  *   EVENTS_URL; without EVENTS_URL the event stays in rapt_event (STORED), to be read.
  *
  * The event ends PROCESSED, or ERROR with the reason of the first failure.
+ *
+ * D230: the events left NEW by an application that stopped are processed at its next start, each
+ * handler once (its changes and the note that it ran are committed together); a delivery that
+ * failed is tried again after 1, 5, 15 and 60 minutes, with the same id of the CloudEvent.
  */
 
 import { randomUUID } from "node:crypto";
-import { sql } from "kysely";
+import { sql, type Kysely } from "kysely";
 import { abapName, findEntity, same, type EventHandlerModel } from "@open-rap/model";
+import type { User } from "../auth/user.js";
 import type { BoEntity } from "../rap/bo.js";
-import type { AfterCommit, BackgroundLuw, RapRuntime } from "../rap/runtime.js";
+import type { BackgroundLuw, RapRuntime } from "../rap/runtime.js";
 import { RapRuntimeError, type Row } from "../rap/types.js";
 import { abapString, appendRow, component, getAbapValue, rowsOf, setAbapValue, type AbapData } from "./convert.js";
+
+import { DELIVERY_ATTEMPTS, HANDOVER_SECONDS, registerOutbox, retryDelay, wakeOutbox } from "./outbox.js";
 
 type Input = Record<string, AbapData> | undefined;
 
@@ -41,7 +48,43 @@ export function cloudEvent(type: string, event: RaisedEvent, source: string, tim
   };
 }
 
-export function installEvents(kernel: AbapData, runtime: RapRuntime): void {
+interface Luw {
+  db: Kysely<unknown>;
+  user: User;
+  language: string;
+}
+
+interface EventRow {
+  event_id: string;
+  bdef: string;
+  entity: string;
+  event: string;
+  event_key: Row;
+  payload: Row;
+  consumed: string[];
+  delivery: string;
+  attempts: number;
+}
+
+/** Seconds a delivery may take before another instance believes that it stopped. */
+const LEASE_SECONDS = 600;
+
+const handlerName = (handler: EventHandlerModel): string => `${handler.globalClass}=>${handler.className}->${handler.method}`;
+
+/** The payload fields of an event: the fields of the abstract entity of its parameter. */
+function eventFields(runtime: RapRuntime, bo: BoEntity, event: string) {
+  const parameter = (bo.behavior.events ?? []).find((e) => same(e.name, event))?.parameter;
+  return parameter === undefined ? [] : (findEntity(runtime.model, parameter)?.fields ?? []);
+}
+
+/** Notes that a handler ran for a batch, with the reason of its failure. */
+async function consumed(db: Kysely<unknown>, batch: string, handler: EventHandlerModel, error = ""): Promise<void> {
+  await sql`UPDATE rapt_event SET consumed = consumed || ${JSON.stringify([handlerName(handler)])}::jsonb, error_text = CASE WHEN error_text = '' THEN ${error} ELSE error_text END
+    WHERE batch = ${batch} AND state = 'NEW'`.execute(db);
+}
+
+/** The processing of the events raised by a runtime. */
+function eventProcessing(runtime: RapRuntime): { parameterFields: (bo: BoEntity, event: string) => ReturnType<typeof eventFields>; process: (luw: Luw, batch: string) => Promise<void> } {
   const model = runtime.model;
 
   const errorText = (error: unknown): string => {
@@ -53,13 +96,10 @@ export function installEvents(kernel: AbapData, runtime: RapRuntime): void {
   };
 
   /** The payload fields of an event: the fields of the abstract entity of its parameter. */
-  const parameterFields = (bo: BoEntity, event: string) => {
-    const parameter = (bo.behavior.events ?? []).find((e) => same(e.name, event))?.parameter;
-    return parameter === undefined ? [] : (findEntity(model, parameter)?.fields ?? []);
-  };
+  const parameterFields = (bo: BoEntity, event: string) => eventFields(runtime, bo, event);
 
   /** Calls one event handler method in a LUW of its own; the error text, or undefined. */
-  const consume = async (luw: Parameters<AfterCommit>[0], handler: EventHandlerModel, bo: BoEntity, version: number, events: RaisedEvent[]): Promise<string | undefined> => {
+  const consume = async (luw: Luw, batch: string, handler: EventHandlerModel, bo: BoEntity, version: number, events: RaisedEvent[]): Promise<string | undefined> => {
     const background: BackgroundLuw = { controlled: true, committed: false, rolledBack: false };
     try {
       await runtime.transaction(
@@ -67,6 +107,9 @@ export function installEvents(kernel: AbapData, runtime: RapRuntime): void {
         luw.user,
         luw.language,
         async (tx) => {
+          // once: another instance that calls the handler holds the rows of the batch
+          const { rows } = await sql<{ consumed: string[] }>`SELECT consumed FROM rapt_event WHERE batch = ${batch} AND state = 'NEW' ORDER BY batch_position FOR UPDATE SKIP LOCKED`.execute(tx.db);
+          if (rows.length === 0 || rows.some((r) => r.consumed.includes(handlerName(handler)))) return;
           const table = runtime.bridge.data(bo, `tt_e${bo.index}_v${version}_evt`);
           const fields = parameterFields(bo, handler.event);
           for (const event of events) {
@@ -90,13 +133,16 @@ export function installEvents(kernel: AbapData, runtime: RapRuntime): void {
           if (responses.hasFailed) {
             throw new Error(`the save sequence failed: ${responses.reported.map((r) => r.message.text).join("; ") || "failed instances"}`);
           }
+          await consumed(tx.db, batch, handler);
         },
         { background },
       );
       return undefined;
     } catch (error) {
-      const text = `${handler.globalClass}=>${handler.className}->${handler.method}: ${errorText(error)}`;
+      const text = `${handlerName(handler)}: ${errorText(error)}`;
       process.stderr.write(`open-rap-runtime: event handler ${text}\n`);
+      // a handler that fails is not called again, as a bgPF operation without retry settings
+      await consumed(luw.db, batch, handler, text);
       return text;
     }
   };
@@ -130,6 +176,63 @@ export function installEvents(kernel: AbapData, runtime: RapRuntime): void {
     }
   };
 
+  /** Calls the handlers that did not run yet, then sends the events; ends the batch unless a retry is due. */
+  const process_ = async (luw: Luw, batch: string): Promise<void> => {
+    const { rows } = await sql<EventRow>`SELECT event_id, bdef, entity, event, event_key, payload, consumed, delivery, attempts FROM rapt_event WHERE batch = ${batch} AND state = 'NEW' ORDER BY batch_position`.execute(luw.db);
+    const [first] = rows;
+    if (first === undefined) return;
+    const bo = runtime.bo.entities.find((e) => same(e.bdef.name, first.bdef) && same(e.behavior.alias, first.entity));
+    const version = (bo?.behavior.events ?? []).findIndex((e) => same(e.name, first.event)) + 1;
+    const events: RaisedEvent[] = rows.map((r) => ({ id: r.event_id, key: r.event_key, param: r.payload }));
+    const matches = (e: { bdef: string; entity: string; event: string }): boolean => same(e.bdef, first.bdef) && same(e.entity, first.entity) && same(e.event, first.event);
+    if (bo !== undefined && version > 0) {
+      for (const handler of (model.events?.handlers ?? []).filter(matches)) {
+        if (!first.consumed.includes(handlerName(handler))) await consume(luw, batch, handler, bo, version, events);
+      }
+    }
+    const types = (model.events?.bindings ?? []).filter(matches).map((b) => b.type);
+    let delivery = "";
+    if (types.length > 0) {
+      const taken = await sql<{ attempts: number }>`UPDATE rapt_event SET attempts = attempts + 1, next_attempt_at = now() + make_interval(secs => ${LEASE_SECONDS})
+        WHERE batch = ${batch} AND state = 'NEW' AND (attempts = 0 OR next_attempt_at <= now()) RETURNING attempts`.execute(luw.db);
+      const attempts = taken.rows[0]?.attempts;
+      if (attempts === undefined) return;
+      const sent = await deliver(types, events);
+      delivery = sent.delivery;
+      if (sent.error !== undefined && attempts < DELIVERY_ATTEMPTS) {
+        const delay = retryDelay(attempts);
+        await sql`UPDATE rapt_event SET delivery = 'WAITING', error_text = CASE WHEN error_text = '' OR delivery = 'WAITING' THEN ${sent.error} ELSE error_text END,
+          next_attempt_at = now() + make_interval(secs => ${delay}) WHERE batch = ${batch} AND state = 'NEW'`.execute(luw.db);
+        wakeOutbox(runtime, luw.db, delay);
+        return;
+      }
+      if (sent.error !== undefined) {
+        await sql`UPDATE rapt_event SET error_text = ${sent.error} WHERE batch = ${batch} AND state = 'NEW' AND (error_text = '' OR delivery = 'WAITING')`.execute(luw.db);
+      } else {
+        // the reason of a delivery that failed before this one
+        await sql`UPDATE rapt_event SET error_text = '' WHERE batch = ${batch} AND state = 'NEW' AND error_text LIKE 'delivery: %'`.execute(luw.db);
+      }
+    }
+    await sql`UPDATE rapt_event SET state = CASE WHEN error_text = '' THEN 'PROCESSED' ELSE 'ERROR' END, delivery = ${delivery}, processed_at = now()
+      WHERE batch = ${batch} AND state = 'NEW'`.execute(luw.db);
+  };
+  return { parameterFields, process: process_ };
+}
+
+registerOutbox(
+  (runtime) => runtime.model.services?.events === true,
+  async (runtime, db) => {
+    const { rows } = await sql<{ batch: string; event_identity: User | null; event_language: string }>`SELECT batch, event_identity, event_language FROM rapt_event
+      WHERE state = 'NEW' AND next_attempt_at <= now() AND batch <> '' GROUP BY batch, event_identity, event_language ORDER BY min(created_at)`.execute(db);
+    for (const { batch, event_identity: user, event_language: language } of rows) {
+      if (user !== null) await eventProcessing(runtime).process({ db, user, language }, batch);
+    }
+  },
+);
+
+export function installEvents(kernel: AbapData, runtime: RapRuntime): void {
+  const { parameterFields, process: processBatch } = eventProcessing(runtime);
+
   kernel.raise_event = async (input: Input): Promise<void> => {
     const context = runtime.context();
     const bdef = abapString(input?.["bdef"]);
@@ -161,30 +264,16 @@ export function installEvents(kernel: AbapData, runtime: RapRuntime): void {
     if (raised.length === 0) {
       return;
     }
+    // the instances of the statement: a handler gets them together
+    const batch = randomUUID();
+    const identity: User = { ...context.user };
+    delete identity.session;
     for (const r of raised) {
-      await sql`INSERT INTO rapt_event (event_id, bdef, entity, event, event_key, payload, state, event_user, created_at)
-        VALUES (${r.id}, ${bo.bdef.name.toUpperCase()}, ${bo.behavior.alias}, ${event}, ${JSON.stringify(r.key)}, ${JSON.stringify(r.param)}, 'NEW', ${context.user.abapName}, now())`.execute(context.tx.db);
+      await sql`INSERT INTO rapt_event (event_id, bdef, entity, event, event_key, payload, state, event_user, created_at, batch, batch_position, event_identity, event_language, next_attempt_at)
+        VALUES (${r.id}, ${bo.bdef.name.toUpperCase()}, ${bo.behavior.alias}, ${event}, ${JSON.stringify(r.key)}, ${JSON.stringify(r.param)}, 'NEW', ${context.user.abapName}, now(), ${batch}, ${raised.indexOf(r)}, ${JSON.stringify(identity)}, ${context.language}, now() + make_interval(secs => ${HANDOVER_SECONDS}))`.execute(context.tx.db);
     }
-    const handlers = (model.events?.handlers ?? []).filter((h) => same(h.bdef, bo.bdef.name) && same(h.entity, bo.behavior.alias) && same(h.event, event));
-    const types = (model.events?.bindings ?? []).filter((b) => same(b.bdef, bo.bdef.name) && same(b.entity, bo.behavior.alias) && same(b.event, event)).map((b) => b.type);
     context.afterCommit.push(async (luw) => {
-      const errors: string[] = [];
-      for (const handler of handlers) {
-        const error = await consume(luw, handler, bo, version, raised);
-        if (error !== undefined) errors.push(error);
-      }
-      let delivery = "";
-      if (types.length > 0) {
-        const sent = await deliver(types, raised);
-        delivery = sent.delivery;
-        if (sent.error !== undefined) errors.push(sent.error);
-      }
-      await runtime.transaction(luw.db, luw.user, luw.language, async (tx) => {
-        for (const r of raised) {
-          await sql`UPDATE rapt_event SET state = ${errors.length === 0 ? "PROCESSED" : "ERROR"}, delivery = ${delivery}, error_text = ${errors[0] ?? ""}, processed_at = now()
-            WHERE event_id = ${r.id}`.execute(tx.db);
-        }
-      });
+      await processBatch(luw, batch);
     });
   };
 }
