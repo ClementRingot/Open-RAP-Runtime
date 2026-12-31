@@ -318,7 +318,7 @@ function componentBoTables(model: Model): ComponentProxy[] {
       if (entity === undefined || entityBehavior.draftTable === undefined || result.some((t) => t.name === entityBehavior.draftTable)) {
         continue;
       }
-      result.push({ name: entityBehavior.draftTable, component: behavior.component as string, columns: [...draftColumns(entity), ...DRAFT_COLUMNS] });
+      result.push({ name: entityBehavior.draftTable, component: behavior.component as string, columns: [...draftColumns(entity), ...DRAFT_COLUMNS, ...(entityBehavior.lateNumbering === undefined ? [] : LATE_DRAFT_COLUMNS)] });
     }
   }
   // the draft administration of the component: its drafts are its own, for its users too
@@ -382,6 +382,9 @@ const DRAFT_RUNTIME_COLUMNS: Record<string, string[]> = {
 };
 
 const DRAFT_COLUMNS = ["DraftUUID", "HasActiveEntity", "DraftEntityCreationDateTime", "DraftEntityLastChangeDateTime"];
+
+/** D240: with late numbering. */
+const LATE_DRAFT_COLUMNS = ["DraftInstanceUUID", "DraftParentUUID", "PreliminaryKey"];
 
 /** The columns of the draft table of an entity of a draft BO, before the draft columns. */
 function draftColumns(entity: EntityModel): string[] {
@@ -813,6 +816,11 @@ function draftTables(model: Model): string[] {
         .filter(storedInDraft)
         .map((f) => `  ${columnDefinition({ name: f.name, type: f.type, key: f.key, notNull: f.key, client: false })}`);
       lines.push('  "DraftUUID" uuid NOT NULL', '  "HasActiveEntity" boolean NOT NULL DEFAULT false', '  "DraftEntityCreationDateTime" timestamptz(6) NOT NULL DEFAULT now()', '  "DraftEntityLastChangeDateTime" timestamptz(6) NOT NULL DEFAULT now()');
+      if (entityBehavior.lateNumbering !== undefined) {
+        // D240: the identifier of the draft instance, the one of its parent, and its key fields
+        // that have a preliminary value (`,OrderNo,`)
+        lines.push('  "DraftInstanceUUID" uuid NOT NULL DEFAULT gen_random_uuid()', '  "DraftParentUUID" uuid', `  "PreliminaryKey" text NOT NULL DEFAULT ''`);
+      }
       lines.push(`  PRIMARY KEY (${entity.fields.filter((f) => f.key && f.draft !== true).map((f) => quoteIdentifier(f.name)).join(", ")})`);
       statements.push(`CREATE TABLE IF NOT EXISTS ${quoteIdentifier(entityBehavior.draftTable)} (\n${lines.join(",\n")}\n);\nCREATE INDEX IF NOT EXISTS ${quoteIdentifier(`${entityBehavior.draftTable}_draft_idx`)} ON ${quoteIdentifier(entityBehavior.draftTable)} ("DraftUUID");\n`);
     }
@@ -867,15 +875,22 @@ function draftViews(model: Model): string[] {
     const fields = entity.fields.filter((f) => f.draft !== true);
     const baseName = (f: FieldModel): string => baseFieldOf(model, entity, f)?.name ?? f.name;
     const keys = fields.filter((f) => f.key);
-    const exists = keys.map((k) => `d.${quoteIdentifier(baseName(k))} = a.${quoteIdentifier(k.name)}`).join(" AND ");
+    const late = draft.late === true;
+    // D240: a preliminary key is not the one of an active instance
+    const exists = [...(late ? ['d."HasActiveEntity"'] : []), ...keys.map((k) => `d.${quoteIdentifier(baseName(k))} = a.${quoteIdentifier(k.name)}`)].join(" AND ");
+    const none = "'00000000-0000-0000-0000-000000000000'::uuid";
+    const masked = (f: FieldModel): string => {
+      const value = draftFieldSql(model, entity, f);
+      return late && f.expression === undefined ? `CASE WHEN d."PreliminaryKey" LIKE '%,${baseName(f)},%' THEN ${initialSql(f.type)} ELSE ${value} END` : value;
+    };
     statements.push(`CREATE VIEW ${quoteIdentifier(draft.view)} AS
 SELECT ${fields.map((f) => `a.${quoteIdentifier(f.name)}`).join(", ")}, TRUE AS "IsActiveEntity", FALSE AS "HasActiveEntity",
   EXISTS (SELECT 1 FROM ${quoteIdentifier(draft.table)} d WHERE ${exists}) AS "HasDraftEntity",
-  (SELECT d."DraftUUID" FROM ${quoteIdentifier(draft.table)} d WHERE ${exists} LIMIT 1) AS "DraftUUID",
+  (SELECT d."DraftUUID" FROM ${quoteIdentifier(draft.table)} d WHERE ${exists} LIMIT 1) AS ${late ? `"DraftAdminUUID", ${none} AS "DraftUUID", ${none} AS "ParentDraftUUID"` : '"DraftUUID"'},
   NULL::timestamptz(6) AS "DraftEntityCreationDateTime", NULL::timestamptz(6) AS "DraftEntityLastChangeDateTime"
 FROM ${quoteIdentifier(entity.sqlView ?? "")} a
 UNION ALL
-SELECT ${fields.map((f) => `${draftFieldSql(model, entity, f)} AS ${quoteIdentifier(f.name)}`).join(", ")}, FALSE, d."HasActiveEntity", FALSE, d."DraftUUID",
+SELECT ${fields.map((f) => `${masked(f)} AS ${quoteIdentifier(f.name)}`).join(", ")}, FALSE, d."HasActiveEntity", FALSE, d."DraftUUID",${late ? ` d."DraftInstanceUUID", coalesce(d."DraftParentUUID", ${none}),` : ""}
   d."DraftEntityCreationDateTime", d."DraftEntityLastChangeDateTime"
 FROM ${quoteIdentifier(draft.table)} d${draftWhere(model, entity).length === 0 ? "" : `\nWHERE ${draftWhere(model, entity).join(" AND ")}`};
 `);
@@ -971,6 +986,16 @@ function draftTableOf(model: Model, entity: EntityModel): string | undefined {
  * D101: the WHERE conditions of an entity and of the views below it, on the values of a draft row
  * (`d`): a draft instance is read through the same views as an active one.
  */
+/** The initial value of a type as SQL (D240: the key fields a draft does not have yet). */
+function initialSql(type: FieldModel["type"]): string {
+  const target = sqlType(type);
+  if (/^uuid/i.test(target)) return `'00000000-0000-0000-0000-000000000000'::uuid`;
+  if (type.kind === "numc") return `'${"0".repeat(type.length ?? 1)}'::${target}`;
+  if (/^(int|smallint|bigint|numeric|double|real)/i.test(target)) return `0::${target}`;
+  if (/^(char|varchar|text)/i.test(target)) return `''::${target}`;
+  return `NULL::${target}`;
+}
+
 function draftWhere(model: Model, entity: EntityModel): string[] {
   const conditions: string[] = [];
   let current: EntityModel | undefined = entity;

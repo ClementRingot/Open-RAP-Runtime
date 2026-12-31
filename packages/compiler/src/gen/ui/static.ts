@@ -700,6 +700,11 @@ export const SUPPORT = `sap.ui.define([
       return sPath.slice(iOpen + 1, sPath.length - 1);
     },
 
+    /** The key of the active instance of a draft (its DraftUUID is initial, D240). */
+    activeKey: function (sKey) {
+      return sKey.replace("IsActiveEntity=false", "IsActiveEntity=true").replace(/DraftUUID=[0-9a-fA-F-]{36}/, "DraftUUID=00000000-0000-0000-0000-000000000000");
+    },
+
     keyPredicate: function (oPage, oData) {
       var aKeys = oPage.keys.map(function (sKey) {
         var vValue = oData[sKey];
@@ -2288,7 +2293,7 @@ export const LIST_CONTROLLER = `sap.ui.define([
       var fnCovers = function (aProperties) {
         return aProperties.length > 0 && aProperties.every(function (p) { return mParams[p] && mParams[p].length === 1; });
       };
-      var aTechnical = oPage.keys.filter(function (k) { return k !== "IsActiveEntity"; });
+      var aTechnical = oPage.keys.filter(function (k) { return k !== "IsActiveEntity" && k !== "DraftUUID"; });
       var aKey = fnCovers(aTechnical) ? aTechnical : fnCovers(oPage.semanticKey || []) ? oPage.semanticKey : null;
       if (!aKey) {
         this._startupFilters(mParams);
@@ -3575,7 +3580,7 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
      */
     _draftEnded: function (sKey) {
       var that = this;
-      var sActive = sKey.replace("IsActiveEntity=false", "IsActiveEntity=true");
+      var sActive = support.activeKey(sKey);
       this._stopCollab();
       this._instanceExists(sActive).then(function (bExists) {
         that.getView().getModel().resetChanges("$auto");
@@ -3619,7 +3624,7 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
         return;
       }
       var sService = this.getOwnerComponent().getManifestEntry("/sap.app/dataSources/mainService/uri");
-      var sPath = this._sSet + "(" + sKey.replace("IsActiveEntity=false", "IsActiveEntity=true") + ")";
+      var sPath = this._sSet + "(" + support.activeKey(sKey) + ")";
       var oDateTime = DateFormat.getDateTimeInstance({ style: "medium" });
       var oDate = DateFormat.getDateInstance({ style: "medium" });
       var oTime = DateFormat.getTimeInstance({ style: "medium" });
@@ -4090,7 +4095,7 @@ export const OBJECT_CONTROLLER = `sap.ui.define([
             }
             that._stopCollab();
             var bHasActive = that._bHasActive;
-            var sActive = support.keyOf(oContext.getPath()).replace("IsActiveEntity=false", "IsActiveEntity=true");
+            var sActive = support.activeKey(support.keyOf(oContext.getPath()));
             // DELETE of the draft root discards the draft (D54)
             oContext.delete("$auto").then(function () {
               that.getOwnerComponent().markStale();

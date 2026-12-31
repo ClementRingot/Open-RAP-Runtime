@@ -161,6 +161,14 @@ function compare(entity: EntityModel, tableName: string, table: DraftTable, late
   if (lateNumbering && (draftUuid === undefined || !draftUuid.key || (draftUuid.type !== undefined && !sameType(draftUuid.type, { kind: "raw", length: 16 })))) {
     report(`${of}: with late numbering, the key field DRAFTUUID of type raw(16) is needed (key draftuuid : sysuuid_x16 not null)`, draftUuid?.at ?? table.at);
   }
+  // D240: and the draft of its parent
+  const parentUuid = byName.get("PARENTDRAFTUUID");
+  if (lateNumbering && entity.associations.some((a) => a.kind === "toParent")) {
+    byName.delete("PARENTDRAFTUUID");
+    if (parentUuid === undefined || parentUuid.key || (parentUuid.type !== undefined && !sameType(parentUuid.type, { kind: "raw", length: 16 }))) {
+      report(`${of}: with late numbering of its parent, the field PARENTDRAFTUUID of type raw(16) is needed (parentdraftuuid : sysuuid_x16)`, parentUuid?.at ?? table.at);
+    }
+  }
   if (!lateNumbering && draftUuid !== undefined) {
     byName.set(DRAFT_UUID, draftUuid);
   }

@@ -30,9 +30,9 @@ import {
 import type { Kysely } from "kysely";
 import { keyOf, keyString, type BoEntity } from "../rap/bo.js";
 import type { RapRuntime } from "../rap/runtime.js";
-import { operationId, type ActionResult, type CreateRequest, type Transaction } from "../rap/transaction.js";
+import { NO_DRAFT, operationId, type ActionResult, type CreateRequest, type Transaction } from "../rap/transaction.js";
 import { ODATA_MODE, RapRuntimeError, Responses, type FailCause, type FailedEntry, type ReportedEntry, type Row } from "../rap/types.js";
-import { fromJson, isInitial, toJson, type CanonicalValue, type JsonValue } from "../values.js";
+import { initialValue, fromJson, isInitial, toJson, type CanonicalValue, type JsonValue } from "../values.js";
 import type { BatchResponsePart } from "./batch.js";
 import { badRequest, methodNotAllowed, notFound, ODataError, type ODataMessage, type Severity } from "./errors.js";
 import { ChangesetFailure, errorResponse, jsonResponse, sapMessagesHeader, toPart, type HandlerContext, type ODataRequest, type ODataResponse, type Target, type WriteHandler } from "./handler.js";
@@ -212,7 +212,25 @@ export class RapWriteHandler implements WriteHandler {
     const result: Key = {};
     for (const name of set.info.type.keys) {
       // IsActiveEntity (D54): an instance of the business object is active, unless the key says so
+      if (name === "DraftUUID") {
+        // D240: a row of a draft table has the draft it belongs to in DraftUUID; `draftKey` gives the one of the instance
+        result[name] = key["IsActiveEntity"] === false ? (key[name] ?? NO_DRAFT) : NO_DRAFT;
+        continue;
+      }
       result[name] = set.info.properties.get(name)?.field.draft === true ? (key[name] ?? true) : (key[set.toBase.get(name) ?? name] ?? null);
+    }
+    return result;
+  }
+
+  /** The key of a draft in the service. D240: with late numbering, its DraftUUID and its key fields without preliminary values. */
+  public draftKey(set: SetInfo, key: Row, tx?: Transaction): Key {
+    const result: Key = { ...this.projectedKey(set, key), IsActiveEntity: false };
+    if (!set.info.type.keys.includes("DraftUUID")) return result;
+    const identity = this.drafts?.identity(set.bo, key) ?? tx?.draftIdentity(set.bo, key);
+    if (identity === undefined) return result;
+    result["DraftUUID"] = identity.uuid;
+    for (const field of set.bo.keys.filter((k) => identity.preliminary.includes(k.name))) {
+      result[set.toProperty.get(field.name) ?? field.name] = initialValue(field.type);
     }
     return result;
   }
@@ -335,6 +353,10 @@ export class RapWriteHandler implements WriteHandler {
     // drafts and the actions of the draft (D54); active instances go on below
     const draft = this.drafts === undefined ? undefined : await this.drafts.route(tx, request, target, ctx, minimal);
     if (draft !== undefined) {
+      // a draft of the changeset, for the requests after it (`$1/_Booking`)
+      if (request.contentId !== undefined && draft.entity !== undefined && last?.kind !== "operation") {
+        ctx.contentIds?.set(request.contentId, this.path(draft.entity.set, draft.entity.key));
+      }
       return draft;
     }
     const resolved = await this.resolve(tx, segments);
@@ -676,7 +698,7 @@ export class RapWriteHandler implements WriteHandler {
         throw new ODataError(500, "INTERNAL_ERROR", `the factory action ${name} did not map its %cid`);
       }
       // D110: the instance created by the factory action is a draft when its handler set %is_draft
-      return { ...base, entity: { set: targetSet, key: this.projectedKey(targetSet, { ...created.key, ...(created.key["%is_draft"] === true ? { IsActiveEntity: false } : {}) }) } };
+      return { ...base, entity: { set: targetSet, key: created.key["%is_draft"] === true ? this.draftKey(targetSet, created.key, tx) : this.projectedKey(targetSet, created.key) } };
     }
     return this.actionResult(base, set, action.result?.entity ?? "$self", operation, results);
   }
@@ -687,7 +709,7 @@ export class RapWriteHandler implements WriteHandler {
     return this.parameters(operation, parameterEntity?.fields ?? [], request, []);
   }
 
-  public actionResult(base: Outcome, set: SetInfo, resultEntity: string, operation: ODataOperation, results: ActionResult[]): Outcome {
+  public actionResult(base: Outcome, set: SetInfo, resultEntity: string, operation: ODataOperation, results: ActionResult[], keyOfResult = (target: SetInfo, key: Row): Key => this.projectedKey(target, key)): Outcome {
     const returnType = operation.returnType as NonNullable<ODataOperation["returnType"]>;
     if (returnType.entityType) {
       const targetSet = resultEntity === "$self" ? set : this.setOf(resultEntity);
@@ -695,7 +717,7 @@ export class RapWriteHandler implements WriteHandler {
       const entities = results
         .map((r) => (resultEntity === "$self" && r.key !== undefined ? r.key : r.value))
         .filter((k): k is Row => k !== undefined)
-        .map((k) => ({ set: targetSet, key: this.projectedKey(targetSet, k) }));
+        .map((k) => ({ set: targetSet, key: keyOfResult(targetSet, k) }));
       if (!returnType.collection) {
         const entity = entities[0];
         if (entity === undefined) {
@@ -779,6 +801,11 @@ export class RapWriteHandler implements WriteHandler {
       });
   }
 
+  /** The key of an instance in a message; D240: the draft, when its key is still preliminary. */
+  private messageKey(set: SetInfo, key: Row): Key {
+    return (this.drafts?.identity(set.bo, key)?.preliminary.length ?? 0) > 0 ? this.draftKey(set, key) : this.projectedKey(set, key);
+  }
+
   /** `Field` for the resource of the request, `/Set(key)/Field` for another instance. */
   private target(entity: string | undefined, key: Row | undefined, elements: string[], resource: { set: SetInfo; key: Row } | undefined): string | undefined {
     if (entity === undefined || key === undefined) {
@@ -793,7 +820,7 @@ export class RapWriteHandler implements WriteHandler {
     if (own) {
       return property;
     }
-    const path = `/${this.path(set, this.projectedKey(set, key))}`;
+    const path = `/${this.path(set, this.messageKey(set, key))}`;
     return property === undefined ? path : `${path}/${property}`;
   }
 
@@ -813,7 +840,7 @@ export class RapWriteHandler implements WriteHandler {
 
   private genericMessage(failed: FailedEntry): string {
     const set = this.setOfBase(failed.entity);
-    const instance = set === undefined || failed.key === undefined ? (set?.info.set.name ?? failed.entity) : this.path(set, this.projectedKey(set, failed.key));
+    const instance = set === undefined || failed.key === undefined ? (set?.info.set.name ?? failed.entity) : this.path(set, this.messageKey(set, failed.key));
     const operation = failed.operation === undefined ? "" : failed.operation.kind === "action" ? `the action ${failed.operation.name}` : failed.operation.kind === "association" ? `the creation of ${failed.operation.name}` : `the ${failed.operation.kind}`;
     switch (failed.cause) {
       case "not_found":
@@ -912,10 +939,12 @@ export class RapWriteHandler implements WriteHandler {
     if (set === undefined || rows.length === 0) {
       return;
     }
+    // D240: the keys of the drafts in the draft tables, which a draft with late numbering does not show
+    const draftKeys = this.drafts === undefined ? new Map<Record<string, unknown>, Row>() : await this.drafts.keysOf(this.db, set, rows.filter((row) => row["IsActiveEntity"] === false));
     const selected = (name: string): boolean => options.select === undefined || options.select.some((p) => p[0] === "*" || p[0] === name);
     // the state messages of the drafts (D81); none for an active instance
     if (type.stateMessages === true && selected(STATE_MESSAGES)) {
-      const instance = (row: Record<string, unknown>): Row => this.baseKey(set, Object.fromEntries(type.keys.map((k) => [k, (row[k] ?? null) as CanonicalValue])));
+      const instance = (row: Record<string, unknown>): Row => draftKeys.get(row) ?? this.baseKey(set, Object.fromEntries(type.keys.map((k) => [k, (row[k] ?? null) as CanonicalValue])));
       const drafts = rows.filter((row) => row["IsActiveEntity"] === false).map(instance);
       // D94: an entity without draft has the property, empty (no state message is stored)
       const messages = this.drafts === undefined || drafts.length === 0 ? new Map<string, unknown[]>() : await this.drafts.stateMessages(this.db, set.bo, drafts);
@@ -932,7 +961,7 @@ export class RapWriteHandler implements WriteHandler {
     }
     // drafts (D54): edited by their user
     const drafts = rows.filter((row) => row["IsActiveEntity"] === false);
-    const draftKey = (row: Record<string, unknown>): Row => this.baseKey(set, Object.fromEntries(type.keys.map((k) => [k, (row[k] ?? null) as CanonicalValue])));
+    const draftKey = (row: Record<string, unknown>): Row => draftKeys.get(row) ?? this.baseKey(set, Object.fromEntries(type.keys.map((k) => [k, (row[k] ?? null) as CanonicalValue])));
     // D173, D187: the feature control of the fields and of the actions, computed on the draft;
     // Edit is for the active instance only
     const boundOperation = (name: string) => this.service.odata.operations.find((o) => o.boundType === type.name && o.name === name);

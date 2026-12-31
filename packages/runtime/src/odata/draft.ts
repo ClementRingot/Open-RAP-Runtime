@@ -24,7 +24,7 @@ import { sql, type Kysely } from "kysely";
 import { DRAFT_LOCK_MINUTES, same, storedInDraft, type FieldModel } from "@open-rap/model";
 import { SimulatedDraws } from "../abap/number-ranges.js";
 import { keyOf, keyString, type BoAssociation, type BoEntity } from "../rap/bo.js";
-import { operationId, type ActionResult, type Transaction } from "../rap/transaction.js";
+import { draftPreliminaryKeys, lateColumns, lateValues, NO_DRAFT, operationId, uuidOfPid, type ActionResult, type CreateRequest, type DraftIdentity, type Transaction } from "../rap/transaction.js";
 import { ODATA_MODE, Responses, type AccessMode, type FailedOperation, type Row } from "../rap/types.js";
 import { fromSql, initialValue, isInitial, toSql, type CanonicalValue } from "../values.js";
 import { badRequest, methodNotAllowed, notFound, notImplemented, NUMERIC_SEVERITY, ODataError } from "./errors.js";
@@ -35,6 +35,9 @@ import type { Outcome, RapWriteHandler, SetInfo } from "./write.js";
 
 const ACTIVATION: AccessMode = { local: false, privileged: false, external: false, keepKeys: true, activation: true };
 const DRAFT_ACTIONS = new Set(["Edit", "Activate", "Prepare", "Resume", "Discard", "Share"]);
+
+/** The identities of drafts kept in memory (D240). */
+const MAX_IDENTITIES = 10_000;
 
 interface Admin {
   DraftUUID: string;
@@ -61,6 +64,60 @@ export class DraftRuntime {
   }
 
   // -------------------------------------------------------------------------------------------
+  // late numbering (D240)
+
+  /**
+   * D240: a draft instance with late numbering has a preliminary key in its draft table (as in the
+   * buffer, D109), which no other instance has: the logic of the BO, the compositions and the
+   * messages go by it. The service shows its DraftUUID instead, and the key fields initial. This
+   * keeps, for the instances read or written, both sides; every request reads the ones it needs.
+   */
+  private readonly identities = new Map<string, DraftIdentity>();
+
+  public identity(bo: BoEntity, key: Row): DraftIdentity | undefined {
+    return this.identities.get(`${bo.entity.name}|${keyString(bo, key)}`);
+  }
+
+  private remember(bo: BoEntity, key: Row, identity: DraftIdentity): DraftIdentity {
+    const id = `${bo.entity.name}|${keyString(bo, key)}`;
+    this.identities.delete(id);
+    this.identities.set(id, identity);
+    if (this.identities.size > MAX_IDENTITIES) {
+      this.identities.delete(this.identities.keys().next().value as string);
+    }
+    return identity;
+  }
+
+  /** The identity of an instance about to be stored: its own preliminary fields and those of its parent in its foreign key. */
+  private newIdentity(bo: BoEntity, row: Row, own: readonly string[] = [], uuid: string = randomUUID()): DraftIdentity {
+    const parent = bo.parent;
+    const above = parent === undefined ? undefined : this.identity(parent.target, Object.fromEntries(parent.on.map((p) => [p.target, row[p.source] ?? null])) as Row);
+    const inherited = parent?.on.filter((p) => above?.preliminary.includes(p.target) === true).map((p) => p.source) ?? [];
+    return this.remember(bo, row, { uuid, preliminary: [...new Set([...own, ...inherited])], ...(above === undefined ? {} : { parent: above.uuid }) });
+  }
+
+  /** The preliminary key of a new draft instance, in its initial key fields. */
+  private async preliminaryKey(db: Kysely<unknown>, bo: BoEntity, row: Row): Promise<void> {
+    if (bo.behavior.lateNumbering === undefined) return;
+    const names = await draftPreliminaryKeys(bo, row, async () => (await this.draft(db, bo, row)) === undefined);
+    this.newIdentity(bo, row, names);
+  }
+
+  /** The keys in the draft tables of the drafts read from the service. */
+  public async keysOf(db: Kysely<unknown>, set: SetInfo, rows: Array<Record<string, unknown>>): Promise<Map<Record<string, unknown>, Row>> {
+    const result = new Map<Record<string, unknown>, Row>();
+    if (rows.length === 0 || !set.info.type.keys.includes("DraftUUID")) return result;
+    const uuids = rows.map((r) => String(r["DraftUUID"]));
+    const { rows: found } = await sql<Record<string, unknown>>`SELECT * FROM ${sql.table(this.table(set.bo))} WHERE "DraftInstanceUUID" IN (${sql.join(uuids.map((u) => sql`${u}::uuid`))})`.execute(db);
+    const byUuid = new Map(found.map((raw) => [String(raw["DraftInstanceUUID"]), keyOf(set.bo, this.rowOf(set.bo, raw))]));
+    rows.forEach((row, i) => {
+      const key = byUuid.get(uuids[i] as string);
+      if (key !== undefined) result.set(row, key);
+    });
+    return result;
+  }
+
+  // -------------------------------------------------------------------------------------------
   // SQL of the drafts
 
   private where(bo: BoEntity, key: Row): ReturnType<typeof sql> {
@@ -75,6 +132,10 @@ export class DraftRuntime {
     for (const field of bo.fields) {
       // a calculated element (D67) has no column in the draft table: the draft view computes it
       row[field.name] = !storedInDraft(field) ? initialValue(field.type) : fromSql(field.type, raw[field.name]);
+    }
+    if (bo.behavior.lateNumbering !== undefined) {
+      const parent = raw["DraftParentUUID"];
+      this.remember(bo, row, { uuid: String(raw["DraftInstanceUUID"]), preliminary: String(raw["PreliminaryKey"]).split(",").filter((n) => n !== ""), ...(typeof parent === "string" ? { parent } : {}) });
     }
     return { ...row, DraftUUID: String(raw["DraftUUID"]), HasActiveEntity: raw["HasActiveEntity"] === true };
   }
@@ -98,6 +159,11 @@ export class DraftRuntime {
     const stored = bo.fields.filter(storedInDraft);
     const columns = [...stored.map((f) => sql.id(f.name)), sql.id("DraftUUID"), sql.id("HasActiveEntity")];
     const values = [...stored.map((f) => sql`${toSql(f.type, (row[f.name] ?? initialValue(f.type)) as CanonicalValue)}`), sql`${draftUuid}`, sql`${hasActive}`];
+    if (bo.behavior.lateNumbering !== undefined) {
+      const identity = (hasActive ? undefined : this.identity(bo, row)) ?? this.newIdentity(bo, row);
+      columns.push(...lateColumns.map((c) => sql.id(c)));
+      values.push(...lateValues(identity));
+    }
     await sql`INSERT INTO ${sql.table(this.table(bo))} (${sql.join(columns)}) VALUES (${sql.join(values)})`.execute(db);
     await this.touch(db, bo, row);
   }
@@ -206,9 +272,18 @@ export class DraftRuntime {
   // routing
 
   /** The key without IsActiveEntity, and its value (undefined: not given). */
-  private split(set: SetInfo, key: Key): { key: Row; active: boolean | undefined } {
-    const active = key["IsActiveEntity"];
-    return { key: this.writes.baseKey(set, key), active: active === undefined || active === null ? undefined : active === true || active === "true" };
+  private async split(db: Kysely<unknown>, set: SetInfo, key: Key): Promise<{ key: Row; active: boolean | undefined }> {
+    const given = key["IsActiveEntity"];
+    const active = given === undefined || given === null ? undefined : given === true || given === "true";
+    // D240: the draft of the DraftUUID; an initial one names the draft of an active instance by its key
+    if (active === false && key["DraftUUID"] !== undefined && key["DraftUUID"] !== NO_DRAFT) {
+      const found = (await this.keysOf(db, set, [key])).get(key);
+      if (found === undefined && set.info.type.keys.includes("DraftUUID")) {
+        throw notFound(this.writes.path(set, key));
+      }
+      if (found !== undefined) return { key: found, active };
+    }
+    return { key: this.writes.baseKey(set, key), active };
   }
 
   /**
@@ -233,7 +308,7 @@ export class DraftRuntime {
 
     // the path: entity set (key), then navigations (key)
     let set = firstSet;
-    let key = first.key === undefined ? undefined : this.split(set, this.writes.service.key(set.info, first.key));
+    let key = first.key === undefined ? undefined : await this.split(db, set, this.writes.service.key(set.info, first.key));
     let navigation: string | undefined;
     let parent: { set: SetInfo; key: Row } | undefined;
     for (const segment of segments.slice(1)) {
@@ -247,7 +322,7 @@ export class DraftRuntime {
         throw badRequest(`${set.info.type.name} has no navigation property ${segment.name}`);
       }
       if (segment.key !== undefined) {
-        const next = this.split(targetSet, this.writes.service.key(targetSet.info, segment.key));
+        const next = await this.split(db, targetSet, this.writes.service.key(targetSet.info, segment.key));
         set = targetSet;
         key = { key: next.key, active: next.active ?? key.active };
         navigation = undefined;
@@ -311,7 +386,7 @@ export class DraftRuntime {
     }
     const row = await this.draft(db, set.bo, key.key);
     if (row === undefined) {
-      throw notFound(this.writes.path(set, { ...this.writes.projectedKey(set, key.key), IsActiveEntity: false }));
+      throw notFound(this.writes.path(set, this.writes.draftKey(set, key.key)));
     }
     await this.owned(tx, set, row, user, !(request.method === "DELETE" && set.bo.parent === undefined));
     if (request.method === "PATCH" || request.method === "PUT") {
@@ -322,8 +397,8 @@ export class DraftRuntime {
         shadow.recordDraftChange(set.bo, row, "update", fields);
         return new Responses();
       });
-      this.writes.failIf(responses, set, { ...this.writes.projectedKey(set, key.key), IsActiveEntity: false });
-      return { ...outcome(minimal ? 204 : 200), entity: { set, key: { ...this.writes.projectedKey(set, key.key), IsActiveEntity: false } }, messages: this.writes.messages(responses.reported, { set, key: key.key }) };
+      this.writes.failIf(responses, set, this.writes.draftKey(set, key.key));
+      return { ...outcome(minimal ? 204 : 200), entity: { set, key: this.writes.draftKey(set, key.key) }, messages: this.writes.messages(responses.reported, { set, key: key.key }) };
     }
     if (request.method === "DELETE") {
       if (set.bo.parent === undefined) {
@@ -331,7 +406,7 @@ export class DraftRuntime {
       } else {
         // the deletion runs in the buffer of the draft: its determinations follow (D81)
         const responses = await this.withLogic(tx, await this.rootOf(db, set.bo, row.DraftUUID), (shadow) => shadow.delete(set.bo, [{ key: keyOf(set.bo, row) }], ODATA_MODE));
-        this.writes.failIf(responses, set, { ...this.writes.projectedKey(set, key.key), IsActiveEntity: false });
+        this.writes.failIf(responses, set, this.writes.draftKey(set, key.key));
         await this.touchAdmin(db, row.DraftUUID, user);
       }
       return outcome(204);
@@ -423,7 +498,7 @@ export class DraftRuntime {
       const characteristics = this.writes.rap.bo.characteristics(set.bo, key.name);
       if (characteristics.includes("numberingManaged")) {
         row[key.name] = randomUUID();
-      } else if (isInitial(key.type, row[key.name] ?? null)) {
+      } else if (isInitial(key.type, row[key.name] ?? null) && set.bo.behavior.lateNumbering === undefined) {
         throw badRequest(`${set.toProperty.get(key.name) ?? key.name}: the key is required`, set.toProperty.get(key.name));
       }
     }
@@ -441,6 +516,7 @@ export class DraftRuntime {
     const { values, fields } = this.draftValues(set, body, false, true, false);
     const [early] = await this.earlyKeys(tx, set, [{ values, fields }]);
     const row = this.newRow(set, values, fields, early);
+    await this.preliminaryKey(tx.db, set.bo, row);
     if (await this.draft(tx.db, set.bo, row)) {
       throw new ODataError(409, "CONFLICT", `${this.writes.path(set, this.writes.projectedKey(set, row))} already has a draft`);
     }
@@ -449,7 +525,7 @@ export class DraftRuntime {
     await this.insert(tx.db, set.bo, row, draftUuid, false);
     const created = [{ bo: set.bo, row }, ...(await this.createInline(tx, set, row, draftUuid, body))];
     await this.determineCreated(tx, set, set.bo, draftUuid, created);
-    return { set, key: { ...this.writes.projectedKey(set, row), IsActiveEntity: false } };
+    return { set, key: this.writes.draftKey(set, row) };
   }
 
   /** The determinations on modify of instances created in a draft (D81). */
@@ -481,6 +557,7 @@ export class DraftRuntime {
       for (const [i, { values, fields }] of children.entries()) {
         const childBody = bodies[i] as Record<string, unknown>;
         const row = this.newRow(childSet, { ...values, ...this.foreignKey(association, parentRow) }, new Set([...fields, ...association.on.map((p) => p.target)]), early[i]);
+        await this.preliminaryKey(db, childSet.bo, row);
         await this.insert(db, childSet.bo, row, draftUuid, false);
         created.push({ bo: childSet.bo, row }, ...(await this.createInline(tx, childSet, row, draftUuid, childBody)));
       }
@@ -505,7 +582,7 @@ export class DraftRuntime {
       const responses = new Responses();
       // the message names the draft (IsActiveEntity=false)
       responses.failed.push({ entity: set.bo.entity.name, cause: "disabled", key: { ...key, IsActiveEntity: false }, operation });
-      this.writes.failIf(responses, set, { ...this.writes.projectedKey(set, key), IsActiveEntity: false });
+      this.writes.failIf(responses, set, this.writes.draftKey(set, key));
     }
   }
 
@@ -526,15 +603,16 @@ export class DraftRuntime {
     const { values, fields } = this.draftValues(childSet, body, false, true, false);
     const [early] = await this.earlyKeys(tx, childSet, [{ values, fields }], { set: parentSet, association, row: parent, draftUuid: parent.DraftUUID });
     const row = this.newRow(childSet, { ...values, ...this.foreignKey(association, parent) }, new Set([...fields, ...association.on.map((p) => p.target)]), early);
+    await this.preliminaryKey(db, childSet.bo, row);
     // D168: a key given by the user (the code of a business configuration) that the draft has already
     if ((await this.draft(db, childSet.bo, row)) !== undefined) {
-      throw new ODataError(409, "CONFLICT", `${this.writes.path(childSet, { ...this.writes.projectedKey(childSet, row), IsActiveEntity: false })} already exists`);
+      throw new ODataError(409, "CONFLICT", `${this.writes.path(childSet, this.writes.draftKey(childSet, row))} already exists`);
     }
     await this.insert(db, childSet.bo, row, parent.DraftUUID, false);
     const created = [{ bo: childSet.bo, row }, ...(await this.createInline(tx, childSet, row, parent.DraftUUID, body))];
     await this.determineCreated(tx, childSet, childSet.bo, parent.DraftUUID, created);
     await this.touchAdmin(db, parent.DraftUUID, user);
-    return { set: childSet, key: { ...this.writes.projectedKey(childSet, row), IsActiveEntity: false } };
+    return { set: childSet, key: this.writes.draftKey(childSet, row) };
   }
 
   private async update(tx: Transaction, set: SetInfo, row: Row & { DraftUUID: string; HasActiveEntity: boolean }, body: Record<string, unknown>, replace: boolean, user: string): Promise<Set<string>> {
@@ -620,7 +698,7 @@ export class DraftRuntime {
 
   /** Puts a draft tree in the buffer of a transaction; returns the instances it holds. */
   private async materialize(shadow: Transaction, bo: BoEntity, row: Row & { DraftUUID: string; HasActiveEntity: boolean }, seeded: Map<string, BoEntity>): Promise<void> {
-    await shadow.seedDraft(bo, row, row.HasActiveEntity);
+    await shadow.seedDraft(bo, row, row.HasActiveEntity, this.identity(bo, row)?.uuid);
     seeded.set(`${bo.entity.name}|${keyString(bo, row)}`, bo);
     for (const composition of bo.compositions) {
       const child = composition.target;
@@ -695,6 +773,11 @@ export class DraftRuntime {
         await this.newDraft(db, instance.bo, uuid, user);
       }
     }
+    // D240: the instances the logic created with late numbering, the parents first
+    const depth = (bo: BoEntity): number => (bo.parent === undefined ? 0 : 1 + depth(bo.parent.target));
+    for (const { bo, row, pid, preliminary } of [...image].sort((a, b) => depth(a.bo) - depth(b.bo))) {
+      if (pid !== undefined && this.identity(bo, row) === undefined) this.newIdentity(bo, row, preliminary, uuidOfPid(pid));
+    }
     for (const instance of image) {
       const bo = instance.bo;
       const id = `${bo.entity.name}|${keyString(bo, instance.row)}`;
@@ -747,7 +830,7 @@ export class DraftRuntime {
     const param = this.writes.actionParameters(operation, action, request);
     const row = await this.draft(tx.db, set.bo, key);
     if (row === undefined) {
-      throw notFound(this.writes.path(set, { ...this.writes.projectedKey(set, key), IsActiveEntity: false }));
+      throw notFound(this.writes.path(set, this.writes.draftKey(set, key)));
     }
     await this.owned(tx, set, row, user);
     let results: ActionResult[] = [];
@@ -776,14 +859,10 @@ export class DraftRuntime {
       if (created === undefined) {
         throw new ODataError(500, "INTERNAL_ERROR", `the factory action ${name} did not map its %cid`);
       }
-      return { ...base, entity: { set, key: { ...this.writes.projectedKey(set, created.key), IsActiveEntity: false } } };
+      return { ...base, entity: { set, key: this.writes.draftKey(set, created.key) } };
     }
-    const result = this.writes.actionResult(base, set, action.result?.entity ?? "$self", operation, results);
     // the result of the draft instance is the draft
-    if (result.entity !== undefined && result.entity.set === set) {
-      return { ...result, entity: { set, key: { ...result.entity.key, IsActiveEntity: false } } };
-    }
-    return { ...result, ...(result.entities === undefined ? {} : { entities: result.entities.map((e) => (e.set === set ? { set, key: { ...e.key, IsActiveEntity: false } } : e)) }) };
+    return this.writes.actionResult(base, set, action.result?.entity ?? "$self", operation, results, (target, k) => (target === set ? this.writes.draftKey(set, k) : this.writes.projectedKey(target, k)));
   }
 
   /** Prepare (D81): the determinations and validations of `draft determine action Prepare`, their messages as state messages. */
@@ -866,7 +945,7 @@ export class DraftRuntime {
       throw badRequest(`${name} applies to the root of the draft`);
     }
     const db = tx.db;
-    const draftKey = (k: Row): Key => ({ ...this.writes.projectedKey(set, k), IsActiveEntity: false });
+    const draftKey = (k: Row): Key => this.writes.draftKey(set, k);
     if (name === "Edit") {
       if (isDraft) {
         throw badRequest("Edit applies to an active instance");
@@ -993,6 +1072,15 @@ export class DraftRuntime {
       .map((f) => f.name);
   }
 
+  /** The values of a creation at the activation; D240: the preliminary keys apart, to be replaced by the final ones. */
+  private activated(bo: BoEntity, draft: Row): Pick<CreateRequest, "values" | "fields" | "preliminary"> {
+    const identity = this.identity(bo, draft);
+    const preliminary = identity?.preliminary ?? [];
+    const fields = new Set(this.activatedFields(bo, true).filter((f) => !preliminary.includes(f)));
+    if (identity === undefined || preliminary.length === 0) return { values: draft, fields };
+    return { values: Object.fromEntries(Object.entries(draft).filter(([f]) => !preliminary.includes(f))) as Row, fields, preliminary: { uuid: identity.uuid, key: keyOf(bo, draft) } };
+  }
+
   private changed(bo: BoEntity, draft: Row, active: Row): Set<string> {
     return new Set(this.activatedFields(bo, false).filter((f) => JSON.stringify(draft[f] ?? null) !== JSON.stringify(active[f] ?? null)));
   }
@@ -1019,7 +1107,7 @@ export class DraftRuntime {
     } else {
       rootCid = "%DRAFT-ROOT";
       fail(this.mandatoryOnActivation(bo, draft, set));
-      fail(await tx.create(bo, [{ cid: rootCid, values: draft, fields: new Set(this.activatedFields(bo, true)) }], ACTIVATION));
+      fail(await tx.create(bo, [{ cid: rootCid, ...this.activated(bo, draft) }], ACTIVATION));
     }
     await this.activateChildren(tx, bo, draft, active !== undefined ? draft : undefined, rootCid, fail);
     const created = rootCid === undefined ? undefined : tx.createdByCid(rootCid);
@@ -1052,7 +1140,7 @@ export class DraftRuntime {
         } else {
           cid = `%DRAFT-${child.entity.name}-${n++}`;
           fail(this.mandatoryOnActivation(child, draft));
-          const target = { cid, values: draft, fields: new Set(this.activatedFields(child, true)) };
+          const target = { cid, ...this.activated(child, draft) };
           const request = parentCid !== undefined && activeParentKey === undefined ? { key: {}, cidRef: parentCid, targets: [target] } : { key: activeParentKey ?? draftParent, targets: [target] };
           fail(await tx.createByAssociation(bo, composition, [request], ACTIVATION));
         }

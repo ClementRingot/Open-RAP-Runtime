@@ -5,7 +5,7 @@
  * sequence (determinations on save, validations, write).
  */
 
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { sql, type Kysely, type RawBuilder } from "kysely";
 import { abapName, componentRuntimeTable, derivedType, DRAFT_LOCK_MINUTES, getAnnotation, same, storedInDraft, type ActionModel, type DeterminationModel, type EntityModel, type FeatureControl, type FieldModel, type HandlerRef, type TableModel, type TriggerModel, type ValidationModel } from "@open-rap/model";
 import type { AbapBridge } from "../abap/bridge.js";
@@ -24,6 +24,8 @@ export interface CreateRequest {
   values: Row;
   /** Fields given by the consumer (`%control`). */
   fields: Set<string>;
+  /** D240: the activation of a new draft with late numbering, which keeps its %pid and its preliminary key. */
+  preliminary?: { uuid: string; key: Row };
 }
 
 export interface UpdateRequest {
@@ -72,7 +74,32 @@ interface Instance {
   cid?: string;
   /** D109: late numbering, the preliminary identifier of a created instance (%pid, 32 hexadecimal digits). */
   pid?: string;
+  /** D240: its key fields with a preliminary value. */
+  preliminary?: string[];
 }
+
+/** D240: what identifies a draft instance with late numbering. */
+export interface DraftIdentity {
+  /** `DraftUUID` in the service, `%pid` in ABAP. */
+  uuid: string;
+  /** The fields with a preliminary value, of its key and of its foreign key. */
+  preliminary: string[];
+  /** The identity of its parent. */
+  parent?: string;
+}
+
+/** DraftUUID of an active instance. */
+export const NO_DRAFT = "00000000-0000-0000-0000-000000000000";
+
+export const uuidOfPid = (pid: string): string => pid.toLowerCase().replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
+
+/** The columns of a draft table with late numbering, and their values. */
+export const lateColumns = ["DraftInstanceUUID", "DraftParentUUID", "PreliminaryKey"] as const;
+export const lateValues = (identity: DraftIdentity): RawBuilder<unknown>[] => [
+  sql`${identity.uuid}`,
+  sql`${identity.parent ?? null}`,
+  sql`${identity.preliminary.length === 0 ? "" : `,${identity.preliminary.join(",")},`}`,
+];
 
 interface ChangeEvent {
   seq: number;
@@ -117,7 +144,7 @@ export class Transaction {
   /** D110: a transaction on the drafts (D81: its buffer holds a draft), whose instances have %is_draft on. */
   public draft = false;
   /** D110: the drafts created by EML (%is_draft on) in a transaction on the active instances, written by the save. */
-  private readonly newDrafts: Array<{ bo: BoEntity; row: Row; uuid: string }> = [];
+  private readonly newDrafts: Array<{ bo: BoEntity; row: Row; uuid: string; identity?: DraftIdentity }> = [];
   /** D109: the final keys given by adjust_numbers, by the buffer id of the preliminary key. */
   private readonly renumbered = new Map<string, Row>();
   /** D150: the final keys by preliminary identifier (`<entity>|pid:<%pid>`, `<entity>|tmp:<%tmp>`), for CONVERT KEY. */
@@ -333,13 +360,15 @@ export class Transaction {
    * Puts an instance of a draft in the buffer, without a change event: a change of its active
    * instance (its image in the database), or a creation when it has none.
    */
-  public async seedDraft(bo: BoEntity, row: Row, hasActive: boolean): Promise<void> {
+  public async seedDraft(bo: BoEntity, row: Row, hasActive: boolean, uuid?: string): Promise<void> {
     const key = keyOf(bo, row);
     const persisted = hasActive ? (await this.instance(bo, key))?.persisted : undefined;
     const changed = new Set(persisted === undefined ? bo.fields.map((f) => f.name) : bo.fields.filter((f) => f.expression === undefined && JSON.stringify(row[f.name] ?? null) !== JSON.stringify(persisted[f.name] ?? null)).map((f) => f.name));
     const instance: Instance = { bo, row: { ...(persisted ?? {}), ...row }, deleted: false, changed };
     if (persisted !== undefined) {
       instance.persisted = { ...persisted };
+    } else if (uuid !== undefined) {
+      instance.pid = uuid.replace(/-/g, "").toUpperCase(); // D240
     }
     this.instances.set(this.id(bo, key), instance);
   }
@@ -358,8 +387,8 @@ export class Transaction {
   }
 
   /** The instances of the buffer, for the draft tables. */
-  public draftInstances(): Array<{ bo: BoEntity; row: Row; deleted: boolean; created: boolean }> {
-    return [...this.instances.values()].map((i) => ({ bo: i.bo, row: { ...i.row }, deleted: i.deleted, created: i.persisted === undefined }));
+  public draftInstances(): Array<{ bo: BoEntity; row: Row; deleted: boolean; created: boolean; pid?: string; preliminary?: string[] }> {
+    return [...this.instances.values()].map((i) => ({ bo: i.bo, row: { ...i.row }, deleted: i.deleted, created: i.persisted === undefined, ...(i.pid === undefined ? {} : { pid: i.pid, preliminary: i.preliminary ?? [] }) }));
   }
 
   /**
@@ -768,7 +797,8 @@ export class Transaction {
         }
       }
       // D109: late numbering, a preliminary key until adjust_numbers (the initial key fields)
-      const pid = bo.behavior.lateNumbering === undefined ? undefined : await this.preliminaryKey(bo, row, changed);
+      const toDraft = !this.draft && bo.bdef.draft === true && (request.values["%is_draft"] === true || parent?.draftUuid !== undefined);
+      const { pid, names: preliminary } = bo.behavior.lateNumbering === undefined ? { pid: undefined, names: [] } : await this.preliminaryKey(bo, row, changed, this.draft || toDraft, request.preliminary);
       if (!mode.local) {
         const missing = bo.fields.find((f) => this.bo.characteristics(bo, f.name).includes("mandatoryCreate") && isInitial(f.type, row[f.name]));
         if (missing !== undefined) {
@@ -785,14 +815,17 @@ export class Transaction {
       }
       const key = keyOf(bo, row);
       // D110: %is_draft on in a transaction on the active instances: a new draft
-      if (!this.draft && bo.bdef.draft === true && (request.values["%is_draft"] === true || parent?.draftUuid !== undefined)) {
+      if (toDraft) {
         if (parent === undefined && ((await this.instance(bo, key)) !== undefined || (await this.draftRow(bo, key)) !== undefined)) {
           this.failure(responses, bo, { cause: "conflict", key, ...(request.cid === undefined ? {} : { cid: request.cid }) }, operation);
           continue;
         }
         this.setAdminFields(bo, row, true, changed);
-        this.newDrafts.push({ bo, row, uuid: parent?.draftUuid ?? randomUUID() });
-        const draftKey = { ...key, "%is_draft": true };
+        const above = parent === undefined ? undefined : this.newDrafts.find((d) => d.bo === bo.parent?.target && keyString(d.bo, d.row) === keyString(d.bo, parent.key))?.identity;
+        const inherited = above === undefined ? [] : (bo.parent?.on ?? []).filter((p) => above.preliminary.includes(p.target)).map((p) => p.source);
+        const identity = pid === undefined ? undefined : { uuid: uuidOfPid(pid), preliminary: [...new Set([...preliminary, ...inherited])], ...(above === undefined ? {} : { parent: above.uuid }) };
+        this.newDrafts.push({ bo, row, uuid: parent?.draftUuid ?? randomUUID(), ...(identity === undefined ? {} : { identity }) });
+        const draftKey = { ...key, "%is_draft": true, ...(pid === undefined ? {} : { "%pid": pid }) };
         if (request.cid !== undefined && request.cid !== "") {
           this.cids.set(request.cid, { bo, key: draftKey });
           responses.mapped.push({ entity: bo.entity.name, cid: request.cid, key: draftKey });
@@ -806,7 +839,7 @@ export class Transaction {
       this.setAdminFields(bo, row, true, changed);
       const id = this.id(bo, key);
       const previous = this.instances.get(id);
-      const instance: Instance = { bo, row, deleted: false, changed, ...(pid === undefined ? {} : { pid }) };
+      const instance: Instance = { bo, row, deleted: false, changed, ...(pid === undefined ? {} : { pid, preliminary }) };
       if (previous?.persisted !== undefined) {
         // re-created after a deletion in the same LUW: an update of the stored row
         instance.persisted = previous.persisted;
@@ -826,7 +859,11 @@ export class Transaction {
   private async draftRow(bo: BoEntity, key: Row): Promise<Row | undefined> {
     const table = bo.behavior.draftTable;
     if (table === undefined) return undefined;
-    const where = sql.join(bo.keys.map((k) => sql`${sql.id(k.name)} = ${toSql(k.type, key[k.name] ?? null)}`), sql` AND `);
+    const pid = key["%pid"];
+    const where =
+      typeof pid === "string" && !/^0*$/.test(pid)
+        ? sql`"DraftInstanceUUID" = ${uuidOfPid(pid)}`
+        : sql.join(bo.keys.map((k) => sql`${sql.id(k.name)} = ${toSql(k.type, key[k.name] ?? null)}`), sql` AND `);
     const { rows } = await sql<Record<string, unknown>>`SELECT * FROM ${this.relation(table)} WHERE ${where}`.execute(this.db);
     const raw = rows[0];
     if (raw === undefined) return undefined;
@@ -870,10 +907,14 @@ export class Transaction {
         await sql`INSERT INTO ${sql.table(componentRuntimeTable("rapt_draft_user", component))} ("DraftUUID", "UserID", "UserDescription", "UserAccessRole") VALUES (${uuid}, ${user}, ${user}, 'O') ON CONFLICT ("DraftUUID", "UserID") DO NOTHING`.execute(this.db);
       }
     }
-    for (const { bo, row, uuid } of this.newDrafts) {
+    for (const { bo, row, uuid, identity } of this.newDrafts) {
       const stored = bo.fields.filter(storedInDraft);
       const columns = [...stored.map((f) => sql.id(f.name)), sql.id("DraftUUID"), sql.id("HasActiveEntity")];
       const values = [...stored.map((f) => sql`${toSql(f.type, row[f.name] ?? initialValue(f.type))}`), sql`${uuid}`, sql`${false}`];
+      if (identity !== undefined) {
+        columns.push(...lateColumns.map((c) => sql.id(c)));
+        values.push(...lateValues(identity));
+      }
       await sql`INSERT INTO ${this.relation(bo.behavior.draftTable ?? "")} (${sql.join(columns)}) VALUES (${sql.join(values)})`.execute(this.db);
     }
   }
@@ -882,13 +923,33 @@ export class Transaction {
    * D109: the preliminary key of an instance created with late numbering: its initial key fields
    * get values no instance has (negative numbers, the highest NUMC values, `#`-prefixed texts, new
    * UUIDs), replaced by the final key of adjust_numbers in the late save phase. Returns its %pid.
+   * D240: a draft outlives the transaction, its key and its %pid are unlike those of all the drafts.
    */
-  private async preliminaryKey(bo: BoEntity, row: Row, changed: Set<string>): Promise<string> {
-    const pid = (++this.pidCounter).toString(16).toUpperCase().padStart(32, "0");
-    for (const name of await preliminaryKeys(bo, row, this.pidCounter, async () => (await this.instance(bo, keyOf(bo, row))) === undefined)) {
-      changed.add(name);
+  private async preliminaryKey(bo: BoEntity, row: Row, changed: Set<string>, draft: boolean, given?: CreateRequest["preliminary"]): Promise<{ pid: string; names: string[] }> {
+    if (given !== undefined) {
+      const names = bo.keys.filter((k) => isInitial(k.type, row[k.name] ?? null)).map((k) => k.name);
+      const key = { ...keyOf(bo, row), ...Object.fromEntries(names.map((n) => [n, given.key[n] ?? null])) } as Row;
+      // an active instance may have taken that key since: another one then
+      if ((await this.instance(bo, key)) === undefined) {
+        Object.assign(row, key);
+        for (const name of names) changed.add(name);
+        return { pid: given.uuid.replace(/-/g, "").toUpperCase(), names };
+      }
     }
-    return pid;
+    if (draft) {
+      const names = await draftPreliminaryKeys(bo, row, async () => (await this.instance(bo, keyOf(bo, row))) === undefined && (await this.draftRow(bo, keyOf(bo, row))) === undefined);
+      for (const name of names) changed.add(name);
+      return { pid: randomUUID().replace(/-/g, "").toUpperCase(), names };
+    }
+    const pid = (++this.pidCounter).toString(16).toUpperCase().padStart(32, "0");
+    const names = await preliminaryKeys(bo, row, this.pidCounter, async () => (await this.instance(bo, keyOf(bo, row))) === undefined);
+    for (const name of names) changed.add(name);
+    return { pid, names };
+  }
+
+  /** D240: the identity of a draft this transaction creates. */
+  public draftIdentity(bo: BoEntity, key: Row): DraftIdentity | undefined {
+    return this.newDrafts.find((d) => d.bo === bo && keyString(bo, d.row) === keyString(bo, key))?.identity;
   }
 
   /**
@@ -1308,7 +1369,7 @@ export class Transaction {
       const wanted = given["%is_draft"] ?? key?.["%is_draft"];
       if (typeof wanted === "boolean" && wanted !== this.draft && bo.bdef.draft === true && key !== undefined) {
         const plain = keyOf(bo, key);
-        const other = wanted ? (this.newDrafts.find((d) => d.bo === bo && keyString(bo, d.row) === keyString(bo, plain))?.row ?? (await this.draftRow(bo, plain))) : await this.load(bo, plain);
+        const other = wanted ? (this.newDrafts.find((d) => d.bo === bo && keyString(bo, d.row) === keyString(bo, plain))?.row ?? (await this.draftRow(bo, bo.behavior.lateNumbering !== undefined && typeof given["%pid"] === "string" ? given : plain))) : await this.load(bo, plain);
         if (other === undefined) {
           this.failure(responses, bo, { cause: "not_found", key: plain });
         }
@@ -2237,6 +2298,20 @@ export async function preliminaryKeys(bo: BoEntity, row: Row, n: number, free: (
     }
   }
   throw new RapRuntimeError(`late numbering of ${bo.behavior.alias}: no preliminary key is free`);
+}
+
+/** D240: the preliminary keys of a draft instance, drawn at random: other drafts have theirs. */
+export async function draftPreliminaryKeys(bo: BoEntity, row: Row, free: () => Promise<boolean>): Promise<string[]> {
+  const initial = bo.keys.filter((k) => isInitial(k.type, row[k.name]));
+  const capacity = (field: FieldModel): number => {
+    const { kind, length = 10 } = field.type;
+    if (kind === "int1") return 254;
+    if (kind === "int2") return 32_767;
+    if (kind === "numc") return 10 ** Math.min(length, 9) - 1;
+    if (kind === "char" || kind === "sstring" || kind === "string") return 36 ** Math.min(Math.max(length - 1, 1), 5) - 1;
+    return 2 ** 31 - 2;
+  };
+  return preliminaryKeys(bo, row, randomInt(1, Math.min(...initial.map(capacity), 2 ** 31 - 2) + 1), free);
 }
 
 /** D109: the n-th preliminary value of a key field of late numbering, unlike the final ones. */

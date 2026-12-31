@@ -52,7 +52,7 @@ export function draftTableFiles(model: Model, defined: Set<string>): Array<{ nam
 /** The source of the draft table of an entity, in the syntax of `define table`. */
 export function draftTableSource(table: string, entity: EntityModel, lateNumbering = false): string {
   const fields = entity.fields.filter((f) => f.draft !== true);
-  const width = Math.max(6, ...fields.map((f) => f.name.length)) + 4;
+  const width = Math.max(lateNumbering ? 15 : 6, ...fields.map((f) => f.name.length)) + 4;
   const lines = [
     `@EndUserText.label : '${`Draft of ${entity.name}`.slice(0, 60)}'`,
     "@AbapCatalog.enhancement.category : #EXTENSIBLE_ANY",
@@ -73,6 +73,9 @@ export function draftTableSource(table: string, entity: EntityModel, lateNumberi
       lines.push(`  @Semantics.${field.type.kind === "quan" ? "quantity.unitOfMeasure" : "amount.currencyCode"} : '${table}.${reference.toLowerCase()}'`);
     }
     lines.push(`  ${`${field.key ? "key " : ""}${name}`.padEnd(width)} : ${typeText(field.type)}${field.key ? " not null" : ""};`);
+  }
+  if (lateNumbering && entity.associations.some((a) => a.kind === "toParent")) {
+    lines.push(`  ${"parentdraftuuid".padEnd(width)} : sysuuid_x16;`);
   }
   // the admin include (its group %ADMIN is added to the XML: the table source has no named include)
   lines.push("  include sych_bdl_draft_admin_inc;", "}");

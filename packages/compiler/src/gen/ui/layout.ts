@@ -630,7 +630,7 @@ class LayoutBuilder {
     }
     if (table.draft === true) {
       const keys = type.keys
-        .filter((k) => k !== "IsActiveEntity")
+        .filter((k) => k !== "IsActiveEntity" && k !== "DraftUUID")
         .map((k) => this.field(type, entity, k))
         .filter((f): f is UiField => f !== undefined && !f.computed);
       if (keys.length > 0) table.createKeys = keys;

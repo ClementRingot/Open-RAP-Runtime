@@ -509,7 +509,7 @@ export class ReadEngine {
       return undefined;
     }
     const user = currentReader()?.abapName ?? "";
-    return sql`(${sql.ref(`${alias}.IsActiveEntity`)} OR EXISTS (SELECT 1 FROM "rapt_draft_admin" "dra" WHERE "dra"."DraftUUID" = ${sql.ref(`${alias}.DraftUUID`)} AND ("dra"."InProcessByUser" = ${user} OR EXISTS (SELECT 1 FROM "rapt_draft_user" "dru" WHERE "dru"."DraftUUID" = "dra"."DraftUUID" AND "dru"."UserID" = ${user}))))`;
+    return sql`(${sql.ref(`${alias}.IsActiveEntity`)} OR EXISTS (SELECT 1 FROM "rapt_draft_admin" "dra" WHERE "dra"."DraftUUID" = ${sql.ref(`${alias}.${info.entity.draft.late === true ? "DraftAdminUUID" : "DraftUUID"}`)} AND ("dra"."InProcessByUser" = ${user} OR EXISTS (SELECT 1 FROM "rapt_draft_user" "dru" WHERE "dru"."DraftUUID" = "dra"."DraftUUID" AND "dru"."UserID" = ${user}))))`;
   }
 
   /** The join of a navigation, target `inner` to source `outer`; SiblingEntity (D81): the opposite IsActiveEntity. */
@@ -996,6 +996,11 @@ export class ReadEngine {
     return result.rows[0];
   }
 
+  /** The type of a field of a join: a property, or an internal field of the draft (D240). */
+  private joinType(info: TypeInfo, name: string): FieldModel["type"] {
+    return (info.internal.get(name) ?? this.service.property(info, name).field).type;
+  }
+
   /** Scope of a navigation from a source instance: conditions on the target alias t0. */
   public async navigationScope(source: TypeInfo, key: Key, navigation: string): Promise<{ target: TypeInfo; scope: RawBuilder<unknown>[]; collection: boolean } | undefined> {
     const { navigation: nav, target } = this.service.navigationTarget(source, navigation);
@@ -1007,9 +1012,9 @@ export class ReadEngine {
       return { target, scope: [this.customScope(this.equalities(target, nav.on.map((p) => p.target), nav.on.map((p) => parent[p.source] as CanonicalValue)))], collection: nav.collection };
     }
     const scope = nav.on.map((p) => {
-      const { field } = this.service.property(target, p.target);
+      const type = this.joinType(target, p.target);
       const value = parent[p.source] as CanonicalValue;
-      return value === null ? sql`${sql.ref(`t0.${p.target}`)} IS NULL` : sql`${sql.ref(`t0.${p.target}`)} = ${toSql(field.type, value)}`;
+      return value === null ? sql`${sql.ref(`t0.${p.target}`)} IS NULL` : sql`${sql.ref(`t0.${p.target}`)} = ${toSql(type, value)}`;
     });
     if (nav.sibling === true) {
       scope.push(sql`${sql.ref("t0.IsActiveEntity")} = ${parent["IsActiveEntity"] !== true}`);
@@ -1078,7 +1083,7 @@ export class ReadEngine {
         continue;
       }
       const inCondition = sql`(${sql.join(targetFields.map((f) => sql.ref(`${alias}.${f}`)))}) IN (${sql.join(
-        distinct.map((t) => sql`(${sql.join(t.map((v, i) => sql`${toSql(this.service.property(target, targetFields[i] as string).field.type, v)}`))})`),
+        distinct.map((t) => sql`(${sql.join(t.map((v, i) => sql`${toSql(this.joinType(target, targetFields[i] as string), v)}`))})`),
       )})`;
       const where = this.where(target, alias, item.options, [inCondition]);
       const columns = this.columns(target, alias, properties);
@@ -1098,7 +1103,7 @@ export class ReadEngine {
       if (navigation.collection && item.options.count === true) {
         const countWhere = this.where(target, alias, { ...(item.options.filter === undefined ? {} : { filter: item.options.filter }) }, [inCondition]);
         const grouped = await this.run((db) => sql<Record<string, unknown>>`SELECT ${sql.join(targetFields.map((f) => sql.ref(`${alias}.${f}`)))}, count(*) AS "__n" FROM ${sql.table(target.view)} AS ${sql.id(alias)} ${countWhere} GROUP BY ${sql.join(targetFields.map((f) => sql.ref(`${alias}.${f}`)))}`.execute(db));
-        const counts = grouped.rows.map((g) => ({ key: targetFields.map((f) => fromSql(this.service.property(target, f).field.type, g[f])), n: Number(g["__n"]) }));
+        const counts = grouped.rows.map((g) => ({ key: targetFields.map((f) => fromSql(this.joinType(target, f), g[f])), n: Number(g["__n"]) }));
         for (const row of rows) {
           const found = counts.find((c) => navigation.on.every((p, i) => c.key[i] === row[p.source]));
           row[`${navigation.name}@odata.count`] = found?.n ?? 0;

@@ -663,8 +663,9 @@ export interface EntityModel {
    * Draft (D54). On an exposed entity of a draft BO: the SQL view of its active instances and drafts
    * (`IsActiveEntity`), the draft table, the base entity. `admin`: the synthetic entity
    * DraftAdministrativeData.
+   * `late` (D240): late numbering, the key DraftUUID identifies a draft whose key fields are initial.
    */
-  draft?: { view: string; table: string; base: string; root: boolean; collaborative?: true } | { admin: true };
+  draft?: { view: string; table: string; base: string; root: boolean; collaborative?: true; late?: true } | { admin: true };
   fields: FieldModel[];
   associations: AssociationModel[];
   annotations: Annotations;

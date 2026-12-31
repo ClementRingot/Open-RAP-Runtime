@@ -112,6 +112,45 @@ export function ancestors(model: Model, behavior: BehaviorModel, entity: EntityB
   return result;
 }
 
+type Part = { component: string; type: string } | { include: string; as?: string };
+
+/** What the secondary table keys of an entity go by (D241). */
+interface EntityKeys {
+  names: string[];
+  draft: boolean;
+  late: boolean;
+}
+
+function entityKeys(model: Model, behavior: BehaviorModel, entity: EntityBehaviorModel): EntityKeys {
+  const cds = findEntity(model, entity.entity);
+  return { names: (cds?.fields ?? []).filter((f) => f.key).map((f) => abapName(f.name)), draft: behavior.draft === true, late: entity.lateNumbering !== undefined };
+}
+
+/**
+ * D241: the predefined secondary keys of a table of a derived type, all sorted and not unique:
+ * `entity` (%key), `cid` (%cid or %cid_ref), `draft` (%is_draft, %key and %pid), `pid` (%pid);
+ * `id` is an alias of `draft`, `pid` or `entity`, the first there is. The prefix is the one of the
+ * components of LINK (`source-`, `target-`).
+ */
+function secondaryKeys(keys: EntityKeys, parts: Part[], prefix = ""): string {
+  const has = (name: string): boolean => parts.some((p) => ("include" in p ? p.as === name : p.component === name));
+  const list: Array<[name: string, components: string[]]> = [];
+  const instance = prefix !== "" || has("%tky");
+  const cid = ["%cid", "%cid_ref"].find(has);
+  if (cid !== undefined) list.push(["cid", [cid]]);
+  // a static action has no instance
+  const names = instance || has("%key") || has("%data") ? keys.names.map((n) => prefix + n) : [];
+  if (names.length > 0) {
+    list.push(["entity", names]);
+    const pid = keys.late && (instance || has("%pre")) ? [`${prefix}%pid`] : [];
+    if (pid.length > 0) list.push(["pid", pid]);
+    const draft = [...(keys.draft && (instance || has("%is_draft")) ? [`${prefix}%is_draft`] : []), ...names, ...pid];
+    if (keys.draft && draft.length > names.length + pid.length) list.push(["draft", draft]);
+    list.push(["id", keys.draft ? draft : pid.length > 0 ? pid : names]);
+  }
+  return list.map(([name, components]) => `\n             WITH NON-UNIQUE SORTED KEY ${name} COMPONENTS ${components.join(" ")}`).join("");
+}
+
 class Writer {
   private readonly lines: string[] = [];
 
@@ -123,7 +162,8 @@ class Writer {
    * `TYPES: BEGIN OF name, …, END OF name[, table].` A named include ends the chained statement:
    * the components after it start a new `TYPES:` chain, as ABAP requires.
    */
-  public structure(name: string, parts: Array<{ component: string; type: string } | { include: string; as?: string }>, tableName?: string): void {
+  public structure(name: string, parts: Part[], tableName?: string, entity?: EntityKeys, prefix?: string): void {
+    const keys = entity === undefined ? "" : secondaryKeys(entity, parts, prefix);
     const list = parts.length === 0 ? [{ component: "dummy", type: "c LENGTH 1" }] : parts;
     let items: string[] = [`BEGIN OF ${name}`];
     const chain = (): void => {
@@ -142,7 +182,7 @@ class Writer {
     }
     items.push(`END OF ${name}`);
     if (tableName !== undefined) {
-      items.push(`${tableName} TYPE STANDARD TABLE OF ${name} WITH DEFAULT KEY`);
+      items.push(`${tableName} TYPE STANDARD TABLE OF ${name} WITH ${keys === "" ? "DEFAULT" : "EMPTY"} KEY${keys}`);
     }
     chain();
   }
@@ -175,6 +215,7 @@ export function generateDerivedTypes(model: Model, behavior: BehaviorModel): Der
   w.structure("ts_fail", [{ component: "cause", type: "if_abap_behv=>t_fail_cause" }]);
   w.table("tt_other", "REF TO if_abap_behv_message");
 
+  const keysOf = (e: number): EntityKeys => entityKeys(model, behavior, behavior.entities[e - 1] as EntityBehaviorModel);
   const entities = behavior.entities.map((entity, i) => ({ entity, index: i + 1, cds: findEntity(model, entity.entity) as EntityModel }));
   for (const { entity, index: e, cds } of entities) {
     if (cds === undefined) {
@@ -229,7 +270,7 @@ export function generateDerivedTypes(model: Model, behavior: BehaviorModel): Der
     w.structure(
       derivedType.createRow(e),
       [{ component: "%cid", type: "cid" }, ...isDraft, { include: `ts_e${e}_full`, as: "%data" }, { component: "%control", type: derivedType.control(e) }],
-      derivedType.create(e),
+      derivedType.create(e), keysOf(e),
     );
     w.structure(
       derivedType.updateRow(e),
@@ -239,19 +280,19 @@ export function generateDerivedTypes(model: Model, behavior: BehaviorModel): Der
         ...(hasData ? [{ include: derivedType.data(e), as: "%data" }] : []),
         { component: "%control", type: derivedType.control(e) },
       ],
-      derivedType.update(e),
+      derivedType.update(e), keysOf(e),
     );
-    w.structure(`ts_e${e}_del`, [{ component: "%cid_ref", type: "cid" }, { include: derivedType.tky(e), as: "%tky" }], derivedType.delete(e));
+    w.structure(`ts_e${e}_del`, [{ component: "%cid_ref", type: "cid" }, { include: derivedType.tky(e), as: "%tky" }], derivedType.delete(e), keysOf(e));
     // save_modified of additional and unmanaged save: TYPE TABLE FOR CHANGE
     w.structure(
       derivedType.changeRow(e),
       [{ include: derivedType.tky(e), as: "%tky" }, ...(hasData ? [{ include: derivedType.data(e), as: "%data" }] : []), { component: "%control", type: derivedType.control(e) }],
-      derivedType.change(e),
+      derivedType.change(e), keysOf(e),
     );
-    w.structure(`ts_e${e}_rimp`, [{ include: derivedType.tky(e), as: "%tky" }, { component: "%control", type: derivedType.control(e) }], derivedType.readImport(e));
-    w.structure(derivedType.readResultRow(e), [{ include: derivedType.tky(e), as: "%tky" }, ...(hasData ? [{ include: derivedType.data(e), as: "%data" }] : [])], derivedType.readResult(e));
-    w.structure(`ts_e${e}_keys`, [{ include: derivedType.tky(e), as: "%tky" }], derivedType.keys(e));
-    w.structure(`ts_e${e}_lock`, [{ include: derivedType.tky(e), as: "%tky" }], derivedType.lock(e));
+    w.structure(`ts_e${e}_rimp`, [{ include: derivedType.tky(e), as: "%tky" }, { component: "%control", type: derivedType.control(e) }], derivedType.readImport(e), keysOf(e));
+    w.structure(derivedType.readResultRow(e), [{ include: derivedType.tky(e), as: "%tky" }, ...(hasData ? [{ include: derivedType.data(e), as: "%data" }] : [])], derivedType.readResult(e), keysOf(e));
+    w.structure(`ts_e${e}_keys`, [{ include: derivedType.tky(e), as: "%tky" }], derivedType.keys(e), keysOf(e));
+    w.structure(`ts_e${e}_lock`, [{ include: derivedType.tky(e), as: "%tky" }], derivedType.lock(e), keysOf(e));
   }
 
   // the types below refer to the types of other entities: they come after all of them
@@ -284,7 +325,7 @@ export function generateDerivedTypes(model: Model, behavior: BehaviorModel): Der
       w.structure(
         derivedType.eventRow(e, v),
         [{ include: derivedType.key(e), as: "%key" }, ...(hasParameter ? [{ component: "%param", type: derivedType.eventParam(e, v) }] : [])],
-        derivedType.event(e, v),
+        derivedType.event(e, v), keysOf(e),
       );
     });
 
@@ -295,11 +336,11 @@ export function generateDerivedTypes(model: Model, behavior: BehaviorModel): Der
       w.structure(
         `ts_e${e}_b${b}_cre`,
         [{ component: "%cid_ref", type: "cid" }, { include: derivedType.tky(e), as: "%tky" }, { component: "%target", type: derivedType.create(t) }],
-        derivedType.assocCreate(e, b),
+        derivedType.assocCreate(e, b), keysOf(e),
       );
-      w.structure(`ts_e${e}_b${b}_rimp`, [{ include: derivedType.tky(e), as: "%tky" }, { component: "%control", type: derivedType.control(t) }], derivedType.assocReadImport(e, b));
+      w.structure(`ts_e${e}_b${b}_rimp`, [{ include: derivedType.tky(e), as: "%tky" }, { component: "%control", type: derivedType.control(t) }], derivedType.assocReadImport(e, b), keysOf(e));
       w.alias(derivedType.assocReadResult(e, b), derivedType.readResult(t));
-      w.structure(`ts_e${e}_b${b}_link`, [{ component: "source", type: `ts_e${e}_tkyw` }, { component: "target", type: `ts_e${t}_tkyw` }], derivedType.assocLink(e, b));
+      w.structure(`ts_e${e}_b${b}_link`, [{ component: "source", type: `ts_e${e}_tkyw` }, { component: "target", type: `ts_e${t}_tkyw` }], derivedType.assocLink(e, b), keysOf(e), "source-");
     }
 
     // authorization and feature control
@@ -316,16 +357,16 @@ export function generateDerivedTypes(model: Model, behavior: BehaviorModel): Der
     w.structure(derivedType.globalAuthRequest(e), [...flags(["%create", "%update", "%delete"]), ...actionPart]);
     w.alias(derivedType.globalAuthResult(e), derivedType.globalAuthRequest(e));
     w.structure(derivedType.instanceAuthRequest(e), [...flags(["%update", "%delete"]), ...actionPart]);
-    w.structure(`ts_e${e}_iauth_r`, [{ include: derivedType.tky(e), as: "%tky" }, ...flags(["%update", "%delete"]), ...actionPart], derivedType.instanceAuthResult(e));
+    w.structure(`ts_e${e}_iauth_r`, [{ include: derivedType.tky(e), as: "%tky" }, ...flags(["%update", "%delete"]), ...actionPart], derivedType.instanceAuthResult(e), keysOf(e));
     w.structure(`ts_e${e}_feat`, [...featureParts("ifc", "instance", ["update", "delete"]), { component: "%field", type: derivedType.fieldControl(e) }]);
     w.alias(derivedType.instanceFeaturesRequest(e), `ts_e${e}_feat`);
-    w.structure(`ts_e${e}_ifeat_r`, [{ include: derivedType.tky(e), as: "%tky" }, { include: `ts_e${e}_feat`, as: "%features" }], derivedType.instanceFeaturesResult(e));
+    w.structure(`ts_e${e}_ifeat_r`, [{ include: derivedType.tky(e), as: "%tky" }, { include: `ts_e${e}_feat`, as: "%features" }], derivedType.instanceFeaturesResult(e), keysOf(e));
     w.structure(derivedType.globalFeaturesRequest(e), featureParts("gfc", "global", ["create", "update", "delete"]));
     w.alias(derivedType.globalFeaturesResult(e), derivedType.globalFeaturesRequest(e));
 
     // D233: the permissions, of all the operations and fields
     w.structure(derivedType.permissionsRequest(e), [...flags(["%create", "%update", "%delete"]), ...actionPart, ...assocPart, { component: "%field", type: derivedType.control(e) }]);
-    w.structure(`ts_e${e}_perm_i`, [{ include: derivedType.tky(e), as: "%tky" }, ...flags(["%update", "%delete"]), ...actionPart, ...assocPart, { component: "%field", type: derivedType.control(e) }], `tt_e${e}_perm_i`);
+    w.structure(`ts_e${e}_perm_i`, [{ include: derivedType.tky(e), as: "%tky" }, ...flags(["%update", "%delete"]), ...actionPart, ...assocPart, { component: "%field", type: derivedType.control(e) }], `tt_e${e}_perm_i`, keysOf(e));
     w.structure(derivedType.permissionsResult(e), [{ component: "global", type: derivedType.permissionsRequest(e) }, { component: "instances", type: `tt_e${e}_perm_i` }]);
 
     // responses
@@ -343,7 +384,7 @@ export function generateDerivedTypes(model: Model, behavior: BehaviorModel): Der
         ...actionPart,
         ...assocPart,
       ],
-      derivedType.failedRows(e),
+      derivedType.failedRows(e), keysOf(e),
     );
     w.structure(
       `ts_e${e}_repr`,
@@ -356,9 +397,9 @@ export function generateDerivedTypes(model: Model, behavior: BehaviorModel): Der
         { component: "%global", type: "flag" },
         ...(path.length > 0 ? [{ component: "%path", type: derivedType.path(e) }] : []),
       ],
-      derivedType.reportedRows(e),
+      derivedType.reportedRows(e), keysOf(e),
     );
-    w.structure(`ts_e${e}_mapr`, [{ component: "%cid", type: "cid" }, { include: derivedType.tky(e), as: "%tky" }], derivedType.mappedRows(e));
+    w.structure(`ts_e${e}_mapr`, [{ component: "%cid", type: "cid" }, { include: derivedType.tky(e), as: "%tky" }], derivedType.mappedRows(e), keysOf(e));
   }
 
   // responses of the BO
@@ -376,7 +417,7 @@ export function generateDerivedTypes(model: Model, behavior: BehaviorModel): Der
     for (const { entity, index: e } of entities) {
       if (entity.lateNumbering === undefined) continue;
       w.structure(`ts_e${e}_pre`, [{ component: "%pid", type: "pid" }, { include: `${derivedType.key(e)} AS %tmp RENAMING WITH SUFFIX _tmp` }]);
-      w.structure(`ts_e${e}_mapl`, [{ include: `ts_e${e}_pre`, as: "%pre" }, { include: derivedType.key(e), as: "%key" }], `tt_e${e}_mapl`);
+      w.structure(`ts_e${e}_mapl`, [{ include: `ts_e${e}_pre`, as: "%pre" }, { include: derivedType.key(e), as: "%key" }], `tt_e${e}_mapl`, keysOf(e));
     }
     w.structure(derivedType.mappedLate, entities.map(({ entity, index }) => ({ component: abapName(entity.alias), type: entity.lateNumbering === undefined ? derivedType.mappedRows(index) : `tt_e${index}_mapl` })));
   } else {
@@ -400,7 +441,7 @@ function writeAction(w: Writer, model: Model, behavior: BehaviorModel, e: number
   const head: Array<{ component: string; type: string } | { include: string; as?: string }> = instance
     ? [{ component: action.factory ? "%cid" : "%cid_ref", type: "cid" }, { include: derivedType.tky(e), as: "%tky" }]
     : [{ component: "%cid", type: "cid" }];
-  w.structure(`ts_e${e}_a${a}_imp`, [...head, ...(hasParameter ? [{ component: "%param", type: derivedType.actionParam(e, a) }] : [])], derivedType.actionImport(e, a));
+  w.structure(`ts_e${e}_a${a}_imp`, [...head, ...(hasParameter ? [{ component: "%param", type: derivedType.actionParam(e, a) }] : [])], derivedType.actionImport(e, a), entityKeys(model, behavior, behavior.entities[e - 1] as EntityBehaviorModel));
   let resultParam: string | undefined;
   if (action.result !== undefined) {
     if (action.result.entity === "$self") {
@@ -419,5 +460,5 @@ function writeAction(w: Writer, model: Model, behavior: BehaviorModel, e: number
   const resultHead: Array<{ component: string; type: string } | { include: string; as?: string }> = instance
     ? [{ component: "%cid_ref", type: "cid" }, { include: derivedType.tky(e), as: "%tky" }]
     : [{ component: "%cid", type: "cid" }];
-  w.structure(`ts_e${e}_a${a}_res`, [...resultHead, ...(resultParam === undefined ? [] : [{ component: "%param", type: resultParam }])], derivedType.actionResult(e, a));
+  w.structure(`ts_e${e}_a${a}_res`, [...resultHead, ...(resultParam === undefined ? [] : [{ component: "%param", type: resultParam }])], derivedType.actionResult(e, a), entityKeys(model, behavior, behavior.entities[e - 1] as EntityBehaviorModel));
 }
