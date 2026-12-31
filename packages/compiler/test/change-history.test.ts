@@ -48,7 +48,7 @@ describe("change history of the object page (D146)", () => {
     expect(views(layout).find((v) => v.path === "view/BookingObject.view.xml")?.content).not.toContain("changeHistory");
     // the controller reads the active instance from $changes/<set>(<key>)
     expect(OBJECT_CONTROLLER).toContain('fetch(sService + "$changes/" + sPath');
-    expect(OBJECT_CONTROLLER).toContain('sKey.replace("IsActiveEntity=false", "IsActiveEntity=true")');
+    expect(OBJECT_CONTROLLER).toContain("support.activeKey(sKey)");
     expect(APP_TEXTS["changeHistory"]).toEqual({ en: "Change History", fr: "Historique des modifications" });
   });
 

@@ -8,7 +8,7 @@
  * in enhanced mode a warning.
  */
 
-import type { AbapType, EntityModel, Model, ProjectMode } from "@open-rap/model";
+import { same, type AbapType, type BehaviorModel, type EntityModel, type Model, type ProjectMode } from "@open-rap/model";
 import { parseBuiltInType } from "../ddic/catalog.js";
 import type { Diagnostics, Location as SourceLocation } from "../diagnostics.js";
 import type { Dictionary } from "./dictionary.js";
@@ -72,7 +72,7 @@ export function checkDraftTables(model: Model, dictionary: Dictionary, entities:
         );
         continue;
       }
-      compare(cds, bo.draftTable, table, bo.lateNumbering !== undefined, report);
+      compare(cds, bo.draftTable, table, bo.lateNumbering !== undefined, parentIsLate(behavior, cds), report);
     }
   }
 }
@@ -123,8 +123,14 @@ function tableEntity(name: string, dictionary: Dictionary, entities: EntityResol
   return { kind: "table entity", fields, admin, at: at(ast.loc) };
 }
 
+/** D240: the parent of an entity has late numbering: the draft instances of the child name it by its DraftUUID. */
+export function parentIsLate(behavior: BehaviorModel, entity: EntityModel): boolean {
+  const parent = entity.associations.find((a) => a.kind === "toParent")?.target;
+  return parent !== undefined && behavior.entities.some((e) => same(e.entity, parent) && e.lateNumbering !== undefined);
+}
+
 /** The fields of the draft table against the elements of the entity. */
-function compare(entity: EntityModel, tableName: string, table: DraftTable, lateNumbering: boolean, report: (message: string, at: SourceLocation | undefined) => void): void {
+function compare(entity: EntityModel, tableName: string, table: DraftTable, lateNumbering: boolean, lateParent: boolean, report: (message: string, at: SourceLocation | undefined) => void): void {
   const of = `the draft table ${tableName} of ${entity.name}`;
   if (table.kind === "table" && table.client === undefined) {
     report(`${of}: its first field is the client (key client : abap.clnt not null)`, table.at);
@@ -163,7 +169,7 @@ function compare(entity: EntityModel, tableName: string, table: DraftTable, late
   }
   // D240: and the draft of its parent
   const parentUuid = byName.get("PARENTDRAFTUUID");
-  if (lateNumbering && entity.associations.some((a) => a.kind === "toParent")) {
+  if (lateParent) {
     byName.delete("PARENTDRAFTUUID");
     if (parentUuid === undefined || parentUuid.key || (parentUuid.type !== undefined && !sameType(parentUuid.type, { kind: "raw", length: 16 }))) {
       report(`${of}: with late numbering of its parent, the field PARENTDRAFTUUID of type raw(16) is needed (parentdraftuuid : sysuuid_x16)`, parentUuid?.at ?? table.at);

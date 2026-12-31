@@ -2677,8 +2677,7 @@ _The issues moved to the repository itself once public: see D74._
     created instance left without final key is a runtime error, as on SAP.
   - OData: the response of a create, its `Location` and the parts of a changeset are rendered with
     the final keys.
-  - Not yet: late numbering in a draft BO (BDEF002; SAP needs the key `DRAFTUUID` in the draft
-    table). `CONVERT KEY` came with D150. Different from SAP: during the interaction phase the key fields hold the
+  - With draft: D240. `CONVERT KEY` came with D150. Different from SAP: during the interaction phase the key fields hold the
     preliminary values instead of initial ones.
 - **Tests**: `ir.test.ts` (the model, BDEF032 on a child without late numbering, ABP002 without
   `adjust_numbers`); `rap-late-numbering.test.ts` (a deep create numbered by `adjust_numbers`, the
@@ -6889,3 +6888,78 @@ _The issues moved to the repository itself once public: see D74._
 - **Not done**: branch coverage; a condition on several branches of one statement (`COND`, `AND`) counts
   as one statement.
 - **Tests**: `compiler/test/unit-tests.test.ts`, `vscode/test/tests.test.ts`.
+
+## D238 — The SQL functions with regular expressions
+
+- **Context**: D217 left them out, abaplint reads `REPLACE_REGEXPR` in the syntax of SAP HANA only, and
+  the CDS function was refused (CDS002).
+- **SAP**: *ABAP SQL, String Functions*: `LIKE_REGEXPR`, `OCCURRENCES_REGEXPR`, `LOCATE_REGEXPR`,
+  `LOCATE_REGEXPR_AFTER`, `SUBSTRING_REGEXPR`, `REPLACE_REGEXPR`, all with PCRE syntax and keyword
+  parameters; in CDS `REPLACE_REGEXPR` with its literal options.
+- **Decision**: functions of the ABAP SQL schema, written in PL/pgSQL. `sql_pcre` translates the pattern
+  from PCRE into the regular expressions of PostgreSQL: leading options (`(?i)`…), `\b`, `\B`, `\h`, `\N`,
+  `\R`, `\x..`, named groups, comments. The bridge `sql-regular-expressions` hides the parameters from
+  abaplint, and the database client writes the call. A literal with a backslash in an ABAP SQL statement
+  is bound as a value: the transpiler wrote it without escape into the JavaScript text.
+- **Why**: a pattern PostgreSQL would read differently must not give another result: what has no
+  equivalent is an error of the database (`CX_SY_OPEN_SQL_DB`, D216): possessive quantifiers, atomic
+  groups, `\K`, `\p`, `\Q`, recursion, verbs, and greedy with lazy quantifiers in one pattern where the
+  text of the match counts.
+- **Limits**: between alternatives (`a|ab`), PostgreSQL takes the longest one and PCRE the first one; the
+  result needs a declared target, as the other functions (D217).
+- **Assumptions** (round 3, step 9j): `LOCATE_REGEXPR_AFTER` gives the position behind the match; four
+  backslashes in a CDS literal are one in the pattern.
+- **Tests**: `runtime/test/sql-regular-expressions.test.ts`, `runtime/test/cds-conversions.test.ts`.
+
+## D239 — The dynamic forms of EML
+
+- **Context**: generic code (a framework of the application, a mass change) names the business object at
+  runtime. The forms were ABP005.
+- **SAP**: *ABAP EML, dynamic forms*: `MODIFY ENTITIES OPERATIONS`, `READ ENTITIES OPERATIONS`,
+  `GET PERMISSIONS OPERATIONS`, `SET LOCKS`, `COMMIT ENTITIES RESPONSES`, with the types
+  `ABP_BEHV_CHANGES_TAB`, `ABP_BEHV_RETRIEVALS_TAB`, `ABP_BEHV_PERMISSIONS_TAB`,
+  `ABP_BEHV_RESPONSE_TAB`… and data references to tables of derived types.
+- **Decision**: a statement becomes one call of the kernel with the operations table. Each row runs as the
+  static statement on its entity (`root_name`, `entity_name`, `op`, `sub_name`, `instances`, `results`,
+  `links`), so the authorizations, the locks and the responses are the same. `COMMIT ENTITIES RESPONSES`
+  gives a row for each root with something to say. `CONVERT KEY OF (name)` takes the entity from a variable.
+- **Limits**: not on a test double of a business object; the fields come from `%control`;
+  `RELATING TO`, `AUGMENTING` and a dynamic `ONLY` clause are still not supported; `CONVERT KEY OF (name)`
+  needs declared operands and has no `TEMPORARY`.
+- **Assumptions** (round 3, step 9h): the values of the constants `IF_ABAP_BEHV=>OP`.
+- **Tests**: `runtime/test/eml-dynamic.test.ts`.
+
+## D240 — Late numbering with draft
+
+- **Context**: D109 refused it (BDEF002): a new draft has no key, and the key names the instance in the
+  service, in the draft table and in the state messages.
+- **SAP**: RAP documentation, *Late Numbering* and *Draft Database Table*: the key `DRAFTUUID` in the draft
+  table, `PARENTDRAFTUUID` for a child, `%pid` names a draft instance; the entity sets of the service have
+  the key `DraftUUID` besides `IsActiveEntity`.
+- **Decision**:
+  - The service: a new draft shows its key fields initial and its `DraftUUID`; two new drafts differ by it.
+    An active instance has the initial GUID there; the draft `Edit` makes keeps the key fields and gets a
+    `DraftUUID` of its own.
+  - Inside, as in the buffer of D109, a draft instance has a preliminary key that no other one has: the
+    compositions, the determinations, the messages and the locks go by it, and the draft view shows the
+    initial values instead. Its `%pid` is the `DraftUUID`.
+  - The activation creates the active instance with the same `%pid`, then `adjust_numbers` gives the key,
+    in the response and in the `Location`. An error on the way names the draft instance.
+  - BDEF039 asks for `parentdraftuuid : sysuuid_x16` in the draft table of a child; `rapt abapgit` writes it.
+  - A creation in a draft gives its content ID to the changeset (`$1/_Item`), for every draft.
+- **Limits**: as in D109, ABAP code reads the preliminary value in the key fields, not the initial one.
+- **Assumptions** (round 3, step 9j): the initial GUID for `DraftUUID` of an active instance.
+- **Tests**: `runtime/test/rap-late-numbering.test.ts` (requests and browser), `compiler/test/ir.test.ts`.
+
+## D241 — The secondary keys of the derived types
+
+- **Context**: `links[ KEY id source-%tky = item-%tky ]` and `LOOP AT keys … USING KEY entity`, common in the
+  behavior pools of SAP, stopped at runtime: the tables had no such key.
+- **SAP**: *Secondary Table Keys of BDEF Derived Types*: standard tables with an empty primary key and
+  sorted keys: `entity` (`%key`), `cid` (`%cid` or `%cid_ref`), `draft` (`%is_draft`, `%key`, `%pid`), `pid`
+  (`%pid`), and `id`, an alias of one of them.
+- **Decision**: the generated types have them, not unique; `id` is `draft` in a draft business object, else
+  `pid` with late numbering, else `entity`. The table of `LINK` has them on `source`.
+- **Limits**: the exact components vary by type on SAP (F2 in ADT); a key we have and SAP has not would be
+  accepted here only.
+- **Tests**: `runtime/test/rap-late-numbering.test.ts`, `compiler/test/abap-generate.test.ts`.

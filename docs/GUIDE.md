@@ -341,7 +341,7 @@ draft tables, but SAP needs the one the BDEF names, so `rapt check` requires it 
 each element of the entity, named as the element and of the same type, and no other; the admin
 include `SYCH_BDL_DRAFT_ADMIN_INC` (in a table entity `include SYCH_BDL_DRAFT_ADMIN_INC.* signature
 only;`, and no annotation nor association); the client first in a dictionary table; the key
-`DRAFTUUID` (RAW 16) with `late numbering`. `rapt abapgit` writes it (`<name>.tabl.xml`) when the
+`DRAFTUUID` (RAW 16) with `late numbering`, and `PARENTDRAFTUUID` in the table of a child. `rapt abapgit` writes it (`<name>.tabl.xml`) when the
 project does not define it, and leaves it to the project after that: after a change of the entity,
 delete it and run `rapt abapgit` again, or change it as BDEF039 says ([D164](DECISIONS.md)). The service has the `IsActiveEntity` key, `HasDraftEntity`,
 `DraftAdministrativeData` (to the entity set `I_DraftAdministrativeData`, as on SAP BAIP, [D87](DECISIONS.md)) and the actions of SAP; determinations and validations run on
@@ -384,8 +384,8 @@ false }` in `rapt/config.json` removes it.
 again when it is activated, with the key of the draft: as on SAP, it maps the rows that already have
 their key as they are, before it numbers the others.
 
-**Late numbering** ([D109](DECISIONS.md)): `late numbering` on the entities of a managed BO
-without draft; the saver class redefines `adjust_numbers`, which gives the final keys in the late
+**Late numbering** ([D109](DECISIONS.md)): `late numbering` on the entities of a managed BO;
+the saver class redefines `adjust_numbers`, which gives the final keys in the late
 save phase, and the OData responses carry them. A transaction owner (a background operation, an
 application job) reads the final keys of its creations with `CONVERT KEY`
 ([D150](DECISIONS.md)), between `COMMIT ENTITIES BEGIN` and `COMMIT ENTITIES END`, as on SAP:
@@ -398,6 +398,10 @@ COMMIT ENTITIES BEGIN.
 CONVERT KEY OF zr_order FROM mapped-order[ 1 ]-%pid TO DATA(final_key).
 COMMIT ENTITIES END.
 ```
+
+With draft ([D240](DECISIONS.md)), the entity sets have the key `DraftUUID` besides `IsActiveEntity`: a
+new draft shows its key fields initial, and `Activate` answers the instance with its number. The
+`DraftUUID` of an active instance is the initial GUID.
 
 `FROM TEMPORARY VALUE #( %pid = … %tmp = … )` converts a `%pre`; the saver methods of another BO
 use `CONVERT KEY` without the `COMMIT ENTITIES` block.

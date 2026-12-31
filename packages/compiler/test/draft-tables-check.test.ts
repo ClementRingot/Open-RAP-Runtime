@@ -94,6 +94,18 @@ describe("draft tables as SAP needs them (D164)", () => {
     expect(check(dir)).toEqual([]);
   });
 
+  it("needs PARENTDRAFTUUID below a parent with late numbering, which rapt abapgit writes (D240)", () => {
+    const dir = management();
+    change(dir, "zmg_r_salesorder.bdef.asbdef", /^(draft table \w+)/gm, "$1\nlate numbering");
+    const messages = check(dir).map((d) => d.message);
+    expect(messages.filter((m) => m.includes("DRAFTUUID of type raw(16)") && !m.includes("PARENTDRAFTUUID")).length).toBeGreaterThan(1);
+    expect(messages).toContainEqual(expect.stringMatching(/zmg_d_sorder_it .*the field PARENTDRAFTUUID of type raw\(16\) is needed/));
+    for (const table of messages.map((m) => /the draft table (\w+) of/.exec(m)?.[1]).filter((t): t is string => t !== undefined)) rmSync(file(dir, `${table}.tabl.xml`), { force: true });
+    generateAbapGitFiles(dir);
+    expect(readFileSync(file(dir, "zmg_d_sorder_it.tabl.xml"), "utf8")).toContain("<FIELDNAME>PARENTDRAFTUUID</FIELDNAME>");
+    expect(check(dir).filter((d) => d.code === "BDEF039")).toEqual([]);
+  });
+
   it("accepts a table entity as draft table, without annotations, with the admin include signature only", () => {
     const dir = management();
     rmSync(file(dir, "zmg_d_sorder_it.tabl.xml"));

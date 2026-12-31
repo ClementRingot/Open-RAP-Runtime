@@ -57,7 +57,7 @@ The sections below use the provisional numbers, unless they say "final".
 | D85 | — | OData V2 at the Gateway URL | 7 |
 | D86 | — | CDS: joins, WHERE, paths, parameters, unions, hierarchies, `$session`, aggregates | 4 |
 | D89 | D119 (part) | RAP change documents written by the managed runtime, read with `cl_chdo_read_tools` | 4 |
-| D87 | D109 (part) | Late numbering (without draft) | 4 |
+| D87 | D109, D240 | Late numbering, with draft too | 4 |
 | D88 | D110 (part) | Complete EML (`%is_draft` done) | 4 |
 | D89 | — | Business events, change documents, extensions, attachments | 4 |
 | D90 | D117, D152 (part) | Exact decimal numbers and `TIMESTAMPL` (`+`, `-`, `*`, `MOD`, `/` exact by the abaplint runtime) | 4 |
@@ -97,7 +97,8 @@ The sections below use the provisional numbers, unless they say "final".
 | — | D88 | `Prefer` and `Preference-Applied`, the `ETag` of a `204`, `201` and `Location` of `Edit` and `Activate`, `204` of `Prepare`, as on SAP BAIP | 0 |
 | — | D87 | The administrative data of the drafts as on SAP BAIP: `I_DraftAdministrativeData`, `DraftEntityCreationDateTime`, `DraftEntityLastChangeDateTime` | 0 |
 | D86 | D220 to D226 (part) | CDS and tables: functions of dates and time stamps, constants of enumerated types, right outer and cross joins, `extend view entity`, included structures; ABAP SQL: functions (D217), parameterized views and `OFFSET` | 4 |
-| D88 | D227, D233 (part) | EML on a projection BDEF, `GET PERMISSIONS`, `SET LOCKS` | 4 |
+| D88 | D227, D233, D239, D241 (part) | EML on a projection BDEF, `GET PERMISSIONS`, `SET LOCKS`, the dynamic forms, the secondary keys of the derived types | 4 |
+| D86 | D238 | The regular expressions in ABAP SQL and CDS | 4 |
 | D99 | D84 (part a), D90 (part b) | Round-trip protocol to an SAP BAIP ABAP trial (a: the repository for the trial, final D84; b: the comparison of the `$metadata`, final D90) | 0 |
 | D100 | D193 | Conformance metrics in the CI | 0 |
 | D101 | — | ATC-like quality checks and clean-up | 6 |
@@ -185,9 +186,9 @@ The sections below use the provisional numbers, unless they say "final".
   `ISOLA`, `CUNIT`), applied in the OData layer and `/ui2/cl_json`; shift of the currency
   decimals in OData (as with TCURX); `CURRENCY_CONVERSION` in CDS on the exchange rates (final D232).
 - **Late numbering (D87).** `adjust_numbers` in the save sequence, provisional keys rewritten in
-  the buffer, final keys returned after the commit (D109, without draft); draft, `CONVERT KEY`.
-- **Complete EML (D88).** `MODIFY ENTITIES OPERATIONS`,
-  `AUGMENTING` and `RELATING TO` (EML on a projection BDEF: D227).
+  the buffer, final keys returned after the commit (D109); `CONVERT KEY` (D150), draft (D240).
+- **Complete EML (D88).** `AUGMENTING` and `RELATING TO` (EML on a projection BDEF: D227; the dynamic
+  forms: D239).
 - **From the triage of the known gaps (D196).** Done in D217 to D226: view
   extensions, included structures, right outer joins, parameterized views in ABAP SQL, ABAP SQL
   functions, views that only ABAP reads. To come: external entities; the

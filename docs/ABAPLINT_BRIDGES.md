@@ -87,7 +87,8 @@ with its tests: its pull request takes its place here once it is open.
 | The SELECTs behind a `UNION` are dropped (`INTERSECT`, `EXCEPT` too) | D234 | `bindUnion` | [select-union](https://github.com/ClementRingot/transpiler/tree/select-union) (`UNION`) |
 | `WITH` is not translated; `@abaplint/core` reads `WITH … INTO wa` as the start of a loop | D234 | `commonTableExpressions` (`INTO TABLE` only) | |
 | A column of type DECFLOAT34 is refused in the database schema | D232 | `shadow.ts` (packed, 14 decimals) | |
-| `@abaplint/core` reads `REPLACE_REGEXPR`… in the syntax of SAP HANA, not in the one of ABAP SQL (`pcre = …, value = …`) | D217 | not bridged | |
+| `@abaplint/core` reads `REPLACE_REGEXPR`… in the syntax of SAP HANA, not in the one of ABAP SQL (`pcre = …, value = …`) | D238 | `regexFunctions` (`sql-regular-expressions`) | |
+| A literal with a backslash or a double quote in an ABAP SQL statement is written without escape | D238 | `bridgeSqlLiterals` (a host expression) | [select-literal-backslash](https://github.com/ClementRingot/transpiler/tree/select-literal-backslash) |
 
 ### Realigned
 

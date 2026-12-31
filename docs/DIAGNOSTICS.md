@@ -54,7 +54,7 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | TABL001 | error | Error in the source of a table (`.tabl.astabl`): syntax, unknown type, name different from the one of the file, table without a key |
 | TABL002 | warning | Construct of the source of a table not carried over to the abapGit XML (the value help of a field, `with value help`); foreign keys are carried over (D168) |
 | BDEF001 | error | BDEF syntax error |
-| BDEF002 | error | Out-of-scope feature (unmanaged, late numbering in a draft BO…) |
+| BDEF002 | error | Out-of-scope feature (unmanaged…) |
 | BDEF003 | warning | Construct ignored |
 | BDEF004 | error | Unknown CDS entity |
 | BDEF005 | error | Unknown element |
@@ -90,14 +90,14 @@ exit code is 1 as soon as there is an error (or a warning with `--warnings-as-er
 | BDEF035 | error | Change documents refused by SAP (D119): without strict mode or persistent table, `changedocuments` twice, more than one change documents master, a dependent without master, not below it or whose parent is not enabled, `by` an association that does not lead to the master, `for persistent tables` (not in ABAP Cloud) or an unknown addition |
 | BDEF036 | error | Logging options of change documents refused by SAP (D119): without `changedocuments master` or `dependent`, empty, an operation twice, an unknown operation or option, `update : key` |
 | BDEF037 | error | Unknown change document object in `changedocuments master ( … )`: its abapGit file `<name>.chdo.xml` is missing (D119) |
-| BDEF039 | error | Draft table SAP refuses (D164): not defined in the sources (as a table or a table entity), no field for an element, a field that is not an element, another type, length or key, no client field first (table), no admin include `SYCH_BDL_DRAFT_ADMIN_INC`, no key `DRAFTUUID` RAW 16 with late numbering, annotations or associations in a draft table entity. A warning in `enhanced` mode |
+| BDEF039 | error | Draft table SAP refuses (D164): not defined in the sources (as a table or a table entity), no field for an element, a field that is not an element, another type, length or key, no client field first (table), no admin include `SYCH_BDL_DRAFT_ADMIN_INC`, no key `DRAFTUUID` RAW 16 with late numbering, or no `PARENTDRAFTUUID` in the table of a child (D240), annotations or associations in a draft table entity. A warning in `enhanced` mode |
 | BDEF040 | warning | A projection BDEF gives a characteristic to a field the base BDEF characterizes already (D228): SAP refuses it, both are applied here |
 | BDEF038 | error | Event refused (D134): its name is the one of another event or an action of the entity, or its parameter is not a CDS abstract entity |
 | ABP001 | error | Behavior pool not found |
 | ABP002 | error | Missing handler method, or missing saver class (with `save_modified`) for additional or unmanaged save, or without `adjust_numbers` for late numbering (D109) |
 | ABP003 | warning | Handler or saver method without a matching BDEF element (including an undeclared precheck, a saver without additional or unmanaged save): it is not called |
 | ABP004 | error | ABAP error (abaplint): syntax of the original sources, complete check of the rewritten sources, at the original line |
-| ABP005 | error | Malformed EML statement or unsupported form (`OPERATIONS`, `RELATING TO`…) |
+| ABP005 | error | Malformed EML statement or unsupported form (`RELATING TO`…) |
 | ABP006 | error | Unknown name in the EML or a derived type: BDEF, entity, field, association, action; on a BO interface, an operation it does not use, or `IN LOCAL MODE` (D160) |
 | ABP007 | error | Unsupported construct: ABAP SQL write outside the saver class (allowed in the handler class of an HTTP service, D212), `WITH` into something else than a declared internal table (D234), a ranges table, `IS INITIAL` or a parameterized view behind `UNION`, `SELECT … ENDSELECT` with a field list into an inline target, a list of targets or by `PACKAGE SIZE`, EML on a projection that renames elements of its base (D227), a time stamp function outside of the select list with `on_error` or parameters in another order (D217), out-of-scope derived type or handler |
 | ABP008 | error | Internal error (generated ABAP) or error of the transpiler |

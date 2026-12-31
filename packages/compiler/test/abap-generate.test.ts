@@ -132,6 +132,17 @@ describe("ABAP generation of the fixture", () => {
     expect(structure("ts_e1_failr")).toContain("%assoc");
   });
 
+  it("gives the tables of the derived types the secondary keys of SAP (D241)", () => {
+    const project = loadProject(FIXTURE_DIR);
+    const { model } = buildModel(project);
+    if (model === undefined) throw new Error("no model");
+    const types = abapSources(project, model, new Diagnostics()).find((s) => s.fileName.startsWith(I))?.content ?? "";
+    const keys = (table: string): string[] => [...(new RegExp(`\\b${table} TYPE STANDARD TABLE OF \\w+ WITH EMPTY KEY([^.,]*)`).exec(types)?.[1] ?? "").matchAll(/SORTED KEY (.+?) COMPONENTS (.+)/g)].map((m) => `${m[1]}: ${m[2]}`);
+    expect(keys("tt_e1_keys")).toEqual(["entity: traveluuid", "id: traveluuid"]);
+    expect(keys("tt_e1_cre")).toEqual(["cid: %cid", "entity: traveluuid", "id: traveluuid"]);
+    expect(keys("tt_e1_b1_link")).toEqual(["entity: source-traveluuid", "id: source-traveluuid"]);
+  });
+
   it("keeps the line numbers of the original sources", async () => {
     const { rewritten } = await generate();
     expect(rewritten.split("\n").length).toBe(readFixture(ABP).split("\n").length);

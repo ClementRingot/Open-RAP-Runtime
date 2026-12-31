@@ -232,7 +232,7 @@ and not those of round 2: they all live on the same trial.
    `CX_SY_OPEN_SQL_DB` in ADT and note its superclasses and the types of `SQLCODE` and `SQLMSG`; open
    `CL_ABAP_TESTDOUBLE` and note the parameters of `CREATE` and `CONFIGURE_CALL`, and the interfaces
    that `CONFIGURE_CALL( )` and `AND_EXPECT( )` return. Open
-   `IF_ABAP_BEHV` and note the constants `PERM` with their values (D233). Open
+   `IF_ABAP_BEHV` and note the constants `PERM` (D233) and `OP` (D239) with their values. Open
    `CX_BGMC_OPERATION` and note the type of `RETRY_SETTINGS` (D230). In the ABAP documentation of the
    release, or with a `GET PERMISSIONS` on `ZRT_R_TRAVEL`, note the names of the components of
    `PERM-F` and what a key without an instance gives in `FAILED`. Copy them into `results/classes.md`.
@@ -240,6 +240,14 @@ and not those of round 2: they all live on the same trial.
    a view entity that selects `currency_conversion( … )` in both directions of a pair whose rate is
    kept in one only, note whether the inverted rate is used; and with `unit_conversion( … )`, what one
    month in days and one year in days give. Into `results/conversions.md`.
+9j. **Regular expressions and late numbering with draft** ([D238](../../docs/DECISIONS.md),
+   [D240](../../docs/DECISIONS.md)): in a class run with F9, `SELECT SINGLE` from `I_Language` with
+   `locate_regexpr_after( pcre = 'b', value = 'abc' )` and with `replace_regexpr( pcre = 'a|ab', value = 'ab',
+   with = 'x' )`; in a view entity, `replace_regexpr( pcre => '\\\\d', … )` on a value with a digit, and on one
+   with a backslash. With a managed business object with draft and `late numbering`: the key of the
+   entity type in the `$metadata`, the URL of an active instance and of a new draft in the preview, and
+   with F2 on `DATA(links)` of `READ … LINK`, on `keys` and on `mapped` the secondary keys and their
+   components (D241). Into `results/late-draft.md`.
 10. **Bring back** the `results/` folders to `conformance/btp/<release>/round-3/` (exact texts, no
    user name, key or host).
 
