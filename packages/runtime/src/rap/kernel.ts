@@ -30,6 +30,7 @@ import { viewParameterSettings } from "../db/view-parameters.js";
 import { isInitial, type CanonicalValue } from "../values.js";
 import { entityOfTable, type BoEntity } from "./bo.js";
 import type { RapRuntime, Statement } from "./runtime.js";
+import { SET_OPERATIONS, type AbapSqlClient } from "../abap/sql.js";
 import { operationId, type CreateRequest } from "./transaction.js";
 import { RapRuntimeError, Responses, type FailedOperation, type Row } from "./types.js";
 
@@ -474,7 +475,34 @@ export function installKernel(runtime: RapRuntime): void {
     const value = source instanceof abap.types.FieldSymbol ? source.getPointer() : source;
     const text = sqlText(value);
     const number = value instanceof abap.types.Packed || value instanceof abap.types.Integer || value instanceof abap.types.Integer8;
-    (runtime.context().sqlValues ??= new Map()).set(abapString(input?.["name"]), number ? text.trim() : `'${text.replace(/'/g, "''")}'`);
+    (runtime.context().sqlValues ??= new Map()).set(abapString(input?.["name"]), number && !isTrue(input?.["quoted"]) ? text.trim() : `'${text.replace(/'/g, "''")}'`);
+  };
+
+  // D234: the SELECTs behind the first of a set operation; WITH
+  kernel.sql_set_operations = (input: Input): void => {
+    (runtime.context().sqlValues ??= new Map()).set(SET_OPERATIONS, abapString(input?.["text"]));
+  };
+  kernel.sql_query = async (input: Input): Promise<void> => {
+    const { rows } = await (abap.context.databaseConnections["DEFAULT"] as AbapSqlClient).select({ select: abapString(input?.["text"]) });
+    const result = input?.["result"];
+    const table = result instanceof abap.types.FieldSymbol ? result.getPointer() : result;
+    const set = (target: AbapData, value: unknown): void => void (value === null || value === undefined ? target.clear() : target.set(value));
+    if (!isTrue(input?.["appending"])) table.clear();
+    for (const row of rows) {
+      appendRow(table, (line) => {
+        const components = (line instanceof abap.types.Structure ? line.get() : undefined) as Record<string, AbapData> | undefined;
+        if (components === undefined) {
+          set(line, Object.values(row)[0]);
+        } else if (isTrue(input?.["corresponding"])) {
+          for (const [name, value] of Object.entries(row)) if (components[name.toLowerCase()] !== undefined) set(components[name.toLowerCase()], value);
+        } else {
+          const values = Object.values(row);
+          Object.values(components).slice(0, values.length).forEach((c, n) => set(c, values[n]));
+        }
+      });
+    }
+    abap.builtin.sy.get().dbcnt.set(rows.length);
+    setSubrc(rows.length === 0 ? 4 : 0);
   };
 
   // an actual parameter of a view entity: SELECT … FROM view( p = @value ) (D224)

@@ -516,8 +516,18 @@ const ZRAP_EML = `CLASS zrap_eml DEFINITION PUBLIC ABSTRACT FINAL.
                 row       TYPE any OPTIONAL.
     "! A host variable in an expression of a select list (D217): its value for the next SELECT.
     CLASS-METHODS sql_bind
-      IMPORTING name  TYPE string
-                value TYPE any.
+      IMPORTING name   TYPE string
+                value  TYPE any
+                quoted TYPE abap_bool DEFAULT abap_false.
+    "! The SELECTs behind UNION, INTERSECT or EXCEPT, for the next SELECT (D234).
+    CLASS-METHODS sql_set_operations
+      IMPORTING text TYPE string.
+    "! A query with common table expressions, WITH (D234).
+    CLASS-METHODS sql_query
+      IMPORTING text          TYPE string
+                corresponding TYPE abap_bool DEFAULT abap_false
+                appending     TYPE abap_bool DEFAULT abap_false
+      CHANGING  result        TYPE ANY TABLE.
     "! An actual parameter of a view entity in FROM (D224), for the next SELECT.
     CLASS-METHODS sql_parameter
       IMPORTING view  TYPE string
@@ -626,6 +636,14 @@ CLASS zrap_eml IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD sql_bind.
+    RETURN.
+  ENDMETHOD.
+
+  METHOD sql_set_operations.
+    RETURN.
+  ENDMETHOD.
+
+  METHOD sql_query.
     RETURN.
   ENDMETHOD.
 

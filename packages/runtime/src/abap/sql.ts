@@ -131,6 +131,12 @@ function nameExpressions(tokens: Token[]): Token[] {
     const t = tokens[i] as Token;
     if (t.kind === "space") continue;
     const upper = t.kind === "word" ? t.text.toUpperCase() : t.text;
+    if (depth === 0 && upper === "SELECT") {
+      // behind the common table expressions of WITH (D234)
+      items.length = 0;
+      begin = -1;
+      continue;
+    }
     if (depth === 0 && begin < 0) {
       if (upper === "SELECT" || upper === "DISTINCT" || upper === "SINGLE") continue;
       begin = i;
@@ -230,6 +236,11 @@ export function translateSelect(text: string, primaryKey: string[] = [], source:
     if (upper === "FROM" || upper === "JOIN") {
       const from = significant(i + 1);
       const dot = tokens[from + 1];
+      // a common table expression (D234), a subquery of a set operation
+      if (tokens[from]?.text.startsWith('"+') === true || tokens[from]?.text === "(") {
+        out.push(t);
+        continue;
+      }
       if (tokens[from]?.text !== quotedAbapSqlSchema() || dot?.text !== ".") {
         const name = tokens.slice(from, from + 3).map((x) => x.text).join("");
         throw new AbapSqlError(`ABAP SQL: ${name} is not a table or a CDS entity of the application`);
@@ -318,6 +329,23 @@ export async function openSqlDb(message: string, code: number): Promise<unknown>
 
 /** The literal that stands for the OFFSET of the next SELECT (D224). */
 const OFFSET = "#rapt:offset#";
+/** The SELECTs behind the first one of the next SELECT (D234). */
+export const SET_OPERATIONS = "#rapt:union#";
+
+/** Puts the text of a set operation behind the first SELECT: in front of its ORDER BY and UP TO. */
+function withSetOperations(select: string, tail: string): string {
+  let depth = 0;
+  let at = 0;
+  for (const t of tokenize(select)) {
+    if (t.kind === "symbol") depth += t.text === "(" ? 1 : t.text === ")" ? -1 : 0;
+    if (depth === 0 && t.kind === "word" && ["ORDER", "UP"].includes(t.text.toUpperCase())) {
+      return `${select.slice(0, at)} ${tail} ${select.slice(at)}`;
+    }
+    // a run of blanks is one token
+    at += t.kind === "space" ? (/^\s+/.exec(select.slice(at))?.[0].length ?? 1) : t.text.length;
+  }
+  return `${select} ${tail}`;
+}
 
 const READ_ONLY = "ABAP SQL writes are only possible in save_modified (with additional or unmanaged save): the RAP runtime writes the business objects, the handlers change them with EML";
 
@@ -423,7 +451,11 @@ export class AbapSqlClient {
   public async select(options: AbapSelectOptions): Promise<{ rows: AbapSqlRow[] }> {
     const { unit, values, parameters } = this.luw();
     const offset = values?.get(OFFSET);
-    const text = `${translateSelect(options.select, options.primaryKey, unit?.source, values)}${offset === undefined ? "" : ` OFFSET ${offset}`}`;
+    const tail = values?.get(SET_OPERATIONS);
+    values?.delete(SET_OPERATIONS);
+    // the kernel writes the schema of the views as "@" (D234)
+    const select = (tail === undefined ? options.select : withSetOperations(options.select, tail)).replace(/"@"\./g, `${quotedAbapSqlSchema()}.`);
+    const text = `${translateSelect(select, options.primaryKey, unit?.source, values)}${offset === undefined ? "" : ` OFFSET ${offset}`}`;
     values?.delete(OFFSET);
     const db = this.connection();
     // D224: set for this statement only

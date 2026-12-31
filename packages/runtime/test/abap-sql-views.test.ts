@@ -66,6 +66,8 @@ const TESTS = `CLASS ltc_views DEFINITION FINAL FOR TESTING RISK LEVEL DANGEROUS
     METHODS nested_parameters FOR TESTING.
     METHODS joined_parameters FOR TESTING.
     METHODS offset FOR TESTING.
+    METHODS set_operations FOR TESTING.
+    METHODS table_expressions FOR TESTING.
 ENDCLASS.
 CLASS ltc_views IMPLEMENTATION.
   METHOD setup.
@@ -111,6 +113,54 @@ CLASS ltc_views IMPLEMENTATION.
     SELECT travel_id FROM zrt_travel WHERE travel_id LIKE '999999%' ORDER BY travel_id INTO TABLE @DATA(rest) OFFSET 2 .
     cl_abap_unit_assert=>assert_equals( act = lines( rest ) exp = 1 ).
   ENDMETHOD.
+  METHOD set_operations.
+    DATA status TYPE zrt_travel-overall_status VALUE 'A'.
+    DATA text TYPE string.
+    DATA: BEGIN OF row, travel_id TYPE zrt_travel-travel_id, END OF row.
+    SELECT travel_id FROM zrt_travel WHERE travel_id = '99999921'
+      UNION ALL SELECT TravelID AS travel_id FROM zrt_i_internal WHERE TravelID LIKE '999999%'
+      ORDER BY travel_id
+      INTO TABLE @DATA(all).
+    cl_abap_unit_assert=>assert_equals( act = lines( all ) exp = 4 ).
+    cl_abap_unit_assert=>assert_equals( act = all[ 2 ]-travel_id exp = '99999921' ).
+    " the clauses of each SELECT, a host variable, FROM … FIELDS, a loop
+    SELECT travel_id FROM zrt_travel WHERE description = 'one'
+      UNION SELECT FROM zrt_travel AS t FIELDS t~travel_id WHERE t~overall_status = @status AND t~travel_id LIKE \`999999%\`
+      ORDER BY travel_id
+      INTO @row.
+      text = text && row-travel_id && \`,\`.
+    ENDSELECT.
+    cl_abap_unit_assert=>assert_equals( act = text exp = \`99999921,99999922,99999923,\` ).
+    SELECT travel_id FROM zrt_travel WHERE travel_id LIKE '999999%'
+      EXCEPT SELECT travel_id FROM zrt_travel WHERE overall_status = @( status )
+      INTO TABLE @DATA(others).
+    cl_abap_unit_assert=>assert_equals( act = lines( others ) exp = 1 ).
+    " for this statement only
+    SELECT travel_id FROM zrt_travel WHERE travel_id = '99999921' INTO TABLE @DATA(one).
+    cl_abap_unit_assert=>assert_equals( act = lines( one ) exp = 1 ).
+  ENDMETHOD.
+  METHOD table_expressions.
+    TYPES: BEGIN OF ty_count,
+             overall_status TYPE zrt_travel-overall_status,
+             number         TYPE i,
+           END OF ty_count.
+    TYPES ty_counts TYPE STANDARD TABLE OF ty_count WITH EMPTY KEY.
+    DATA counts TYPE ty_counts.
+    DATA pattern TYPE string VALUE \`999999%\`.
+    WITH +travels AS ( SELECT FROM zrt_travel FIELDS travel_id, overall_status WHERE travel_id LIKE @pattern ),
+         +counts( status, number ) AS ( SELECT overall_status, COUNT(*) FROM +travels GROUP BY overall_status )
+      SELECT c~status, c~number FROM +counts AS c ORDER BY c~status INTO TABLE @counts.
+    cl_abap_unit_assert=>assert_equals( act = sy-dbcnt exp = 2 ).
+    cl_abap_unit_assert=>assert_equals( act = counts exp = VALUE ty_counts( ( overall_status = 'A' number = 2 ) ( overall_status = 'O' number = 1 ) ) ).
+    WITH +travels AS ( SELECT travel_id, overall_status FROM zrt_travel WHERE travel_id LIKE @pattern )
+      SELECT COUNT( * ) AS number, overall_status FROM +travels GROUP BY overall_status ORDER BY overall_status
+      APPENDING CORRESPONDING FIELDS OF TABLE @counts UP TO 1 ROWS.
+    cl_abap_unit_assert=>assert_equals( act = lines( counts ) exp = 3 ).
+    cl_abap_unit_assert=>assert_equals( act = counts[ 3 ] exp = VALUE ty_count( overall_status = 'A' number = 2 ) ).
+    WITH +travels AS ( SELECT travel_id FROM zrt_travel WHERE travel_id = 'NONE' ) SELECT travel_id FROM +travels INTO TABLE @counts.
+    cl_abap_unit_assert=>assert_subrc( exp = 4 ).
+    cl_abap_unit_assert=>assert_initial( counts ).
+  ENDMETHOD.
 ENDCLASS.
 `;
 
@@ -120,6 +170,6 @@ describe("ABAP SQL on CDS views", () => {
     const fixture = await generatedVariant({ ...views, "zrt_cl_views.clas.abap": CLASS, "zrt_cl_views.clas.xml": XML, "zrt_cl_views.clas.testclasses.abap": TESTS }, { tests: true });
     const { tests } = await runUnitTests({ dir: fixture.dir, env: {} });
     expect(tests.filter((t) => t.status !== "passed").map((t) => ({ method: t.method, alerts: t.alerts }))).toEqual([]);
-    expect(tests).toHaveLength(5);
+    expect(tests).toHaveLength(7);
   });
 });

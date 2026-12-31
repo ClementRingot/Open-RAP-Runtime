@@ -734,8 +734,12 @@ function rewriteStatement(kind: string, tokens: Tok[], edits: SourceEdits, conte
   if (kind === "MethodDef" && inSaver && context.current?.part === "definition" && rewriteSaverMethod(tokens, edits, context)) {
     return;
   }
+  if (kind === "With") {
+    commonTableExpressions(tokens, edits, context);
+    return;
+  }
   if (SQL_CTE.has(kind)) {
-    throw new RewriteError("ABP007", "common table expressions (WITH) are not supported by the transpiler", tokens[0]);
+    throw new RewriteError("ABP007", "WITH into a work area or in a loop (ENDWITH) is not supported: read the result INTO TABLE", tokens[0]);
   }
   if (kind === "EndSelect") {
     if (context.selectLoops?.pop() === true) {
@@ -744,6 +748,7 @@ function rewriteStatement(kind: string, tokens: Tok[], edits: SourceEdits, conte
     return;
   }
   if (kind === "Select" || kind === "SelectLoop") {
+    tokens = bindUnion(tokens, edits, context);
     bindSelectHosts(tokens, edits, context);
     bindViewParameters(tokens, edits);
     plainColumns(tokens, edits);
@@ -1120,6 +1125,173 @@ function plainColumns(tokens: Tok[], edits: SourceEdits): void {
     const whole = (i === 0 || list[i - 1]?.str === ",") && (list[i + 1] === undefined || list[i + 1]?.str === "," || list[i + 1]?.upper === "AS");
     if (whole && t.upper.startsWith(`${alias}~`)) edits.replace(t, t, t.str.slice(alias.length + 1));
   });
+}
+
+/** The host variable or expression that begins at `at` (`@var`, `@struct-comp`, `@( expression )`): its ABAP source and its last token. */
+function hostAt(tokens: readonly Tok[], at: number): { source: string; last: number } {
+  let last = at + 1;
+  if (tokens[last]?.str === "(") {
+    let inner = 0;
+    do {
+      inner += parenDelta(tokens[last] as Tok);
+      last++;
+    } while (inner > 0 && last < tokens.length);
+    last--;
+    return { source: joinTokens(tokens.slice(at + 2, last)), last };
+  }
+  while (["-", "->", "=>"].includes(tokens[last + 1]?.str ?? "") && tokens[last + 2] !== undefined && adjacent(tokens[last] as Tok, tokens[last + 1] as Tok) && adjacent(tokens[last + 1] as Tok, tokens[last + 2] as Tok)) {
+    last += 2;
+  }
+  return { source: joinTokens(tokens.slice(at + 1, last + 1)), last };
+}
+
+/**
+ * D234: a part of an ABAP SQL query as the text the database client translates, for what the
+ * transpiler does not write: the tables with the schema of the ABAP SQL views (`"@"`), the host
+ * variables as the literals that stand for their values (D217), FIELDS in front of FROM, the names
+ * of the common table expressions in quotes. `binds`: the statements that give the values.
+ */
+function queryText(tokens: readonly Tok[], context: RewriteContext): { text: string; binds: string } {
+  let binds = "";
+  /** The text of the tokens from `from` up to the parenthesis that closes them. */
+  const query = (list: readonly Tok[]): string => {
+    let text = "";
+    let previous: Tok | undefined;
+    const put = (t: Tok, str: string, last = t): void => {
+      text += previous !== undefined && adjacent(previous, t) ? str : `${text === "" ? "" : " "}${str}`;
+      previous = last;
+    };
+    let condition = false;
+    let from = -1;
+    for (let i = 0; i < list.length; i++) {
+      const t = list[i] as Tok;
+      const next = list[i + 1];
+      if (t.upper === "SELECT") {
+        condition = false;
+        put(t, t.str);
+        if (["DISTINCT", "SINGLE"].includes(next?.upper ?? "")) {
+          if (next?.upper === "SINGLE") throw new RewriteError("ABP007", "SELECT SINGLE in a set operation or a common table expression is not supported", next);
+          put(next as Tok, (next as Tok).str);
+          i++;
+        }
+        from = text.length;
+        continue;
+      }
+      if (t.upper === "FIELDS" && from >= 0) {
+        // SELECT FROM source FIELDS list: the list goes before FROM
+        const source = text.slice(from);
+        text = text.slice(0, from);
+        let depth = 0;
+        let end = i + 1;
+        for (; end < list.length; end++) {
+          const f = list[end] as Tok;
+          if (depth === 0 && (SELECT_CLAUSES.has(f.upper) || f.str === ")" || f.upper === "UNION" || f.upper === "INTERSECT" || f.upper === "EXCEPT")) break;
+          depth += parenDelta(f);
+        }
+        previous = undefined;
+        text += ` ${query(list.slice(i + 1, end))}${source}`;
+        from = -1;
+        i = end - 1;
+        previous = undefined;
+        continue;
+      }
+      if (t.upper === "WHERE" || t.upper === "HAVING" || t.upper === "ON" || t.upper === "WHEN") condition = true;
+      if (t.upper === "THEN" || t.upper === "GROUP" || t.upper === "UNION") condition = false;
+      if (t.str === "@") {
+        if (list[i - 1]?.upper === "IN") throw new RewriteError("ABP007", "a ranges table (IN @range) in a set operation or a common table expression is not supported", t);
+        const { source, last } = hostAt(list, i);
+        const name = `#rapt:${(context.generated = (context.generated ?? 0) + 1)}#`;
+        binds += `${KERNEL}=>sql_bind( name = \`${name}\` value = ${source}${condition ? " quoted = abap_true" : ""} ). `;
+        put(t, `'${name}'`, list[last]);
+        i = last;
+        continue;
+      }
+      if ((t.upper === "FROM" || t.upper === "JOIN") && next !== undefined && next.str !== "(") {
+        put(t, t.str);
+        const after = list[i + 2];
+        if (after?.str === "(" && adjacent(next, after)) {
+          throw new RewriteError("ABP007", "a view with parameters in a set operation or a common table expression is not supported", next);
+        }
+        if (next.str === "+" || next.str.startsWith("+")) continue;
+        put(next, `"@"."${next.str.toLowerCase()}"`);
+        i++;
+        continue;
+      }
+      if (t.upper === "INITIAL" || t.upper === "CORRESPONDING") {
+        throw new RewriteError("ABP007", `${t.upper === "INITIAL" ? "IS INITIAL" : t.upper} in a set operation or a common table expression is not supported`, t);
+      }
+      if (t.str === "+" && next !== undefined && adjacent(t, next) && (list[i - 1] === undefined || !adjacent(list[i - 1] as Tok, t))) {
+        // +name, +name~column
+        put(t, next.str.replace(/^\w+/, (n) => `"+${n.toLowerCase()}"`), next);
+        i++;
+        continue;
+      }
+      if (/^\+\w/.test(t.str)) {
+        put(t, t.str.replace(/^\+(\w+)/, (_, n: string) => `"+${n.toLowerCase()}"`));
+        continue;
+      }
+      put(t, t.str.startsWith("`") ? `'${t.str.slice(1, -1).replace(/``/g, "`").replace(/'/g, "''")}'` : t.str);
+    }
+    return text;
+  };
+  return { text: query(tokens), binds };
+}
+
+/** A text as an ABAP expression, in parts that fit a literal. */
+function textLiteral(text: string): string {
+  return (text.match(/[\s\S]{1,200}/g) ?? [""]).map((part) => `\`${part.replace(/`/g, "``")}\``).join(" && ");
+}
+
+/** The first token outside of parentheses that `test` accepts, from `start` on. */
+function topLevel(tokens: readonly Tok[], start: number, test: (t: Tok, i: number) => boolean): number {
+  let depth = 0;
+  for (let i = start; i < tokens.length; i++) {
+    const t = tokens[i] as Tok;
+    depth += parenDelta(t);
+    if (depth === 0 && test(t, i)) return i;
+  }
+  return -1;
+}
+
+/**
+ * D234: `SELECT … UNION [ALL|DISTINCT] SELECT …`, also INTERSECT and EXCEPT: the transpiler reads the
+ * first SELECT only. The others go to the kernel in front of the statement, and the database client
+ * writes them behind the first. Returns the tokens of the statement without them.
+ */
+function bindUnion(tokens: Tok[], edits: SourceEdits, context: RewriteContext): Tok[] {
+  const start = topLevel(tokens, 1, (t, i) => ["UNION", "INTERSECT", "EXCEPT"].includes(t.upper) && (tokens[i + 1]?.str === "(" || ["SELECT", "ALL", "DISTINCT"].includes(tokens[i + 1]?.upper ?? "")));
+  if (start < 0) return tokens;
+  const end = topLevel(tokens, start, (t, i) => t.str === "." || ["INTO", "APPENDING", "OFFSET"].includes(t.upper) || (t.upper === "ORDER" && tokens[i + 1]?.upper === "BY") || (t.upper === "UP" && tokens[i + 1]?.upper === "TO"));
+  const { text, binds } = queryText(tokens.slice(start, end), context);
+  edits.replace(tokens[start] as Tok, tokens[end - 1] as Tok, "");
+  edits.insertBefore(tokens[0] as Tok, `${binds}${KERNEL}=>sql_set_operations( ${textLiteral(text)} ). `);
+  return [...tokens.slice(0, start), ...tokens.slice(end)];
+}
+
+/**
+ * D234: `WITH +name AS ( SELECT … ) SELECT … INTO TABLE …`: the whole query is run by the kernel,
+ * which fills the internal table. abaplint reads any other target as a loop, WITH … ENDWITH.
+ */
+function commonTableExpressions(tokens: Tok[], edits: SourceEdits, context: RewriteContext): void {
+  const period = tokens.length - 1;
+  const into = topLevel(tokens, 1, (t) => t.upper === "INTO" || t.upper === "APPENDING");
+  const corresponding = tokens[into + 1]?.upper === "CORRESPONDING";
+  const at = into + (corresponding ? 5 : 2);
+  const name = tokens[at + 1];
+  if (into < 0 || tokens[at - 1]?.upper !== "TABLE") {
+    throw new RewriteError("ABP007", "WITH is supported with INTO TABLE only", tokens[into] ?? tokens[0]);
+  }
+  if (tokens[at]?.str !== "@" || name === undefined || /^(DATA|FINAL)(\(|$)/.test(name.upper)) {
+    throw new RewriteError("ABP007", "WITH … INTO TABLE an inline declaration is not supported: declare the table before", tokens[at]);
+  }
+  const { source, last } = hostAt(tokens, at);
+  // what follows INTO: UP TO n ROWS, OFFSET n
+  const { text, binds } = queryText([...tokens.slice(0, into), ...tokens.slice(last + 1, period)], context);
+  edits.replace(
+    tokens[0] as Tok,
+    tokens[period] as Tok,
+    `${binds}${KERNEL}=>sql_query( EXPORTING text = ${textLiteral(text)}${corresponding ? " corresponding = abap_true" : ""}${tokens[into]?.upper === "APPENDING" ? " appending = abap_true" : ""} CHANGING result = ${source} ).`,
+  );
 }
 
 /** D224: `OFFSET n` of the main query, which the transpiler drops: taken by the kernel, written by the database client. */
