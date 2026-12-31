@@ -81,7 +81,8 @@ Usage:
                                                  (created, titled "Launchpad", when there is none)
   rapt launchpad dev <launchpad.json> [--port n] the launchpad of the workspace in development: each application
                                                  with sources as in rapt dev, on the port of its url, behind the
-                                                 launchpad (default port 8090), all rebuilt on change
+                                                 launchpad (default port 8090), all rebuilt on change;
+                                                 --inspect: a debugger for each application, from port 9229
   rapt dev   <src> [--port <n>] [--out <dir>]    build, run with an embedded database, rebuild on change;
                                                  --fe-check: where to point an SAP Fiori elements application,
                                                  run locally under your own SAP license (D79);
@@ -89,7 +90,8 @@ Usage:
                                                  of the behavior pools (default port 9229)
   rapt test  <src> [--filter <text>]…            run the ABAP Unit tests (test classes FOR TESTING) on a fresh
                                                  database in memory; exit code 1 when a test does not pass;
-                                                 --list: their names and places, nothing runs
+                                                 --list: their names and places, nothing runs;
+                                                 --inspect: the tests wait for a debugger (default port 9229)
   rapt new   <src> <Entity> [--prefix Z…]        write the sources of a new business object (and their XML),
                                                  and add the application to the launchpad of the workspace;
                                                  --binding-type webapi: an API for other systems, without UI,
@@ -265,13 +267,18 @@ export async function main(argv: string[]): Promise<number> {
   if (typeof parsed.values["path"] === "string") options.path = parsed.values["path"];
   if (typeof parsed.values["runtime"] === "string") options.runtimeDir = parsed.values["runtime"];
 
+  const inspect = inspectPort(parsed.values);
+  if (inspect === null) {
+    process.stderr.write(`invalid --inspect-port ${String(parsed.values["inspect-port"])}\n`);
+    return 2;
+  }
   if (command === "dev") {
-    return dev(source, options, parsed.values["out"], parsed.values["port"], parsed.values["json"] === true, parsed.values["host"], parsed.values["fe-check"] === true, parsed.values["inspect"] === true || parsed.values["inspect-port"] !== undefined ? (parsed.values["inspect-port"] ?? "9229") : undefined);
+    return dev(source, options, parsed.values["out"], parsed.values["port"], parsed.values["json"] === true, parsed.values["host"], parsed.values["fe-check"] === true, inspect);
   }
   const json = parsed.values["json"] === true;
   if (command === "test") {
     const filter = (parsed.values["filter"] ?? []) as string[];
-    return parsed.values["list"] === true ? testListCommand(source, filter, json) : testCommand(source, { ...options, filter }, json);
+    return parsed.values["list"] === true ? testListCommand(source, filter, json) : testCommand(source, { ...options, filter, ...(inspect === undefined ? {} : { inspect }) }, json);
   }
   const project = loadProject(source);
   if (command === "build") {
@@ -746,8 +753,15 @@ function writeJson(command: string, root: string, diagnostics: Diagnostics, ok: 
   process.stdout.write(`${JSON.stringify({ command, ok, root, ...extra, counts: countDiagnostics(sorted), diagnostics: sorted })}\n`);
 }
 
+/** The port of --inspect and --inspect-port (D219): undefined without them, null for an invalid one. */
+function inspectPort(values: Record<string, unknown>): number | undefined | null {
+  if (values["inspect"] !== true && values["inspect-port"] === undefined) return undefined;
+  const port = Number(values["inspect-port"] ?? "9229");
+  return Number.isInteger(port) && port > 0 && port <= 65535 ? port : null;
+}
+
 /** rapt dev: runs until SIGINT or SIGTERM. */
-async function dev(source: string, generate: GenerateOptions, out: unknown, port: unknown, json: boolean, host: unknown, feCheck: boolean, inspect: unknown): Promise<number> {
+async function dev(source: string, generate: GenerateOptions, out: unknown, port: unknown, json: boolean, host: unknown, feCheck: boolean, inspect: number | undefined): Promise<number> {
   const options: DevOptions = { ...generate };
   if (feCheck) options.feCheck = true;
   if (typeof host === "string") options.host = host;
@@ -761,14 +775,7 @@ async function dev(source: string, generate: GenerateOptions, out: unknown, port
     }
     options.port = value;
   }
-  if (typeof inspect === "string") {
-    const value = Number(inspect);
-    if (!Number.isInteger(value) || value <= 0 || value > 65535) {
-      process.stderr.write(`invalid --inspect-port ${inspect}\n`);
-      return 2;
-    }
-    options.inspect = value;
-  }
+  if (inspect !== undefined) options.inspect = inspect;
   const session = new DevSession(source, options);
   const stopped = new Promise<void>((resolve) => {
     for (const signal of ["SIGINT", "SIGTERM"] as const) {
@@ -799,6 +806,12 @@ async function launchpadDev(file: string | undefined, values: Record<string, unk
     }
     options.port = value;
   }
+  const inspect = inspectPort(values);
+  if (inspect === null) {
+    process.stderr.write(`invalid --inspect-port ${String(values["inspect-port"])}\n`);
+    return 2;
+  }
+  if (inspect !== undefined) options.inspect = inspect;
   const session = new LaunchpadDevSession(file, options);
   const stopped = new Promise<void>((resolve) => {
     for (const signal of ["SIGINT", "SIGTERM"] as const) {

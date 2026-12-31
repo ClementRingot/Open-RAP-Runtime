@@ -78,8 +78,12 @@ let dev:
       roots: Map<string, string>;
       url?: string;
       opened?: boolean;
-      /** The port of the debugger (rapt dev --inspect, D219). */
+      /** The port of the debugger (rapt dev --inspect, D219; the first one of a launchpad, D231). */
       inspect?: number;
+      /** The launchpad.json of a launchpad session. */
+      file?: string;
+      /** The port of the debugger of each application of a launchpad, by id. */
+      inspects?: Map<string, number>;
       /** The last build has no running server. */
       failed?: boolean;
     }
@@ -983,6 +987,7 @@ function onLaunchpadEvent(file: string, event: DevEvent): void {
         return;
       case "ready":
         output.appendLine(`[${name}] ready: ${event.url}`);
+        if (event.inspect !== undefined) (session.inspects ??= new Map()).set(name, event.inspect);
         if (session.url !== undefined) {
           showStatus("$(radio-tower)", `RAP: launchpad ${new URL(session.url).host}`, "rapt.openUi", `${session.url}\nClick to open the launchpad`);
         }
@@ -1096,6 +1101,21 @@ async function debugAbap(root: string): Promise<void> {
 /** Starts rapt dev --inspect on the project, unless it runs already, and gives the debug configuration. */
 async function debugSession(root: string, name?: string): Promise<vscode.DebugConfiguration | undefined> {
   const inspect = config().get<number>("debug.port") ?? 9229;
+  const file = dev?.mode === "launchpad" && [...dev.roots.values()].some((r) => samePath(r, root)) ? dev.file : undefined;
+  if (file !== undefined) {
+    // D231: the launchpad that runs, with its debuggers
+    if (dev?.inspects === undefined) {
+      await launchpadSession(file, inspect);
+    }
+    const ready = await devReady();
+    const id = [...(dev?.roots ?? [])].find(([, r]) => samePath(r, root))?.[0];
+    const port = ready && id !== undefined ? dev?.inspects?.get(id) : undefined;
+    if (port !== undefined) {
+      return debugConfiguration(root, port, name);
+    }
+    void vscode.window.showErrorMessage("RAP: rapt launchpad dev did not start the application, see the Problems panel and the Open RAP Runtime log.");
+    return undefined;
+  }
   if (dev?.mode !== "app" || dev.inspect !== inspect || !samePath(dev.root, root)) {
     if (!(await devStart(root, inspect))) {
       return undefined;
@@ -1116,7 +1136,12 @@ async function launchpadDevStart(uri?: unknown): Promise<void> {
   const file = await pickLaunchpad(uri);
   if (file === undefined) return;
   if (!(await prepareLaunchpad(file, false))) return;
-  await startSession("launchpad", path.dirname(file), launchpadDevArgs(file), (event) => onLaunchpadEvent(file, event));
+  await launchpadSession(file);
+}
+
+async function launchpadSession(file: string, inspect?: number): Promise<void> {
+  await startSession("launchpad", path.dirname(file), launchpadDevArgs(file, inspect), (event) => onLaunchpadEvent(file, event));
+  if (dev !== undefined) dev.file = file;
 }
 
 async function devStop(): Promise<void> {
@@ -1139,6 +1164,7 @@ export function activate(context: vscode.ExtensionContext): void {
     cli,
     publish: (root, list) => publish(root, list, testDiagnostics, reportedTests, "rapt test"),
     log: (text) => output.appendLine(text),
+    debugPort: () => config().get<number>("debug.port") ?? 9229,
   });
   status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
   showStatus("$(debug-start)", "RAP", "rapt.devStart", "Start rapt dev");

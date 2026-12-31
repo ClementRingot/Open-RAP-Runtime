@@ -1,14 +1,15 @@
 /**
- * `rapt dev --inspect` (decision D219): a debugger stops on a line of the ABAP file of the project
+ * `rapt dev --inspect` and `rapt test --inspect` (decisions D219, D231): a debugger stops on a line of the ABAP file of the project
  * and shows the variables as ABAP. The test speaks the protocol of the Node.js debugger, as VS Code does.
  */
 
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { SourceMap } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { DevSession, realPath, type DevEvent } from "../src/dev.js";
+import { runTests } from "../src/test.js";
 import { fixtureVariant, freePort } from "./helpers.js";
 
 const SERVICE = "sap/opu/odata4/sap/zrt_ui_travel_o4/srvd/sap/zrt_ui_travel/0001";
@@ -64,6 +65,17 @@ class Debugger {
   }
 }
 
+/** The generated module of a source of the project, and its line (from 0) for a line of that source (from 0). */
+function generatedLine(abap: string, file: string, source: string, target: number): { module: string; line: number } {
+  const module = readdirSync(abap).find((f) => f.endsWith(".mjs") && existsSync(path.join(abap, `${f}.map`)) && readFileSync(path.join(abap, `${f}.map`), "utf8").includes(source)) as string;
+  const map = new SourceMap(JSON.parse(readFileSync(path.join(abap, `${module}.map`), "utf8")) as ConstructorParameters<typeof SourceMap>[0]);
+  const line = readFileSync(path.join(abap, module), "utf8").split("\n").findIndex((text, n) => {
+    const entry = map.findEntry(n, text.length) as { originalSource?: string; originalLine?: number };
+    return entry.originalLine === target && entry.originalSource !== undefined && fileURLToPath(entry.originalSource) === file;
+  });
+  return { module, line };
+}
+
 describe("rapt dev --inspect", () => {
   const cleanups: Array<() => Promise<void> | void> = [];
   afterEach(async () => {
@@ -85,16 +97,10 @@ describe("rapt dev --inspect", () => {
     // the source map names the file of the project, not the rewritten one
     const file = path.join(realPath(variant.dir), POOL);
     const abap = path.join(dev.outDir, "abap");
-    const module = readdirSync(abap).find((f) => f.startsWith("zbp_rt_r_travel") && f.endsWith(".mjs") && readFileSync(path.join(abap, `${f}.map`), "utf8").includes("locals_imp.abap")) as string;
-    const map = new SourceMap(JSON.parse(readFileSync(path.join(abap, `${module}.map`), "utf8")) as ConstructorParameters<typeof SourceMap>[0]);
     const lines = readFileSync(file, "utf8").split("\n");
     const method = lines.findIndex((l) => /METHOD setStatusOpen\./i.test(l));
     const target = lines.findIndex((l, n) => n > method && /MODIFY ENTITIES/i.test(l));
-    const generated = readFileSync(path.join(abap, module), "utf8").split("\n");
-    const line = generated.findIndex((text, n) => {
-      const entry = map.findEntry(n, text.length) as { originalSource?: string; originalLine?: number };
-      return entry.originalLine === target && entry.originalSource !== undefined && fileURLToPath(entry.originalSource) === file;
-    });
+    const { module, line } = generatedLine(abap, file, "zbp_rt_r_travel.clas.locals_imp.abap", target);
     expect(line).toBeGreaterThan(0);
 
     const js = await Debugger.attach(inspect);
@@ -125,5 +131,57 @@ describe("rapt dev --inspect", () => {
     await js.send("Debugger.resume");
     expect((await created).status).toBe(201);
     js.close();
+  });
+});
+
+describe("rapt test --inspect", () => {
+  it("waits for the debugger, which stops in a test class", async () => {
+    const source = `CLASS ltc_debug DEFINITION FINAL FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
+  PRIVATE SECTION.
+    METHODS adds FOR TESTING.
+ENDCLASS.
+
+CLASS ltc_debug IMPLEMENTATION.
+  METHOD adds.
+    DATA(total) = 2.
+    total = total + 40.
+    cl_abap_unit_assert=>assert_equals( act = total exp = 42 ).
+  ENDMETHOD.
+ENDCLASS.
+`;
+    const name = "zbp_rt_r_travel.clas.testclasses.abap";
+    const variant = fixtureVariant({ [name]: source });
+    const inspect = await freePort();
+    try {
+      const running = runTests(variant.dir, { inspect, filter: "LTC_DEBUG", log: () => undefined });
+      const js = await (async (): Promise<Debugger> => {
+        for (const end = Date.now() + 60_000; ; ) {
+          try {
+            return await Debugger.attach(inspect);
+          } catch (error) {
+            if (Date.now() > end) throw error;
+            await new Promise((resolve) => setTimeout(resolve, 200));
+          }
+        }
+      })();
+      const target = source.split("\n").findIndex((l) => l.includes("assert_equals"));
+      const { module, line } = generatedLine(path.join(realPath(variant.dir), ".rapt", "test", "abap"), path.join(realPath(variant.dir), "src", name), name, target);
+      expect(line).toBeGreaterThan(0);
+      await js.send("Runtime.enable");
+      await js.send("Debugger.enable");
+      await js.send("Debugger.setBreakpointByUrl", { lineNumber: line, urlRegex: `.*${module.replace(/\./g, "\\.")}$` });
+      await js.send("Runtime.runIfWaitingForDebugger");
+      const paused = await js.next("Debugger.paused");
+      const [frame] = paused["callFrames"] as Array<{ callFrameId: string }>;
+      const { result } = (await js.send("Debugger.evaluateOnCallFrame", { callFrameId: frame?.callFrameId, expression: `total[Symbol.for("debug.description")]()`, returnByValue: true })) as { result: { value?: unknown } };
+      expect(result.value).toBe("42");
+      await js.send("Debugger.resume");
+      js.close();
+      const { tests, error } = await running;
+      expect(error).toBeUndefined();
+      expect(tests).toMatchObject([{ class: "LTC_DEBUG", method: "ADDS", status: "passed" }]);
+    } finally {
+      variant.cleanup();
+    }
   });
 });

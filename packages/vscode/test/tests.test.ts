@@ -50,7 +50,7 @@ interface Message {
 }
 type Handler = (request: { include?: Item[]; exclude?: Item[] }, token: { onCancellationRequested: (listener: () => void) => { dispose: () => void } }) => Promise<void>;
 
-const api = vi.hoisted(() => ({ roots: [] as string[], items: undefined as unknown, run: undefined as unknown, resolve: undefined as unknown, results: [] as Array<{ status: string; id: string; messages: unknown[] }>, output: "", ended: 0 }));
+const api = vi.hoisted(() => ({ roots: [] as string[], items: undefined as unknown, run: undefined as unknown, debug: undefined as unknown, debugged: [] as Array<{ port: number }>, resolve: undefined as unknown, results: [] as Array<{ status: string; id: string; messages: unknown[] }>, output: "", ended: 0 }));
 
 vi.mock("vscode", () => {
   class TestMessage {
@@ -65,7 +65,7 @@ vi.mock("vscode", () => {
   const record = (status: string) => (item: { id: string }, messages?: unknown): void => void api.results.push({ status, id: item.id, messages: status === "passed" ? [] : [messages].flat() });
   return {
     TestMessage,
-    TestRunProfileKind: { Run: 1 },
+    TestRunProfileKind: { Run: 1, Debug: 2 },
     Uri: { file: (fsPath: string) => ({ fsPath }) },
     Position: class {
       public constructor(public line: number) {}
@@ -76,14 +76,29 @@ vi.mock("vscode", () => {
     Location: class {
       public constructor(public uri: unknown, public at: unknown) {}
     },
-    workspace: { findFiles: () => Promise.resolve(api.roots.map((r) => ({ fsPath: path.join(r, ".abapgit.xml") }))) },
+    debug: {
+      // VS Code: attaches once the port answers, and lets the program go
+      startDebugging: async (_folder: unknown, configuration: { port: number }) => {
+        api.debugged.push(configuration);
+        for (const end = Date.now() + 60_000; Date.now() < end; await new Promise((resolve) => setTimeout(resolve, 200))) {
+          const targets = (await fetch(`http://127.0.0.1:${configuration.port}/json/list`).then((r) => r.json()).catch(() => undefined)) as Array<{ webSocketDebuggerUrl: string }> | undefined;
+          if (targets?.[0] === undefined) continue;
+          const socket = new WebSocket(targets[0].webSocketDebuggerUrl);
+          socket.addEventListener("open", () => socket.send(JSON.stringify({ id: 1, method: "Runtime.runIfWaitingForDebugger" })));
+          socket.addEventListener("message", () => socket.close());
+          return true;
+        }
+        return false;
+      },
+    },
+    workspace: { getWorkspaceFolder: () => undefined, findFiles: () => Promise.resolve(api.roots.map((r) => ({ fsPath: path.join(r, ".abapgit.xml") }))) },
     tests: {
       createTestController: () => {
         api.items = new Items();
         return {
           items: api.items,
           createTestItem: (id: string, label: string, uri?: unknown) => ({ id, label, uri, children: new Items() }),
-          createRunProfile: (_label: string, _kind: number, handler: unknown) => (api.run = handler),
+          createRunProfile: (_label: string, kind: number, handler: unknown) => (kind === 2 ? (api.debug = handler) : (api.run = handler)),
           createTestRun: () => ({ started: () => undefined, passed: record("passed"), failed: record("failed"), errored: record("errored"), skipped: record("skipped"), appendOutput: (text: string) => (api.output += text), end: () => api.ended++ }),
           dispose: () => undefined,
         };
@@ -123,7 +138,7 @@ describe("the ABAP Unit tests in the Testing view (D195)", () => {
     }
     Object.assign(api, { roots: [root], results: [], output: "", ended: 0 });
     published = [];
-    view = new UnitTests({ cli: () => ({ command: process.execPath, args: [path.join(REPO, "packages", "compiler", "dist", "cli.js")] }), publish: (_root, list) => (published = list), log: (text) => (api.output += text) });
+    view = new UnitTests({ cli: () => ({ command: process.execPath, args: [path.join(REPO, "packages", "compiler", "dist", "cli.js")] }), publish: (_root, list) => (published = list), log: (text) => (api.output += text), debugPort: () => 19_000 + (process.pid % 10_000) });
     await view.discover();
   });
   afterEach(() => {
@@ -155,6 +170,13 @@ describe("the ABAP Unit tests in the Testing view (D195)", () => {
     const compared = api.results.flatMap((r) => (r.status === "failed" ? (r.messages as Message[]) : [])).find((m) => m.expectedOutput !== undefined);
     expect(compared?.actualOutput).toBeDefined();
     expect(compared?.location?.uri.fsPath).toBe(file(TESTS));
+  });
+
+  it("debugs a selection: the tests wait for the debugger of VS Code (D231)", async () => {
+    const own = at("ZRT_CL_ROUND3_UNIT", "ZRT_CL_ROUND3_UNIT=>LTC_INHERITING", "ZRT_CL_ROUND3_UNIT=>LTC_INHERITING->OWN");
+    await (api.debug as Handler)({ include: [own] }, never);
+    expect(api.debugged).toMatchObject([{ type: "node", request: "attach", continueOnAttach: true }]);
+    expect(api.results).toMatchObject([{ status: "passed", id: own.id }]);
   });
 
   it("keeps the tests of a class that does not compile, and says why they do not run", async () => {

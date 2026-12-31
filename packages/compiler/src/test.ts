@@ -26,6 +26,8 @@ export interface TestOptions extends GenerateOptions {
   env?: Record<string, string | undefined>;
   /** Where the output of the tests goes (default: stderr). */
   log?: (text: string) => void;
+  /** `rapt test --inspect` (D231): the port, on this computer only, where the tests wait for a debugger. */
+  inspect?: number;
 }
 
 export interface TestResult {
@@ -39,10 +41,10 @@ export interface TestResult {
 const GENERATED = ["model", "db", "abap", "components"];
 
 export async function runTests(source: string, options: TestOptions = {}): Promise<TestResult> {
-  const { filter, env, log, ...generate } = options;
+  const { filter, env, log, inspect, ...generate } = options;
   const project = loadProject(source);
   const { root } = project;
-  const { diagnostics, files } = await generateApplication(project, { ...generate, scaffold: false, tests: true });
+  const { diagnostics, files } = await generateApplication(project, { ...generate, scaffold: false, tests: true, ...(inspect === undefined ? {} : { sourceMaps: true }) });
   if (files.length === 0) {
     return { root, diagnostics };
   }
@@ -64,7 +66,7 @@ export async function runTests(source: string, options: TestOptions = {}): Promi
   const script = path.join(outDir, "run-tests.mjs");
   writeFileSync(script, testScript(pathToFileURL(path.join(runtimeDir, "dist", "index.js")).href));
   try {
-    const { tests } = await run(script, typeof filter === "string" ? [filter] : (filter ?? []), env ?? process.env, log ?? ((text) => process.stderr.write(text)));
+    const { tests } = await run(script, typeof filter === "string" ? [filter] : (filter ?? []), env ?? process.env, log ?? ((text) => process.stderr.write(text)), inspect);
     return { root, diagnostics, tests };
   } catch (error) {
     return { root, diagnostics, error: (error as Error).message };
@@ -183,11 +185,13 @@ export function formatTests(tests: readonly UnitTestResult[]): string {
 }
 
 /** Runs the script; its report comes as a message, what the ABAP code or Node.js writes goes to `log`. */
-function run(script: string, filter: readonly string[], env: Record<string, string | undefined>, log: (text: string) => void): Promise<UnitTestReport> {
+function run(script: string, filter: readonly string[], env: Record<string, string | undefined>, log: (text: string) => void, inspect?: number): Promise<UnitTestReport> {
   // the components are in the database of the tests, not in the schemas of the environment
   const own = Object.fromEntries(Object.entries(env).filter(([name]) => !name.startsWith("RAPT_COMPONENT_")));
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [script, ...filter], { cwd: path.dirname(script), env: own, stdio: ["ignore", "pipe", "pipe", "ipc"] });
+    // the first line of a test may have a breakpoint: nothing runs before the debugger is there
+    const debug = inspect === undefined ? [] : [`--inspect-wait=127.0.0.1:${inspect}`];
+    const child = spawn(process.execPath, [...debug, script, ...filter], { cwd: path.dirname(script), env: own, stdio: ["ignore", "pipe", "pipe", "ipc"] });
     let answer: { report?: UnitTestReport; error?: string } | undefined;
     for (const stream of [child.stdout, child.stderr]) {
       stream?.setEncoding("utf8");

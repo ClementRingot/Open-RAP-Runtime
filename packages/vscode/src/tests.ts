@@ -6,7 +6,7 @@
 
 import path from "node:path";
 import * as vscode from "vscode";
-import { diagnosticPath, runJson, summary, type Cli, type RaptDiagnostic, type TestListResult, type TestRunResult } from "./rapt.js";
+import { debugConfiguration, diagnosticPath, runJson, summary, type Cli, type RaptDiagnostic, type TestListResult, type TestRunResult } from "./rapt.js";
 
 const EXCLUDE = "{**/node_modules/**,**/.rapt/**}";
 /** The sources that hold test classes: a test include, a global test class. */
@@ -17,6 +17,8 @@ export interface UnitTestsOptions {
   /** The errors of the test classes, for the Problems panel: `rapt check` leaves the test classes out. */
   publish: (root: string, list: RaptDiagnostic[]) => void;
   log: (text: string) => void;
+  /** The port of the debugger; one more than the one of `rapt dev`, which may run at the same time. */
+  debugPort: () => number;
 }
 
 /** What an item of the view stands for. */
@@ -41,6 +43,8 @@ export class UnitTests implements vscode.Disposable {
     };
     this.controller.refreshHandler = () => this.discover();
     this.controller.createRunProfile("Run", vscode.TestRunProfileKind.Run, (request, token) => this.run(request, token), true);
+    // D231: the tests wait for the debugger of VS Code, whose breakpoints are in the ABAP files
+    this.controller.createRunProfile("Debug", vscode.TestRunProfileKind.Debug, (request, token) => this.run(request, token, true), true);
   }
 
   public dispose(): void {
@@ -111,7 +115,7 @@ export class UnitTests implements vscode.Disposable {
     return item;
   }
 
-  private async run(request: vscode.TestRunRequest, token: vscode.CancellationToken): Promise<void> {
+  private async run(request: vscode.TestRunRequest, token: vscode.CancellationToken, debug = false): Promise<void> {
     const run = this.controller.createTestRun(request);
     const selected = request.include ?? [...this.controller.items].map(([, item]) => item);
     const byProject = new Map<string, vscode.TestItem[]>();
@@ -124,7 +128,7 @@ export class UnitTests implements vscode.Disposable {
     try {
       await Promise.all(
         [...byProject].map(([root, items]) => {
-          const next = (this.running.get(root) ?? Promise.resolve()).then(() => this.runProject(root, items, request.exclude ?? [], run, stop.signal));
+          const next = (this.running.get(root) ?? Promise.resolve()).then(() => this.runProject(root, items, request.exclude ?? [], run, stop.signal, debug));
           this.running.set(root, next);
           return next;
         }),
@@ -135,7 +139,7 @@ export class UnitTests implements vscode.Disposable {
     }
   }
 
-  private async runProject(root: string, items: vscode.TestItem[], exclude: readonly vscode.TestItem[], run: vscode.TestRun, signal: AbortSignal): Promise<void> {
+  private async runProject(root: string, items: vscode.TestItem[], exclude: readonly vscode.TestItem[], run: vscode.TestRun, signal: AbortSignal, debug: boolean): Promise<void> {
     const tests = new Map<string, vscode.TestItem>();
     const collect = (item: vscode.TestItem): void => {
       if (exclude.includes(item)) return;
@@ -150,6 +154,12 @@ export class UnitTests implements vscode.Disposable {
     const filters = items.map((item) => this.nodes.get(item)?.filter);
     // a project: all its tests
     const args = filters.includes(undefined) ? [] : filters.flatMap((f) => ["--filter", f as string]);
+    const port = this.options.debugPort() + 1;
+    if (debug) {
+      args.push("--inspect", "--inspect-port", String(port));
+      // VS Code tries to attach until the project is compiled and its tests wait
+      void vscode.debug.startDebugging(vscode.workspace.getWorkspaceFolder(vscode.Uri.file(root)), debugConfiguration(root, port, "RAP: debug the ABAP Unit tests", "test") as vscode.DebugConfiguration, { testRun: run });
+    }
     let result: TestRunResult;
     try {
       result = await runJson<TestRunResult>(this.options.cli(), ["test", root, ...args], root, { signal, onStderr: (text) => run.appendOutput(text.replace(/\r?\n/g, "\r\n")) });

@@ -356,15 +356,16 @@ export function devArgs(root: string, port: number, inspect?: number): string[] 
  * modules; it steps over what is not ABAP of the project (the runtime, the generated classes) and
  * attaches again when a save has restarted the server.
  */
-export function debugConfiguration(root: string, inspect: number, name = "RAP: debug the ABAP code"): Record<string, unknown> & { type: string; request: string; name: string } {
-  const generated = `${root.replace(/\\/g, "/")}/.rapt/dev`;
+export function debugConfiguration(root: string, inspect: number, name = "RAP: debug the ABAP code", folder: "dev" | "test" = "dev"): Record<string, unknown> & { type: string; request: string; name: string } {
+  const generated = `${root.replace(/\\/g, "/")}/.rapt/${folder}`;
   return {
     type: "node",
     request: "attach",
     name,
     address: "127.0.0.1",
     port: inspect,
-    restart: true,
+    // rapt dev restarts its server at each save; rapt test ends, and waits for the debugger to begin (D231)
+    ...(folder === "dev" ? { restart: true } : { continueOnAttach: true }),
     timeout: 60_000,
     sourceMaps: true,
     outFiles: [`${generated}/abap/**/*.mjs`],
@@ -374,8 +375,8 @@ export function debugConfiguration(root: string, inspect: number, name = "RAP: d
 }
 
 /** `rapt launchpad dev <launchpad.json>`: the launchpad and each application with sources (D75). */
-export function launchpadDevArgs(file: string): string[] {
-  return ["launchpad", "dev", file, "--json"];
+export function launchpadDevArgs(file: string, inspect?: number): string[] {
+  return ["launchpad", "dev", file, "--json", ...(inspect === undefined ? [] : ["--inspect", "--inspect-port", String(inspect)])];
 }
 
 /** The session of rapt dev of the extension: one application, or the launchpad of the workspace. */

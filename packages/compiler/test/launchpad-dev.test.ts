@@ -64,18 +64,20 @@ describe("rapt launchpad dev", () => {
   it("serves the applications behind the launchpad, regenerated when launchpad.json changes", async () => {
     const variant = fixtureVariant({});
     cleanups.push(variant.cleanup);
-    const [port, appPort] = (await freePorts(2)) as [number, number];
+    const [port, appPort, inspect] = (await freePorts(3)) as [number, number, number];
     const file = workspace([]);
     const source = { title: "Launchpad", apps: [{ id: "travel", source: variant.dir, url: `http://localhost:${appPort}/` }], groups: [{ title: "Applications", tiles: [{ app: "travel", count: "Travel" }] }] };
     writeFileSync(file, JSON.stringify(source));
     const events: LaunchpadDevEvent[] = [];
-    const session = new LaunchpadDevSession(file, { port, env: { ...process.env, DATABASE_URL: "", LOG_LEVEL: "error" }, events: (e) => events.push(e) });
+    // D231: with a debugger for the application
+    const session = new LaunchpadDevSession(file, { port, inspect, env: { ...process.env, DATABASE_URL: "", LOG_LEVEL: "error" }, events: (e) => events.push(e) });
     cleanups.push(() => session.close());
     const base = `http://localhost:${port}`;
 
     expect(await session.start()).toBe(true);
     expect(events).toContainEqual({ type: "launchpad-ready", url: `${base}/` });
-    expect(events).toContainEqual(expect.objectContaining({ type: "ready", app: "travel", url: `http://localhost:${appPort}/` }));
+    expect(events).toContainEqual(expect.objectContaining({ type: "ready", app: "travel", url: `http://localhost:${appPort}/`, inspect }));
+    expect(((await (await fetch(`http://127.0.0.1:${inspect}/json/list`)).json()) as Array<{ url: string }>)[0]?.url).toContain("dev-server.mjs");
     expect(readFileSync(path.join(path.dirname(file), ".rapt", "launchpad", "launchpad", "config.json"), "utf8")).toContain(SERVICE);
     // the launchpad, the UI of the application and its service, through the launchpad
     const config = (await (await fetch(`${base}/launchpad/config`)).json()) as { groups: Array<{ tiles: Array<{ title: string; count?: string }> }> };

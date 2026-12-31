@@ -69,6 +69,7 @@ describe("rapt from the extension", () => {
     expect(devArgs("/w/bo", 8080)).toEqual(["dev", "/w/bo", "--port", "8080", "--json"]);
     expect(devArgs("/w/bo", 8080, 9229)).toEqual(["dev", "/w/bo", "--port", "8080", "--json", "--inspect", "--inspect-port", "9229"]);
     expect(launchpadDevArgs("/w/launchpad.json")).toEqual(["launchpad", "dev", "/w/launchpad.json", "--json"]);
+    expect(launchpadDevArgs("/w/launchpad.json", 9229)).toEqual(["launchpad", "dev", "/w/launchpad.json", "--json", "--inspect", "--inspect-port", "9229"]);
   });
 
   it("runs rapt check --json", async () => {
@@ -310,6 +311,10 @@ describe("the debugger (D219)", () => {
     const configuration = debugConfiguration("C:\\w\\bo", 9230);
     expect(configuration).toMatchObject({ type: "node", request: "attach", address: "127.0.0.1", port: 9230, restart: true, sourceMaps: true });
     expect(configuration["outFiles"]).toEqual(["C:/w/bo/.rapt/dev/abap/**/*.mjs"]);
+    // D231: rapt test waits for the debugger, then ends
+    const tests = debugConfiguration("/w/bo", 9230, "tests", "test");
+    expect(tests).toMatchObject({ name: "tests", continueOnAttach: true, outFiles: ["/w/bo/.rapt/test/abap/**/*.mjs"] });
+    expect(tests).not.toHaveProperty("restart");
   });
 
   it("is a debug type of the ABAP files", () => {
