@@ -36,6 +36,7 @@ export class UnitTests implements vscode.Disposable {
   private readonly running = new Map<string, Promise<void>>();
   /** VS Code asked for the tests: the view is open, or a test file. */
   private discovered = false;
+  private readonly details = new WeakMap<vscode.FileCoverage, vscode.FileCoverageDetail[]>();
 
   public constructor(private readonly options: UnitTestsOptions) {
     this.controller.resolveHandler = async (item) => {
@@ -44,7 +45,10 @@ export class UnitTests implements vscode.Disposable {
     this.controller.refreshHandler = () => this.discover();
     this.controller.createRunProfile("Run", vscode.TestRunProfileKind.Run, (request, token) => this.run(request, token), true);
     // D231: the tests wait for the debugger of VS Code, whose breakpoints are in the ABAP files
-    this.controller.createRunProfile("Debug", vscode.TestRunProfileKind.Debug, (request, token) => this.run(request, token, true), true);
+    this.controller.createRunProfile("Debug", vscode.TestRunProfileKind.Debug, (request, token) => this.run(request, token, "debug"), true);
+    // D237: the ABAP statements the tests run, in the Test Coverage view and in the margin
+    const coverage = this.controller.createRunProfile("Coverage", vscode.TestRunProfileKind.Coverage, (request, token) => this.run(request, token, "coverage"), true);
+    coverage.loadDetailedCoverage = (_run, file) => Promise.resolve(this.details.get(file) ?? []);
   }
 
   public dispose(): void {
@@ -115,7 +119,7 @@ export class UnitTests implements vscode.Disposable {
     return item;
   }
 
-  private async run(request: vscode.TestRunRequest, token: vscode.CancellationToken, debug = false): Promise<void> {
+  private async run(request: vscode.TestRunRequest, token: vscode.CancellationToken, mode?: "debug" | "coverage"): Promise<void> {
     const run = this.controller.createTestRun(request);
     const selected = request.include ?? [...this.controller.items].map(([, item]) => item);
     const byProject = new Map<string, vscode.TestItem[]>();
@@ -128,7 +132,7 @@ export class UnitTests implements vscode.Disposable {
     try {
       await Promise.all(
         [...byProject].map(([root, items]) => {
-          const next = (this.running.get(root) ?? Promise.resolve()).then(() => this.runProject(root, items, request.exclude ?? [], run, stop.signal, debug));
+          const next = (this.running.get(root) ?? Promise.resolve()).then(() => this.runProject(root, items, request.exclude ?? [], run, stop.signal, mode));
           this.running.set(root, next);
           return next;
         }),
@@ -139,7 +143,7 @@ export class UnitTests implements vscode.Disposable {
     }
   }
 
-  private async runProject(root: string, items: vscode.TestItem[], exclude: readonly vscode.TestItem[], run: vscode.TestRun, signal: AbortSignal, debug: boolean): Promise<void> {
+  private async runProject(root: string, items: vscode.TestItem[], exclude: readonly vscode.TestItem[], run: vscode.TestRun, signal: AbortSignal, mode: "debug" | "coverage" | undefined): Promise<void> {
     const tests = new Map<string, vscode.TestItem>();
     const collect = (item: vscode.TestItem): void => {
       if (exclude.includes(item)) return;
@@ -155,7 +159,8 @@ export class UnitTests implements vscode.Disposable {
     // a project: all its tests
     const args = filters.includes(undefined) ? [] : filters.flatMap((f) => ["--filter", f as string]);
     const port = this.options.debugPort() + 1;
-    if (debug) {
+    if (mode === "coverage") args.push("--coverage");
+    if (mode === "debug") {
       args.push("--inspect", "--inspect-port", String(port));
       // VS Code tries to attach until the project is compiled and its tests wait
       void vscode.debug.startDebugging(vscode.workspace.getWorkspaceFolder(vscode.Uri.file(root)), debugConfiguration(root, port, "RAP: debug the ABAP Unit tests", "test") as vscode.DebugConfiguration, { testRun: run });
@@ -177,6 +182,7 @@ export class UnitTests implements vscode.Disposable {
       this.failAll(tests, run, message);
       return;
     }
+    for (const file of result.coverage ?? []) run.addCoverage(this.fileCoverage(file));
     for (const t of result.tests) {
       const item = tests.get(`${t.object}=>${t.class}->${t.method}`);
       if (item === undefined) {
@@ -196,6 +202,16 @@ export class UnitTests implements vscode.Disposable {
     }
     // removed from the sources since the list
     for (const item of tests.values()) run.skipped(item);
+  }
+
+  private fileCoverage(file: NonNullable<TestRunResult["coverage"]>[number]): vscode.FileCoverage {
+    const methods = file.methods.filter((m) => m.statements > 0);
+    const coverage = new vscode.FileCoverage(vscode.Uri.file(file.path), new vscode.TestCoverageCount(file.covered, file.statements), undefined, new vscode.TestCoverageCount(methods.filter((m) => m.covered > 0).length, methods.length));
+    this.details.set(coverage, [
+      ...methods.map((m) => new vscode.DeclarationCoverage(m.name, m.covered > 0, new vscode.Position(m.line - 1, 0))),
+      ...file.lines.map((l) => new vscode.StatementCoverage(l.hits, new vscode.Position(l.line - 1, 0))),
+    ]);
+    return coverage;
   }
 
   private failAll(tests: ReadonlyMap<string, vscode.TestItem>, run: vscode.TestRun, message: vscode.TestMessage): void {

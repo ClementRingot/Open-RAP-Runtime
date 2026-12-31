@@ -603,8 +603,8 @@ export function standardObjectsFor(sources: Array<{ type: string; name: string; 
     for (const match of source.content.matchAll(REFERENCE)) {
       add(match[1] ?? "");
     }
-    // D232: the reference data of the conversions of the CDS views
-    if (source.type === "DDLS") {
+    // D232, D236: the reference data of the conversions of the CDS views and of ABAP SQL
+    if (source.type === "DDLS" || source.type === "CLAS") {
       if (/\bcurrency_conversion\s*\(/i.test(source.content)) ["RAPT_CURRENCY", "RAPT_EXCHRATE"].forEach(add);
       if (/\bunit_conversion\s*\(/i.test(source.content)) add("RAPT_UOMCONV");
     }

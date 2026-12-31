@@ -20,6 +20,7 @@
     "binding",
     "binding-type",
     "check",
+    "coverage",
     "description",
     "expose",
     "fe-check",

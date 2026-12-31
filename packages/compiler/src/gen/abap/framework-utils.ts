@@ -215,14 +215,15 @@ ENDCLASS.
 `,
 });
 
-/** D217: the classes of the parameter on_error of the time stamp functions of ABAP SQL. */
+/** D217: the classes of the parameter on_error of the time stamp functions of ABAP SQL,
+ * and of its conversions (D236), whose constants are in a structure, as SAP writes them. */
 const SQL_ON_ERROR: FrameworkSource[] = Object.entries(ABAP_SQL_ON_ERROR).map(([name, constants]) => ({
   fileName: `${name}.clas.abap`,
   source: `CLASS ${name} DEFINITION PUBLIC FINAL CREATE PRIVATE.
   PUBLIC SECTION.
-    TYPES: BEGIN OF ENUM on_error,
+    TYPES: BEGIN OF ENUM on_error${name.endsWith("_conversion") ? " STRUCTURE c_on_error" : ""},
 ${constants.map((c) => `             ${c},`).join("\n")}
-           END OF ENUM on_error.
+           END OF ENUM on_error${name.endsWith("_conversion") ? " STRUCTURE c_on_error" : ""}.
 ENDCLASS.
 
 CLASS ${name} IMPLEMENTATION.

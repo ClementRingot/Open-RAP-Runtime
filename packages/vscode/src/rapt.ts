@@ -585,6 +585,8 @@ export interface TestRunResult extends RaptResult {
     duration: number;
     alerts: Array<{ message: string; expected?: string; actual?: string; differences?: string[]; file?: string; line?: number }>;
   }>;
+  /** `rapt test --coverage` (D237). */
+  coverage?: Array<{ path: string; statements: number; covered: number; methods: Array<{ name: string; line: number; statements: number; covered: number }>; lines: Array<{ line: number; hits: number }> }>;
 }
 
 /** Runs `rapt <command> … --json` and returns its result; `signal` stops it, `onStderr` gets what it writes meanwhile. */

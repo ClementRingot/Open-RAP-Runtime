@@ -839,6 +839,9 @@ ZBP_RT_R_TRAVEL=>LTC_TRAVEL
 - In VS Code, the *Testing* view shows the test classes and their methods and runs what you select,
   also from the margin of the test include; a failure is shown at its line ([D195](DECISIONS.md)).
 - The exit code is 1 when a test does not pass: `rapt test` fits in the CI of the project.
+- `rapt test <src> --coverage` ([D237](DECISIONS.md)) adds the ABAP statements the tests run, with the lines
+  nothing ran, and writes `.rapt/test/coverage/lcov.info` for a CI server; in VS Code, *Run Test with
+  Coverage* shows them in the margin.
 
 **Test doubles of classes** ([D229](DECISIONS.md)). A class that receives an interface is tested with
 a double of it, whose calls are configured: the call after `configure_call( )` says which method and
@@ -1511,7 +1514,7 @@ Dockerfile, docker-compose.yml, keycloak/, manifest.yml   container, PostgreSQL,
 |---|---|
 | `rapt check <src>` | diagnostics (`file:line:column: severity CODE message`), exit code 1 on error |
 | `rapt build <src> --out <dir>` | generated application |
-| `rapt test <src> [--filter text]… [--list]` | runs the ABAP Unit tests (§5), exit code 1 when one does not pass; `--list`: names them, runs nothing |
+| `rapt test <src> [--filter text]… [--list] [--coverage] [--inspect]` | runs the ABAP Unit tests (§5), exit code 1 when one does not pass; `--list`: names them, runs nothing; `--coverage`: the statements they run (D237); `--inspect`: they wait for a debugger (D231) |
 | `rapt dev <src> [--fe-check] [--inspect [--inspect-port 9229]]` | development loop; `--fe-check`: where to point an SAP Fiori elements application; `--inspect`: a debugger stops in the ABAP files (§7) |
 | `rapt new <src> <Entity> [--prefix ZRT] [--description …] [--binding-type webapi]` | complete BO, added to the launchpad of the workspace; with `--binding-type webapi`, a Web API (no UI, not in the launchpad) |
 | `rapt new <src> --template management [--prefix ZMG] [--mode enhanced]` | a sales management application to start from (D148), added to the launchpad of the workspace |

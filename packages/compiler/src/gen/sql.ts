@@ -26,7 +26,7 @@ import {
   storedInDraft,
 } from "@open-rap/model";
 import { standardRows, standardSql } from "../standard/index.js";
-import { abapSqlFunctions, cdsConversionFunctions, cdsSqlFunction, cdsSqlFunctions } from "./sql-abap-functions.js";
+import { abapConversionFunctions, abapSqlFunctions, cdsConversionFunctions, cdsSqlFunction, cdsSqlFunctions } from "./sql-abap-functions.js";
 import { calculatedColumn, renderCondition, renderExpression, SESSION_LANGUAGE_SQL, type SqlRefs } from "./sql-expressions.js";
 
 export function quoteIdentifier(name: string): string {
@@ -709,7 +709,7 @@ function abapSqlWriteTrigger(table: TableModel): string {
  * entity, column names in lower case. Recreated with the schema.
  */
 function abapSqlSchema(model: Model, views: EntityModel[]): string[] {
-  const statements = [`DROP SCHEMA IF EXISTS ${quoteIdentifier(ABAP_SQL_SCHEMA)} CASCADE;\nCREATE SCHEMA ${quoteIdentifier(ABAP_SQL_SCHEMA)};\n`, ABAP_SQL_FUNCTIONS(quoteIdentifier(ABAP_SQL_SCHEMA)), abapSqlFunctions(quoteIdentifier(ABAP_SQL_SCHEMA))];
+  const statements = [`DROP SCHEMA IF EXISTS ${quoteIdentifier(ABAP_SQL_SCHEMA)} CASCADE;\nCREATE SCHEMA ${quoteIdentifier(ABAP_SQL_SCHEMA)};\n`, ABAP_SQL_FUNCTIONS(quoteIdentifier(ABAP_SQL_SCHEMA)), abapSqlFunctions(quoteIdentifier(ABAP_SQL_SCHEMA)), abapConversionFunctions(quoteIdentifier(ABAP_SQL_SCHEMA), conversionData(model))];
   for (const table of model.tables) {
     const columns = table.columns.filter((c) => !c.client).map((c) => ({ expression: quoteIdentifier(c.name), type: c.type, name: c.name }));
     statements.push(abapSqlViewStatement(table.name, columns, table.name));
@@ -726,6 +726,12 @@ function abapSqlSchema(model: Model, views: EntityModel[]): string[] {
     statements.push(abapSqlViewStatement(entity.name, columns, entity.sqlView ?? ""));
   }
   return statements;
+}
+
+/** D232, D236: the reference data of the conversions the application has: a view or a class that converts brings them. */
+function conversionData(model: Model): { currency: boolean; unit: boolean } {
+  const has = (name: string): boolean => model.tables.some((t) => t.component === undefined && t.name.toLowerCase() === name);
+  return { currency: has("rapt_currency") && has("rapt_exchrate"), unit: has("rapt_uomconv") };
 }
 
 export interface SqlOutput {
@@ -758,9 +764,9 @@ export function generateSql(model: Model): SqlOutput {
   const draftViewStatements = draftViews(model);
   // D220: the functions of the dates and time stamps, when a view calls one
   if ([...viewStatements, ...draftViewStatements].some((s) => s.includes(cdsSqlFunction("").slice(0, -1)))) {
-    const calls = (name: string): boolean => [...viewStatements, ...draftViewStatements].some((s) => s.includes(`${cdsSqlFunction(name)}(`));
-    viewStatements.unshift(cdsSqlFunctions(), cdsConversionFunctions({ currency: calls("currency_conversion"), unit: calls("unit_conversion") }));
+    viewStatements.unshift(cdsSqlFunctions());
   }
+  viewStatements.unshift(cdsConversionFunctions(conversionData(model)));
   const abapSql = abapSqlSchema(model, views);
   const schema = [header, "-- tables", ...tables, ...standardData(model), "-- compositions", ...foreignKeys(model), ...[frameworkTables(model)].filter((t) => t !== ""), ...releaseTable(model), ...draftTables(model), "-- CDS views", drop, ...proxyStatements, ...componentChangeNumbers(model), ...viewStatements, ...draftViewStatements, "-- ABAP SQL of the behavior pools (values in ABAP form)", ...abapSql].join("\n");
   return { schema, tables: own.map((t) => t.name), views: views.map((v) => v.sqlView ?? "") };

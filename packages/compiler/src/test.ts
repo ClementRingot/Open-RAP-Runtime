@@ -4,11 +4,12 @@
  */
 
 import { spawn } from "node:child_process";
-import { realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { UnitTestClass, UnitTestReport, UnitTestResult, UnitTestStatus } from "@open-rap/model";
 import { generateApplication, writeFiles, type GeneratedFile, type GenerateOptions } from "./build.js";
+import { lcov, readCoverage, type FileCoverage } from "./coverage.js";
 import { linkFolder, runtimeDependencies } from "./dev.js";
 import { formatDiagnostic, Diagnostics } from "./diagnostics.js";
 import { TEST_INCLUDE, unitTestClasses } from "./gen/abap/unit-tests.js";
@@ -28,6 +29,8 @@ export interface TestOptions extends GenerateOptions {
   log?: (text: string) => void;
   /** `rapt test --inspect` (D231): the port, on this computer only, where the tests wait for a debugger. */
   inspect?: number;
+  /** `rapt test --coverage` (D237): counts the ABAP statements the tests run. */
+  coverage?: boolean;
 }
 
 export interface TestResult {
@@ -36,12 +39,16 @@ export interface TestResult {
   /** Undefined: the project does not compile, or the tests could not run (`error`). */
   tests?: UnitTestResult[];
   error?: string;
+  /** With the option `coverage`: the classes of the project. */
+  coverage?: FileCoverage[];
+  /** The same as an LCOV file. */
+  lcov?: string;
 }
 
-const GENERATED = ["model", "db", "abap", "components"];
+const GENERATED = ["model", "db", "abap", "components", "coverage"];
 
 export async function runTests(source: string, options: TestOptions = {}): Promise<TestResult> {
-  const { filter, env, log, inspect, ...generate } = options;
+  const { filter, env, log, inspect, coverage, ...generate } = options;
   const project = loadProject(source);
   const { root } = project;
   const { diagnostics, files } = await generateApplication(project, { ...generate, scaffold: false, tests: true, ...(inspect === undefined ? {} : { sourceMaps: true }) });
@@ -65,9 +72,18 @@ export async function runTests(source: string, options: TestOptions = {}): Promi
   linkFolder(path.join(outDir, "node_modules"), dependencies);
   const script = path.join(outDir, "run-tests.mjs");
   writeFileSync(script, testScript(pathToFileURL(path.join(runtimeDir, "dist", "index.js")).href));
+  const coverageDir = path.join(outDir, "coverage", "v8");
+  const environment = env ?? process.env;
   try {
-    const { tests } = await run(script, typeof filter === "string" ? [filter] : (filter ?? []), env ?? process.env, log ?? ((text) => process.stderr.write(text)), inspect);
-    return { root, diagnostics, tests };
+    const { tests } = await run(script, typeof filter === "string" ? [filter] : (filter ?? []), coverage === true ? { ...environment, NODE_V8_COVERAGE: coverageDir } : environment, log ?? ((text) => process.stderr.write(text)), inspect);
+    if (coverage !== true) {
+      return { root, diagnostics, tests };
+    }
+    mkdirSync(coverageDir, { recursive: true });
+    const covered = readCoverage(project, coverageDir, path.join(outDir, "abap"));
+    const report = path.join(outDir, "coverage", "lcov.info");
+    writeFileSync(report, lcov(covered));
+    return { root, diagnostics, tests, coverage: covered, lcov: report };
   } catch (error) {
     return { root, diagnostics, error: (error as Error).message };
   }

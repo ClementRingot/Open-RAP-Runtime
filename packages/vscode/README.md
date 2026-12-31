@@ -16,7 +16,8 @@ Source code, issues and releases: [GitHub](https://github.com/ClementRingot/Open
 - **Testing** view: the ABAP Unit tests of the projects (test includes `.clas.testclasses.abap` and
   global test classes), run all together, by class or one by one, also from the margin of the
   editor; a failure is shown at the line of its assertion, with the expected and actual values.
-  *Debug Test* stops at the breakpoints of the tests and of the ABAP code they call.
+  *Debug Test* stops at the breakpoints of the tests and of the ABAP code they call; *Run Test with
+  Coverage* shows the ABAP statements they run.
 - **RAP Objects** view: the objects of the project grouped as in the project explorer of ADT
   (dictionary, data definitions, behavior definitions, services…); each service binding shows
   its kind, `UI` or `Web API`.

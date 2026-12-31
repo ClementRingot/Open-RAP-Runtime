@@ -40,6 +40,8 @@ export const ABAP_SQL_FUNCTION_NAMES = [
   "utcl_current",
   "utcl_add_seconds",
   "utcl_seconds_between",
+  "currency_conversion",
+  "unit_conversion",
 ] as const;
 
 export type AbapSqlFunctionName = (typeof ABAP_SQL_FUNCTION_NAMES)[number];
@@ -57,4 +59,6 @@ export const ABAP_SQL_ON_ERROR: Readonly<Record<string, readonly string[]>> = {
   sql_tstmp_to_tims: ["fail", "set_to_null"],
   sql_tstmp_to_dst: ["fail", "set_to_null"],
   sql_dats_tims_to_tstmp: ["fail", "set_to_null"],
+  sql_currency_conversion: ["fail", "set_to_null"],
+  sql_unit_conversion: ["fail", "set_to_null", "keep_unconverted"],
 };

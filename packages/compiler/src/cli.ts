@@ -23,6 +23,7 @@ import { loadProject } from "./input/project.js";
 import { buildModel, type BuildOptions } from "./ir/builder.js";
 import { LaunchpadDevSession, type LaunchpadDevOptions } from "./launchpad/dev.js";
 import { registerApp, type RegisterResult } from "./launchpad/workspace.js";
+import { formatCoverage } from "./coverage.js";
 import { countTests, formatTestList, formatTests, listTests, runTests, type TestOptions } from "./test.js";
 import { ui5Lint } from "./ui5lint.js";
 import { COMPILER_VERSION } from "./version.js";
@@ -46,6 +47,7 @@ export const OPTIONS: Readonly<Record<string, { type: "string" | "boolean"; shor
   "fe-check": { type: "boolean" },
   inspect: { type: "boolean" },
   "inspect-port": { type: "string" },
+  coverage: { type: "boolean" },
   prefix: { type: "string" },
   description: { type: "string" },
   check: { type: "boolean" },
@@ -91,7 +93,8 @@ Usage:
   rapt test  <src> [--filter <text>]…            run the ABAP Unit tests (test classes FOR TESTING) on a fresh
                                                  database in memory; exit code 1 when a test does not pass;
                                                  --list: their names and places, nothing runs;
-                                                 --inspect: the tests wait for a debugger (default port 9229)
+                                                 --inspect: the tests wait for a debugger (default port 9229);
+                                                 --coverage: the ABAP statements they run, also as LCOV
   rapt new   <src> <Entity> [--prefix Z…]        write the sources of a new business object (and their XML),
                                                  and add the application to the launchpad of the workspace;
                                                  --binding-type webapi: an API for other systems, without UI,
@@ -278,7 +281,7 @@ export async function main(argv: string[]): Promise<number> {
   const json = parsed.values["json"] === true;
   if (command === "test") {
     const filter = (parsed.values["filter"] ?? []) as string[];
-    return parsed.values["list"] === true ? testListCommand(source, filter, json) : testCommand(source, { ...options, filter, ...(inspect === undefined ? {} : { inspect }) }, json);
+    return parsed.values["list"] === true ? testListCommand(source, filter, json) : testCommand(source, { ...options, filter, ...(inspect === undefined ? {} : { inspect }), ...(parsed.values["coverage"] === true ? { coverage: true } : {}) }, json);
   }
   const project = loadProject(source);
   if (command === "build") {
@@ -371,7 +374,7 @@ async function testCommand(source: string, options: TestOptions, json: boolean):
   const ok = result.tests !== undefined && error === undefined && counts.failed === 0 && counts.error === 0;
   if (json) {
     const located = tests.map((t) => ({ ...t, path: path.join(result.root, ...t.file.split("/")) }));
-    writeJson("test", result.root, result.diagnostics, ok, { ...(error === undefined ? {} : { error }), totals: counts, tests: located });
+    writeJson("test", result.root, result.diagnostics, ok, { ...(error === undefined ? {} : { error }), totals: counts, tests: located, ...(result.coverage === undefined ? {} : { coverage: result.coverage.map((f) => ({ ...f, path: path.join(result.root, ...f.file.split("/")) })), lcov: result.lcov }) });
     return ok ? 0 : 1;
   }
   // the diagnostics that keep the tests from running; rapt check shows the others
@@ -382,6 +385,9 @@ async function testCommand(source: string, options: TestOptions, json: boolean):
     process.stderr.write(`${error}\n`);
   } else if (result.tests !== undefined) {
     process.stdout.write(tests.length === 0 ? "no ABAP Unit test: write a class FOR TESTING in <class>.clas.testclasses.abap\n" : formatTests(tests));
+    if (result.coverage !== undefined && tests.length > 0) {
+      process.stdout.write(`${formatCoverage(result.coverage)}${result.lcov}\n`);
+    }
   }
   return ok ? 0 : 1;
 }

@@ -90,6 +90,27 @@ $f$;
   return parts.join("");
 }
 
+/**
+ * D236: the same conversions in ABAP SQL, on the functions of the schema of the application.
+ * `on_error` is the base value of the enumerated type: 0 fail, 1 set_to_null, 2 keep_unconverted.
+ */
+export function abapConversionFunctions(schema: string, used: { currency: boolean; unit: boolean }): string {
+  const onError = "CASE on_error WHEN 1 THEN 'SET_TO_NULL' WHEN 2 THEN 'KEEP_UNCONVERTED' ELSE 'FAIL_ON_ERROR' END";
+  const options = "RETURNS numeric LANGUAGE sql STABLE SET search_path FROM CURRENT AS";
+  return [
+    used.currency
+      ? `CREATE FUNCTION ${schema}."sql_currency_conversion"(amount numeric, source_currency text, target_currency text, exchange_rate_date text, exchange_rate_type text DEFAULT 'M', "round" text DEFAULT 'X', decimal_shift text DEFAULT 'X', decimal_shift_back text DEFAULT 'X', on_error integer DEFAULT 0)
+${options}
+  $f$ SELECT ${cdsSqlFunction("currency_conversion")}(amount, rtrim(source_currency), rtrim(target_currency), ${schema}."sql_date"(exchange_rate_date), rtrim(exchange_rate_type), rtrim("round") = 'X', ${onError}) $f$;\n`
+      : "",
+    used.unit
+      ? `CREATE FUNCTION ${schema}."sql_unit_conversion"(quantity numeric, source_unit text, target_unit text, on_error integer DEFAULT 0)
+${options}
+  $f$ SELECT ${cdsSqlFunction("unit_conversion")}(quantity, rtrim(source_unit), rtrim(target_unit), ${onError}) $f$;\n`
+      : "",
+  ].join("");
+}
+
 /** The functions, `schema` being the quoted name of the ABAP SQL schema. */
 export function abapSqlFunctions(schema: string): string {
   const define = (signature: string, returns: string, body: string, options = "IMMUTABLE STRICT"): string =>

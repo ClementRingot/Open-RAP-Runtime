@@ -71,7 +71,7 @@ What the project deliberately leaves out; the planned work is in
 | Tables and views outside the project in a `SELECT` (`/dmo/agency`, SAP tables) | Error ABP004: only the tables and CDS entities of the project exist in the generated database. | Planned (phase 5) |
 | `SELECT` and unsaved changes of the LUW | Not visible, as in RAP: `SELECT` reads the database (read the BO with EML to see the buffer). | Accepted |
 | `SELECT` conditions on a date, a UUID, a timestamp or a boolean | Evaluated on the ABAP form computed by the view: no usable index, sequential read of the table (D26). | Accepted |
-| ABAP SQL functions | Those of the ABAP Keyword Documentation for strings, numbers, dates, times and time stamps (D217), except the ones with regular expressions (`LIKE_REGEXPR`, `REPLACE_REGEXPR`…: abaplint does not parse their syntax), `CURRENCY_CONVERSION`, `UNIT_CONVERSION`, the generic functions of dates (`ADD_DAYS`, `IS_VALID`…) and those of `DATN`. Outside of the select list, the functions with keyword parameters take them in the documented order, without `on_error` (ABP007). | Planned (phase 4) |
+| ABAP SQL functions | Those of the ABAP Keyword Documentation for strings, numbers, dates, times and time stamps (D217), except the ones with regular expressions (`LIKE_REGEXPR`, `REPLACE_REGEXPR`…: abaplint does not parse their syntax), the generic functions of dates (`ADD_DAYS`, `IS_VALID`…) and those of `DATN`. Outside of the select list, the functions with keyword parameters take them in the documented order, without `on_error` (ABP007). | Planned (phase 4) |
 | SQL error at runtime | `CX_SY_OPEN_SQL_DB` for the values, the constraints and a subquery with several rows (D216); a statement PostgreSQL refuses, a deadlock or a lost connection stays a runtime error (500). | Accepted |
 | `SELECT … FOR UPDATE`, `CLIENT SPECIFIED`, `USING CLIENT`, secondary connections | Not supported by the transpiler or irrelevant (single tenant, D9). | Accepted |
 | Saver class (`lsc_…`) | `save_modified` and `cleanup` for additional and unmanaged save (D30), `adjust_numbers` for late numbering (D109); the other methods are not called (ABP003). The rows of `update` always carry all the values. | Planned (phase 4) |
@@ -105,7 +105,7 @@ What the project deliberately leaves out; the planned work is in
 | Risk level, duration, `level` of an assertion | Read, not enforced nor reported: no time limit ends a test. | Accepted |
 | `abort` | As `skip`: the test is reported as skipped. | Accepted |
 | Static attributes | Shared by the test classes of a run: set them in `class_setup`. | Accepted |
-| Coverage, debugging of a test, test seams, test classes of other objects than classes | Not yet. `rapt dev --inspect` debugs the application (D219). | Planned (phase 6) |
+| Branch coverage, test seams, test classes of other objects than classes | Not yet. `rapt test --coverage` counts the statements and the methods (D237), `rapt test --inspect` debugs the tests (D231). | Planned (phase 6) |
 
 ## Remote APIs (D31)
 

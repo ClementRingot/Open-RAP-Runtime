@@ -50,7 +50,7 @@ interface Message {
 }
 type Handler = (request: { include?: Item[]; exclude?: Item[] }, token: { onCancellationRequested: (listener: () => void) => { dispose: () => void } }) => Promise<void>;
 
-const api = vi.hoisted(() => ({ roots: [] as string[], items: undefined as unknown, run: undefined as unknown, debug: undefined as unknown, debugged: [] as Array<{ port: number }>, resolve: undefined as unknown, results: [] as Array<{ status: string; id: string; messages: unknown[] }>, output: "", ended: 0 }));
+const api = vi.hoisted(() => ({ roots: [] as string[], items: undefined as unknown, run: undefined as unknown, debug: undefined as unknown, coverage: undefined as unknown, covered: [] as Array<{ uri: { fsPath: string }; statementCoverage: { covered: number; total: number } }>, debugged: [] as Array<{ port: number }>, resolve: undefined as unknown, results: [] as Array<{ status: string; id: string; messages: unknown[] }>, output: "", ended: 0 }));
 
 vi.mock("vscode", () => {
   class TestMessage {
@@ -65,7 +65,19 @@ vi.mock("vscode", () => {
   const record = (status: string) => (item: { id: string }, messages?: unknown): void => void api.results.push({ status, id: item.id, messages: status === "passed" ? [] : [messages].flat() });
   return {
     TestMessage,
-    TestRunProfileKind: { Run: 1, Debug: 2 },
+    TestRunProfileKind: { Run: 1, Debug: 2, Coverage: 3 },
+    TestCoverageCount: class {
+      public constructor(public covered: number, public total: number) {}
+    },
+    FileCoverage: class {
+      public constructor(public uri: unknown, public statementCoverage: unknown) {}
+    },
+    DeclarationCoverage: class {
+      public constructor(public name: string, public executed: boolean, public location: unknown) {}
+    },
+    StatementCoverage: class {
+      public constructor(public executed: number, public location: unknown) {}
+    },
     Uri: { file: (fsPath: string) => ({ fsPath }) },
     Position: class {
       public constructor(public line: number) {}
@@ -98,8 +110,14 @@ vi.mock("vscode", () => {
         return {
           items: api.items,
           createTestItem: (id: string, label: string, uri?: unknown) => ({ id, label, uri, children: new Items() }),
-          createRunProfile: (_label: string, kind: number, handler: unknown) => (kind === 2 ? (api.debug = handler) : (api.run = handler)),
-          createTestRun: () => ({ started: () => undefined, passed: record("passed"), failed: record("failed"), errored: record("errored"), skipped: record("skipped"), appendOutput: (text: string) => (api.output += text), end: () => api.ended++ }),
+          createRunProfile: (_label: string, kind: number, handler: unknown) => {
+            if (kind === 1) api.run = handler;
+            if (kind === 2) api.debug = handler;
+            const profile = { handler } as { handler: unknown; loadDetailedCoverage?: unknown };
+            if (kind === 3) api.coverage = profile;
+            return profile;
+          },
+          createTestRun: () => ({ started: () => undefined, passed: record("passed"), failed: record("failed"), errored: record("errored"), skipped: record("skipped"), appendOutput: (text: string) => (api.output += text), addCoverage: (file: never) => void api.covered.push(file), end: () => api.ended++ }),
           dispose: () => undefined,
         };
       },
@@ -177,6 +195,18 @@ describe("the ABAP Unit tests in the Testing view (D195)", () => {
     await (api.debug as Handler)({ include: [own] }, never);
     expect(api.debugged).toMatchObject([{ type: "node", request: "attach", continueOnAttach: true }]);
     expect(api.results).toMatchObject([{ status: "passed", id: own.id }]);
+  });
+
+  it("shows the ABAP statements a selection runs (D237)", async () => {
+    const profile = api.coverage as { handler: Handler; loadDetailedCoverage: (run: unknown, file: unknown) => Promise<Array<{ executed: number | boolean; location: { line: number }; name?: string }>> };
+    const own = at("ZRT_CL_ROUND3_UNIT", "ZRT_CL_ROUND3_UNIT=>LTC_INHERITING", "ZRT_CL_ROUND3_UNIT=>LTC_INHERITING->OWN");
+    await profile.handler({ include: [own] }, never);
+    expect(api.results).toMatchObject([{ status: "passed", id: own.id }]);
+    const pool = api.covered.find((c) => c.uri.fsPath === file("zbp_rt_r_travel.clas.locals_imp.abap"));
+    expect(pool?.statementCoverage.total).toBeGreaterThan(50);
+    const details = await profile.loadDetailedCoverage(undefined, pool);
+    const line = readFileSync(file("zbp_rt_r_travel.clas.locals_imp.abap"), "utf8").split("\n").findIndex((l) => /METHOD copyTravel\./i.test(l));
+    expect(details).toContainEqual({ name: "LHC_TRAVEL->COPYTRAVEL", executed: false, location: { line } });
   });
 
   it("keeps the tests of a class that does not compile, and says why they do not run", async () => {

@@ -235,7 +235,7 @@ Bridged while `@abaplint/core` does not know them; each bridge goes once it does
 | Joins in a view entity (`inner`, `left outer`, `right outer`, `cross`, tables and CDS entities, aliases, ON conditions) | ✅ | PostgreSQL joins; the columns of a joined source by alias (or alone when unique), read-only; also a key (D104). Right outer and cross joins: D223. |
 | `extend view entity` | ✅ | Elements and associations added to a view entity or a projection view, diagnostics on the extension (D226). |
 | SQL functions of dates, times and time stamps, `instr`, `lpad`, `rpad`; constants of an enumerated type (`Type.#CONST`) | ✅ | D220, D222. Test `cds-functions.test.ts`. |
-| `CURRENCY_CONVERSION`, `UNIT_CONVERSION`, `GET_NUMERIC_VALUE`, `BINTOHEX`, `HEXTOBIN`, `FLTP_TO_DEC` | ✅ | D232, on the exchange rates of `I_ExchangeRate`. Test `cds-conversions.test.ts`. |
+| `CURRENCY_CONVERSION`, `UNIT_CONVERSION`, `GET_NUMERIC_VALUE`, `BINTOHEX`, `HEXTOBIN`, `FLTP_TO_DEC` | ✅ | D232, on the exchange rates of `I_ExchangeRate`; the first two in ABAP SQL too (D236). Tests `cds-conversions.test.ts`, `abap-sql-conversions.test.ts`. |
 | Included structures in a table (`include … [with suffix …]`) | ✅ | D221. |
 | `WHERE` of a view entity or a projection | ✅ | Comparisons, `BETWEEN`, `LIKE`, `IS NULL`, `IS INITIAL`, `AND`/`OR`/`NOT` on columns, elements and to-one association paths, in the PostgreSQL view, also for the drafts (D101, D102); the same operators in `CASE WHEN`. |
 | Association paths in the select list (`_Travel.TravelID as TravelNumber`, `_Agency._Country.Name`) | ✅ | To-one associations, in a view entity or a projection, alone or in an expression: correlated subqueries on the views of the targets, read-only (`Core.Computed`), the label of the element reached; drafts read the active targets, or the draft of a target of the same BO (D100, D168). `_Text.Text : localized` in a projection: the text in the language of the request (D168). |
@@ -390,5 +390,6 @@ Bridged while `@abaplint/core` does not know them; each bridge goes once it does
 | ABAP Unit in the Testing view of VS Code: the tests of the project, a run of a selection, the failures in the source | ✅ | D195. Without debugging and coverage. |
 | Test doubles of global interfaces and classes: `cl_abap_testdouble` | 🟡 | D229: `returning`, `set_parameter`, `ignore_parameter`, `ignore_all_parameters`, `raise_exception`, `times`, `and_expect`, `verify_expectations`. Test `oo-doubles.test.ts`. |
 | ABAP debugging: `rapt dev --inspect`, breakpoints in the ABAP files of VS Code (*RAP: Debug the ABAP code*, debug type `rapt`), values shown as ABAP; also `rapt test --inspect` (*Debug Test*) and `rapt launchpad dev --inspect` | ✅ | D219, D231. Test `dev-inspect.test.ts`. |
+| Coverage of the ABAP Unit tests: `rapt test --coverage`, *Run Test with Coverage* in VS Code, LCOV | ✅ | D237: statements and methods. Test `unit-tests.test.ts`. |
 | Website with the documentation | ✅ | D62, D63. |
 | Feedback form (website, *RAP: Report a bug or request a feature…*) to the issues of the repository | ✅ | D71, D74. |

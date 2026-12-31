@@ -6860,3 +6860,32 @@ _The issues moved to the repository itself once public: see D74._
 - **Not supported**: `compute`, `toppercent`, `topsum`, `join`, `expand` (501); a sequence without
   `groupby` or `aggregate` (400: `$orderby` and `$top` do it).
 - **Tests**: `runtime/test/odata-apply.test.ts`.
+
+## D236 — CURRENCY_CONVERSION and UNIT_CONVERSION in ABAP SQL
+
+- **SAP**: *ABAP SQL, Functions for Conversion Between Currencies and Units*: keyword parameters,
+  `on_error` with the enumerated types of `SQL_CURRENCY_CONVERSION` and `SQL_UNIT_CONVERSION`
+  (`c_on_error-fail`, `set_to_null`, and for units `keep_unconverted`).
+- **Decision**: the functions of D232 behind two functions of the ABAP SQL schema, with the same rules
+  and the same reference data, which a class that converts brings into the application. An error is a
+  `CX_SY_OPEN_SQL_DB` (D216). `decimal_shift` and `decimal_shift_back` have no effect, as in D232.
+- **Limits**: outside of the select list, only the parameters without default, in the order of the
+  documentation (ABP007); the literals of the types CUKY and UNIT are not tested; the result needs a declared target, as the
+  other functions (D217); the documentation names no exchange rate type for ABAP SQL in the text we
+  read: `exchange_rate_type`, `M` by default, is the name of the CDS function.
+- **Tests**: `runtime/test/abap-sql-conversions.test.ts`.
+
+## D237 — The coverage of the ABAP Unit tests
+
+- **SAP**: ADT, *Run As → ABAP Unit Test With… → Coverage*: branch, procedure and statement coverage.
+- **Decision**: `rapt test --coverage` counts the statements and the methods. V8 counts the blocks of the
+  transpiled modules (`NODE_V8_COVERAGE`); their source maps lead to the statements abaplint reads in the
+  sources. Nothing is added to the ABAP code, and a test runs as without coverage. The command prints
+  each class with the lines nothing ran, `--json` gives them all, and `.rapt/test/coverage/lcov.info` is
+  read by CI servers and editors. In VS Code: *Run Test with Coverage*.
+- **What counts**: the statements between `METHOD` and `ENDMETHOD` of the classes of the project,
+  without the declarations, the ends of blocks, `ELSE`, `WHEN`, `TRY` and `CATCH`; not the test classes nor the
+  components of the workspace. The percentages may differ from those of ADT by what it counts.
+- **Not done**: branch coverage; a condition on several branches of one statement (`COND`, `AND`) counts
+  as one statement.
+- **Tests**: `compiler/test/unit-tests.test.ts`, `vscode/test/tests.test.ts`.
