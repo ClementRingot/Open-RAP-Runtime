@@ -574,6 +574,7 @@ export type CdsFunctionName =
   // D232: the conversions; the keyword parameters are in the order of CONVERSIONS (compiler, cds/expression-ast.ts)
   | "currency_conversion"
   | "unit_conversion"
+  | "replace_regexpr"
   | "get_numeric_value"
   | "curr_to_decfloat_amount"
   | "bintohex"

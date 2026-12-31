@@ -39,6 +39,8 @@ define view entity ZRT_I_Conversions
       get_numeric_value( booking_fee ) as FeeNumber,
       bintohex( travel_uuid ) as UuidText,
       hextobin( bintohex( travel_uuid ) ) as UuidAgain,
+      replace_regexpr( pcre => '([0-9])0+', value => travel_id, with => '\\\\1', result_length => 6 ) as ShortID,
+      replace_regexpr( pcre => '\\\\\\\\d+?', value => travel_id, with => 'x', result_length => 3, occurrence => 1, case_sensitive => ' ', ungreedy => 'X' ) as Lengths,
       fltp_to_dec( cast( 1 as abap.fltp ) as abap.dec( 5, 2 ) ) as One
 }
 `;
@@ -102,6 +104,8 @@ describe("CURRENCY_CONVERSION (D232)", () => {
 describe("the other conversions (D232)", () => {
   it("converts units of one dimension, and values between their forms", async () => {
     const first = await row("00000002");
+    // D238
+    expect(first).toMatchObject({ ShortID: String(first["TravelID"]).replace(/([0-9])0+/g, "$1").slice(0, 6), Lengths: `x${String(first["TravelID"])}`.replace(/\d+/, "") });
     expect(first).toMatchObject({ Impossible: "0.00000000000000", UuidAgain: first["TravelUUID"], UuidText: String(first["TravelUUID"]).replace(/-/g, "").toUpperCase(), One: "1.00" });
     expect(Number(first["Weight"])).toBe(2.5);
     expect(Number(first["FeeNumber"])).toBe(10.13);

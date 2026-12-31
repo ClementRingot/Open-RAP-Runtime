@@ -88,6 +88,7 @@ const FUNCTIONS: Record<CdsFunctionName, number> = {
   curr_to_decfloat_amount: 1,
   bintohex: 1,
   hextobin: 1,
+  replace_regexpr: 9,
 };
 
 /** The values of the parameter on_error of the date and time functions of CDS (D220). */
@@ -530,6 +531,20 @@ class Resolver {
         }
         type = { kind: "decfloat34" };
         break;
+      case "replace_regexpr": {
+        // D238: pcre, value, with, result_length, occurrence, case_sensitive, single_line, multi_line, ungreedy
+        const length = args[3] === undefined ? undefined : intLiteral(args[3]);
+        if (length === undefined || length < 1 || length > 1333) {
+          throw new ExpressionIssue("CDS022", "REPLACE_REGEXPR needs an integer literal from 1 to 1333 as result_length");
+        }
+        for (const flag of args.slice(5)) {
+          if (!(flag.kind === "literal" && ["X", "true", "", "false"].includes(String(flag.value).trim()))) {
+            throw new ExpressionIssue("CDS022", "REPLACE_REGEXPR: case_sensitive, single_line, multi_line and ungreedy are one of the literals 'X', 'true', ' ' and 'false'");
+          }
+        }
+        type = charOf(length);
+        break;
+      }
       case "bintohex":
         if (a.type.kind !== "raw") {
           throw new ExpressionIssue("CDS022", "BINTOHEX takes a value of type RAW");

@@ -95,6 +95,13 @@ function abapFunctions(tokens: Token[]): Token[] {
       return;
     }
     const open = next(i + 1);
+    // D238: a function abaplint does not parse, carried by coalesce( '#rapt:fn:name:parameters#', … )
+    const carried = t.kind === "word" && t.text.toLowerCase() === "coalesce" && tokens[open]?.text === "(" ? next(open + 1) : -1;
+    const [, name, parameters] = /^'#rapt:fn:(\w+):([\w,]+)#'$/.exec(tokens[carried]?.text ?? "") ?? [];
+    if (name !== undefined && parameters !== undefined) {
+      carriedFunction(tokens, i, carried, name, parameters.split(","));
+      return;
+    }
     const before = tokens[next(i - 1, -1)]?.text;
     if (t.kind !== "word" || !FUNCTIONS.has(t.text.toLowerCase()) || tokens[open]?.text !== "(" || before === "." || before === "~") {
       return;
@@ -116,6 +123,24 @@ function abapFunctions(tokens: Token[]): Token[] {
     }
   });
   return tokens;
+}
+
+/** The arguments behind the literal at `carried` become the named arguments of the function. Changes `tokens`. */
+function carriedFunction(tokens: Token[], at: number, carried: number, name: string, parameters: string[]): void {
+  tokens[at] = { kind: "identifier", text: `${quotedAbapSqlSchema()}."${abapSqlFunction(name as AbapSqlFunctionName)}"` };
+  let depth = 1;
+  let n = 0;
+  for (let j = carried; j < tokens.length && depth > 0; j++) {
+    const token = tokens[j] as Token;
+    if (token.kind !== "symbol") continue;
+    depth += token.text === "(" ? 1 : token.text === ")" ? -1 : 0;
+    if (depth === 1 && token.text === ",") {
+      // the first comma follows the literal
+      token.text = `${n === 0 ? "" : ", "}"${parameters[n] ?? ""}" => `;
+      n++;
+    }
+  }
+  tokens[carried] = { kind: "space", text: " " };
 }
 
 /**

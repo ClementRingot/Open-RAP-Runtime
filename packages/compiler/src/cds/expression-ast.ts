@@ -109,7 +109,8 @@ function operand(node: abaplint.Nodes.ExpressionNode): CdsExprAst {
 function stringLiteral(node: abaplint.Nodes.ExpressionNode): CdsExprAst {
   const tokens = node.getAllTokens().map((t) => t.getStr());
   const quoted = tokens[tokens.length - 1] ?? "''";
-  const value = quoted.startsWith("'") ? quoted.slice(1, -1).replace(/''/g, "'") : quoted;
+  // '' and \' are a quote, \\ is a backslash
+  const value = quoted.startsWith("'") ? quoted.slice(1, -1).replace(/''|\\(['\\])/g, (_, escaped?: string) => escaped ?? "'") : quoted;
   const prefix = tokens.slice(0, -1).join("");
   const raw = tokens.join("");
   return prefix === "" ? { kind: "literal", value, text: raw } : { kind: "literal", value, typed: prefix.toLowerCase(), text: raw };
@@ -210,6 +211,11 @@ const CONVERSIONS: Readonly<Record<string, { parameters: Array<[name: string, op
     ignored: ["client", "decimal_shift", "decimal_shift_back"],
   },
   unit_conversion: { parameters: [["quantity"], ["source_unit"], ["target_unit"], ["error_handling", "FAIL_ON_ERROR"]], ignored: ["client"] },
+  // D238
+  replace_regexpr: {
+    parameters: [["pcre"], ["value"], ["with"], ["result_length"], ["occurrence", "0"], ["case_sensitive", "X"], ["single_line", "false"], ["multi_line", "false"], ["ungreedy", "false"]],
+    ignored: [],
+  },
 };
 
 function conversion(name: string, node: abaplint.Nodes.ExpressionNode): CdsExprAst {

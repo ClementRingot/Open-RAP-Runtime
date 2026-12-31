@@ -178,6 +178,14 @@ function functionCall(e: Extract<CdsExpression, { kind: "function" }>, render: (
       const onError = e.args[3];
       return `${cdsSqlFunction("unit_conversion")}((${a})::numeric, ${text(b ?? "''")}, ${text(c ?? "''")}, '${onError?.kind === "literal" ? String(onError.value) : ""}')`;
     }
+    case "replace_regexpr": {
+      const [pattern, value, replacement, length, occurrence, sensitive, ...modes] = e.args;
+      const on = (x: CdsExpression | undefined): boolean => x?.kind === "literal" && ["X", "true"].includes(String(x.value).trim());
+      // two backslashes of the expression are one for the database of SAP: four in the source, with those of the literal
+      const pcre = pattern?.kind === "literal" ? `'${String(pattern.value).replace(/\\\\/g, "\\").replace(/'/g, "''")}'` : text(pattern === undefined ? "''" : render(pattern));
+      const arg = (x: CdsExpression | undefined, fallback: string): string => (x === undefined ? fallback : render(x));
+      return `${cdsSqlFunction("replace_regexpr_cds")}(${pcre}, ${text(arg(value, "''"))}, ${text(arg(replacement, "''"))}, (${arg(length, "1")})::integer, (${arg(occurrence, "0")})::integer, '${on(sensitive) ? "X" : ""}', ${modes.map((m) => String(on(m))).join(", ")})`;
+    }
     case "get_numeric_value":
     case "curr_to_decfloat_amount":
       return `(${a})::numeric`;

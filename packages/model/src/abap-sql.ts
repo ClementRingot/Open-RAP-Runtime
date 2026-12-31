@@ -3,8 +3,7 @@
  * ABAP SQL and PostgreSQL. The compiler writes one database function `sql_<name>` for each in the
  * ABAP SQL schema; the runtime calls it in the SQL of the behavior pools. The functions that are
  * the same on both sides (`abs`, `ceil`, `floor`, `mod`, `upper`, `lower`, `coalesce`, `greatest`,
- * `least`) are left as they are. abaplint does not parse the functions with regular expressions
- * (`LIKE_REGEXPR`, `REPLACE_REGEXPR`…).
+ * `least`) are left as they are.
  */
 export const ABAP_SQL_FUNCTION_NAMES = [
   "concat",
@@ -42,6 +41,12 @@ export const ABAP_SQL_FUNCTION_NAMES = [
   "utcl_seconds_between",
   "currency_conversion",
   "unit_conversion",
+  "like_regexpr",
+  "occurrences_regexpr",
+  "locate_regexpr",
+  "locate_regexpr_after",
+  "substring_regexpr",
+  "replace_regexpr",
 ] as const;
 
 export type AbapSqlFunctionName = (typeof ABAP_SQL_FUNCTION_NAMES)[number];
@@ -50,6 +55,20 @@ export type AbapSqlFunctionName = (typeof ABAP_SQL_FUNCTION_NAMES)[number];
 export function abapSqlFunction(name: AbapSqlFunctionName): string {
   return `sql_${name}`;
 }
+
+/**
+ * D238: the parameters of the functions with regular expressions, the mandatory ones first. abaplint
+ * does not parse them: the compiler writes `coalesce( '#rapt:fn:like_regexpr:pcre,value#', p, v )`, the
+ * runtime reads the function back.
+ */
+export const ABAP_SQL_REGEX_FUNCTIONS: Readonly<Record<string, { mandatory: readonly string[]; optional: readonly string[] }>> = {
+  like_regexpr: { mandatory: ["pcre", "value"], optional: ["case_sensitive"] },
+  occurrences_regexpr: { mandatory: ["pcre", "value"], optional: ["case_sensitive"] },
+  locate_regexpr: { mandatory: ["pcre", "value"], optional: ["occurrence", "case_sensitive", "start", "group"] },
+  locate_regexpr_after: { mandatory: ["pcre", "value"], optional: ["occurrence", "case_sensitive", "start", "group"] },
+  substring_regexpr: { mandatory: ["pcre", "value"], optional: ["occurrence", "case_sensitive", "start", "group"] },
+  replace_regexpr: { mandatory: ["pcre", "value", "with"], optional: ["occurrence", "case_sensitive", "start"] },
+};
 
 /** The classes of the parameter `on_error` (enumerated type ON_ERROR) and their constants. */
 export const ABAP_SQL_ON_ERROR: Readonly<Record<string, readonly string[]>> = {

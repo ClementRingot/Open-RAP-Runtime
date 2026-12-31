@@ -7,6 +7,7 @@
  */
 
 import { TIME_ZONES } from "@open-rap/model";
+import { regexFunctions } from "./sql-regex-functions.js";
 
 const zoneCases = TIME_ZONES.map((z) => `WHEN '${z.id}' THEN '${z.iana}'`).join(" ");
 
@@ -248,6 +249,7 @@ END`,
       "numeric",
       orFail(`${stamp(`((${schema}."sql_date"("date") + ${schema}."sql_time"("time")) AT TIME ZONE ${schema}."sql_zone"(tzone)) AT TIME ZONE 'UTC'`)}`, "'DATS_TIMS_TO_TSTMP: invalid date, time or time zone'"),
     ),
+    ...regexFunctions(define, plpgsql, schema),
     // UTCLONG: every row of a statement has the same time stamp
     define('"sql_utcl_current"()', "text", utcl("statement_timestamp() AT TIME ZONE 'UTC'"), "STABLE"),
     define('"sql_utcl_add_seconds"(u text, seconds numeric)', "text", `CASE WHEN btrim(u) = '' THEN '' ELSE ${utcl("btrim(u)::timestamp + seconds * interval '1 second'")} END`),
