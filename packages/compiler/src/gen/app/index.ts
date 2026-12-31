@@ -207,6 +207,13 @@ MAIL_SMTP_URL=
 MAIL_FROM=
 `;
 
+const OUTBOX_LINES = `
+# The background processes, events and e-mails left by an application that stopped, and their retries
+# (D230): looked for every OUTBOX_POLL_SECONDS seconds (30 by default); OUTBOX=off: not by this instance.
+OUTBOX=
+OUTBOX_POLL_SECONDS=
+`;
+
 const JOBS_LINES = `
 # Application jobs (D135): the scheduler runs the jobs whose start has come every JOBS_POLL_SECONDS
 # seconds (30 by default) and after the commit that schedules a job; JOBS=off stops it (an
@@ -440,6 +447,8 @@ export function generateScaffold(model: Model, diagnostics: Diagnostics, options
     optionalDependencies: { "@electric-sql/pglite": version("@electric-sql/pglite") },
     overrides: { "@open-rap/model": "$@open-rap/model" },
   };
+  // D230: what an application that stopped left behind
+  const outbox = model.services?.background === true || model.services?.mail === true || model.services?.events === true;
   return [
     { path: "package.json", content: `${JSON.stringify(pkg, null, 2)}\n` },
     { path: ".npmrc", content: "install-links=true\n" },
@@ -451,7 +460,7 @@ export function generateScaffold(model: Model, diagnostics: Diagnostics, options
     { path: "docker-compose.yml", content: compose(name) },
     { path: "identity.env", content: IDENTITY_ENV },
     { path: "keycloak/rapt-realm.json", content: `${JSON.stringify(realm(model), null, 2)}\n` },
-    { path: ".env.example", content: `${ENV_EXAMPLE}${destinationLines(options.destinations ?? [])}${model.services?.mail === true ? MAIL_LINES : ""}${(model.events?.bindings.length ?? 0) > 0 ? EVENTS_LINES : ""}${model.services?.jobs === true ? JOBS_LINES : ""}${model.httpServices === undefined ? "" : HTTP_LINES}` },
+    { path: ".env.example", content: `${ENV_EXAMPLE}${destinationLines(options.destinations ?? [])}${model.services?.mail === true ? MAIL_LINES : ""}${(model.events?.bindings.length ?? 0) > 0 ? EVENTS_LINES : ""}${outbox ? OUTBOX_LINES : ""}${model.services?.jobs === true ? JOBS_LINES : ""}${model.httpServices === undefined ? "" : HTTP_LINES}` },
     { path: "README.md", content: readme(model, name, options.destinations ?? []) },
     ...vendorPackage(modelDir, "open-rap-model", {}),
     ...vendorPackage(runtimeDir, "open-rap-runtime", { "@open-rap/model": "file:../open-rap-model" }),

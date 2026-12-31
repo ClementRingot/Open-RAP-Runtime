@@ -97,7 +97,7 @@ The sections below use the provisional numbers, unless they say "final".
 | — | D88 | `Prefer` and `Preference-Applied`, the `ETag` of a `204`, `201` and `Location` of `Edit` and `Activate`, `204` of `Prepare`, as on SAP BAIP | 0 |
 | — | D87 | The administrative data of the drafts as on SAP BAIP: `I_DraftAdministrativeData`, `DraftEntityCreationDateTime`, `DraftEntityLastChangeDateTime` | 0 |
 | D86 | D220 to D226 (part) | CDS and tables: functions of dates and time stamps, constants of enumerated types, right outer and cross joins, `extend view entity`, included structures; ABAP SQL: functions (D217), parameterized views and `OFFSET` | 4 |
-| D88 | D227 (part) | EML on a projection BDEF | 4 |
+| D88 | D227, D233 (part) | EML on a projection BDEF, `GET PERMISSIONS`, `SET LOCKS` | 4 |
 | D99 | D84 (part a), D90 (part b) | Round-trip protocol to an SAP BAIP ABAP trial (a: the repository for the trial, final D84; b: the comparison of the `$metadata`, final D90) | 0 |
 | D100 | D193 | Conformance metrics in the CI | 0 |
 | D101 | — | ATC-like quality checks and clean-up | 6 |
@@ -164,9 +164,8 @@ The sections below use the provisional numbers, unless they say "final".
   `@UI.selectionPresentationVariant`; visual filters; `@Aggregation.default` gives
   `Aggregation.ApplySupported`. The content of the OVP cards comes from qualified annotations;
   `rapt/config.json` keeps only what SAP puts in the manifest.
-- **Extended `$apply` (D83b).** The pipeline compiled to a chain of CTEs: `compute`,
-  `topcount`/`bottomcount`, `concat`, transformations after `groupby`; hierarchy functions with
-  the CDS hierarchies.
+- **Extended `$apply` (D83b, final D235).** `topcount`/`bottomcount`, `orderby`, `skip`, `top`, `concat`,
+  transformations after `groupby`; to come: `compute`, and aggregates on a CDS hierarchy.
 
 ## Phase 3: ABAP test foundation
 
@@ -184,10 +183,10 @@ The sections below use the provisional numbers, unless they say "final".
   view, final D105); unions (final D106); parameters (final D107); hierarchies (final D108). Everything stays compiled to PostgreSQL views.
 - **Currencies and conversion exits (D92).** Conversion exits allowed in ABAP Cloud (`ALPHA`,
   `ISOLA`, `CUNIT`), applied in the OData layer and `/ui2/cl_json`; shift of the currency
-  decimals in OData (as with TCURX); `CURRENCY_CONVERSION` in CDS on the exchange rates.
+  decimals in OData (as with TCURX); `CURRENCY_CONVERSION` in CDS on the exchange rates (final D232).
 - **Late numbering (D87).** `adjust_numbers` in the save sequence, provisional keys rewritten in
   the buffer, final keys returned after the commit (D109, without draft); draft, `CONVERT KEY`.
-- **Complete EML (D88).** `MODIFY ENTITIES OPERATIONS`, `GET PERMISSIONS`, `SET LOCKS`,
+- **Complete EML (D88).** `MODIFY ENTITIES OPERATIONS`,
   `AUGMENTING` and `RELATING TO` (EML on a projection BDEF: D227).
 - **From the triage of the known gaps (D196).** Done in D217 to D226: view
   extensions, included structures, right outer joins, parameterized views in ABAP SQL, ABAP SQL
@@ -346,8 +345,8 @@ The sections below use the provisional numbers, unless they say "final".
 
 ## Phase 6: tools
 
-- **ABAP debugging (D97, final D219), done** for `rapt dev`; to come: `rapt launchpad dev` and
-  `rapt test`.
+- **ABAP debugging (D97, final D219), done** for `rapt dev`, `rapt test` and
+  `rapt launchpad dev` (D231).
 - **Data preview, SQL trace, runtime errors (D98).** Under `/$rapt/` in `rapt dev` only: preview
   of any entity or table, trace of each statement with its ABAP position, runtime errors stored
   with their ABAP stack and opened at the faulty line from VS Code.

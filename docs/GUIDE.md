@@ -239,6 +239,9 @@ define table zbx_statust {
   Without a `CAST`, the type is derived from the operands; when it cannot be derived (`NULL`
   alone, calculation on a string), CDS022 asks for a `CAST`. In a draft, the value is computed on
   the values of the draft; read with EML in the behavior pool, it is the one of the last save.
+- `currency_conversion( amount => …, source_currency => …, target_currency => …, exchange_rate_date => … )`
+  on the rates of `I_ExchangeRate` (table `rapt_exchrate`, to load yourself), and `unit_conversion( … )`
+  ([D232](DECISIONS.md)).
 - `extend view entity ZRT_R_Travel with { … }` in a file of its own adds elements and associations to
   a view entity or a projection view ([D226](DECISIONS.md)).
 - The constant of an enumerated type, `ZRT_STATUS.#OPEN` ([D222](DECISIONS.md)); inner, left outer,
@@ -1228,8 +1231,12 @@ the next request that reaches the line stops there, with the variables shown as 
 `Table [3]`, the components of a structure ([D219](DECISIONS.md)). A save rebuilds the application, and
 the debugger attaches again.
 
+The tests of the Testing view have *Debug Test* ([D231](DECISIONS.md)); an application of a launchpad
+that runs (`rapt launchpad dev`) is debugged there.
+
 Another JavaScript debugger does the same: `rapt dev my-project --inspect`, then attach it to
-`127.0.0.1:9229` (`--inspect-port` for another port), for example with `chrome://inspect`. The
+`127.0.0.1:9229` (`--inspect-port` for another port), for example with `chrome://inspect`. `rapt test my-project
+--inspect` waits for the debugger before the first test. The
 debugger listens on this computer only, whatever `--host` says. The *Watch* expressions and the
 conditions of the breakpoints are JavaScript.
 
@@ -1561,6 +1568,7 @@ and `rapt floorplan`: `--launchpad <file>` (another launchpad) and `--no-launchp
 | `EVENTS_URL`, `EVENTS_SOURCE`, `EVENTS_AUTHORIZATION` | —, `/default/open-rap-runtime` | RAP business events with an event binding: the URL the CloudEvents are POSTed to, their `source`, the Authorization header sent (D134) |
 | `COMMUNICATION_ARRANGEMENT_<SCENARIO>` | — | the additional properties of a communication scenario, which the ABAP code reads with `cl_com_arrangement_factory`: a JSON object, a text or a list of texts for each property. `<SCENARIO>` in upper case, other characters than letters and digits as `_` (D213) |
 | `COMMUNICATION_USER_<NAME>_PASSWORD`, `COMMUNICATION_USER_<NAME>_ROLES` | —, no role | a technical user who calls the HTTP services with HTTP basic authentication: its password (20 characters or more), its business roles separated by commas (D212) |
+| `OUTBOX`, `OUTBOX_POLL_SECONDS` | —, `30` | the background processes, events and e-mails an application that stopped left, and their retries: `off` does none in this instance; the seconds between two looks (D230) |
 | `JOBS`, `JOBS_POLL_SECONDS` | —, `30` | application jobs: `off` runs no job in this instance; the seconds between two looks for the jobs whose start has come (D135) |
 | `MCP` | — | `off`: no MCP server (of the application, or of the launchpad: D163) |
 | `UI` | — | `off`: no UI |

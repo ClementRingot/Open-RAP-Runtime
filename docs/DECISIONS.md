@@ -6768,3 +6768,95 @@ _The issues moved to the repository itself once public: see D74._
   out counts as initial, not as its default value.
 - **Assumption**: the name of the interface `and_expect( )` returns (round 3, step 9h).
 - **Tests**: `runtime/test/oo-doubles.test.ts`.
+
+## D230 — The work after a commit survives a stop, and is tried again
+
+- **Context**: the background processes (D41), the RAP events (D134) and the e-mails were rows written
+  in the LUW, but the work itself was in memory: an application that stopped between the commit and the
+  work never did it, and a failure of the mail server or of the event broker was final.
+- **SAP**: bgPF runs a process exactly once; an operation that raises `CX_BGMC_OPERATION` with
+  `RETRY_SETTINGS` (`do_retry`, `delay_time` in seconds) runs again, up to three times (SAP Help,
+  *Implementing Automatic Retry of Failed Operations*).
+- **Decision**:
+  - a loop of the application (`abap/outbox.ts`) looks for what is left at its start, every
+    `OUTBOX_POLL_SECONDS` seconds (30; `OUTBOX=off`: not in this instance), and when a retry is due.
+    The application that wrote a row has one minute to begin before another instance may take it;
+  - **bgPF**: the operation is kept with the process: the instance attributes of the object and of the
+    objects it refers to, as JSON (`abap/serialize.ts`). The changes of the operation and the end of the
+    process are one database transaction, and the row is locked meanwhile: the operation runs once. An
+    operation with a reference to a data object cannot be kept: it runs after the commit as before, and
+    ends `ERRONEOUS`, with the reason, when the application stopped first;
+  - **events**: each handler once (its changes and the note that it ran are committed together); a
+    delivery to `EVENTS_URL` that fails is tried again after 1, 5, 15 and 60 minutes, with the same `id`;
+  - **e-mails**: the same delays, for an error that may pass (no connection, a 4xx answer of the
+    server); a refusal for good (5xx, a wrong address, the login) ends in `ERROR` at once.
+- **At least once**: a mail or an event whose sending ends just as the application stops may leave
+  twice: the other side cannot be part of the transaction. A receiver of events knows the `id`.
+- **Tests**: `runtime/test/background.test.ts`, `runtime/test/events.test.ts`.
+
+## D231 — Debugging the ABAP Unit tests and the applications of a launchpad
+
+- **Decision**: `rapt test --inspect [--inspect-port n]`: the tests wait for a debugger, then stop at
+  the breakpoints of the ABAP files; in VS Code, *Debug Test* in the Testing view, on the port after
+  `rapt.debug.port`. `rapt launchpad dev --inspect`: a debugger for each application, the ports in the
+  order of `launchpad.json`; *RAP: Debug the ABAP code* on an application of a running launchpad starts it
+  again with its debuggers. As D219: on this computer only.
+- **Tests**: `compiler/test/dev-inspect.test.ts`, `compiler/test/launchpad-dev.test.ts`,
+  `vscode/test/tests.test.ts`.
+
+## D232 — The conversions of currencies and units in the CDS views
+
+- **SAP**: *CDS DDL - CDS View Entity, Conversion Functions for Units and Currencies*.
+- **Decision**:
+  - `CURRENCY_CONVERSION` with its keyword parameters: the last rate of `I_ExchangeRate` valid at the
+    date, else the one of the opposite direction, inverted; a negative rate is an indirect quotation; the
+    factors of the rate; rounded, or cut with `round => 'false'`, to the decimals of the target currency;
+  - `UNIT_CONVERSION` between units of one dimension, with the factors of a new table of the reference
+    data, `rapt_uomconv`: a new table, because the rows of an existing one are not changed;
+  - `error_handling`: `'FAIL_ON_ERROR'`, `'SET_TO_NULL'`, `'KEEP_UNCONVERTED'`;
+  - `GET_NUMERIC_VALUE`, `CURR_TO_DECFLOAT_AMOUNT`, `BINTOHEX`, `HEXTOBIN`, `FLTP_TO_DEC`.
+- **Without effect**: `client` (one client, D9), `decimal_shift` and `decimal_shift_back`: an amount
+  is stored with the decimals of its currency here (no TCURX), there is nothing to shift.
+- **Assumptions**: no rate through a third currency (TCURV-BWAER); a month is 30 days, a year 365.
+- **Also**: an element of type DECFLOAT34 (a quotient, `GET_NUMERIC_VALUE`) made the build of an
+  application with ABAP fail (ABP008): the database schema of the transpiler does not know the type. ABAP
+  sees it as a packed number with 14 decimals.
+- **Tests**: `runtime/test/cds-conversions.test.ts`.
+
+## D233 — GET PERMISSIONS and SET LOCKS
+
+- **SAP**: `ABAPGET_PERMISSIONS…` and `ABAPSET_LOCKS…` of the ABAP Keyword Documentation.
+- **Decision**: the short and the long form, `ONLY` and its eight clauses, `PRIVILEGED`, the derived
+  types `PERMISSIONS KEY`, `REQUEST` and `RESULT`, the constants `IF_ABAP_BEHV=>PERM`. The handlers are
+  asked in the order of the documentation (global authorization, instance authorization, global then
+  instance features), and not for what one before refused. The result: 01 disabled, 02 not authorized,
+  03 both; for a field 01 mandatory, 02 read-only, 20 read-only on update; the static features in both
+  parts, `mandatory` in the global one only; an instance without restriction is left out. `SET LOCKS`
+  locks the lock master until the end of the transaction, `CAUSE-LOCKED` when another one has it.
+- **Not supported**: the dynamic forms (ABP005), test doubles of a business object.
+- **Assumptions** (round 3, step 9h): the value 10 of a field mandatory on create, the names of the
+  components of `PERM-F`, `CAUSE-NOT_FOUND` for a key without an instance.
+- **Tests**: `runtime/test/eml-permissions.test.ts`.
+
+## D234 — UNION, INTERSECT, EXCEPT and WITH in ABAP SQL
+
+- **Context**: the transpiler read the first `SELECT` of a `UNION` only, without a word: rows were
+  missing. `WITH` was refused (ABP007).
+- **Decision**: the SELECTs behind the first go to the kernel as text, and the database client writes
+  them behind it, in front of `ORDER BY` and `UP TO`. A query with common table expressions is run by the
+  kernel as a whole, `INTO TABLE` or `APPENDING TABLE` a declared internal table. The host variables are
+  bound as in D217, quoted in a condition.
+- **Not supported there** (ABP007): a ranges table (`IN @range`), `IS INITIAL`, a parameterized view,
+  `SELECT SINGLE`; `WITH` into a work area, in a loop, or into an inline declaration.
+- **Tests**: `runtime/test/abap-sql-views.test.ts`.
+
+## D235 — More transformations of $apply
+
+- **Context**: D52 took filters, then one `groupby` or `aggregate`. The analytical requests of OpenUI5
+  filter the groups, ask for the first ones, and for their number, in one request.
+- **Decision**: a sequence of transformations, each on the rows of the one before: `filter`, `search`,
+  `groupby`, `aggregate` (also twice), `orderby`, `topcount`, `bottomcount`, `skip`, `top`, `identity`,
+  and `concat` as the last one, whose sequences each give rows with their own properties.
+- **Not supported**: `compute`, `toppercent`, `topsum`, `join`, `expand` (501); a sequence without
+  `groupby` or `aggregate` (400: `$orderby` and `$top` do it).
+- **Tests**: `runtime/test/odata-apply.test.ts`.

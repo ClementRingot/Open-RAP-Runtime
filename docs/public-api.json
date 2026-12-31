@@ -361,6 +361,8 @@
     "OIDC_REQUIRED_ROLE",
     "OIDC_ROLES_CLAIM",
     "OIDC_USER_CLAIM",
+    "OUTBOX",
+    "OUTBOX_POLL_SECONDS",
     "PGLITE_DIR",
     "PORT",
     "PUBLIC_URL",
@@ -449,6 +451,7 @@
     "rapt_timezonet",
     "rapt_ui_variant",
     "rapt_uom",
+    "rapt_uomconv",
     "rapt_uomt"
   ],
   "diagnostics": [

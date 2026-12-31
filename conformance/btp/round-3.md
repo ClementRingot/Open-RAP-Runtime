@@ -231,7 +231,15 @@ and not those of round 2: they all live on the same trial.
 9h. **Small questions of D216 and D229**, in any repository of the steps above: open
    `CX_SY_OPEN_SQL_DB` in ADT and note its superclasses and the types of `SQLCODE` and `SQLMSG`; open
    `CL_ABAP_TESTDOUBLE` and note the parameters of `CREATE` and `CONFIGURE_CALL`, and the interfaces
-   that `CONFIGURE_CALL( )` and `AND_EXPECT( )` return. Copy both into `results/classes.md`.
+   that `CONFIGURE_CALL( )` and `AND_EXPECT( )` return. Open
+   `IF_ABAP_BEHV` and note the constants `PERM` with their values (D233). Open
+   `CX_BGMC_OPERATION` and note the type of `RETRY_SETTINGS` (D230). In the ABAP documentation of the
+   release, or with a `GET PERMISSIONS` on `ZRT_R_TRAVEL`, note the names of the components of
+   `PERM-F` and what a key without an instance gives in `FAILED`. Copy them into `results/classes.md`.
+9i. **Conversions of the CDS views** ([D232](../../docs/DECISIONS.md)), if the trial has exchange rates: with
+   a view entity that selects `currency_conversion( … )` in both directions of a pair whose rate is
+   kept in one only, note whether the inverted rate is used; and with `unit_conversion( … )`, what one
+   month in days and one year in days give. Into `results/conversions.md`.
 10. **Bring back** the `results/` folders to `conformance/btp/<release>/round-3/` (exact texts, no
    user name, key or host).
 
