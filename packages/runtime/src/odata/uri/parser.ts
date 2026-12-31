@@ -648,18 +648,49 @@ export function parseApply(text: string): ApplyStep[] {
         steps.push({ kind: "groupby", properties, aggregate });
         break;
       }
+      // D235
+      case "topcount":
+      case "bottomcount": {
+        const [n, property, extra] = splitTopLevel(inner, ",");
+        if (extra !== undefined || property === undefined || !IDENTIFIER.test(property)) {
+          throw badRequest(`$apply: ${name}(number,Property)`);
+        }
+        steps.push({ kind: name, count: rowCount(name, n), property });
+        break;
+      }
+      case "skip":
+      case "top":
+        steps.push({ kind: name, count: rowCount(name, inner) });
+        break;
+      case "identity":
+        steps.push({ kind: "identity" });
+        break;
+      case "concat": {
+        const branches = splitTopLevel(inner, ",");
+        if (branches.length < 2) {
+          throw badRequest("$apply: concat needs two sequences of transformations or more");
+        }
+        steps.push({ kind: "concat", branches: branches.map(parseApply) });
+        break;
+      }
       default:
         throw notImplementedApply(name);
     }
   }
-  const grouping = steps.filter((s) => s.kind === "groupby" || s.kind === "aggregate");
-  if (grouping.length > 0 && steps.some((s) => s.kind === "search" || s.kind === "orderby" || isHierarchical(s))) {
-    throw notImplementedApply("groupby or aggregate with hierarchy transformations");
+  if (steps.some(isHierarchical) && steps.some((s) => !isHierarchical(s) && !["filter", "search", "orderby"].includes(s.kind))) {
+    throw notImplementedApply("a data aggregation with the transformations of a recursive hierarchy");
   }
-  if (grouping.length > 1 || (grouping.length === 1 && steps.findIndex((s) => s.kind !== "filter") < steps.length - 1)) {
-    throw notImplementedApply("transformations after groupby or aggregate");
+  if (steps.some((s, i) => s.kind === "concat" && i < steps.length - 1)) {
+    throw notImplementedApply("a transformation after concat");
   }
   return steps;
+}
+
+function rowCount(name: string, text: string | undefined): number {
+  if (text === undefined || !/^\d+$/.test(text.trim())) {
+    throw badRequest(`$apply: ${name} needs a number of rows, not ${text ?? ""}`);
+  }
+  return Number(text);
 }
 
 /** D108: a transformation of a recursive hierarchy. */
@@ -668,7 +699,7 @@ export function isHierarchical(step: ApplyStep): step is HierarchyStep {
 }
 
 function notImplementedApply(what: string): ODataError {
-  return new ODataError(501, "NOT_IMPLEMENTED", `$apply: ${what} is not supported (filter, groupby, aggregate, and the transformations of a recursive hierarchy are)`);
+  return new ODataError(501, "NOT_IMPLEMENTED", `$apply: ${what} is not supported (filter, search, groupby, aggregate, orderby, topcount, bottomcount, skip, top, concat, identity, and the transformations of a recursive hierarchy are)`);
 }
 
 // ---------------------------------------------------------------------------------------------
