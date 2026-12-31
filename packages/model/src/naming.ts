@@ -174,3 +174,8 @@ export function authorizationClaims(authorizations: { roles: Array<{ authorizati
   }
   return [...names];
 }
+
+/** D107: the setting of the transaction the views read an input parameter of a view entity from. */
+export function viewParameterSetting(entity: string, parameter: string): string {
+  return `rapt.p_${entity.toLowerCase().replace(/[^a-z0-9_]/g, "_")}__${parameter.toLowerCase()}`;
+}

@@ -29,6 +29,8 @@
     "from",
     "help",
     "host",
+    "inspect",
+    "inspect-port",
     "json",
     "launchpad",
     "list",

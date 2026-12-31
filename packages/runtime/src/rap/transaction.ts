@@ -6,12 +6,13 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { sql, type Kysely } from "kysely";
+import { sql, type Kysely, type RawBuilder } from "kysely";
 import { abapName, componentRuntimeTable, derivedType, DRAFT_LOCK_MINUTES, getAnnotation, same, storedInDraft, type ActionModel, type DeterminationModel, type EntityModel, type FieldModel, type HandlerRef, type TableModel, type TriggerModel, type ValidationModel } from "@open-rap/model";
 import type { AbapBridge } from "../abap/bridge.js";
 import { appendRow, component, getAbapValue, isFlagOn, rowsOf, setAbapValue, setFlag, type AbapData } from "../abap/convert.js";
 import type { TestEnvironments } from "../abap/test-doubles.js";
 import type { User } from "../auth/user.js";
+import { abapSqlException, openSqlDb } from "../abap/sql.js";
 import { withSavepoint } from "../db/database.js";
 import { fromSql, initialValue, isInitial, toSql, type CanonicalValue } from "../values.js";
 import { keyOf, keyString, type BoAssociation, type BoEntity, type BoModel } from "./bo.js";
@@ -1661,7 +1662,7 @@ export class Transaction {
    * `INSERT|UPDATE|MODIFY|DELETE dbtab FROM [TABLE] @source [INDICATORS SET STRUCTURE %control]
    * MAPPING FROM ENTITY` in save_modified: the rows of the entity are written to the table of its
    * BDEF mapping. sy-subrc 4 when a row is not found (UPDATE, DELETE) or already there (INSERT of
-   * a work area); an INSERT FROM TABLE with a duplicate key is a runtime error, as in ABAP.
+   * a work area); an INSERT FROM TABLE with a duplicate key raises CX_SY_OPEN_SQL_DB, as in ABAP.
    */
   public async writeMapped(bo: BoEntity, operation: string, rows: Array<{ values: Row; control: Set<string> | undefined }>, single: boolean, indicators: boolean): Promise<{ subrc: number; dbcnt: number }> {
     if (!this.inSaver) {
@@ -1691,7 +1692,7 @@ export class Transaction {
 
   /**
    * Writes rows to a table: sy-subrc 4 when a row is not found (UPDATE, DELETE) or already there
-   * (INSERT of a work area); an INSERT FROM TABLE with a duplicate key is a runtime error, as in ABAP.
+   * (INSERT of a work area); an INSERT FROM TABLE with a duplicate key raises CX_SY_OPEN_SQL_DB, as in ABAP.
    */
   private async writeRows(
     tableName: string,
@@ -1704,6 +1705,15 @@ export class Transaction {
     const table = this.relation(tableName);
     let dbcnt = 0;
     let missing = false;
+    // in a savepoint: the LUW goes on when the code catches the exception (D216)
+    const write = async (statement: RawBuilder<unknown>): Promise<number> => {
+      try {
+        const result = await withSavepoint(this.db, () => statement.execute(this.db));
+        return Number(result.numAffectedRows ?? 0n);
+      } catch (error) {
+        throw await abapSqlException(error);
+      }
+    };
     for (const { values, control } of rows) {
       const value = (c: (typeof columns)[number]) => toSql(c.type, values[c.field] ?? null);
       const where = sql.join(columns.filter((c) => c.key).map((c) => sql`${sql.id(c.column)} = ${value(c)}`), sql` AND `);
@@ -1715,10 +1725,10 @@ export class Transaction {
           dbcnt++;
         } catch (error) {
           if ((error as { code?: string }).code !== "23505") {
-            throw error;
+            throw await abapSqlException(error);
           }
           if (!single) {
-            throw new RapRuntimeError(`INSERT ${tableName} FROM TABLE: a row with the same key exists (CX_SY_OPEN_SQL_DB)`);
+            throw await openSqlDb(`INSERT ${tableName} FROM TABLE: a row with the same key exists`, 23505);
           }
           missing = true;
         }
@@ -1727,18 +1737,16 @@ export class Transaction {
         if (sets.length === 0) {
           continue;
         }
-        const result = await sql`UPDATE ${table} SET ${sql.join(sets)} WHERE ${where}`.execute(this.db);
-        const count = Number(result.numAffectedRows ?? 0n);
+        const count = await write(sql`UPDATE ${table} SET ${sql.join(sets)} WHERE ${where}`);
         dbcnt += count;
         missing ||= count === 0;
       } else if (operation === "MODIFY") {
         const keys = sql.join(columns.filter((c) => c.key).map((c) => sql.id(c.column)));
         const sets = columns.filter((c) => !c.key).map((c) => sql`${sql.id(c.column)} = EXCLUDED.${sql.id(c.column)}`);
-        await sql`INSERT INTO ${table} (${names}) VALUES (${list}) ON CONFLICT (${keys}) DO ${sets.length === 0 ? sql`NOTHING` : sql`UPDATE SET ${sql.join(sets)}`}`.execute(this.db);
+        await write(sql`INSERT INTO ${table} (${names}) VALUES (${list}) ON CONFLICT (${keys}) DO ${sets.length === 0 ? sql`NOTHING` : sql`UPDATE SET ${sql.join(sets)}`}`);
         dbcnt++;
       } else if (operation === "DELETE") {
-        const result = await sql`DELETE FROM ${table} WHERE ${where}`.execute(this.db);
-        const count = Number(result.numAffectedRows ?? 0n);
+        const count = await write(sql`DELETE FROM ${table} WHERE ${where}`);
         dbcnt += count;
         missing ||= count === 0;
       } else {

@@ -26,7 +26,8 @@ import { installMailTemplates } from "../abap/mail-templates.js";
 import { installForms } from "../abap/forms.js";
 import { installNotifications } from "../abap/notifications.js";
 import { abapGlobal, abapString, appendRow, component, getAbapValue, rowsOf, type AbapData } from "../abap/convert.js";
-import { isInitial } from "../values.js";
+import { viewParameterSettings } from "../db/view-parameters.js";
+import { isInitial, type CanonicalValue } from "../values.js";
 import { entityOfTable, type BoEntity } from "./bo.js";
 import type { RapRuntime, Statement } from "./runtime.js";
 import type { CreateRequest } from "./transaction.js";
@@ -402,6 +403,45 @@ export function installKernel(runtime: RapRuntime): void {
     }
     const member = members.find(([, v]) => v.trim() === value || (/^-?\d+$/.test(value) && /^-?\d+$/.test(v.trim()) && Number(v) === Number(value)));
     return new abap.types.String().set(member === undefined ? "<illegal enum value>" : member[0].slice(0, 30));
+  };
+
+  // a host variable of UPDATE dbtab SET col = @value (D218): a packed number keeps all its digits
+  // (its value goes through a JavaScript number in the transpiled statement)
+  const sqlText = (source: AbapData): string => {
+    const value = source instanceof abap.types.FieldSymbol ? source.getPointer() : source;
+    return value instanceof abap.types.Packed ? String(getAbapValue(value, { kind: "dec", length: 31, decimals: value.getDecimals() }) ?? "0") : abapString(value);
+  };
+  kernel.sql_value = (input: Input): AbapData => new abap.types.String().set(sqlText(input?.["value"]));
+
+  // a host variable in an expression of a select list (D217): its value, as SQL, for the SELECT that follows
+  kernel.sql_bind = (input: Input): void => {
+    const source = input?.["value"];
+    const value = source instanceof abap.types.FieldSymbol ? source.getPointer() : source;
+    const text = sqlText(value);
+    const number = value instanceof abap.types.Packed || value instanceof abap.types.Integer || value instanceof abap.types.Integer8;
+    (runtime.context().sqlValues ??= new Map()).set(abapString(input?.["name"]), number ? text.trim() : `'${text.replace(/'/g, "''")}'`);
+  };
+
+  // an actual parameter of a view entity: SELECT … FROM view( p = @value ) (D224)
+  kernel.sql_parameter = (input: Input): void => {
+    const view = abapString(input?.["view"]);
+    const name = abapString(input?.["name"]);
+    const entity = model.model.entities.find((e) => same(e.name, view));
+    const parameter = entity?.parameters?.find((p) => same(p.name, name));
+    if (entity === undefined || parameter === undefined) {
+      throw new RapRuntimeError(`SELECT … FROM ${view}( ${name} = … ): ${view} has no parameter ${name}`);
+    }
+    const source = input?.["value"];
+    const value = getAbapValue(source instanceof abap.types.FieldSymbol ? source.getPointer() : source, parameter.type);
+    const context = runtime.context();
+    const views = (context.sqlViews ??= new Map());
+    const given = views.get(entity.name) ?? new Map<string, CanonicalValue>();
+    views.set(entity.name, given.set(parameter.name, value));
+    const session = { user: context.user.abapName, language: context.language, date: new Date().toISOString().slice(0, 10) };
+    // the parameters with a system field may be left out; those of the views it reads follow
+    for (const [setting, text] of viewParameterSettings(model.model, entity, given, session, () => undefined)) {
+      (context.sqlParameters ??= new Map()).set(setting, text);
+    }
   };
 
   // INSERT|UPDATE|MODIFY|DELETE dbtab FROM [TABLE] @source, without MAPPING FROM ENTITY (D102)

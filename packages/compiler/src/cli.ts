@@ -44,6 +44,8 @@ export const OPTIONS: Readonly<Record<string, { type: "string" | "boolean"; shor
   host: { type: "string" },
   json: { type: "boolean" },
   "fe-check": { type: "boolean" },
+  inspect: { type: "boolean" },
+  "inspect-port": { type: "string" },
   prefix: { type: "string" },
   description: { type: "string" },
   check: { type: "boolean" },
@@ -82,7 +84,9 @@ Usage:
                                                  launchpad (default port 8090), all rebuilt on change
   rapt dev   <src> [--port <n>] [--out <dir>]    build, run with an embedded database, rebuild on change;
                                                  --fe-check: where to point an SAP Fiori elements application,
-                                                 run locally under your own SAP license (D79)
+                                                 run locally under your own SAP license (D79);
+                                                 --inspect [--inspect-port <n>]: a debugger stops in the ABAP
+                                                 of the behavior pools (default port 9229)
   rapt test  <src> [--filter <text>]…            run the ABAP Unit tests (test classes FOR TESTING) on a fresh
                                                  database in memory; exit code 1 when a test does not pass;
                                                  --list: their names and places, nothing runs
@@ -262,7 +266,7 @@ export async function main(argv: string[]): Promise<number> {
   if (typeof parsed.values["runtime"] === "string") options.runtimeDir = parsed.values["runtime"];
 
   if (command === "dev") {
-    return dev(source, options, parsed.values["out"], parsed.values["port"], parsed.values["json"] === true, parsed.values["host"], parsed.values["fe-check"] === true);
+    return dev(source, options, parsed.values["out"], parsed.values["port"], parsed.values["json"] === true, parsed.values["host"], parsed.values["fe-check"] === true, parsed.values["inspect"] === true || parsed.values["inspect-port"] !== undefined ? (parsed.values["inspect-port"] ?? "9229") : undefined);
   }
   const json = parsed.values["json"] === true;
   if (command === "test") {
@@ -743,7 +747,7 @@ function writeJson(command: string, root: string, diagnostics: Diagnostics, ok: 
 }
 
 /** rapt dev: runs until SIGINT or SIGTERM. */
-async function dev(source: string, generate: GenerateOptions, out: unknown, port: unknown, json: boolean, host: unknown, feCheck: boolean): Promise<number> {
+async function dev(source: string, generate: GenerateOptions, out: unknown, port: unknown, json: boolean, host: unknown, feCheck: boolean, inspect: unknown): Promise<number> {
   const options: DevOptions = { ...generate };
   if (feCheck) options.feCheck = true;
   if (typeof host === "string") options.host = host;
@@ -756,6 +760,14 @@ async function dev(source: string, generate: GenerateOptions, out: unknown, port
       return 2;
     }
     options.port = value;
+  }
+  if (typeof inspect === "string") {
+    const value = Number(inspect);
+    if (!Number.isInteger(value) || value <= 0 || value > 65535) {
+      process.stderr.write(`invalid --inspect-port ${inspect}\n`);
+      return 2;
+    }
+    options.inspect = value;
   }
   const session = new DevSession(source, options);
   const stopped = new Promise<void>((resolve) => {

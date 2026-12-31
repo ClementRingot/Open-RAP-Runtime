@@ -265,7 +265,7 @@ describe("ABAP generation of the fixture", () => {
       "    UPDATE zrt_travel FROM TABLE @update-travel INDICATORS SET STRUCTURE %control MAPPING FROM ENTITY.",
       "    DELETE zrt_booking FROM TABLE @delete-booking MAPPING FROM ENTITY.",
       "    DATA ls_travel TYPE zrt_travel.",
-      "    UPDATE zrt_travel SET description = @ls_travel-description WHERE travel_uuid = @ls_travel-travel_uuid.",
+      "    UPDATE zrt_travel SET description = @( zrap_eml=>sql_value( ls_travel-description ) ) WHERE travel_uuid = @ls_travel-travel_uuid.",
       "    INSERT zrt_travel FROM @ls_travel.",
       "    MODIFY zrt_travel FROM TABLE @( VALUE #( ( ls_travel ) ) ).",
       "    INSERT INTO zrt_travel VALUES @ls_travel.",
@@ -286,7 +286,8 @@ describe("ABAP generation of the fixture", () => {
     expect(rewritten).toContain("zrap_eml=>sql_write_table( operation = `MODIFY` table = `ZRT_TRAVEL` rows = VALUE #( ( ls_travel ) ) ).");
     expect(rewritten).toContain("zrap_eml=>sql_write_table( operation = `DELETE` table = `ZRT_TRAVEL` row = ls_travel ).");
     expect(rewritten.match(/sql_write_table\( operation = `INSERT`/g)).toHaveLength(2);
-    expect(rewritten).toContain("UPDATE zrt_travel SET description = @ls_travel-description WHERE travel_uuid = @ls_travel-travel_uuid.");
+    // D218: the value of a SET, exactly
+    expect(rewritten).toContain("UPDATE zrt_travel SET description = @( zrap_eml=>sql_value( ls_travel-description ) ) WHERE travel_uuid = @ls_travel-travel_uuid.");
     // no saver, a saver without save option
     const missing = await generate({ "zrt_r_travel.bdef.asbdef": additional });
     expect(missing.diagnostics).toContainEqual(expect.objectContaining({ code: "ABP002", message: expect.stringContaining("needs a saver class") }));

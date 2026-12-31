@@ -331,7 +331,7 @@ export type AppDevEvent =
   | { type: "error"; message: string }
   | { type: "failed"; running: boolean }
   | { type: "database-reset" }
-  | { type: "ready"; url: string }
+  | { type: "ready"; url: string; inspect?: number }
   | { type: "server-failed" }
   | { type: "server-stopped"; code: number }
   | { type: "log"; stream: "stdout" | "stderr"; line: string };
@@ -346,8 +346,31 @@ export type DevEvent =
   | { type: "launchpad-failed"; message: string };
 
 /** `rapt dev <root>`: one application. */
-export function devArgs(root: string, port: number): string[] {
-  return ["dev", root, "--port", String(port), "--json"];
+export function devArgs(root: string, port: number, inspect?: number): string[] {
+  return ["dev", root, "--port", String(port), "--json", ...(inspect === undefined ? [] : ["--inspect", "--inspect-port", String(inspect)])];
+}
+
+/**
+ * The debug session of a business object (D219): the JavaScript debugger of VS Code on the server
+ * of `rapt dev --inspect`. Its breakpoints are in the ABAP files, by the source maps of the
+ * modules; it steps over what is not ABAP of the project (the runtime, the generated classes) and
+ * attaches again when a save has restarted the server.
+ */
+export function debugConfiguration(root: string, inspect: number, name = "RAP: debug the ABAP code"): Record<string, unknown> & { type: string; request: string; name: string } {
+  const generated = `${root.replace(/\\/g, "/")}/.rapt/dev`;
+  return {
+    type: "node",
+    request: "attach",
+    name,
+    address: "127.0.0.1",
+    port: inspect,
+    restart: true,
+    timeout: 60_000,
+    sourceMaps: true,
+    outFiles: [`${generated}/abap/**/*.mjs`],
+    resolveSourceMapLocations: [`${generated}/abap/**`],
+    skipFiles: ["<node_internals>/**", "**/node_modules/**", `${generated}/*.mjs`, `${generated}/abap/src/**`, "**/packages/runtime/**", "**/vendor/**"],
+  };
 }
 
 /** `rapt launchpad dev <launchpad.json>`: the launchpad and each application with sources (D75). */

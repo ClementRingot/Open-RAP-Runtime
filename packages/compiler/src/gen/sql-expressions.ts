@@ -1,5 +1,6 @@
 /** PostgreSQL of the calculated elements (D67). */
 
+import { cdsSqlFunction } from "./sql-abap-functions.js";
 import { isCharacterLike, isNumeric, type AbapType, type CdsCondition, type CdsExpression } from "@open-rap/model";
 
 /** D103: `$session.system_language`, the one-letter language the runtime sets on each read and LUW. */
@@ -115,6 +116,14 @@ function cast(sql: string, from: AbapType, to: AbapType, sqlType: (t: AbapType) 
     // ABAP: an initial character value converts to 0
     return `coalesce(nullif(btrim(${text(sql)}), ''), '0')::${sqlType(to)}`;
   }
+  // D220: DEC( 15 ), the time stamps of the SQL functions, and the time stamp of a data element
+  const stamps = (t: AbapType): boolean => t.kind === "timestamp" || t.kind === "timestampl";
+  if (from.kind === "dec" && stamps(to)) {
+    return `(${cdsSqlFunction("stamp")}(${sql}) AT TIME ZONE 'UTC')`;
+  }
+  if (stamps(from) && isNumeric(to)) {
+    return `${stampNumber(sql)}::${sqlType(to)}`;
+  }
   return `(${sql})::${sqlType(to)}`;
 }
 
@@ -159,8 +168,72 @@ function functionCall(e: Extract<CdsExpression, { kind: "function" }>, render: (
       return `(${b ?? "NULL"} - ${a})`;
     case "dats_add_days":
       return `(${a} + (${b ?? "0"})::integer)`;
+    case "instr":
+      return `strpos(rtrim(${text(a)}), ${text(b ?? "''")})`;
+    case "lpad":
+    case "rpad":
+      return `${e.name}(rtrim(${text(a)}), ${b ?? "1"}, ${text(c ?? "''")})`;
+    default:
+      return dateTimeFunction(e, render);
   }
 }
+
+/**
+ * D220: the functions of dates, times and time stamps: those of ABAP SQL (D217), whose values are
+ * in ABAP form. The columns of the tables are converted for the call, and its result back. An
+ * initial date or time is NULL in the database: on_error 'INITIAL' is 'NULL' for them.
+ */
+function dateTimeFunction(e: Extract<CdsExpression, { kind: "function" }>, render: (x: CdsExpression) => string): string {
+  const fn = cdsSqlFunction(e.name);
+  const [a, b, c] = e.args;
+  const date = (x: CdsExpression | undefined): string => (x === undefined ? "NULL" : x.type.kind === "dats" ? `coalesce(to_char(${render(x)}, 'YYYYMMDD'), '00000000')` : text(render(x)));
+  const time = (x: CdsExpression | undefined): string => (x === undefined ? "NULL" : x.type.kind === "tims" ? `coalesce(to_char(${render(x)}, 'HH24MISS'), '000000')` : text(render(x)));
+  const stamp = (x: CdsExpression | undefined): string => (x === undefined ? "NULL" : x.type.kind === "timestamp" || x.type.kind === "timestampl" ? stampNumber(render(x)) : `(${render(x)})::numeric`);
+  const zone = (x: CdsExpression | undefined): string => (x === undefined ? "''" : text(render(x)));
+  const last = e.args[e.args.length - 1];
+  const onError = last?.kind === "literal" ? String(last.value) : "FAIL";
+  const mode = onError === "FAIL" ? "0" : "1";
+  const number = (sql: string): string => (onError === "INITIAL" ? `coalesce(${sql}, 0)` : sql);
+  const toDate = (sql: string): string => `${cdsSqlFunction("date")}(${sql})`;
+  switch (e.name) {
+    case "dats_is_valid":
+      return `${fn}(${date(a)})`;
+    case "tims_is_valid":
+      return `${fn}(${time(a)})`;
+    case "tstmp_is_valid":
+      return `${fn}(${stamp(a)})`;
+    case "dats_add_months": {
+      const months = `(${b === undefined ? "0" : render(b)})::integer`;
+      const result = toDate(`${fn}(${date(a)}, ${months}, ${mode})`);
+      return onError === "UNCHANGED" && a !== undefined ? `coalesce(${result}, ${render(a)})` : result;
+    }
+    case "tstmp_current_utctimestamp":
+      return `${fn}()`;
+    case "utcl_current":
+      return "statement_timestamp()";
+    case "tstmp_seconds_between":
+      return number(`${fn}(${stamp(a)}, ${stamp(b)}, ${mode})`);
+    case "tstmp_add_seconds":
+      return number(`${fn}(${stamp(a)}, (${b === undefined ? "0" : render(b)})::numeric, ${mode})`);
+    case "tstmp_to_dats":
+      return toDate(`${fn}(${stamp(a)}, ${zone(b)}, ${mode})`);
+    case "tstmp_to_tims":
+      return `${cdsSqlFunction("time")}(${fn}(${stamp(a)}, ${zone(b)}, ${mode}))`;
+    case "tstmp_to_dst":
+      return onError === "INITIAL" ? `coalesce(${fn}(${stamp(a)}, ${zone(b)}, 1), '')` : `${fn}(${stamp(a)}, ${zone(b)}, ${mode})`;
+    case "dats_tims_to_tstmp":
+      return number(`${fn}(${date(a)}, ${time(b)}, ${zone(c)}, ${mode})`);
+    case "abap_system_timezone":
+      return "'UTC'";
+    case "abap_user_timezone":
+      return `coalesce(nullif(current_setting('rapt.timezone', true), ''), 'UTC')`;
+    default:
+      return "NULL";
+  }
+}
+
+/** A time stamp of the database as the number of ABAP, 0 for an initial one. */
+const stampNumber = (sql: string): string => `coalesce(to_char(${sql} AT TIME ZONE 'UTC', 'YYYYMMDDHH24MISS')::numeric, 0)`;
 
 export function renderCondition(c: CdsCondition, sqlType: (t: AbapType) => string, refs: SqlRefs): string {
   const render = (x: CdsExpression): string => renderExpression(x, sqlType, refs);

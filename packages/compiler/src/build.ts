@@ -40,6 +40,8 @@ export interface GenerateOptions extends BuildOptions {
   scaffold?: boolean;
   /** D185: compile the ABAP Unit test classes too, listed in `abap/tests.json` (`rapt test`; default false). */
   tests?: boolean;
+  /** D219: source maps from the generated modules to the ABAP files of the project (`rapt dev --inspect`; default false). */
+  sourceMaps?: boolean;
   /** Folder of the @open-rap/runtime package to embed (default: next to the compiler). */
   runtimeDir?: string;
 }
@@ -61,7 +63,7 @@ async function generate(project: Project, options: GenerateOptions): Promise<Bui
   if (diagnostics.hasErrors()) {
     return { diagnostics, model, files: [] };
   }
-  const abap = await generateAbap(project, model, diagnostics, { transpile: options.transpile !== false, tests: options.tests === true });
+  const abap = await generateAbap(project, model, diagnostics, { transpile: options.transpile !== false, tests: options.tests === true, ...(options.sourceMaps === true ? { sourceMaps: project.root } : {}) });
   if (abap === undefined || diagnostics.hasErrors()) {
     return { diagnostics, model, files: [] };
   }

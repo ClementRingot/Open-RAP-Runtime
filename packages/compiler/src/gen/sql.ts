@@ -26,6 +26,7 @@ import {
   storedInDraft,
 } from "@open-rap/model";
 import { standardRows, standardSql } from "../standard/index.js";
+import { abapSqlFunctions, cdsSqlFunction, cdsSqlFunctions } from "./sql-abap-functions.js";
 import { calculatedColumn, renderCondition, renderExpression, SESSION_LANGUAGE_SQL, type SqlRefs } from "./sql-expressions.js";
 
 export function quoteIdentifier(name: string): string {
@@ -406,6 +407,8 @@ function createView(model: Model, entity: EntityModel): string {
   return `CREATE VIEW ${quoteIdentifier(entity.sqlView ?? "")} AS ${selectSql(model, entity)}${branches};\n`;
 }
 
+const JOIN_KEYWORDS = { inner: "INNER JOIN", left: "LEFT OUTER JOIN", right: "RIGHT OUTER JOIN" } as const;
+
 /** The SELECT of a view entity; `castTo`: the fields of the first branch of a UNION (D106). */
 function selectSql(model: Model, entity: EntityModel, castTo?: FieldModel[]): string {
   const source = entity.source ?? "";
@@ -448,7 +451,10 @@ function selectSql(model: Model, entity: EntityModel, castTo?: FieldModel[]): st
     entity.joins === undefined
       ? ""
       : ` AS ${quoteIdentifier(entity.joins.alias.toLowerCase())}${entity.joins.sources
-          .map((j) => `\n${j.kind === "left" ? "LEFT OUTER JOIN" : "INNER JOIN"} ${quoteIdentifier(joinedRelation(model, j))} AS ${quoteIdentifier(j.alias.toLowerCase())} ON ${j.on === undefined ? "TRUE" : renderCondition(j.on, sqlType, refs)}`)
+          .map((j) => {
+            const relation = `${quoteIdentifier(joinedRelation(model, j))} AS ${quoteIdentifier(j.alias.toLowerCase())}`;
+            return j.kind === "cross" ? `\nCROSS JOIN ${relation}` : `\n${JOIN_KEYWORDS[j.kind]} ${relation} ON ${j.on === undefined ? "TRUE" : renderCondition(j.on, sqlType, refs)}`;
+          })
           .join("")}`;
   // D105: GROUP BY and HAVING of a view entity with aggregates
   const groupBy = entity.groupBy === undefined ? "" : `\nGROUP BY ${entity.groupBy.map((g) => renderExpression(g, sqlType, refs)).join(", ")}`;
@@ -703,7 +709,7 @@ function abapSqlWriteTrigger(table: TableModel): string {
  * entity, column names in lower case. Recreated with the schema.
  */
 function abapSqlSchema(model: Model, views: EntityModel[]): string[] {
-  const statements = [`DROP SCHEMA IF EXISTS ${quoteIdentifier(ABAP_SQL_SCHEMA)} CASCADE;\nCREATE SCHEMA ${quoteIdentifier(ABAP_SQL_SCHEMA)};\n`, ABAP_SQL_FUNCTIONS(quoteIdentifier(ABAP_SQL_SCHEMA))];
+  const statements = [`DROP SCHEMA IF EXISTS ${quoteIdentifier(ABAP_SQL_SCHEMA)} CASCADE;\nCREATE SCHEMA ${quoteIdentifier(ABAP_SQL_SCHEMA)};\n`, ABAP_SQL_FUNCTIONS(quoteIdentifier(ABAP_SQL_SCHEMA)), abapSqlFunctions(quoteIdentifier(ABAP_SQL_SCHEMA))];
   for (const table of model.tables) {
     const columns = table.columns.filter((c) => !c.client).map((c) => ({ expression: quoteIdentifier(c.name), type: c.type, name: c.name }));
     statements.push(abapSqlViewStatement(table.name, columns, table.name));
@@ -749,8 +755,13 @@ export function generateSql(model: Model): SqlOutput {
       : `-- the release of the component ${t.component} the application is built on (D160)\n${releaseLine(t.component, t.release)}${componentRelation(t.component, t.name, t.columns, t.source)}`,
   );
   const viewStatements = [...(views.some((v) => v.hierarchy !== undefined) ? [HIERARCHY_ERROR] : []), ...views.map((v) => createView(model, v))];
+  const draftViewStatements = draftViews(model);
+  // D220: the functions of the dates and time stamps, when a view calls one
+  if ([...viewStatements, ...draftViewStatements].some((s) => s.includes(cdsSqlFunction("").slice(0, -1)))) {
+    viewStatements.unshift(cdsSqlFunctions());
+  }
   const abapSql = abapSqlSchema(model, views);
-  const schema = [header, "-- tables", ...tables, ...standardData(model), "-- compositions", ...foreignKeys(model), ...[frameworkTables(model)].filter((t) => t !== ""), ...releaseTable(model), ...draftTables(model), "-- CDS views", drop, ...proxyStatements, ...componentChangeNumbers(model), ...viewStatements, ...draftViews(model), "-- ABAP SQL of the behavior pools (values in ABAP form)", ...abapSql].join("\n");
+  const schema = [header, "-- tables", ...tables, ...standardData(model), "-- compositions", ...foreignKeys(model), ...[frameworkTables(model)].filter((t) => t !== ""), ...releaseTable(model), ...draftTables(model), "-- CDS views", drop, ...proxyStatements, ...componentChangeNumbers(model), ...viewStatements, ...draftViewStatements, "-- ABAP SQL of the behavior pools (values in ABAP form)", ...abapSql].join("\n");
   return { schema, tables: own.map((t) => t.name), views: views.map((v) => v.sqlView ?? "") };
 }
 

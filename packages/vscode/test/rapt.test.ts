@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { agentServers, appLabel, bindingKind, bindingName, bindingNames, BINDING_TYPES, newArgs, templateArgs, SERVICE_KINDS, appRoots, devArgs, devContext, feedbackUrl, launchpadDevArgs, terminalShims, DevProcess, GENERATE_KINDS, groupObjects, launchpadNotice, launchpadSources, menuContext, projectObjects, unchosenFloorplans, wizardArgs, workspaceLaunchpad, type CatalogEntry, type LaunchpadAddResult, diagnosticPath, findProjectRoot, LineSplitter, parseDevEvent, position, resolveCli, runJson, summary, type DevEvent } from "../src/rapt.js";
+import { agentServers, appLabel, bindingKind, bindingName, bindingNames, BINDING_TYPES, newArgs, templateArgs, SERVICE_KINDS, appRoots, debugConfiguration, devArgs, devContext, feedbackUrl, launchpadDevArgs, terminalShims, DevProcess, GENERATE_KINDS, groupObjects, launchpadNotice, launchpadSources, menuContext, projectObjects, unchosenFloorplans, wizardArgs, workspaceLaunchpad, type CatalogEntry, type LaunchpadAddResult, diagnosticPath, findProjectRoot, LineSplitter, parseDevEvent, position, resolveCli, runJson, summary, type DevEvent } from "../src/rapt.js";
 import { freePort } from "../../compiler/test/helpers.js";
 
 const REPO = fileURLToPath(new URL("../../../", import.meta.url));
@@ -67,6 +67,7 @@ describe("rapt from the extension", () => {
     expect(devContext({ mode: "launchpad" })).toEqual({ "rapt.devRunning": true, "rapt.devReady": false, "rapt.devMode": "launchpad" });
     expect(devContext({ mode: "app", url: "http://localhost:8080/" })).toEqual({ "rapt.devRunning": true, "rapt.devReady": true, "rapt.devMode": "app" });
     expect(devArgs("/w/bo", 8080)).toEqual(["dev", "/w/bo", "--port", "8080", "--json"]);
+    expect(devArgs("/w/bo", 8080, 9229)).toEqual(["dev", "/w/bo", "--port", "8080", "--json", "--inspect", "--inspect-port", "9229"]);
     expect(launchpadDevArgs("/w/launchpad.json")).toEqual(["launchpad", "dev", "/w/launchpad.json", "--json"]);
   });
 
@@ -301,5 +302,19 @@ describe("the creation wizard and the objects view (D61)", () => {
       path.join(w, "projects", "src", "zpr_r_project.ddls.asddls"),
     ];
     expect(appRoots(files)).toEqual([path.join(w, "expense-analytics"), path.join(w, "helpdesk")]);
+  });
+});
+
+describe("the debugger (D219)", () => {
+  it("attaches the JavaScript debugger to rapt dev, with the modules whose source maps name the ABAP files", () => {
+    const configuration = debugConfiguration("C:\\w\\bo", 9230);
+    expect(configuration).toMatchObject({ type: "node", request: "attach", address: "127.0.0.1", port: 9230, restart: true, sourceMaps: true });
+    expect(configuration["outFiles"]).toEqual(["C:/w/bo/.rapt/dev/abap/**/*.mjs"]);
+  });
+
+  it("is a debug type of the ABAP files", () => {
+    const { contributes } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { contributes: { breakpoints: unknown; debuggers: Array<{ type: string; languages: string[] }> } };
+    expect(contributes.breakpoints).toEqual([{ language: "abap" }]);
+    expect(contributes.debuggers.map(({ type, languages }) => ({ type, languages }))).toEqual([{ type: "rapt", languages: ["abap"] }]);
   });
 });

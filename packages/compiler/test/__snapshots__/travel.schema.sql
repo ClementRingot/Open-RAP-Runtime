@@ -137,6 +137,109 @@ CREATE FUNCTION "rapt_abap"."to_uuid"(v text) RETURNS uuid LANGUAGE sql IMMUTABL
 CREATE FUNCTION "rapt_abap"."to_bytea"(v text) RETURNS bytea LANGUAGE sql IMMUTABLE AS
   $f$ SELECT CASE WHEN coalesce(btrim(v), '') = '' OR btrim(v) ~ '^0+$' THEN NULL ELSE decode(btrim(v), 'hex') END $f$;
 
+CREATE FUNCTION "rapt_abap"."sql_error"(on_error integer, message text) RETURNS text LANGUAGE plpgsql VOLATILE AS $f$
+BEGIN
+  IF on_error = 1 THEN RETURN NULL; END IF;
+  RAISE EXCEPTION USING ERRCODE = '22007', MESSAGE = message;
+END
+$f$;
+CREATE FUNCTION "rapt_abap"."sql_date"(v text) RETURNS date LANGUAGE sql IMMUTABLE STRICT AS
+  $f$ SELECT CASE WHEN v ~ '^\d{8}$' AND v >= '00010101' AND substr(v, 5, 2) BETWEEN '01' AND '12' THEN
+    CASE WHEN substr(v, 7, 2)::int BETWEEN 1 AND extract(day FROM make_date(substr(v, 1, 4)::int, substr(v, 5, 2)::int, 1) + interval '1 month' - interval '1 day')
+      THEN make_date(substr(v, 1, 4)::int, substr(v, 5, 2)::int, substr(v, 7, 2)::int) END END $f$;
+CREATE FUNCTION "rapt_abap"."sql_time"(v text) RETURNS time LANGUAGE sql IMMUTABLE STRICT AS
+  $f$ SELECT CASE WHEN v ~ '^([01]\d|2[0-3])[0-5]\d[0-5]\d$' THEN make_time(substr(v, 1, 2)::int, substr(v, 3, 2)::int, substr(v, 5, 2)::int) END $f$;
+CREATE FUNCTION "rapt_abap"."sql_stamp"(v numeric) RETURNS timestamp LANGUAGE sql IMMUTABLE STRICT AS
+  $f$ SELECT "rapt_abap"."sql_date"(left(lpad(trunc(v)::text, 14, '0'), 8)) + "rapt_abap"."sql_time"(right(lpad(trunc(v)::text, 14, '0'), 6)) $f$;
+CREATE FUNCTION "rapt_abap"."sql_zone"(v text) RETURNS text LANGUAGE sql IMMUTABLE STRICT AS
+  $f$ SELECT CASE upper(btrim(v)) WHEN '' THEN 'UTC' WHEN 'UTC' THEN 'Etc/UTC' WHEN 'GMTUK' THEN 'Europe/London' WHEN 'CET' THEN 'Europe/Paris' WHEN 'EET' THEN 'Europe/Athens' WHEN 'RUS03' THEN 'Europe/Moscow' WHEN 'UAE' THEN 'Asia/Dubai' WHEN 'INDIA' THEN 'Asia/Kolkata' WHEN 'CHINA' THEN 'Asia/Shanghai' WHEN 'SINGAP' THEN 'Asia/Singapore' WHEN 'JAPAN' THEN 'Asia/Tokyo' WHEN 'AUSNSW' THEN 'Australia/Sydney' WHEN 'NZTA' THEN 'Pacific/Auckland' WHEN 'BRAZIL' THEN 'America/Sao_Paulo' WHEN 'EST' THEN 'America/New_York' WHEN 'CST' THEN 'America/Chicago' WHEN 'MST' THEN 'America/Denver' WHEN 'PST' THEN 'America/Los_Angeles' WHEN 'ALAW' THEN 'America/Anchorage' WHEN 'HAW' THEN 'Pacific/Honolulu' END $f$;
+CREATE FUNCTION "rapt_abap"."sql_concat"(a text, b text) RETURNS text LANGUAGE sql IMMUTABLE STRICT AS
+  $f$ SELECT rtrim(rtrim(a) || rtrim(b)) $f$;
+CREATE FUNCTION "rapt_abap"."sql_concat_with_space"(a text, b text, spaces integer) RETURNS text LANGUAGE sql IMMUTABLE STRICT AS
+  $f$ SELECT rtrim(rtrim(a) || repeat(' ', spaces) || rtrim(b)) $f$;
+CREATE FUNCTION "rapt_abap"."sql_initcap"(a text) RETURNS text LANGUAGE sql IMMUTABLE STRICT AS
+  $f$ SELECT initcap(rtrim(a)) $f$;
+CREATE FUNCTION "rapt_abap"."sql_instr"(a text, sub text) RETURNS integer LANGUAGE sql IMMUTABLE STRICT AS
+  $f$ SELECT strpos(rtrim(a), sub) $f$;
+CREATE FUNCTION "rapt_abap"."sql_left"(a text, len integer) RETURNS text LANGUAGE sql IMMUTABLE STRICT AS
+  $f$ SELECT left(rtrim(a), greatest(len, 0)) $f$;
+CREATE FUNCTION "rapt_abap"."sql_right"(a text, len integer) RETURNS text LANGUAGE sql IMMUTABLE STRICT AS
+  $f$ SELECT right(rtrim(a), greatest(len, 0)) $f$;
+CREATE FUNCTION "rapt_abap"."sql_length"(a text) RETURNS integer LANGUAGE sql IMMUTABLE STRICT AS
+  $f$ SELECT length(rtrim(a)) $f$;
+CREATE FUNCTION "rapt_abap"."sql_lpad"(a text, len integer, src text) RETURNS text LANGUAGE sql IMMUTABLE STRICT AS
+  $f$ SELECT lpad(rtrim(a), greatest(len, 0), src) $f$;
+CREATE FUNCTION "rapt_abap"."sql_rpad"(a text, len integer, src text) RETURNS text LANGUAGE sql IMMUTABLE STRICT AS
+  $f$ SELECT rpad(rtrim(a), greatest(len, 0), src) $f$;
+CREATE FUNCTION "rapt_abap"."sql_ltrim"(a text, chars text) RETURNS text LANGUAGE sql IMMUTABLE STRICT AS
+  $f$ SELECT ltrim(rtrim(a), chars) $f$;
+CREATE FUNCTION "rapt_abap"."sql_rtrim"(a text, chars text) RETURNS text LANGUAGE sql IMMUTABLE STRICT AS
+  $f$ SELECT rtrim(rtrim(a), chars) $f$;
+CREATE FUNCTION "rapt_abap"."sql_replace"(a text, b text, c text) RETURNS text LANGUAGE sql IMMUTABLE STRICT AS
+  $f$ SELECT replace(rtrim(a), rtrim(b), rtrim(c)) $f$;
+CREATE FUNCTION "rapt_abap"."sql_substring"(a text, pos integer, len integer) RETURNS text LANGUAGE sql IMMUTABLE STRICT AS
+  $f$ SELECT substr(rtrim(a), pos, greatest(len, 0)) $f$;
+CREATE FUNCTION "rapt_abap"."sql_locate"(a text, sub text, "start" integer DEFAULT 1, occ integer DEFAULT 1) RETURNS integer LANGUAGE plpgsql IMMUTABLE AS $f$
+DECLARE
+  step integer := CASE WHEN "start" < 0 THEN -1 ELSE 1 END;
+  pos integer := CASE WHEN "start" < 0 THEN length(a) + "start" + 1 ELSE greatest(coalesce("start", 1), 1) END;
+  found_count integer := 0;
+BEGIN
+  IF a IS NULL OR sub IS NULL OR sub = '' OR occ IS NULL OR occ < 1 THEN RETURN 0; END IF;
+  WHILE pos BETWEEN 1 AND length(a) LOOP
+    IF substr(a, pos, length(sub)) = sub THEN
+      found_count := found_count + 1;
+      IF found_count = occ THEN RETURN pos; END IF;
+    END IF;
+    pos := pos + step;
+  END LOOP;
+  RETURN 0;
+END
+$f$;
+CREATE FUNCTION "rapt_abap"."sql_div"(a numeric, b numeric) RETURNS numeric LANGUAGE sql IMMUTABLE STRICT AS
+  $f$ SELECT div(a, b) $f$;
+CREATE FUNCTION "rapt_abap"."sql_division"(a numeric, b numeric, decimals integer) RETURNS numeric LANGUAGE sql IMMUTABLE STRICT AS
+  $f$ SELECT round(a / b, decimals) $f$;
+CREATE FUNCTION "rapt_abap"."sql_round"(a numeric, pos integer) RETURNS numeric LANGUAGE sql IMMUTABLE STRICT AS
+  $f$ SELECT round(a, pos) $f$;
+CREATE FUNCTION "rapt_abap"."sql_round"(a double precision, pos integer) RETURNS double precision LANGUAGE sql IMMUTABLE STRICT AS
+  $f$ SELECT round(a::numeric, pos)::double precision $f$;
+CREATE FUNCTION "rapt_abap"."sql_dats_is_valid"(d text) RETURNS integer LANGUAGE sql IMMUTABLE AS
+  $f$ SELECT (d IS NOT NULL AND "rapt_abap"."sql_date"(d) IS NOT NULL)::int $f$;
+CREATE FUNCTION "rapt_abap"."sql_dats_days_between"(a text, b text) RETURNS integer LANGUAGE sql IMMUTABLE STRICT AS
+  $f$ SELECT coalesce("rapt_abap"."sql_date"(b), DATE '0001-01-01') - coalesce("rapt_abap"."sql_date"(a), DATE '0001-01-01') $f$;
+CREATE FUNCTION "rapt_abap"."sql_dats_add_days"(d text, days integer) RETURNS text LANGUAGE sql IMMUTABLE STRICT AS
+  $f$ SELECT CASE WHEN coalesce("rapt_abap"."sql_date"(d), DATE '0001-01-01') - DATE '0001-01-01' + days::bigint BETWEEN 0 AND DATE '9999-12-31' - DATE '0001-01-01'
+      THEN to_char(coalesce("rapt_abap"."sql_date"(d), DATE '0001-01-01') + days, 'YYYYMMDD') ELSE '00000000' END $f$;
+CREATE FUNCTION "rapt_abap"."sql_dats_add_months"(d text, months integer, on_error integer DEFAULT 0) RETURNS text LANGUAGE sql IMMUTABLE STRICT AS
+  $f$ SELECT CASE WHEN extract(year FROM coalesce("rapt_abap"."sql_date"(d), DATE '0001-01-01')) * 12 + extract(month FROM coalesce("rapt_abap"."sql_date"(d), DATE '0001-01-01')) - 1 + months BETWEEN 12 AND 119999
+      THEN to_char(coalesce("rapt_abap"."sql_date"(d), DATE '0001-01-01') + make_interval(months => months), 'YYYYMMDD')
+      ELSE "rapt_abap"."sql_error"(on_error, 'DATS_ADD_MONTHS: the result is not a valid date') END $f$;
+CREATE FUNCTION "rapt_abap"."sql_tims_is_valid"(t text) RETURNS integer LANGUAGE sql IMMUTABLE AS
+  $f$ SELECT (t IS NOT NULL AND "rapt_abap"."sql_time"(t) IS NOT NULL)::int $f$;
+CREATE FUNCTION "rapt_abap"."sql_tstmp_is_valid"(t numeric) RETURNS integer LANGUAGE sql IMMUTABLE AS
+  $f$ SELECT (t IS NOT NULL AND "rapt_abap"."sql_stamp"(t) IS NOT NULL)::int $f$;
+CREATE FUNCTION "rapt_abap"."sql_tstmp_current_utctimestamp"() RETURNS numeric LANGUAGE sql VOLATILE AS
+  $f$ SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYYMMDDHH24MISS')::numeric $f$;
+CREATE FUNCTION "rapt_abap"."sql_tstmp_seconds_between"(tstmp1 numeric, tstmp2 numeric, on_error integer DEFAULT 0) RETURNS numeric LANGUAGE sql IMMUTABLE STRICT AS
+  $f$ SELECT coalesce(extract(epoch FROM "rapt_abap"."sql_stamp"(tstmp2) - "rapt_abap"."sql_stamp"(tstmp1))::numeric, "rapt_abap"."sql_error"(on_error, 'TSTMP_SECONDS_BETWEEN: invalid time stamp')::numeric) $f$;
+CREATE FUNCTION "rapt_abap"."sql_tstmp_add_seconds"(tstmp numeric, seconds numeric, on_error integer DEFAULT 0) RETURNS numeric LANGUAGE sql IMMUTABLE STRICT AS
+  $f$ SELECT coalesce(CASE WHEN "rapt_abap"."sql_stamp"(tstmp) + make_interval(secs => seconds::double precision) BETWEEN TIMESTAMP '0001-01-01' AND TIMESTAMP '9999-12-31 23:59:59' THEN to_char("rapt_abap"."sql_stamp"(tstmp) + make_interval(secs => seconds::double precision), 'YYYYMMDDHH24MISS')::numeric END::numeric, "rapt_abap"."sql_error"(on_error, 'TSTMP_ADD_SECONDS: invalid time stamp')::numeric) $f$;
+CREATE FUNCTION "rapt_abap"."sql_tstmp_to_dats"(tstmp numeric, tzone text, on_error integer DEFAULT 0) RETURNS text LANGUAGE sql IMMUTABLE STRICT AS
+  $f$ SELECT coalesce(CASE WHEN ("rapt_abap"."sql_stamp"(tstmp) AT TIME ZONE 'UTC') AT TIME ZONE "rapt_abap"."sql_zone"(tzone) IS NOT NULL THEN to_char((("rapt_abap"."sql_stamp"(tstmp) AT TIME ZONE 'UTC') AT TIME ZONE "rapt_abap"."sql_zone"(tzone)), 'YYYYMMDD') END, "rapt_abap"."sql_error"(on_error, 'TSTMP_TO_DATS: invalid time stamp or time zone')) $f$;
+CREATE FUNCTION "rapt_abap"."sql_tstmp_to_tims"(tstmp numeric, tzone text, on_error integer DEFAULT 0) RETURNS text LANGUAGE sql IMMUTABLE STRICT AS
+  $f$ SELECT coalesce(CASE WHEN ("rapt_abap"."sql_stamp"(tstmp) AT TIME ZONE 'UTC') AT TIME ZONE "rapt_abap"."sql_zone"(tzone) IS NOT NULL THEN to_char((("rapt_abap"."sql_stamp"(tstmp) AT TIME ZONE 'UTC') AT TIME ZONE "rapt_abap"."sql_zone"(tzone)), 'HH24MISS') END, "rapt_abap"."sql_error"(on_error, 'TSTMP_TO_TIMS: invalid time stamp or time zone')) $f$;
+CREATE FUNCTION "rapt_abap"."sql_tstmp_to_dst"(tstmp numeric, tzone text, on_error integer DEFAULT 0) RETURNS text LANGUAGE sql IMMUTABLE STRICT AS
+  $f$ SELECT coalesce(CASE WHEN ("rapt_abap"."sql_stamp"(tstmp) AT TIME ZONE 'UTC') AT TIME ZONE "rapt_abap"."sql_zone"(tzone) IS NOT NULL THEN CASE WHEN (("rapt_abap"."sql_stamp"(tstmp) AT TIME ZONE 'UTC') AT TIME ZONE "rapt_abap"."sql_zone"(tzone)) - "rapt_abap"."sql_stamp"(tstmp) > least(((make_timestamp(extract(year FROM "rapt_abap"."sql_stamp"(tstmp))::int, 1, 1, 0, 0, 0) AT TIME ZONE 'UTC') AT TIME ZONE "rapt_abap"."sql_zone"(tzone) - make_timestamp(extract(year FROM "rapt_abap"."sql_stamp"(tstmp))::int, 1, 1, 0, 0, 0)), ((make_timestamp(extract(year FROM "rapt_abap"."sql_stamp"(tstmp))::int, 7, 1, 0, 0, 0) AT TIME ZONE 'UTC') AT TIME ZONE "rapt_abap"."sql_zone"(tzone) - make_timestamp(extract(year FROM "rapt_abap"."sql_stamp"(tstmp))::int, 7, 1, 0, 0, 0))) THEN 'X' ELSE '' END END, "rapt_abap"."sql_error"(on_error, 'TSTMP_TO_DST: invalid time stamp or time zone')) $f$;
+CREATE FUNCTION "rapt_abap"."sql_dats_tims_to_tstmp"("date" text, "time" text, tzone text, on_error integer DEFAULT 0) RETURNS numeric LANGUAGE sql IMMUTABLE STRICT AS
+  $f$ SELECT coalesce(to_char((("rapt_abap"."sql_date"("date") + "rapt_abap"."sql_time"("time")) AT TIME ZONE "rapt_abap"."sql_zone"(tzone)) AT TIME ZONE 'UTC', 'YYYYMMDDHH24MISS')::numeric, "rapt_abap"."sql_error"(on_error, 'DATS_TIMS_TO_TSTMP: invalid date, time or time zone')::numeric) $f$;
+CREATE FUNCTION "rapt_abap"."sql_utcl_current"() RETURNS text LANGUAGE sql STABLE AS
+  $f$ SELECT to_char(statement_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') $f$;
+CREATE FUNCTION "rapt_abap"."sql_utcl_add_seconds"(u text, seconds numeric) RETURNS text LANGUAGE sql IMMUTABLE STRICT AS
+  $f$ SELECT CASE WHEN btrim(u) = '' THEN '' ELSE to_char(btrim(u)::timestamp + seconds * interval '1 second', 'YYYY-MM-DD"T"HH24:MI:SS.US') END $f$;
+CREATE FUNCTION "rapt_abap"."sql_utcl_seconds_between"(a text, b text) RETURNS numeric LANGUAGE sql IMMUTABLE STRICT AS
+  $f$ SELECT extract(epoch FROM btrim(b)::timestamp - btrim(a)::timestamp)::numeric(21, 7) $f$;
+
 CREATE VIEW "rapt_abap"."zrt_booking" AS SELECT
   coalesce(upper(replace("booking_uuid"::text, '-', '')), '00000000000000000000000000000000')::bpchar AS "booking_uuid",
   coalesce(upper(replace("parent_uuid"::text, '-', '')), '00000000000000000000000000000000')::bpchar AS "parent_uuid",

@@ -65,6 +65,36 @@ const FUNCTIONS: Record<CdsFunctionName, number> = {
   floor: 1,
   dats_days_between: 2,
   dats_add_days: 3,
+  instr: 2,
+  lpad: 3,
+  rpad: 3,
+  dats_is_valid: 1,
+  dats_add_months: 3,
+  tims_is_valid: 1,
+  tstmp_is_valid: 1,
+  tstmp_current_utctimestamp: 0,
+  tstmp_seconds_between: 3,
+  tstmp_add_seconds: 3,
+  tstmp_to_dats: 4,
+  tstmp_to_tims: 4,
+  tstmp_to_dst: 4,
+  dats_tims_to_tstmp: 5,
+  utcl_current: 0,
+  abap_system_timezone: 2,
+  abap_user_timezone: 3,
+};
+
+/** The values of the parameter on_error of the date and time functions of CDS (D220). */
+const ON_ERROR: Partial<Record<CdsFunctionName, readonly string[]>> = {
+  dats_add_months: ["FAIL", "NULL", "INITIAL", "UNCHANGED"],
+  tstmp_seconds_between: ["FAIL", "NULL", "INITIAL"],
+  tstmp_add_seconds: ["FAIL", "NULL", "INITIAL"],
+  tstmp_to_dats: ["FAIL", "NULL", "INITIAL"],
+  tstmp_to_tims: ["FAIL", "NULL", "INITIAL"],
+  tstmp_to_dst: ["FAIL", "NULL", "INITIAL"],
+  dats_tims_to_tstmp: ["FAIL", "NULL", "INITIAL"],
+  abap_system_timezone: ["FAIL", "NULL", "INITIAL"],
+  abap_user_timezone: ["FAIL", "NULL", "INITIAL"],
 };
 
 const INT_RANK: Partial<Record<AbapType["kind"], number>> = { int1: 1, int2: 2, int4: 3, int8: 4 };
@@ -222,6 +252,18 @@ class Resolver {
         throw new ExpressionIssue("CDS004", `${text}: no hierarchy attribute ${rest[1] ?? ""} (hierarchy_rank, hierarchy_tree_size, hierarchy_parent_rank, hierarchy_level, hierarchy_is_cycle, hierarchy_is_orphan, node_id, parent_id)`);
       }
       return { kind: "node", attribute: node.attribute, type: { ...node.type } };
+    }
+    // D222: `Type.#CONSTANT`, a constant of a CDS enumerated type: its base value
+    if (rest.length === 2 && (rest[1] ?? "").startsWith("#")) {
+      const enumType = this.scope.dictionary.dataElement(rest[0] ?? "")?.enum;
+      if (enumType === undefined) {
+        throw new ExpressionIssue("CDS004", `${text}: ${rest[0] ?? ""} is no CDS enumerated type of the sources`);
+      }
+      const constant = enumType.values.find((v) => v.name.toUpperCase() === (rest[1] ?? "").slice(1).toUpperCase());
+      if (constant === undefined) {
+        throw new ExpressionIssue("CDS004", `${text}: ${enumType.name} has no constant ${(rest[1] ?? "").slice(1)} (${enumType.values.map((v) => v.name).join(", ")})`);
+      }
+      return { kind: "literal", value: constant.value, type: { ...enumType.base, enumType: enumType.name.toUpperCase() } };
     }
     if (head === "$SESSION") {
       const variable = (rest[1] ?? "").toLowerCase();
@@ -430,8 +472,49 @@ class Resolver {
         type = plain(a.type);
         break;
       case "dats_add_days":
+      case "dats_add_months":
+      case "tstmp_to_dats":
         type = { kind: "dats", length: 8 };
         break;
+      case "tstmp_to_tims":
+        type = { kind: "tims", length: 6 };
+        break;
+      case "tstmp_to_dst":
+        type = { kind: "char", length: 1 };
+        break;
+      case "abap_system_timezone":
+      case "abap_user_timezone":
+        type = { kind: "char", length: 6 };
+        break;
+      case "utcl_current":
+        type = { kind: "utclong" };
+        break;
+      case "tstmp_current_utctimestamp":
+      case "tstmp_seconds_between":
+      case "tstmp_add_seconds":
+      case "dats_tims_to_tstmp":
+        type = { kind: "dec", length: 15 };
+        break;
+      case "instr":
+      case "dats_is_valid":
+      case "tims_is_valid":
+      case "tstmp_is_valid":
+        type = { kind: "int4" };
+        break;
+      case "lpad":
+      case "rpad": {
+        const length = intLiteral(b);
+        if (length === undefined || length < 1 || length > 1333) {
+          throw new ExpressionIssue("CDS022", `${fn.toUpperCase()} needs an integer literal from 1 to 1333 as length`);
+        }
+        type = charOf(length);
+        break;
+      }
+    }
+    const allowed = ON_ERROR[fn];
+    const onError = args[args.length - 1];
+    if (allowed !== undefined && !(onError?.kind === "literal" && allowed.includes(String(onError.value)))) {
+      throw new ExpressionIssue("CDS022", `${fn.toUpperCase()}: the last argument on_error is one of the literals ${allowed.map((v) => `'${v}'`).join(", ")}`);
     }
     return { kind: "function", name: fn, args, type };
   }

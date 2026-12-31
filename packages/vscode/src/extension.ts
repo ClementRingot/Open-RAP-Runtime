@@ -12,6 +12,7 @@ import {
   appRoots,
   diagnosticPath,
   DevProcess,
+  debugConfiguration,
   devArgs,
   devContext,
   findProjectRoot,
@@ -77,6 +78,10 @@ let dev:
       roots: Map<string, string>;
       url?: string;
       opened?: boolean;
+      /** The port of the debugger (rapt dev --inspect, D219). */
+      inspect?: number;
+      /** The last build has no running server. */
+      failed?: boolean;
     }
   | undefined;
 /** Files with diagnostics, by project root (to clear them on the next run). */
@@ -902,6 +907,7 @@ function onDevEvent(root: string, event: DevEvent): void {
     case "ready":
       if (dev !== undefined) {
         dev.url = event.url;
+        dev.failed = false;
         setDevContext();
       }
       showStatus("$(radio-tower)", `RAP: ${new URL(event.url).host}`, "rapt.openUi", `${event.url}\nClick to open the application`);
@@ -913,9 +919,11 @@ function onDevEvent(root: string, event: DevEvent): void {
       }
       break;
     case "failed":
+      if (dev !== undefined) dev.failed = !event.running;
       showStatus("$(error)", event.running ? "RAP: errors (previous version running)" : "RAP: errors", "workbench.actions.view.problems");
       break;
     case "server-failed":
+      if (dev !== undefined) dev.failed = true;
       showStatus("$(error)", "RAP: the server did not start", "rapt.showLog");
       break;
     case "database-reset":
@@ -1055,12 +1063,49 @@ async function startSession(mode: "app" | "launchpad", root: string, args: strin
   });
 }
 
-async function devStart(root: string): Promise<void> {
+async function devStart(root: string, inspect?: number): Promise<boolean> {
   if (!(await ensureFloorplans(root))) {
-    return;
+    return false;
   }
   const port = config().get<number>("dev.port") ?? 8080;
-  await startSession("app", root, devArgs(root, port), (event) => onDevEvent(root, event));
+  await startSession("app", root, devArgs(root, port, inspect), (event) => onDevEvent(root, event));
+  if (dev !== undefined && inspect !== undefined) dev.inspect = inspect;
+  return true;
+}
+
+/** Resolves when the running session is ready, with false when it stops or does not start. */
+function devReady(): Promise<boolean> {
+  return new Promise((resolve) => {
+    const check = setInterval(() => {
+      if (dev === undefined || dev.url !== undefined || dev.failed === true) {
+        clearInterval(check);
+        resolve(dev?.url !== undefined);
+      }
+    }, 200);
+  });
+}
+
+/** "Debug the ABAP code" (D219): rapt dev with its debugger, then the debug session of VS Code. */
+async function debugAbap(root: string): Promise<void> {
+  const resolved = await debugSession(root);
+  if (resolved !== undefined) {
+    await vscode.debug.startDebugging(vscode.workspace.getWorkspaceFolder(vscode.Uri.file(root)), resolved);
+  }
+}
+
+/** Starts rapt dev --inspect on the project, unless it runs already, and gives the debug configuration. */
+async function debugSession(root: string, name?: string): Promise<vscode.DebugConfiguration | undefined> {
+  const inspect = config().get<number>("debug.port") ?? 9229;
+  if (dev?.mode !== "app" || dev.inspect !== inspect || !samePath(dev.root, root)) {
+    if (!(await devStart(root, inspect))) {
+      return undefined;
+    }
+  }
+  if (!(await devReady())) {
+    void vscode.window.showErrorMessage("RAP: rapt dev did not start, see the Problems panel and the Open RAP Runtime log.");
+    return undefined;
+  }
+  return debugConfiguration(root, inspect, name);
 }
 
 /**
@@ -1132,7 +1177,16 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.workspace.onDidRenameFiles(scheduleMenuContext),
     vscode.commands.registerCommand("rapt.check", withProject((root) => check(root))),
     vscode.commands.registerCommand("rapt.build", withProject(build)),
-    vscode.commands.registerCommand("rapt.devStart", withProject(devStart)),
+    vscode.commands.registerCommand("rapt.devStart", withProject(async (root) => void (await devStart(root)))),
+    vscode.commands.registerCommand("rapt.debug", withProject(debugAbap)),
+    // F5 with a configuration of type "rapt", or without a launch.json in an ABAP file
+    vscode.debug.registerDebugConfigurationProvider("rapt", {
+      provideDebugConfigurations: () => [{ type: "rapt", request: "launch", name: "RAP: debug the ABAP code" }],
+      resolveDebugConfiguration: async (folder, configuration) => {
+        const root = await project(typeof configuration["project"] === "string" ? vscode.Uri.file(configuration["project"]) : (vscode.window.activeTextEditor?.document.uri ?? folder?.uri));
+        return root === undefined ? undefined : debugSession(root, configuration.name || undefined);
+      },
+    }),
     vscode.commands.registerCommand("rapt.devStop", devStop),
     vscode.commands.registerCommand("rapt.openUi", async () => {
       if (dev?.url === undefined) {

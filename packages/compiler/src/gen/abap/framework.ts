@@ -488,6 +488,19 @@ const ZRAP_EML = `CLASS zrap_eml DEFINITION PUBLIC ABSTRACT FINAL.
                 table     TYPE string
                 rows      TYPE ANY TABLE OPTIONAL
                 row       TYPE any OPTIONAL.
+    "! A host variable in an expression of a select list (D217): its value for the next SELECT.
+    CLASS-METHODS sql_bind
+      IMPORTING name  TYPE string
+                value TYPE any.
+    "! An actual parameter of a view entity in FROM (D224), for the next SELECT.
+    CLASS-METHODS sql_parameter
+      IMPORTING view  TYPE string
+                name  TYPE string
+                value TYPE any.
+    "! A host variable of UPDATE dbtab SET col = @value (D218): its exact value as text.
+    CLASS-METHODS sql_value
+      IMPORTING value       TYPE any
+      RETURNING VALUE(text) TYPE string.
     "! DELETE DUPLICATES FROM itab [COMPARING …] (D180, ABAP 9.19): comparing is empty for the
     "! primary key, * for ALL FIELDS, else the components; the first row of each value stays.
     CLASS-METHODS delete_duplicates
@@ -578,6 +591,18 @@ CLASS zrap_eml IMPLEMENTATION.
   ENDMETHOD.
 
   METHOD sql_write.
+  ENDMETHOD.
+
+  METHOD sql_bind.
+    RETURN.
+  ENDMETHOD.
+
+  METHOD sql_parameter.
+    RETURN.
+  ENDMETHOD.
+
+  METHOD sql_value.
+    RETURN.
   ENDMETHOD.
 
   METHOD sql_write_table.

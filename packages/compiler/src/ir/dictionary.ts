@@ -3,7 +3,7 @@
 import { sqlName, type AbapType, type ColumnModel, type EnumTypeModel, type TableModel } from "@open-rap/model";
 import { catalogDataElement, ddicTypeKind, parseBuiltInType } from "../ddic/catalog.js";
 import { parseCdsTypeSource, type CdsTypeSource } from "../ddic/cds-types.js";
-import { readChdoXml, readDomaXml, readDtelXml, readTablXml, type ChdoXml, type DomaXml, type DtelXml, type TablXml } from "../ddic/xml.js";
+import { readChdoXml, readDomaXml, readDtelXml, readTablXml, type ChdoXml, type Dd03pField, type DomaXml, type DtelXml, type TablXml } from "../ddic/xml.js";
 import type { Diagnostics } from "../diagnostics.js";
 import { filesOfType, type Project, type SourceFile } from "../input/project.js";
 
@@ -336,6 +336,45 @@ export class Dictionary {
   }
 
   /**
+   * The fields of a table or structure, those of its included structures in their place (D221), with
+   * the suffix of the include; a field of a KEY include is a key field. The position of a field of an
+   * include is the one of the include.
+   */
+  private fieldsOf({ xml, file }: { xml: TablXml; file: SourceFile }, sink: Diagnostics, path: readonly string[] = []): Array<{ field: Dd03pField; location: { file: string; line: number } }> {
+    return xml.fields.flatMap((field, index) => {
+      const location = { file: file.path, line: file.fieldLines?.[field.fieldName] ?? lineOf(file.content, field.fieldName, index) };
+      if (field.include === undefined && !field.fieldName.startsWith(".")) {
+        return [{ field, location }];
+      }
+      const name = (field.include ?? "").toUpperCase();
+      const structure = this.tables.get(name);
+      if (structure === undefined) {
+        sink.error("DDIC003", `${xml.name}: unknown included structure ${name} (add its TABL to the sources)`, location);
+        return [];
+      }
+      if (name === xml.name.toUpperCase() || path.includes(name)) {
+        sink.error("DDIC003", `${xml.name}: the structure ${name} includes itself`, location);
+        return [];
+      }
+      // .INCLUDE, or .INCLU-<suffix>
+      const suffix = field.fieldName.toUpperCase().startsWith(".INCLU-") ? field.fieldName.slice(".INCLU-".length) : "";
+      const own = new Set(structure.xml.fields.map((f) => f.fieldName.toUpperCase()));
+      return this.fieldsOf(structure, sink, [...path, xml.name.toUpperCase()]).map(({ field: included }) => ({
+        location,
+        field: {
+          ...included,
+          fieldName: `${included.fieldName}${suffix}`,
+          key: field.key,
+          // the flag of a field stays only when the include has it
+          notNull: field.key || (field.notNull && included.notNull),
+          // a reference inside the structure is a field of the table
+          ...(included.refTable?.toUpperCase() === name && own.has((included.refField ?? "").toUpperCase()) ? { refTable: xml.name, refField: `${included.refField ?? ""}${suffix}` } : {}),
+        },
+      }));
+    });
+  }
+
+  /**
    * The table model of a dictionary table, with diagnostics on the TABL file (or on `sink`);
    * cached.
    */
@@ -351,10 +390,9 @@ export class Dictionary {
     }
     const { xml, file } = entry;
     const columns: ColumnModel[] = [];
-    xml.fields.forEach((field, index) => {
-      const location = { file: file.path, line: file.fieldLines?.[field.fieldName] ?? lineOf(file.content, field.fieldName, index) };
-      if (field.include !== undefined || field.fieldName.startsWith(".")) {
-        sink.error("DDIC003", `${xml.name}: include structures (${field.fieldName} ${field.include ?? ""}) are not supported`, location);
+    this.fieldsOf(entry, sink).forEach(({ field, location }) => {
+      if (columns.some((c) => c.name === field.fieldName.toLowerCase())) {
+        sink.error("DDIC003", `${xml.name}: the field ${field.fieldName} exists twice, once from an included structure (WITH SUFFIX gives its fields another name)`, location);
         return;
       }
       let type: AbapType | undefined;

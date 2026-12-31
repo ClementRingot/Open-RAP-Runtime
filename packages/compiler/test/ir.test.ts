@@ -231,16 +231,33 @@ describe("calculated elements (D67)", () => {
   it("reports the CDS definitions it does not compile, used or not (D196)", () => {
     const { diagnostics, model } = build({
       "zrt_tf.ddls.asddls": "define table function ZRT_TF returns { key a : abap.char(3); } implemented by method zcl_x=>m;\n",
-      "zrt_x.ddls.asddls": "extend view entity ZRT_R_Travel with { ZRT_TRAVEL.description as Zz }\n",
+      "zrt_x.ddls.asddls": "extend view entity ZRT_Nothing with { description as Zz }\n",
       "zrt_ext.ddls.asddls": "define external entity ZRT_EXT { key a : abap.char(3); } with federated data provided at runtime;\n",
     });
     expect(diagnostics.filter((d) => d.code !== "ABP003").map((d) => `${d.severity} ${d.file}:${d.line} ${d.code} ${d.message}`).sort()).toEqual([
       "error src/zrt_tf.ddls.asddls:1 CDS002 ZRT_TF: table functions are not supported (AMDP runs SQLScript, the language of SAP HANA)",
-      "error src/zrt_x.ddls.asddls:1 CDS002 ZRT_R_Travel: extend view entity is not supported: add its elements to the view",
+      "error src/zrt_x.ddls.asddls:1 CDS003 extend view entity ZRT_Nothing: unknown view ZRT_Nothing (no DDLS in the sources)",
       'warning src/zrt_ext.ddls.asddls:1 CDS002 ZRT_EXT: "define external entity" is not supported: this source is ignored',
     ]);
-    // the extension does not replace the view it extends
     expect(findEntity(model, "ZRT_R_Travel")?.fields.length).toBeGreaterThan(5);
+  });
+
+  it("adds the elements of extend view entity to the view, with their positions (D226)", () => {
+    const extend = (elements: string) =>
+      build({
+        "zrt_x.ddls.asddls": `extend view entity ZRT_R_Travel with\n  association [0..1] to ZRT_R_Booking as _First on $projection.TravelUUID = _First.TravelUUID\n{\n  @EndUserText.label: 'Shout'\n  upper( description ) as ZzShout,\n${elements}  _First\n}\n`,
+        "zrt_y.ddls.asddls": "extend view entity ZRT_C_Travel with {\n  ZRT_R_Travel.ZzShout\n}\n",
+      });
+    const { diagnostics, model } = extend("");
+    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    const names = findEntity(model, "ZRT_R_Travel")?.fields.map((f) => f.name) ?? [];
+    expect(names[names.length - 1]).toBe("ZzShout");
+    expect(findEntity(model, "ZRT_R_Travel")?.associations.map((a) => a.name)).toContain("_First");
+    expect(findEntity(model, "ZRT_C_Travel")?.fields.find((f) => f.name === "ZzShout")).toMatchObject({ baseField: "ZzShout" });
+    expect(extend("  nothing as ZzNothing,\n  travel_id as TravelID,\n").diagnostics.filter((d) => d.severity === "error").map((d) => `${d.file}:${d.line} ${d.code}`)).toEqual([
+      "src/zrt_x.ddls.asddls:7 CDS002",
+      "src/zrt_x.ddls.asddls:6 CDS004",
+    ]);
   });
 
   it("keeps CDS002 for what is not supported, naming the construct", () => {
@@ -259,7 +276,11 @@ describe("calculated elements (D67)", () => {
     expect(message("_Booking.BookingID as FirstBooking")).toEqual(["CDS002 ZRT_R_Travel.FirstBooking: _Booking.BookingID: _Booking is a to-many association: a path in the select list needs one value per instance"]);
     // D105: an aggregate needs a GROUP BY listing the other elements
     expect(message("count( * ) as Bookings")).toEqual(["CDS022 ZRT_R_Travel: aggregate expressions need a GROUP BY clause listing the other elements"]);
-    expect(message("instr( description, 'a' ) as Position")).toEqual(["CDS002 ZRT_R_Travel.Position: the SQL function INSTR is not supported yet"]);
+    expect(message("hextobin( description ) as Position")).toEqual(["CDS002 ZRT_R_Travel.Position: the SQL function HEXTOBIN is not supported yet"]);
+    // D220: on_error is a literal of the function
+    expect(message("dats_add_months( begin_date, 1, 'MAYBE' ) as Position")).toEqual(["CDS022 ZRT_R_Travel.Position: DATS_ADD_MONTHS: the last argument on_error is one of the literals 'FAIL', 'NULL', 'INITIAL', 'UNCHANGED'"]);
+    // D222: the constant of an enumerated type
+    expect(message("ZRT_NOTHING.#OPEN as Position")).toEqual(["CDS004 ZRT_R_Travel.Position: ZRT_NOTHING.#OPEN: ZRT_NOTHING is no CDS enumerated type of the sources"]);
   });
 
   it("types an element reached through to-one associations (D100)", () => {
@@ -316,7 +337,12 @@ describe("calculated elements (D67)", () => {
     // a column of the joined source, without its alias when no other source has it
     expect(entity?.fields.find((f) => f.name === "BookingID")?.expression).toMatchObject({ kind: "column", name: "booking_id", source: "b" });
     expect(entity?.fields.find((f) => f.name === "BookingUUID")).toMatchObject({ key: true });
-    expect(joinView("right outer join zrt_booking as b on b.parent_uuid = t.travel_uuid").diagnostics.filter((d) => d.severity === "error").map((d) => d.code)).toContain("CDS002");
+    // D223: the other joins
+    for (const [join, kind] of [["right outer join zrt_booking as b on b.parent_uuid = t.travel_uuid", "right"], ["cross join zrt_booking as b", "cross"]] as const) {
+      const { model, diagnostics } = joinView(join);
+      expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+      expect(findEntity(model, "ZRT_I_Join")?.joins?.sources[0]?.kind).toBe(kind);
+    }
     expect(joinView("inner join zrt_nothing as b on b.x = t.travel_uuid").diagnostics.filter((d) => d.severity === "error").map((d) => d.code)).toContain("CDS003");
   });
 

@@ -99,7 +99,7 @@ export interface BdefInfo {
   entities: EntityInfo[];
   /** The BDEF the runtime runs: its own, or the base of a BO interface (D160). */
   runtime: string;
-  /** D160: a BO interface (`interface;`) on the managed BDEF `runtime`. */
+  /** D160: a BO interface (`interface;`) on the managed BDEF `runtime`; D227: a projection BDEF, run as one. */
   isInterface?: true;
 }
 
@@ -115,7 +115,14 @@ export interface AssociationInfo {
 export class BdefCatalog {
   public readonly bdefs: BdefInfo[] = [];
 
-  public constructor(public readonly model: Model) {
+  /** D227: the projection BDEFs EML cannot run, with the reason. */
+  private readonly refused = new Map<string, string>();
+
+  /** `projections`: the projection BDEFs the ABAP names (upper case): EML runs them on their base (D227). */
+  public constructor(
+    public readonly model: Model,
+    projections: ReadonlySet<string> = new Set(),
+  ) {
     for (const behavior of model.behaviors.filter((b) => b.implementationType === "managed")) {
       const info: BdefInfo = { behavior, iface: derivedTypesInterfaceName(behavior.name).toLowerCase(), entities: [], runtime: behavior.name };
       behavior.entities.forEach((entity, i) => {
@@ -126,8 +133,10 @@ export class BdefCatalog {
       });
       this.bdefs.push(info);
     }
-    // D160: the BO interfaces, with the behavior of their base restricted to what they use
-    for (const behavior of model.behaviors.filter((b) => b.implementationType === "interface" && b.base !== undefined)) {
+    // D160: the BO interfaces, with the behavior of their base restricted to what they use; D227:
+    // the projection BDEFs the same way
+    const reused = model.behaviors.flatMap((b) => (b.implementationType === "interface" && b.base !== undefined ? [b] : b.implementationType === "projection" && projections.has(b.name.toUpperCase()) ? this.projection(b) : []));
+    for (const behavior of reused) {
       const effective = interfaceBehavior(model, behavior);
       if (effective === undefined) {
         continue;
@@ -142,6 +151,24 @@ export class BdefCatalog {
       });
       this.bdefs.push(info);
     }
+  }
+
+  /** D227: a projection BDEF with its base; none when its elements have other names than those of the base. */
+  private projection(behavior: BehaviorModel): BehaviorModel[] {
+    const root = behavior.entities.map((e) => findEntity(this.model, e.entity)).find((e) => e?.source !== undefined);
+    const base = this.model.behaviors.find((b) => b.implementationType === "managed" && b.entities.some((e) => same(e.entity, root?.source ?? "")));
+    const renamed = behavior.entities.flatMap((e) => (findEntity(this.model, e.entity)?.fields ?? []).filter((f) => f.expression === undefined && f.draft !== true && f.baseField !== undefined && !same(f.baseField, f.name)).map((f) => `${e.entity}.${f.name}`));
+    if (base === undefined) return [];
+    if (renamed.length > 0) {
+      this.refused.set(behavior.name.toUpperCase(), `it renames elements of its base (${renamed.join(", ")})`);
+      return [];
+    }
+    return [{ ...behavior, base: base.name }];
+  }
+
+  /** Why EML cannot run a projection BDEF (D227). */
+  public refusal(name: string): string {
+    return this.refused.get(name.toUpperCase()) ?? "it has no managed base";
   }
 
   public bdef(name: string): BdefInfo | undefined {
@@ -259,7 +286,7 @@ function resolvePath(catalog: BdefCatalog, token: Tok, pool: BdefInfo | undefine
 
 function unknownBdef(catalog: BdefCatalog, name: string, token: Tok): RewriteError {
   if (catalog.isProjection(name)) {
-    return new RewriteError("ABP007", `EML and derived types of the projection ${name.toUpperCase()} are not supported: use the base behavior definition`, token);
+    return new RewriteError("ABP007", `EML and derived types of the projection ${name.toUpperCase()} are not supported, ${catalog.refusal(name)}: use the base behavior definition`, token);
   }
   return new RewriteError("ABP006", `unknown behavior definition or entity ${name} (it must be a managed BDEF of the service)`, token);
 }
@@ -709,6 +736,13 @@ function rewriteStatement(kind: string, tokens: Tok[], edits: SourceEdits, conte
     }
     return;
   }
+  if (kind === "Select" || kind === "SelectLoop") {
+    bindSelectHosts(tokens, edits, context);
+    bindViewParameters(tokens, edits);
+    plainColumns(tokens, edits);
+    bindOffset(tokens, edits);
+    checkNamedSqlFunctions(tokens);
+  }
   if (kind === "SelectLoop") {
     const rewritten = !selectsAllFields(tokens);
     if (rewritten) {
@@ -874,6 +908,9 @@ function lowerTableWrite(tokens: Tok[], edits: SourceEdits): void {
     isTable = tokens[3]?.upper === "TABLE";
     sourceStart = isTable ? 4 : 3;
   } else {
+    if (operation === "UPDATE" && tokens[2]?.upper === "SET") {
+      exactSetValues(tokens, edits);
+    }
     return;
   }
   const source = tokens.slice(sourceStart, end);
@@ -891,6 +928,26 @@ function lowerTableWrite(tokens: Tok[], edits: SourceEdits): void {
   }
   const close = last.str === "." ? (tokens[tokens.length - 2] as Tok) : last;
   edits.replace(tokens[0] as Tok, close, `${KERNEL}=>sql_write_table( operation = ${literal(operation)} table = ${literal(table.str)} ${isTable ? "rows" : "row"} = ${operand} )`);
+}
+
+/**
+ * `UPDATE dbtab SET col = @value, … WHERE …` (D218): the transpiler writes a packed number (an
+ * amount, a TIMESTAMPL) through a JavaScript number, about 15 significant digits. A host variable
+ * alone on the right of a SET becomes `@( zrap_eml=>sql_value( value ) )`, its exact value as
+ * text; the database converts it to the type of the column.
+ */
+function exactSetValues(tokens: Tok[], edits: SourceEdits): void {
+  for (let i = 3; i < tokens.length && tokens[i]?.upper !== "WHERE"; i++) {
+    if (tokens[i]?.str !== "=" || tokens[i + 1]?.str !== "@" || tokens[i + 2]?.str === "(") continue;
+    let last = i + 2;
+    while ((tokens[last + 1]?.str === "-" || tokens[last + 1]?.str === "->") && tokens[last + 2] !== undefined && adjacent(tokens[last] as Tok, tokens[last + 1] as Tok)) {
+      last += 2;
+    }
+    const after = tokens[last + 1];
+    if (after === undefined || after.str === "," || after.str === "." || after.upper === "WHERE" || tokens[last + 2]?.str === "=") {
+      edits.replace(tokens[i + 1] as Tok, tokens[last] as Tok, `@( ${KERNEL}=>sql_value( ${joinTokens(tokens.slice(i + 2, last + 1))} ) )`);
+    }
+  }
 }
 
 /**
@@ -927,6 +984,203 @@ function selectLoopAsTable(tokens: Tok[], edits: SourceEdits, context: RewriteCo
   if (period.str === ".") {
     edits.replace(period, period, `. LOOP AT ${table} INTO ${variable}.`);
   }
+}
+
+/** Nesting depth change of a token of ABAP SQL: `(`, `)`, also inside a token (`(*)`, `*)`). */
+const parenDelta = (t: Tok): number => (/^['`|]/.test(t.str) ? 0 : t.str.split("(").length - t.str.split(")").length);
+
+/** The tokens of the select list: after FIELDS, or between SELECT and FROM. */
+function selectList(tokens: Tok[]): Tok[] {
+  let depth = 0;
+  let start = -1;
+  const from = tokens.findIndex((t) => {
+    depth += parenDelta(t);
+    return depth === 0 && t.upper === "FROM";
+  });
+  if (from < 0) return [];
+  const fields = tokens.findIndex((t, n) => n > from && t.upper === "FIELDS" && tokens[n - 1]?.upper !== "CORRESPONDING");
+  if (fields < 0) {
+    start = 1;
+    while (tokens[start]?.upper === "SINGLE" || tokens[start]?.upper === "DISTINCT" || (tokens[start]?.upper === "FOR" && tokens[start + 1]?.upper === "UPDATE")) {
+      start += tokens[start]?.upper === "FOR" ? 2 : 1;
+    }
+    return tokens.slice(start, from);
+  }
+  depth = 0;
+  let end = fields + 1;
+  for (; end < tokens.length; end++) {
+    const t = tokens[end] as Tok;
+    depth += parenDelta(t);
+    if (depth === 0 && (SELECT_CLAUSES.has(t.upper) || t.str === ".")) break;
+  }
+  return tokens.slice(fields + 1, end);
+}
+
+/**
+ * The host variables inside the expressions of a select list (`division( fee, @rate, 2 )`,
+ * `fee * @factor`, `CASE WHEN fee > @limit …`): the transpiler writes their name into the SQL
+ * (D217). Each one becomes a literal that stands for it, `'#rapt:n#'`, whose value the kernel
+ * takes in front of the statement (`zrap_eml=>sql_bind( )`) and writes into the SQL. A host
+ * variable alone (`@abap_true AS found`) is left to the transpiler.
+ */
+function bindSelectHosts(tokens: Tok[], edits: SourceEdits, context: RewriteContext): void {
+  const list = selectList(tokens);
+  let binds = "";
+  let depth = 0;
+  for (let i = 0; i < list.length; i++) {
+    const t = list[i] as Tok;
+    depth += parenDelta(t);
+    if (t.str !== "@") continue;
+    let last = i + 1;
+    let source: string;
+    if (list[last]?.str === "(") {
+      let inner = 0;
+      do {
+        inner += parenDelta(list[last] as Tok);
+        last++;
+      } while (inner > 0 && last < list.length);
+      last--;
+      source = joinTokens(list.slice(i + 2, last));
+    } else {
+      while (["-", "->", "=>"].includes(list[last + 1]?.str ?? "") && list[last + 2] !== undefined && adjacent(list[last] as Tok, list[last + 1] as Tok) && adjacent(list[last + 1] as Tok, list[last + 2] as Tok)) {
+        last += 2;
+      }
+      source = joinTokens(list.slice(i + 1, last + 1));
+    }
+    const before = list[i - 1];
+    const after = list[last + 1];
+    const alone = depth === 0 && (before === undefined || before.str === ",") && (after === undefined || after.str === "," || after.upper === "AS");
+    if (!alone) {
+      const name = `#rapt:${(context.generated = (context.generated ?? 0) + 1)}#`;
+      edits.replace(t, list[last] as Tok, `'${name}'`);
+      binds += `${KERNEL}=>sql_bind( name = \`${name}\` value = ${source} ). `;
+    }
+    i = last;
+  }
+  if (binds !== "") {
+    edits.insertBefore(tokens[0] as Tok, binds);
+  }
+}
+
+/**
+ * D224: `FROM view( p_a = value, p_b = @host ) [AS alias]`, also in a join: the transpiler drops
+ * the actual parameters, so the kernel takes them in front of the statement and sets them for it.
+ */
+function bindViewParameters(tokens: Tok[], edits: SourceEdits): void {
+  tokens.forEach((t, i) => {
+    const view = tokens[i + 1];
+    const open = tokens[i + 2];
+    if ((t.upper !== "FROM" && t.upper !== "JOIN") || view === undefined || !/^[\w/]+$/.test(view.str) || open?.str !== "(" || !adjacent(view, open)) {
+      return;
+    }
+    let depth = 0;
+    let start = i + 3;
+    let binds = "";
+    const add = (end: number): void => {
+      const [name, equals, ...value] = tokens.slice(start, end);
+      if (name === undefined || equals?.str !== "=" || value.length === 0) return;
+      const source = value[0]?.str === "@" ? (value[1]?.str === "(" ? value.slice(2, -1) : value.slice(1)) : value;
+      binds += `${KERNEL}=>sql_parameter( view = ${literal(view.str)} name = ${literal(name.str)} value = ${joinTokens(source)} ). `;
+    };
+    let j = i + 2;
+    for (; j < tokens.length; j++) {
+      depth += parenDelta(tokens[j] as Tok);
+      if (depth === 1 && tokens[j]?.str === ",") {
+        add(j);
+        start = j + 1;
+      }
+      if (depth === 0) break;
+    }
+    add(j);
+    edits.replace(open, tokens[j] as Tok, "");
+    edits.insertBefore(tokens[0] as Tok, binds);
+  });
+}
+
+/**
+ * `SELECT FROM dbtab AS t FIELDS t~a, t~b`: abaplint does not type the inline declaration of the
+ * result when the only source has an alias; without a join, the prefix says nothing, so it goes.
+ */
+function plainColumns(tokens: Tok[], edits: SourceEdits): void {
+  const from = tokens.findIndex((t) => t.upper === "FROM");
+  let as = from + 2;
+  if (tokens[as]?.str === "(") {
+    while (as < tokens.length && tokens[as]?.str !== ")") as++;
+    as++;
+  }
+  const alias = tokens[as]?.upper === "AS" ? tokens[as + 1]?.upper : undefined;
+  if (from < 0 || alias === undefined || tokens.some((t) => t.upper === "JOIN")) return;
+  const list = selectList(tokens);
+  list.forEach((t, i) => {
+    // whole items only: the edits of the expressions (their host variables) are others
+    const whole = (i === 0 || list[i - 1]?.str === ",") && (list[i + 1] === undefined || list[i + 1]?.str === "," || list[i + 1]?.upper === "AS");
+    if (whole && t.upper.startsWith(`${alias}~`)) edits.replace(t, t, t.str.slice(alias.length + 1));
+  });
+}
+
+/** D224: `OFFSET n` of the main query, which the transpiler drops: taken by the kernel, written by the database client. */
+function bindOffset(tokens: Tok[], edits: SourceEdits): void {
+  let depth = 0;
+  tokens.forEach((t, i) => {
+    depth += parenDelta(t);
+    if (depth !== 0 || t.upper !== "OFFSET" || i < 3) return;
+    let last = i + 1;
+    let source: Tok[];
+    if (tokens[last]?.str === "@") {
+      last++;
+      if (tokens[last]?.str === "(") {
+        let inner = 0;
+        const open = last;
+        do {
+          inner += parenDelta(tokens[last] as Tok);
+          last++;
+        } while (inner > 0 && last < tokens.length);
+        last--;
+        source = tokens.slice(open + 1, last);
+      } else {
+        while (["-", "->", "=>"].includes(tokens[last + 1]?.str ?? "") && tokens[last + 2] !== undefined && adjacent(tokens[last] as Tok, tokens[last + 1] as Tok)) last += 2;
+        source = tokens.slice(i + 2, last + 1);
+      }
+    } else if (/^\d+$/.test(tokens[last]?.str ?? "")) {
+      source = tokens.slice(last, last + 1);
+    } else {
+      return;
+    }
+    edits.replace(t, tokens[last] as Tok, "");
+    edits.insertBefore(tokens[0] as Tok, `${KERNEL}=>sql_bind( name = \`#rapt:offset#\` value = CONV i( ${joinTokens(source)} ) ). `);
+  });
+}
+
+/** The keyword parameters of the time stamp functions of ABAP SQL, in the order of their documentation. */
+const NAMED_SQL_FUNCTIONS: Record<string, string[]> = {
+  TSTMP_SECONDS_BETWEEN: ["TSTMP1", "TSTMP2"],
+  TSTMP_ADD_SECONDS: ["TSTMP", "SECONDS"],
+  TSTMP_TO_DATS: ["TSTMP", "TZONE"],
+  TSTMP_TO_TIMS: ["TSTMP", "TZONE"],
+  TSTMP_TO_DST: ["TSTMP", "TZONE"],
+  DATS_TIMS_TO_TSTMP: ["DATE", "TIME", "TZONE"],
+};
+
+/**
+ * Outside of the select list, the transpiler writes the arguments of these functions without their
+ * names and drops on_error (D217): only the documented order without on_error means the same.
+ */
+function checkNamedSqlFunctions(tokens: Tok[]): void {
+  const list = new Set(selectList(tokens));
+  tokens.forEach((t, i) => {
+    const parameters = NAMED_SQL_FUNCTIONS[t.upper];
+    if (parameters === undefined || tokens[i + 1]?.str !== "(" || list.has(t)) return;
+    const names: string[] = [];
+    let depth = 0;
+    for (let j = i + 1; j < tokens.length; j++) {
+      depth += parenDelta(tokens[j] as Tok);
+      if (depth === 0) break;
+      if (depth === 1 && tokens[j + 1]?.str === "=" && (tokens[j - 1]?.str === "(" || tokens[j - 1]?.str === ",")) names.push((tokens[j] as Tok).upper);
+    }
+    if (names.some((n, k) => n !== parameters[k])) {
+      throw new RewriteError("ABP007", `${t.upper} outside of the select list: only its parameters ${parameters.join(", ").toLowerCase()}, in this order, are supported (no on_error)`, t);
+    }
+  });
 }
 
 const LOOP_CLAUSES = new Set(["FROM", "TO", "STEP", "WHERE", "USING", "INTO", "ASSIGNING", "REFERENCE", "TRANSPORTING", "GROUP", "."]);

@@ -6,6 +6,8 @@
  * derived types interfaces, the shadow tables (D19) and the rewritten classes.
  */
 
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import * as abaplint from "@abaplint/core";
 import { config as transpilerConfig, Transpiler, UnknownTypesEnum } from "@abaplint/transpiler";
 import { derivedTypesInterfaceName, type Model, type UnitTestPlan } from "@open-rap/model";
@@ -53,6 +55,8 @@ export interface AbapOptions {
    * maps to the ABAP lines. As on SAP, the production code is generated without them.
    */
   tests?: boolean;
+  /** D219: source maps to the ABAP files of the project in this folder (`rapt dev --inspect`). */
+  sourceMaps?: string;
 }
 
 /** Objects copied as they are into the transpiler's registry. */
@@ -123,7 +127,9 @@ function transpilerRegistry(sources: AbapSource[]): abaplint.Registry {
 /** Rewrites the behavior pools and lists the ABAP given to the transpiler. */
 export function abapSources(project: Project, model: Model, diagnostics: Diagnostics, options: AbapOptions = {}): AbapSource[] {
   const tests = options.tests === true;
-  const catalog = new BdefCatalog(model);
+  // D227: the projection BDEFs the sources name
+  const words = new Set(project.files.filter((f) => f.type === "CLAS" && f.extension !== "xml").flatMap((f) => f.content.toUpperCase().match(/[A-Z0-9_/]+/g) ?? []));
+  const catalog = new BdefCatalog(model, words);
   const registry = abaplintRegistry(project);
   const sources: AbapSource[] = FRAMEWORK_SOURCES.map((f) => ({ fileName: f.fileName, content: f.source }));
   for (const bdef of catalog.bdefs) {
@@ -391,16 +397,20 @@ export async function generateAbap(project: Project, model: Model, diagnostics: 
   }
   try {
     const tests = options.tests === true;
+    const maps = tests || options.sourceMaps !== undefined;
     // before the transpiler, which changes the objects of the registry
     const plan = tests ? { statements: longStatements(registry, sources), classes: unitTestClasses(registry, sources).map((t) => ({ ...t, module: safeModulePath(t.module) })) } : undefined;
-    const output = await new Transpiler({ unknownTypes: UnknownTypesEnum.compileError, ignoreSourceMap: !tests, addCommonJS: true }).run(registry);
+    const output = await new Transpiler({ unknownTypes: UnknownTypesEnum.compileError, ignoreSourceMap: !maps, addCommonJS: true }).run(registry);
     const modules = output.objects.flatMap((o) => {
       const module = { path: safeModulePath(o.filename), content: safeImports(o.chunk.getCode()) };
-      if (!tests) {
+      if (!maps) {
         return [module];
       }
-      // the source maps name the rewritten sources (`abap/src/`), which keep the lines of the original ones
-      const map = o.chunk.getMap(module.path, { sourcePaths: Object.fromEntries(sources.map((s) => [s.fileName, `src/${s.fileName.replace(/#/g, "%23")}`])) });
+      // the source maps name the rewritten sources (`abap/src/`), which keep the lines of the
+      // original ones; for a debugger, the files of the project themselves (D219)
+      const sourcePath = (s: AbapSource): string =>
+        options.sourceMaps !== undefined && s.original !== undefined ? pathToFileURL(path.resolve(options.sourceMaps, s.original)).href : `src/${s.fileName.replace(/#/g, "%23")}`;
+      const map = o.chunk.getMap(module.path, { sourcePaths: Object.fromEntries(sources.map((s) => [s.fileName, sourcePath(s)])) });
       return [{ ...module, content: `${module.content}\n//# sourceMappingURL=${module.path}.map\n` }, { path: `${module.path}.map`, content: map }];
     });
     modules.push({ path: "init.mjs", content: safeImports(output.initializationScript) });

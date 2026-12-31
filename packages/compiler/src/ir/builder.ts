@@ -30,7 +30,7 @@ import { readMsagXml } from "../ddic/xml.js";
 import { Diagnostics } from "../diagnostics.js";
 import { filesOfType, STANDARD_FOLDER, type Project, type SourceFile } from "../input/project.js";
 import { COMPILER_VERSION } from "../version.js";
-import { buildBehavior } from "./behaviors.js";
+import { buildBehavior, projectionCharacteristics } from "./behaviors.js";
 import { Dictionary } from "./dictionary.js";
 import { checkDraftTables, draftTableNames } from "./draft-tables.js";
 import { EntityResolver } from "./entities.js";
@@ -48,7 +48,7 @@ import { loadConfig } from "./config.js";
 import { loadWebapps } from "./webapps.js";
 import { loadFormDataProviders, loadForms } from "./forms.js";
 import { checkChangeHistory, checkExtensions } from "./ui-extensions.js";
-import { COMPONENT_SAVE_TYPES, componentInternalReads, componentUses, isComponentPath, ownReleasedObjects, releaseFingerprint, type ComponentUse } from "../input/components.js";
+import { COMPONENT_SAVE_TYPES, componentInternalReads, componentUses, entitiesReadByAbap, isComponentPath, ownReleasedObjects, releaseFingerprint, type ComponentUse } from "../input/components.js";
 
 /**
  * D159: an entity of a component as the application reads it: its plain associations only (its
@@ -351,7 +351,9 @@ export function buildModel(project: Project, options: BuildOptions = {}): BuildR
   // D165: the views the project releases are read by other applications in its database: they
   // are built, with what their SQL reads, even when its service does not reach them
   const ownReleased = ownReleasedObjects(project);
-  const releasedViews = filesOfType(project, "DDLS").filter((f) => f.component === undefined && f.standard !== true && ownReleased.has(f.name)).map((f) => f.name);
+  // D225: and those its own classes read with ABAP SQL, or type their data with
+  const releasedViews = entitiesReadByAbap(project.files);
+  releasedViews.push(...filesOfType(project, "DDLS").filter((f) => f.component === undefined && f.standard !== true && ownReleased.has(f.name)).map((f) => f.name));
   while (releasedViews.length > 0) {
     const name = releasedViews.shift() as string;
     if (required.has(name.toUpperCase())) {
@@ -1023,6 +1025,15 @@ function checkBusinessObjects(entities: EntityModel[], behaviors: BehaviorModel[
         }
         if (projected.alias !== projected.entity && !same(projected.alias, base.entity.alias)) {
           diagnostics.error("BDEF026", `${projected.entity}: the alias ${projected.alias} of a BO interface is the alias of its base entity (${base.entity.alias}, D160)`, projected.src);
+        }
+      }
+      // D228: a projection BDEF gives a characteristic to a field that has none in the base (D207)
+      for (const [name, location] of projectionCharacteristics.get(projected) ?? []) {
+        const field = entity.fields.find((f) => same(f.name, name));
+        const baseName = field?.baseField ?? name;
+        const own = base.entity.fieldCharacteristics[baseName] ?? [];
+        if (own.length > 0) {
+          diagnostics.warning("BDEF040", `${projected.entity}: ${base.entity.entity} already gives field characteristics to ${baseName}; SAP refuses others in the projection BDEF (both are applied here)`, location);
         }
       }
       for (const operation of projected.operations) {

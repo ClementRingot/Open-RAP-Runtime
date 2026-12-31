@@ -7,12 +7,15 @@
  * run inside it (AsyncLocalStorage carries the LUW).
  */
 
+import { url as inspectorUrl } from "node:inspector";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { sql, type ControlledTransaction, type Kysely } from "kysely";
 import type { Model } from "@open-rap/model";
+import type { CanonicalValue } from "../values.js";
 import { abapSqlSchema } from "../db/abap-schema.js";
 import { AbapBridge, abapLanguage, loadAbap, setSystemFields, timeZoneSettings } from "../abap/bridge.js";
 import { abapGlobal } from "../abap/convert.js";
+import { installDebugViews } from "../abap/debug-views.js";
 import type { SimulatedDraws } from "../abap/number-ranges.js";
 import { AbapSqlClient } from "../abap/sql.js";
 import type { BoDoubles, BufferDouble, MockCall, MockDouble } from "../abap/bo-doubles.js";
@@ -91,6 +94,12 @@ export interface LuwContext {
   releases?: Set<string>;
   /** D208: in the simulation of the logic on a draft, the numbers drawn, kept after its rollback. */
   simulatedDraws?: SimulatedDraws;
+  /** The host variables of the expressions of the next SELECT, as SQL (D217). */
+  sqlValues?: Map<string, string>;
+  /** The parameters of the view entities of the next SELECT, by the setting the views read (D224). */
+  sqlParameters?: Map<string, string>;
+  /** The actual parameters given so far, by view entity. */
+  sqlViews?: Map<string, Map<string, CanonicalValue>>;
 }
 
 /** An application job that runs (D135). */
@@ -132,6 +141,10 @@ export class RapRuntime {
     const runtime = new RapRuntime(model);
     installKernel(runtime);
     const abap = abapGlobal();
+    // D219: a debugger is open (rapt dev --inspect, node --inspect)
+    if (inspectorUrl() !== undefined) {
+      installDebugViews();
+    }
     abap.dbo.schemaPrefix = abapSqlSchema();
     abap.context.databaseConnections["DEFAULT"] = new AbapSqlClient(() => {
       const context = runtime.storage.getStore();
@@ -143,6 +156,8 @@ export class RapRuntime {
       return {
         db: context.tx.db,
         writable: context.tx.inSaver,
+        ...(context.sqlValues === undefined ? {} : { values: context.sqlValues }),
+        ...(context.sqlParameters === undefined ? {} : { parameters: { settings: context.sqlParameters, views: context.sqlViews } }),
         // D212: COMMIT WORK and ROLLBACK WORK of the handler class of an HTTP service
         ...(session === undefined ? {} : { session: { commit: () => runtime.commitSession(), rollback: () => session.rollback() } }),
         // D185: COMMIT WORK and ROLLBACK WORK of a test, inside the transaction of its class

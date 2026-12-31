@@ -269,6 +269,20 @@ function scan(file: SourceFile, objects: Map<string, SourceFile[]>, uses: Compon
 }
 
 /**
+ * D225: the CDS entities of the project, and the standard views, that its classes name: ABAP SQL
+ * reads them, and the types are theirs, whether the service exposes them or not.
+ */
+export function entitiesReadByAbap(files: SourceFile[]): string[] {
+  const own = files.filter((f) => f.component === undefined);
+  const objects = new Map(own.filter((f) => f.type === "DDLS").map((f) => [f.name, [f]]));
+  const uses: ComponentUse[] = [];
+  for (const file of own.filter((f) => (f.type === "CLAS" || f.type === "INTF") && f.extension !== "xml" && f.standard !== true)) {
+    scan(file, objects, uses);
+  }
+  return [...new Set(uses.map((u) => u.name))];
+}
+
+/**
  * D160: the CDS entities of a component that its own classes name (the behavior pools of the
  * business objects the application runs, and the classes they use): the ABAP SQL of the component
  * reads its own views, released or not, as on SAP, where it runs in the component.

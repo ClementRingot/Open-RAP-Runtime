@@ -28,6 +28,8 @@ export type HeaderItemAst =
   | { kind: "unknown"; text: string; loc: Loc };
 
 export type EntityOptionAst =
+  /** D228: several options in one statement, read as the options themselves. */
+  | { kind: "dependentGroup"; options: EntityOptionAst[]; loc: Loc }
   | { kind: "persistentTable"; table: Name; loc: Loc }
   | { kind: "draftTable"; table: Name; loc: Loc }
   | { kind: "lockMaster"; unmanaged: boolean; loc: Loc }

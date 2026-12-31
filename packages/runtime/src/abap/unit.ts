@@ -9,6 +9,7 @@ import type { RapRuntime } from "../rap/runtime.js";
 import { RapRuntimeError } from "../rap/types.js";
 import { abapGlobal, abapString, component, rowsOf, type AbapData } from "./convert.js";
 import type { TestEnvironments } from "./test-doubles.js";
+import { installOoDoubles } from "./oo-doubles.js";
 import { abapRegExp } from "./utils.js";
 
 type Input = Record<string, AbapData> | undefined;
@@ -264,6 +265,7 @@ export function installUnit(kernel: AbapData, runtime: RapRuntime): void {
     return failed.set("X");
   };
   installTestEnvironments(kernel, runtime);
+  installOoDoubles(kernel);
 }
 
 /** D186: the kernel of cl_osql_test_environment and cl_cds_test_environment. */

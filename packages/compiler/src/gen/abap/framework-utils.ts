@@ -12,6 +12,8 @@
  * Only the objects a project uses are given to the transpiler (frameworkClosure).
  */
 
+import { ABAP_SQL_ON_ERROR } from "@open-rap/model";
+
 import type { FrameworkSource } from "./framework.js";
 import { UNIT_FRAMEWORK_SOURCES } from "./framework-unit.js";
 
@@ -186,7 +188,55 @@ ENDCLASS.
 `,
 });
 
+/**
+ * The errors of ABAP SQL (D216): the database error of a statement, with its code and its message.
+ * CX_SY_SQL_ERROR holds them for all the classes below it, as on SAP.
+ */
+const sqlError = (name: string, superclass: string): FrameworkSource => ({
+  fileName: `${name}.clas.abap`,
+  source: `CLASS ${name} DEFINITION PUBLIC INHERITING FROM ${superclass} CREATE PUBLIC.
+  PUBLIC SECTION.
+${superclass === "cx_dynamic_check" ? "    DATA zrap_text TYPE string READ-ONLY.\n    DATA sqlcode TYPE i READ-ONLY.\n    DATA sqlmsg TYPE string READ-ONLY.\n" : ""}    METHODS constructor
+      IMPORTING textid   LIKE textid OPTIONAL
+                previous LIKE previous OPTIONAL
+                sqlcode  TYPE i OPTIONAL
+                sqlmsg   TYPE string OPTIONAL.
+ENDCLASS.
+
+CLASS ${name} IMPLEMENTATION.
+  METHOD constructor.
+${
+    superclass === "cx_dynamic_check"
+      ? "    super->constructor( textid = textid previous = previous ).\n    me->sqlcode = sqlcode.\n    me->sqlmsg = sqlmsg.\n    me->zrap_text = sqlmsg."
+      : "    super->constructor( textid = textid previous = previous sqlcode = sqlcode sqlmsg = sqlmsg )."
+  }
+  ENDMETHOD.
+ENDCLASS.
+`,
+});
+
+/** D217: the classes of the parameter on_error of the time stamp functions of ABAP SQL. */
+const SQL_ON_ERROR: FrameworkSource[] = Object.entries(ABAP_SQL_ON_ERROR).map(([name, constants]) => ({
+  fileName: `${name}.clas.abap`,
+  source: `CLASS ${name} DEFINITION PUBLIC FINAL CREATE PRIVATE.
+  PUBLIC SECTION.
+    TYPES: BEGIN OF ENUM on_error,
+${constants.map((c) => `             ${c},`).join("\n")}
+           END OF ENUM on_error.
+ENDCLASS.
+
+CLASS ${name} IMPLEMENTATION.
+ENDCLASS.
+`,
+}));
+
 const EXCEPTIONS: FrameworkSource[] = [
+  sqlError("cx_sy_sql_error", "cx_dynamic_check"),
+  sqlError("cx_sy_open_sql_error", "cx_sy_sql_error"),
+  sqlError("cx_sy_open_sql_db", "cx_sy_open_sql_error"),
+  sqlError("cx_sy_dynamic_osql_error", "cx_sy_open_sql_error"),
+  sqlError("cx_sy_dynamic_osql_semantics", "cx_sy_dynamic_osql_error"),
+  sqlError("cx_sy_dynamic_osql_syntax", "cx_sy_dynamic_osql_error"),
   textRoot("cx_sy_conversion_codepage", "cx_sy_conversion_error"),
   textRoot("cx_sy_compression_error", "cx_dynamic_check"),
   textRoot("cx_sy_regex", "cx_dynamic_check"),
@@ -4675,6 +4725,7 @@ export const UTILS_FRAMEWORK_SOURCES: FrameworkSource[] = [
   ...UNIT_FRAMEWORK_SOURCES,
   { fileName: "abap.type.abap", source: TYPE_POOL_ABAP },
   ...EXCEPTIONS,
+  ...SQL_ON_ERROR,
   clas("/ui2/cl_json", UI2_CL_JSON),
   intf("if_xco_cp_json_transformation", IF_XCO_CP_JSON_TRANSFORMATION),
   clas("zrap_cl_xco_json_trafo", ZRAP_CL_XCO_JSON_TRANSFORMATION),
