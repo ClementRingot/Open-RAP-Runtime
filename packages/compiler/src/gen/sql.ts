@@ -982,10 +982,6 @@ function draftTableOf(model: Model, entity: EntityModel): string | undefined {
   return undefined;
 }
 
-/**
- * D101: the WHERE conditions of an entity and of the views below it, on the values of a draft row
- * (`d`): a draft instance is read through the same views as an active one.
- */
 /** The initial value of a type as SQL (D240: the key fields a draft does not have yet). */
 function initialSql(type: FieldModel["type"]): string {
   const target = sqlType(type);
@@ -996,6 +992,10 @@ function initialSql(type: FieldModel["type"]): string {
   return `NULL::${target}`;
 }
 
+/**
+ * D101: the WHERE conditions of an entity and of the views below it, on the values of a draft row
+ * (`d`): a draft instance is read through the same views as an active one.
+ */
 function draftWhere(model: Model, entity: EntityModel): string[] {
   const conditions: string[] = [];
   let current: EntityModel | undefined = entity;

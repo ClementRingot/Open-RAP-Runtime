@@ -7,7 +7,10 @@
  * key DraftUUID, the key fields initial until the activation.
  */
 
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { chromium, id } from "./browser.js";
 import { batchBody, edit, generatedVariant, SERVICE, writableApp, type TestApp } from "./helpers.js";
 
 const lf = (content: string): string => content.replace(/\r\n/g, "\n");
@@ -391,7 +394,11 @@ define root view entity ZRT_C_LOrder
   provider contract transactional_query
   as projection on ZRT_R_LOrder
 {
+      @UI.facet: [ { id: 'Order', type: #IDENTIFICATION_REFERENCE, label: 'Order', position: 10 },
+                   { id: 'Items', type: #LINEITEM_REFERENCE, targetElement: '_Item', label: 'Items', position: 20 } ]
+      @UI: { lineItem: [ { position: 10 } ], identification: [ { position: 10 } ] }
   key OrderNo,
+      @UI: { lineItem: [ { position: 20 } ], identification: [ { position: 20 } ] }
       Description,
       LastChangedAt,
       _Item : redirected to composition child ZRT_C_LItem
@@ -403,7 +410,9 @@ define view entity ZRT_C_LItem
   as projection on ZRT_R_LItem
 {
   key OrderNo,
+      @UI: { lineItem: [ { position: 10 } ], identification: [ { position: 10 } ] }
   key ItemNo,
+      @UI: { lineItem: [ { position: 20 } ], identification: [ { position: 20 } ] }
       Product,
       _Order : redirected to parent ZRT_C_LOrder
 }
@@ -436,6 +445,19 @@ define behavior for ZRT_C_LItem alias LItem
 `,
 };
 
+const DRAFT_FILES: Parameters<typeof generatedVariant>[0] = {
+  "zrt_lord.ddls.asddls": tableEntity("ZRT_LORD", "Orders", "  key OrderNo     : abap.numc(8);\n      Description : abap.char(40);\n      @Semantics.systemDateTime.lastChangedAt: true\n      LastChangedAt : abap.utclong;"),
+  "zrt_litem.ddls.asddls": tableEntity("ZRT_LITEM", "Items", "  key OrderNo : abap.numc(8);\n  key ItemNo  : abap.numc(4);\n      Product : abap.char(20);"),
+  "zrt_r_lorder.ddls.asddls": ORDER.replace("      Description,\n", "      Description,\n      LastChangedAt,\n"),
+  "zrt_r_litem.ddls.asddls": ITEM,
+  ...PROJECTIONS,
+  "zrt_r_lorder.bdef.asbdef": DRAFT_BDEF,
+  "zbp_rt_lorder.clas.abap": POOL,
+  "zbp_rt_lorder.clas.xml": POOL_XML,
+  "zbp_rt_lorder.clas.locals_imp.abap": DRAFT_LOCALS + ITEM_HANDLER,
+  "zrt_ui_travel.srvd.srvdsrv": (c) => lf(c).replace("  expose ZRT_C_Booking as Booking;", "  expose ZRT_C_Booking as Booking;\n  expose ZRT_C_LOrder as LOrder;\n  expose ZRT_C_LItem as LItem;"),
+};
+
 describe("late numbering with draft (D240)", () => {
   let draft: TestApp;
   const NS = "com.sap.gateway.srvd.zrt_ui_travel.v0001";
@@ -448,20 +470,7 @@ describe("late numbering with draft (D240)", () => {
   const draftOrder = (uuid: unknown): string => `LOrder(OrderNo='00000000',DraftUUID=${String(uuid)},IsActiveEntity=false)`;
 
   beforeAll(async () => {
-    draft = await writableApp(
-      generatedVariant({
-        "zrt_lord.ddls.asddls": tableEntity("ZRT_LORD", "Orders", "  key OrderNo     : abap.numc(8);\n      Description : abap.char(40);\n      @Semantics.systemDateTime.lastChangedAt: true\n      LastChangedAt : abap.utclong;"),
-        "zrt_litem.ddls.asddls": tableEntity("ZRT_LITEM", "Items", "  key OrderNo : abap.numc(8);\n  key ItemNo  : abap.numc(4);\n      Product : abap.char(20);"),
-        "zrt_r_lorder.ddls.asddls": ORDER.replace("      Description,\n", "      Description,\n      LastChangedAt,\n"),
-        "zrt_r_litem.ddls.asddls": ITEM,
-        ...PROJECTIONS,
-        "zrt_r_lorder.bdef.asbdef": DRAFT_BDEF,
-        "zbp_rt_lorder.clas.abap": POOL,
-        "zbp_rt_lorder.clas.xml": POOL_XML,
-        "zbp_rt_lorder.clas.locals_imp.abap": DRAFT_LOCALS + ITEM_HANDLER,
-        "zrt_ui_travel.srvd.srvdsrv": (c) => lf(c).replace("  expose ZRT_C_Booking as Booking;", "  expose ZRT_C_Booking as Booking;\n  expose ZRT_C_LOrder as LOrder;\n  expose ZRT_C_LItem as LItem;"),
-      }),
-    );
+    draft = await writableApp(generatedVariant(DRAFT_FILES));
   }, 180_000);
   afterAll(async () => draft?.close());
 
@@ -610,4 +619,39 @@ describe("late numbering with draft (D240)", () => {
     expect((await send("DELETE", activePath)).status).toBe(204);
     expect((await send("GET", activePath)).status).toBe(404);
   });
+});
+
+describe.skipIf(chromium() === undefined)("late numbering with draft in the UI (D240)", () => {
+  it("creates an order with an item in the browser, and edits it", async () => {
+    const fixture = generatedVariant({
+      ...DRAFT_FILES,
+      "zrt_ui_travel.srvd.srvdsrv": () => "@EndUserText.label: 'Orders'\ndefine service ZRT_UI_TRAVEL {\n  expose ZRT_C_LOrder as LOrder;\n  expose ZRT_C_LItem as LItem;\n}\n",
+    });
+    const t = await writableApp(fixture, { ui: { dir: path.join((await fixture).dir, "ui"), resourcesFrom: fileURLToPath(new URL("..", import.meta.url)) } });
+    const browser = await (chromium() as NonNullable<ReturnType<typeof chromium>>).launch();
+    try {
+      await t.app.listen({ port: 0, host: "127.0.0.1" });
+      const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+      await page.goto(`http://127.0.0.1:${(t.app.server.address() as { port: number }).port}/`);
+      const field = (name: string): string => `${id("LOrderObject", `field_Order_${name}`)}-inner`;
+      await page.locator(id("LOrderList", "create")).click();
+      await page.locator(field("Description")).waitFor({ timeout: 60_000 });
+      await page.waitForFunction("location.hash.includes('IsActiveEntity=false')", undefined, { timeout: 30_000 });
+      await page.locator(field("Description")).fill("In the browser");
+      await page.locator(field("Description")).press("Tab");
+      await expect.poll(async () => ((await request("GET", "LOrder?$filter=IsActiveEntity eq false", undefined, t)).body["value"] as Array<Record<string, unknown>>).map((o) => o["Description"]), { timeout: 10_000 }).toEqual(["In the browser"]);
+      await page.locator(id("LOrderObject", "save")).click();
+      await page.waitForFunction("location.hash.includes('IsActiveEntity=true')", undefined, { timeout: 30_000 });
+      expect(await page.evaluate("location.hash")).toContain("OrderNo='00000001',DraftUUID=00000000-0000-0000-0000-000000000000");
+      await page.locator(id("LOrderObject", "edit")).click();
+      await page.waitForFunction("location.hash.includes('IsActiveEntity=false')", undefined, { timeout: 30_000 });
+      await page.locator(id("LOrderObject", "cancel")).click();
+      await page.locator(".sapMMessageBox button", { hasText: "Discard" }).first().click();
+      await page.waitForFunction("location.hash.includes('IsActiveEntity=true')", undefined, { timeout: 30_000 });
+      expect((await request("GET", "LOrder", undefined, t)).body["value"]).toMatchObject([{ OrderNo: "00000001", HasDraftEntity: false }]);
+    } finally {
+      await browser.close();
+      await t.close();
+    }
+  }, 240_000);
 });
