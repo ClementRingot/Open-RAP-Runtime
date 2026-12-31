@@ -188,9 +188,14 @@ describe("ABAP generation of the fixture", () => {
     expect(readFixture(ABP).split("\n")[(error?.line ?? 0) - 1]).toContain("%element-EndDate");
   });
 
-  it("reports EML on a projection and unsupported statements", async () => {
+  it("accepts EML on a projection (D227) and reports unsupported statements", async () => {
     const projection = await generate({ [ABP]: (c) => c.replace("MODIFY ENTITIES OF zrt_r_travel IN LOCAL MODE\n      ENTITY Travel\n        EXECUTE reCalcTotalPrice\n        FROM CORRESPONDING #( keys ).", "MODIFY ENTITIES OF zrt_c_travel\n      ENTITY Travel\n        EXECUTE acceptTravel\n        FROM CORRESPONDING #( keys ).") });
-    expect(projection.diagnostics).toContainEqual(expect.objectContaining({ code: "ABP007", message: expect.stringContaining("projection ZRT_C_TRAVEL") }));
+    expect(projection.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    const renamed = await generate({
+      [ABP]: (c) => c.replace("MODIFY ENTITIES OF zrt_r_travel IN LOCAL MODE\n      ENTITY Travel\n        EXECUTE reCalcTotalPrice\n        FROM CORRESPONDING #( keys ).", "MODIFY ENTITIES OF zrt_c_travel\n      ENTITY Travel\n        EXECUTE acceptTravel\n        FROM CORRESPONDING #( keys )."),
+      "zrt_c_travel.ddls.asddls": (c) => c.replace("      CreatedBy,", "      CreatedBy as Author,"),
+    });
+    expect(renamed.diagnostics).toContainEqual(expect.objectContaining({ code: "ABP007", message: expect.stringContaining("Author") }));
     const permissions = await generate({ [ABP]: (c) => c.replace("    DELETE travels WHERE OverallStatus IS NOT INITIAL.", "    GET PERMISSIONS ONLY GLOBAL AUTHORIZATION ENTITY zrt_r_travel REQUEST VALUE #( %update = if_abap_behv=>mk-on ) RESULT DATA(p).\n    DELETE travels WHERE OverallStatus IS NOT INITIAL.") });
     expect(permissions.diagnostics).toContainEqual(expect.objectContaining({ code: "ABP007", message: "GET PERMISSIONS is not supported" }));
     const write = await generate({ [ABP]: (c) => c.replace("    DELETE travels WHERE OverallStatus IS NOT INITIAL.", "    UPDATE zrt_travel SET description = 'x' WHERE travel_id = '1'.\n    DELETE travels WHERE OverallStatus IS NOT INITIAL.") });
